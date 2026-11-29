@@ -76,6 +76,7 @@ android {
     packaging {
         jniLibs {
             pickFirsts += "**/libxul.so"
+            keepDebugSymbols += "**/*.so"
         }
         resources {
             excludes += setOf(

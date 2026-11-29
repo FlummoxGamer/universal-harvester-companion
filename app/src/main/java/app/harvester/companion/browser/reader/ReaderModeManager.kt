@@ -26,134 +26,12 @@ import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-enum class ReaderTheme(
-    val id: String,
-    val label: String,
-    val bgColorInt: Int,
-    val isDark: Boolean
-) {
-    LIGHT("light", "Paper", 0xFFFAF9F6.toInt(), false),
-    SEPIA("sepia", "Sepia", 0xFFF5ECD8.toInt(), false),
-    DARK("dark", "Dark", 0xFF17181C.toInt(), true),
-    OLED("oled", "OLED", 0xFF000000.toInt(), true)
-}
-
-enum class ReaderFont(val id: String, val label: String) {
-    SERIF("serif", "Book Serif"),
-    EDITORIAL("editorial", "Classic"),
-    SANS("sans", "Clean Sans"),
-    MONO("mono", "Mono")
-}
-
-enum class ReaderLineSpacing(val value: Float, val label: String) {
-    COMPACT(1.52f, "Compact"),
-    COMFORTABLE(1.78f, "Book"),
-    RELAXED(2.08f, "Wide")
-}
-
-enum class ReaderMargin(val px: Int, val label: String) {
-    NARROW(14, "Narrow"),
-    MEDIUM(24, "Book"),
-    WIDE(38, "Wide")
-}
-
-enum class ReaderVoiceGender(val id: String, val label: String) {
-    AUTO("auto", "Auto"),
-    FEMALE("female", "Female"),
-    MALE("male", "Male")
-}
-
-data class ReaderVoiceOption(
-    val name: String,
-    val label: String,
-    val gender: ReaderVoiceGender,
-    val langTag: String,
-    val quality: Int,
-    val isNeural: Boolean = false
-)
-
-data class ReaderPrefsState(
-    val theme: ReaderTheme = ReaderTheme.SEPIA,
-    val font: ReaderFont = ReaderFont.SERIF,
-    val fontSizePx: Int = 19,
-    val lineSpacing: ReaderLineSpacing = ReaderLineSpacing.COMFORTABLE,
-    val margin: ReaderMargin = ReaderMargin.MEDIUM,
-    val showImages: Boolean = true,
-    val ttsEnabled: Boolean = true,
-    val ttsSpeed: Float = 1.0f,
-    val voiceGender: ReaderVoiceGender = ReaderVoiceGender.MALE,
-    val voiceName: String = "",
-    val pageMode: Boolean = false,
-    val isFullscreen: Boolean = false,
-    // -1f = System Auto; 0.0f..0.20f = hardware min + extra dark dimmer overlay; 0.20f..1.0f = hardware 1%..100%
-    val brightness: Float = -1f
-) {
-    fun toJson(savedProgress: ReaderProgressStore.ArticleProgress? = null): JSONObject = JSONObject().apply {
-        put("theme", theme.id)
-        put("fontFamily", font.id)
-        put("fontSizePx", fontSizePx)
-        put("lineHeight", lineSpacing.value.toDouble())
-        put("marginPx", margin.px)
-        put("showImages", showImages)
-        put("ttsEnabled", ttsEnabled)
-        put("pageMode", pageMode)
-        put("isFullscreen", isFullscreen)
-        if (savedProgress != null) {
-            put("savedScrollRatio", savedProgress.scrollRatio.toDouble())
-            put("savedPageIndex", savedProgress.pageIndex)
-        }
-    }
-}
-
-data class ReaderUiState(
-    val currentUrl: String = "",
-    val currentHost: String = "",
-    val isEligible: Boolean = false,
-    val isActive: Boolean = false,
-    val title: String = "",
-    val readMins: Int = 0,
-    val wordCount: Int = 0,
-    val detectedLang: String = "en",
-    val sentences: List<String> = emptyList(),
-    val availableVoices: List<ReaderVoiceOption> = emptyList(),
-    val hasOfflineVoicesForLang: Boolean = false,
-    val previewingVoiceName: String? = null,
-    val controlsSheetVisible: Boolean = false,
-    val autoReaderHosts: Set<String> = emptySet(),
-    val prefs: ReaderPrefsState = ReaderPrefsState(),
-    val ttsPlaying: Boolean = false,
-    val ttsIndex: Int = -1
-) {
-    val isAutoReaderForCurrentHost: Boolean
-        get() = currentHost.isNotBlank() && currentHost in autoReaderHosts
-
-    /** Extra night-dimmer black scrim alpha when Reader brightness is dragged below hardware minimum (0%..20%). */
-    val dimmerOverlayAlpha: Float
-        get() = ReaderModeManager.computeDimmerAlpha(prefs.brightness)
-}
-
 /**
  * Coordinates Book Reader Mode, persisted typography/theme/brightness/fullscreen preferences,
  * per-article reading progress memory, horizontal Book Pages mode, ML Kit multi-language detection,
  * free online Neural voices with seamless on-device TTS fallback, and word-level page turning.
  */
 object ReaderModeManager {
-
-    private const val PREFS_NAME = "uh_reader_mode_prefs"
-    private const val K_THEME = "theme"
-    private const val K_FONT = "font"
-    private const val K_FONT_SIZE = "font_size"
-    private const val K_LINE_SPACING = "line_spacing"
-    private const val K_MARGIN = "margin"
-    private const val K_SHOW_IMAGES = "show_images"
-    private const val K_TTS_ENABLED = "tts_enabled"
-    private const val K_TTS_SPEED = "tts_speed"
-    private const val K_VOICE_GENDER = "voice_gender"
-    private const val K_VOICE_NAME = "voice_name"
-    private const val K_PAGE_MODE = "page_mode"
-    private const val K_FULLSCREEN = "fullscreen"
-    private const val K_BRIGHTNESS = "brightness"
-    private const val K_AUTO_HOSTS = "auto_reader_hosts"
 
     private const val EXTRA_DIM_THRESHOLD = 0.20f
     private const val MAX_DIMMER_ALPHA = 0.78f
@@ -179,47 +57,6 @@ object ReaderModeManager {
         )
     }
 
-    // Verified on-device TTS voice suffix -> gender maps
-    private val knownFemaleVoiceTokens = setOf(
-        // English US/GB/AU/IN
-        "sfg", "tpf", "iol", "iob", "gba", "sfb", "afc", "gbf", "aud", "ena", "ene",
-        // Hindi & Indic
-        "hia", "hic", "hid", "cfn", "hif", "bna", "taa", "tea", "mra", "gua",
-        // Spanish / French / German / Italian / Portuguese
-        "eea", "eec", "eef", "esf", "fra", "frc", "vlf", "frf", "deb", "nfh", "def",
-        "ita", "itb", "ptb", "pte", "ptf",
-        // CJK & others
-        "jab", "jad", "jpf", "kob", "kod", "kof", "ccd", "cce", "yzu", "ruc", "rue",
-        "tra", "trc", "ida", "idd", "via", "vic", "tha", "nla", "nlc", "pla", "plc",
-        "ara", "ard", "sva", "uka"
-    )
-    private val knownMaleVoiceTokens = setOf(
-        // English US/GB/AU/IN
-        "tpd", "iom", "gbb", "gbd", "rjs", "fis", "afm", "audm", "enb", "enc",
-        // Hindi & Indic
-        "hie", "hib", "him", "bnb", "tab", "teb", "mrb", "gub",
-        // Spanish / French / German / Italian / Portuguese
-        "eeb", "eed", "esm", "frb", "frd", "frm", "deg", "dem", "itc", "itd", "ptd", "ptm",
-        // CJK & others
-        "jac", "htm", "jpm", "ism", "koc", "kom", "ccf", "ccg", "rud", "ruf",
-        "trb", "trd", "idb", "idc", "vib", "vid", "thb", "nlb", "nld", "plb", "pld",
-        "arb", "arc", "svb", "ukb"
-    )
-
-    private val urlRegex = Regex("https?://\\S+|www\\.\\S+", RegexOption.IGNORE_CASE)
-    private val citationRegex = Regex(
-        "\\[(?:\\d{1,4}|[a-z]|edit|citation needed|note\\s*\\d+|nb\\s*\\d+|clarification needed|who\\?|when\\?|where\\?|by whom\\?|dubious[^\\]]*|dead link|better source needed|original research\\?|failed verification|page needed|full citation needed)\\]",
-        RegexOption.IGNORE_CASE
-    )
-    private val ipaSlashRegex = Regex("/[^/\\n]{2,48}[ˈˌɑæɒɔəɛɜɪʊʌθðʃʒŋɾɹːɐʉɨɯɤɵœø][^/\\n]{0,48}/")
-    private val ipaBracketRegex = Regex("\\[[^\\]\\n]{2,48}[ˈˌɑæɒɔəɛɜɪʊʌθðʃʒŋɾɹːɐʉɨɯɤɵœø][^\\]\\n]{0,48}\\]")
-    private val listenPronunciationRegex = Regex("\\((?:listen|ⓘ|audio|pronunciation)[^)]{0,40}\\)", RegexOption.IGNORE_CASE)
-    private val repeatedPunctRegex = Regex("[—–_=~*#|•·»«^]{2,}|\\.{3,}")
-    private val boilerplateSpeechRegex = Regex(
-        "^(share|tweet|pin it|subscribe|sign up|read more|related|advertisement|sponsored|cookie|privacy policy|terms of service|skip to content|menu|search|table of contents|comments?|jump up|retrieved \\d|archived from|isbn\\b|issn\\b|doi:|external links|see also|further reading|references|bibliography|notes and references|wikimedia commons)\\b.*",
-        RegexOption.IGNORE_CASE
-    )
-
     @Volatile
     private var appContext: Context? = null
     @Volatile
@@ -241,47 +78,14 @@ object ReaderModeManager {
         if (appContext != null) return
         val app = ctx.applicationContext
         appContext = app
-        val sp = app.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val sp = ReaderPrefsStore.open(app)
         sharedPrefs = sp
 
-        val theme = ReaderTheme.entries.firstOrNull { it.id == sp.getString(K_THEME, "sepia") } ?: ReaderTheme.SEPIA
-        val savedFontId = sp.getString(K_FONT, null)
-        val font = ReaderFont.entries.firstOrNull { it.id == savedFontId } ?: ReaderFont.SERIF
-        val size = sp.getInt(K_FONT_SIZE, 19).coerceIn(14, 28)
-        val lhVal = sp.getFloat(K_LINE_SPACING, 1.78f)
-        val lineSpacing = ReaderLineSpacing.entries.minByOrNull { kotlin.math.abs(it.value - lhVal) }
-            ?: ReaderLineSpacing.COMFORTABLE
-        val marginPx = sp.getInt(K_MARGIN, 24)
-        val margin = ReaderMargin.entries.minByOrNull { kotlin.math.abs(it.px - marginPx) } ?: ReaderMargin.MEDIUM
-        val showImages = sp.getBoolean(K_SHOW_IMAGES, true)
-        val ttsEnabled = sp.getBoolean(K_TTS_ENABLED, true)
-        val ttsSpeed = sp.getFloat(K_TTS_SPEED, 1.0f).coerceIn(0.75f, 2.0f)
-        val voiceGender = ReaderVoiceGender.entries.firstOrNull { it.id == sp.getString(K_VOICE_GENDER, "male") }
-            ?: ReaderVoiceGender.MALE
-        val voiceName = sp.getString(K_VOICE_NAME, "").orEmpty()
-        val pageMode = sp.getBoolean(K_PAGE_MODE, false)
-        val isFullscreen = sp.getBoolean(K_FULLSCREEN, false)
-        val brightness = sp.getFloat(K_BRIGHTNESS, -1f)
-        val autoHosts = sp.getStringSet(K_AUTO_HOSTS, emptySet())?.toSet() ?: emptySet()
-
+        val (prefs, autoHosts) = ReaderPrefsStore.load(sp)
         _state.update {
             it.copy(
                 autoReaderHosts = autoHosts,
-                prefs = ReaderPrefsState(
-                    theme = theme,
-                    font = font,
-                    fontSizePx = size,
-                    lineSpacing = lineSpacing,
-                    margin = margin,
-                    showImages = showImages,
-                    ttsEnabled = ttsEnabled,
-                    ttsSpeed = ttsSpeed,
-                    voiceGender = voiceGender,
-                    voiceName = voiceName,
-                    pageMode = pageMode,
-                    isFullscreen = isFullscreen,
-                    brightness = brightness
-                )
+                prefs = prefs
             )
         }
     }
@@ -585,7 +389,7 @@ object ReaderModeManager {
         if (host.isBlank()) return
         val next = if (enabled) _state.value.autoReaderHosts + host else _state.value.autoReaderHosts - host
         _state.update { it.copy(autoReaderHosts = next) }
-        sharedPrefs?.edit()?.putStringSet(K_AUTO_HOSTS, next)?.apply()
+        ReaderPrefsStore.saveAutoHosts(sharedPrefs, next)
     }
 
     // ---- Online Human Neural TTS Primary + Local Offline TTS Fallback ----
@@ -1027,7 +831,7 @@ object ReaderModeManager {
         }
         _state.update { it.copy(ttsPlaying = true, ttsIndex = actualIdx) }
         GeckoWebExtensionBridge.sendReaderTtsHighlight(actualIdx, playing = true)
-        ReaderTtsMediaService.sync(ctx, shouldRun = true, isPlaying = true)
+        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = true, isPlaying = true) }
 
         try {
             applyLocalVoiceOnce(engine, st.detectedLang, st.prefs)
@@ -1061,206 +865,21 @@ object ReaderModeManager {
         }
     }
 
-    private fun scoreLocalVoiceNaturalness(voice: Voice): Int {
-        val n = voice.name.lowercase(Locale.ROOT)
-        val features = voice.features?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
-        var score = voice.quality
-        // Penalize robotic/compact/legacy speech engines
-        if (n.contains("espeak") || n.contains("pico") || n.contains("compact") || n.contains("legacy")) {
-            score -= 260
-        }
-        if (n.contains("low") || features.contains("notinstalled")) {
-            score -= 220
-        }
-        // Prefer modern neural/high-clarity offline models
-        if (n.contains("local") && voice.quality >= Voice.QUALITY_HIGH) {
-            score += 90
-        }
-        if (voice.quality >= Voice.QUALITY_VERY_HIGH) {
-            score += 120
-        }
-        if (!voice.isNetworkConnectionRequired) {
-            score += 40
-        }
-        return score
-    }
-
-    private fun isRoboticOrUnusableLocalVoice(voice: Voice): Boolean {
-        val n = voice.name.lowercase(Locale.ROOT)
-        val features = voice.features?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
-        if (features.contains("notinstalled")) return true
-        if (voice.quality < Voice.QUALITY_NORMAL) return true
-        if (n.contains("espeak") || n.contains("pico") || n.contains("compact")) return true
-        return false
-    }
-
     private fun applyLocalVoiceOnce(engine: TextToSpeech, langTag: String, prefs: ReaderPrefsState) {
         val voiceKey = "${langTag}|${prefs.voiceGender.id}|${prefs.voiceName}"
         if (voiceKey == lastAppliedLocalVoiceKey) return
-
-        val neuralSpec = if (prefs.voiceName.startsWith("neural:")) {
-            NeuralTtsClient.findSpecByShortName(prefs.voiceName.removePrefix("neural:"))
-        } else null
-
-        val preferredTag = neuralSpec?.langTag?.ifBlank { null } ?: langTag.ifBlank { Locale.getDefault().toLanguageTag() }
-        val locale = Locale.forLanguageTag(preferredTag)
-        val targetCountry = locale.country.uppercase(Locale.ROOT)
-
-        try {
-            val allVoices = engine.voices.orEmpty()
-            val baseLang = NeuralTtsClient.normalizeBaseLang(langTag.ifBlank { locale.language })
-            val rawMatching = allVoices.filter { v ->
-                v.locale != null &&
-                    NeuralTtsClient.normalizeBaseLang(v.locale.language) == baseLang
-            }
-            val curated = rawMatching
-                .filterNot { isRoboticOrUnusableLocalVoice(it) }
-                .ifEmpty { rawMatching }
-                .sortedWith(
-                    compareByDescending<Voice> { scoreLocalVoiceNaturalness(it) }
-                        .thenByDescending { !it.isNetworkConnectionRequired }
-                        .thenBy { it.latency }
-                )
-
-            val wantedLocalName = prefs.voiceName.removePrefix("local:")
-            val exactVoice = if (prefs.voiceName.startsWith("local:") && wantedLocalName.isNotBlank()) {
-                allVoices.firstOrNull { it.name == wantedLocalName }
-            } else null
-
-            val effectiveGender = neuralSpec?.gender ?: prefs.voiceGender
-            val genderPool = when (effectiveGender) {
-                ReaderVoiceGender.FEMALE -> curated.filter { inferLocalVoiceGender(it) == ReaderVoiceGender.FEMALE }.ifEmpty { curated }
-                ReaderVoiceGender.MALE -> curated.filter { inferLocalVoiceGender(it) == ReaderVoiceGender.MALE }.ifEmpty { curated }
-                ReaderVoiceGender.AUTO -> curated
-            }
-
-            // Prefer matching accent/region when available (e.g. UK, AU, IN, MX) so distinct accents sound distinct
-            val accentPool = if (targetCountry.isNotBlank()) {
-                genderPool.filter { it.locale?.country.equals(targetCountry, ignoreCase = true) }.ifEmpty { genderPool }
-            } else genderPool
-
-            val chosenVoice = exactVoice ?: if (accentPool.isNotEmpty()) {
-                val pickIdx = if (neuralSpec != null && accentPool.size > 1) {
-                    (neuralSpec.shortName.hashCode().and(0x7fffffff)) % accentPool.size
-                } else 0
-                accentPool[pickIdx]
-            } else null
-
-            if (chosenVoice != null) {
-                engine.voice = chosenVoice
-                engine.setPitch(1.0f)
-            } else {
-                val res = engine.setLanguage(locale)
-                if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    engine.language = Locale.getDefault()
-                }
-                engine.setPitch(1.0f)
-            }
-            lastAppliedLocalVoiceKey = voiceKey
-        } catch (e: Exception) {
-            UHLog.w("reader", "Local voice selection fallback: ${e.message}")
-            try { engine.language = locale } catch (_: Exception) {}
-        }
+        ReaderVoiceCatalog.applyLocalVoice(engine, langTag, prefs)
+        lastAppliedLocalVoiceKey = voiceKey
     }
 
     private fun updateVoiceCatalog(engine: TextToSpeech?, langTag: String) {
-        val options = mutableListOf<ReaderVoiceOption>()
-        // 1. Online Human Neural Voices first (native accents + multilingual)
-        options.addAll(NeuralTtsClient.voicesForLanguage(langTag))
-
-        // 2. Curated Natural On-Device Offline Voices (high-clarity, non-robotic, region-tagged)
-        var offlineCount = 0
-        if (engine != null) {
-            try {
-                val baseLang = NeuralTtsClient.normalizeBaseLang(langTag)
-                val allOffline = engine.voices.orEmpty().filter { v ->
-                    v.locale != null &&
-                        !v.isNetworkConnectionRequired &&
-                        !isRoboticOrUnusableLocalVoice(v)
-                }
-                val langMatches = allOffline.filter {
-                    NeuralTtsClient.normalizeBaseLang(it.locale.language) == baseLang
-                }
-                // If no language-specific offline voice is installed, surface top universal natural offline voices
-                val pool = (if (langMatches.isNotEmpty()) langMatches else allOffline)
-                    .sortedWith(
-                        compareByDescending<Voice> { scoreLocalVoiceNaturalness(it) }
-                            .thenBy { it.latency }
-                    )
-
-                var fCount = 0
-                var mCount = 0
-                var aCount = 0
-                val seenLabels = HashSet<String>()
-                for (v in pool) {
-                    val gender = inferLocalVoiceGender(v)
-                    val region = v.locale?.country?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 }
-                    val regionTag = if (region != null) " · $region" else ""
-                    val label = when (gender) {
-                        ReaderVoiceGender.FEMALE -> {
-                            fCount++
-                            if (fCount > 4) continue
-                            val base = if (fCount == 1) "Natural Female$regionTag" else "Natural Female $fCount$regionTag"
-                            if (seenLabels.add(base)) base else "Natural Female $fCount"
-                        }
-                        ReaderVoiceGender.MALE -> {
-                            mCount++
-                            if (mCount > 4) continue
-                            val base = if (mCount == 1) "Natural Male$regionTag" else "Natural Male $mCount$regionTag"
-                            if (seenLabels.add(base)) base else "Natural Male $mCount"
-                        }
-                        ReaderVoiceGender.AUTO -> {
-                            aCount++
-                            if (aCount > 2) continue
-                            val base = if (aCount == 1) "Natural Voice$regionTag" else "Natural Voice $aCount$regionTag"
-                            if (seenLabels.add(base)) base else "Natural Voice $aCount"
-                        }
-                    }
-                    offlineCount++
-                    options.add(
-                        ReaderVoiceOption(
-                            name = "local:${v.name}",
-                            label = label,
-                            gender = gender,
-                            langTag = v.locale.toLanguageTag(),
-                            quality = v.quality,
-                            isNeural = false
-                        )
-                    )
-                }
-            } catch (_: Exception) {}
-        }
-
+        val (options, hasOffline) = ReaderVoiceCatalog.buildCatalog(engine, langTag)
         _state.update {
             it.copy(
                 availableVoices = options,
-                hasOfflineVoicesForLang = offlineCount > 0
+                hasOfflineVoicesForLang = hasOffline
             )
         }
-    }
-
-    /**
-     * Strictly verified gender classification for local Android TTS voices.
-     * Unlabeled voices return AUTO rather than being misfiled into Male or Female.
-     */
-    private fun inferLocalVoiceGender(voice: Voice): ReaderVoiceGender {
-        val n = voice.name.lowercase(Locale.ROOT)
-        val features = voice.features?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
-        val combined = "$n $features"
-
-        if (combined.contains("female") || n.endsWith("f-local") || n.endsWith("f-network")) {
-            return ReaderVoiceGender.FEMALE
-        }
-        if (Regex("\\bmale\\b").containsMatchIn(combined) || n.endsWith("m-local") || n.endsWith("m-network")) {
-            return ReaderVoiceGender.MALE
-        }
-
-        val tokens = n.split('-', '_', '#', '.').filter { it.isNotBlank() }
-        for (tok in tokens) {
-            if (tok in knownFemaleVoiceTokens) return ReaderVoiceGender.FEMALE
-            if (tok in knownMaleVoiceTokens) return ReaderVoiceGender.MALE
-        }
-        return ReaderVoiceGender.AUTO
     }
 
     private fun findNextSpeakableIndex(sentences: List<String>, start: Int): Int {
@@ -1274,120 +893,22 @@ object ReaderModeManager {
         return -1
     }
 
-    /**
-     * Smart article & encyclopedia speech cleaner:
-     * - Strips URLs, citation brackets ([1], [a], [citation needed], [edit]), IPA phonetics, and audio tags.
-     * - Normalizes currency, units, percentages, and common abbreviations so numbers sound natural.
-     */
-    private fun cleanSentenceForSpeech(raw: String, lang: String = "en"): String {
-        var s = raw
-            .replace(urlRegex, "")
-            .replace(citationRegex, "")
-            .replace(ipaSlashRegex, "")
-            .replace(ipaBracketRegex, "")
-            .replace(listenPronunciationRegex, "")
-            .replace("ⓘ", "")
-            .replace(repeatedPunctRegex, " ")
+    private fun cleanSentenceForSpeech(raw: String, lang: String = "en"): String =
+        ReaderTextSanitizer.cleanSentenceForSpeech(raw, lang)
 
-        val base = NeuralTtsClient.normalizeBaseLang(lang)
-        if (base == "en") {
-            s = s
-                // Currency with scale suffixes ($4.5M -> 4.5 million dollars)
-                .replace(Regex("\\$(\\d+(?:\\.\\d+)?)\\s*[Bb]\\b"), "$1 billion dollars")
-                .replace(Regex("\\$(\\d+(?:\\.\\d+)?)\\s*[Mm]\\b"), "$1 million dollars")
-                .replace(Regex("\\$(\\d+(?:\\.\\d+)?)\\s*[Kk]\\b"), "$1 thousand dollars")
-                .replace(Regex("€(\\d+(?:\\.\\d+)?)\\s*[Bb]\\b"), "$1 billion euros")
-                .replace(Regex("€(\\d+(?:\\.\\d+)?)\\s*[Mm]\\b"), "$1 million euros")
-                .replace(Regex("£(\\d+(?:\\.\\d+)?)\\s*[Bb]\\b"), "$1 billion pounds")
-                .replace(Regex("£(\\d+(?:\\.\\d+)?)\\s*[Mm]\\b"), "$1 million pounds")
-                .replace(Regex("₹(\\d+(?:[.,]\\d+)?)"), "$1 rupees")
-                // Units & measurements
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*km/h\\b", RegexOption.IGNORE_CASE), "$1 kilometers per hour")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*mph\\b", RegexOption.IGNORE_CASE), "$1 miles per hour")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*°C\\b"), "$1 degrees Celsius")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*°F\\b"), "$1 degrees Fahrenheit")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*km²"), "$1 square kilometers")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*sq\\s*mi\\b", RegexOption.IGNORE_CASE), "$1 square miles")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*km\\b"), "$1 kilometers")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*cm\\b"), "$1 centimeters")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*mm\\b"), "$1 millimeters")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*kg\\b"), "$1 kilograms")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*mg\\b"), "$1 milligrams")
-                .replace(Regex("(\\d+(?:\\.\\d+)?)\\s*%"), "$1 percent")
-                // Date ranges (1939–1945 -> 1939 to 1945)
-                .replace(Regex("\\b(1\\d{3}|20\\d{2})\\s*[–—-]\\s*(1\\d{3}|20\\d{2})\\b"), "$1 to $2")
-                // Common Latin/editorial abbreviations
-                .replace(Regex("\\be\\.g\\.,?", RegexOption.IGNORE_CASE), "for example,")
-                .replace(Regex("\\bi\\.e\\.,?", RegexOption.IGNORE_CASE), "that is,")
-                .replace(Regex("\\betc\\.", RegexOption.IGNORE_CASE), "etcetera")
-                .replace(Regex("\\bvs\\.", RegexOption.IGNORE_CASE), "versus")
-                .replace(Regex("\\bc\\.\\s*(\\d{3,4})\\b", RegexOption.IGNORE_CASE), "circa $1")
-                .replace(Regex("\\bFig\\.\\s*(\\d+)"), "Figure $1")
-                .replace(Regex("\\bNo\\.\\s*(\\d+)"), "Number $1")
-                .replace(Regex("\\bSt\\.\\s+([A-Z])"), "Saint $1")
-        }
+    private fun isUnnecessaryBoilerplate(text: String): Boolean =
+        ReaderTextSanitizer.isUnnecessaryBoilerplate(text)
 
-        // Remove empty parentheses left behind after stripping IPA / listen tags
-        s = s
-            .replace(Regex("\\(\\s*[,;:]?\\s*\\)"), "")
-            .replace(Regex("\\s+([,.;:!?])"), "$1")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        s = s.trimStart('•', '·', '-', '–', '—', '|', '»', '›', '*', '^', ' ')
-        return s.trim()
-    }
+    private fun parseUtteranceId(id: String?): Pair<Long, Int>? =
+        ReaderTextSanitizer.parseUtteranceId(id)
 
-    private fun isUnnecessaryBoilerplate(text: String): Boolean {
-        if (text.length < 3) return true
-        val alphaNum = text.count { it.isLetterOrDigit() }
-        if (alphaNum < 2) return true
-        if (text.length <= 64 && boilerplateSpeechRegex.matches(text)) return true
-        return false
-    }
-
-    private fun parseUtteranceId(id: String?): Pair<Long, Int>? {
-        if (id == null || !id.startsWith("uh_tts_")) return null
-        val parts = id.removePrefix("uh_tts_").split("_")
-        if (parts.size != 2) return null
-        val gen = parts[0].toLongOrNull() ?: return null
-        val idx = parts[1].toIntOrNull() ?: return null
-        return gen to idx
-    }
-
-    private fun parseSentences(arr: JSONArray?): List<String> {
-        val list = mutableListOf<String>()
-        if (arr != null) {
-            for (i in 0 until arr.length()) {
-                val s = arr.optString(i).trim()
-                if (s.isNotEmpty()) list.add(s)
-            }
-        }
-        return list
-    }
+    private fun parseSentences(arr: JSONArray?): List<String> =
+        ReaderTextSanitizer.parseSentences(arr)
 
     private fun persistPrefs(p: ReaderPrefsState) {
-        sharedPrefs?.edit()
-            ?.putString(K_THEME, p.theme.id)
-            ?.putString(K_FONT, p.font.id)
-            ?.putInt(K_FONT_SIZE, p.fontSizePx)
-            ?.putFloat(K_LINE_SPACING, p.lineSpacing.value)
-            ?.putInt(K_MARGIN, p.margin.px)
-            ?.putBoolean(K_SHOW_IMAGES, p.showImages)
-            ?.putBoolean(K_TTS_ENABLED, p.ttsEnabled)
-            ?.putFloat(K_TTS_SPEED, p.ttsSpeed)
-            ?.putString(K_VOICE_GENDER, p.voiceGender.id)
-            ?.putString(K_VOICE_NAME, p.voiceName)
-            ?.putBoolean(K_PAGE_MODE, p.pageMode)
-            ?.putBoolean(K_FULLSCREEN, p.isFullscreen)
-            ?.putFloat(K_BRIGHTNESS, p.brightness)
-            ?.apply()
+        ReaderPrefsStore.savePrefs(sharedPrefs, p)
     }
 
-    private fun extractCleanHost(url: String): String {
-        return try {
-            android.net.Uri.parse(url).host?.lowercase()?.removePrefix("www.").orEmpty()
-        } catch (_: Exception) {
-            ""
-        }
-    }
+    private fun extractCleanHost(url: String): String =
+        ReaderTextSanitizer.extractCleanHost(url)
 }

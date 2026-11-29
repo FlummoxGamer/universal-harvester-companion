@@ -45,68 +45,7 @@ enum class TranslatePillPhase {
  */
 object UhTranslationManager {
 
-    private const val PREFS_NAME = "uh_translation_prefs"
-    private const val KEY_PREFERRED_TARGET_LANG = "preferred_target_lang"
-    private const val KEY_AUTO_OFFER_PILL = "auto_offer_translate_pill_v2"
-    private const val KEY_USE_OFFLINE_ENGINE = "use_offline_translate_engine"
-
-    val ONLINE_LANGUAGES: List<Language> = listOf(
-        Language("af", "Afrikaans"),
-        Language("ar", "Arabic"),
-        Language("az", "Azerbaijani"),
-        Language("bg", "Bulgarian"),
-        Language("bn", "Bengali"),
-        Language("ca", "Catalan"),
-        Language("cs", "Czech"),
-        Language("da", "Danish"),
-        Language("de", "German"),
-        Language("el", "Greek"),
-        Language("en", "English"),
-        Language("es", "Spanish"),
-        Language("et", "Estonian"),
-        Language("fa", "Persian"),
-        Language("fi", "Finnish"),
-        Language("fil", "Filipino"),
-        Language("fr", "French"),
-        Language("gu", "Gujarati"),
-        Language("he", "Hebrew"),
-        Language("hi", "Hindi"),
-        Language("hr", "Croatian"),
-        Language("hu", "Hungarian"),
-        Language("id", "Indonesian"),
-        Language("it", "Italian"),
-        Language("ja", "Japanese"),
-        Language("kn", "Kannada"),
-        Language("ko", "Korean"),
-        Language("lt", "Lithuanian"),
-        Language("lv", "Latvian"),
-        Language("ml", "Malayalam"),
-        Language("mr", "Marathi"),
-        Language("ms", "Malay"),
-        Language("nb", "Norwegian"),
-        Language("ne", "Nepali"),
-        Language("nl", "Dutch"),
-        Language("pa", "Punjabi"),
-        Language("pl", "Polish"),
-        Language("pt", "Portuguese"),
-        Language("ro", "Romanian"),
-        Language("ru", "Russian"),
-        Language("sk", "Slovak"),
-        Language("sl", "Slovenian"),
-        Language("sq", "Albanian"),
-        Language("sr", "Serbian"),
-        Language("sv", "Swedish"),
-        Language("sw", "Swahili"),
-        Language("ta", "Tamil"),
-        Language("te", "Telugu"),
-        Language("th", "Thai"),
-        Language("tr", "Turkish"),
-        Language("uk", "Ukrainian"),
-        Language("ur", "Urdu"),
-        Language("vi", "Vietnamese"),
-        Language("zh-Hans", "Chinese (Simplified)"),
-        Language("zh-Hant", "Chinese (Traditional)"),
-    ).sortedBy { it.localizedDisplayName ?: it.code }
+    val ONLINE_LANGUAGES: List<Language> = TranslationLanguageHelpers.ONLINE_LANGUAGES
 
     data class State(
         val isEngineSupported: Boolean = true,
@@ -225,19 +164,12 @@ object UhTranslationManager {
         engineRef = engine
         storeRef = store
 
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val savedTarget = prefs.getString(KEY_PREFERRED_TARGET_LANG, null)
-            ?.ifBlank { null }
-            ?: Locale.getDefault().language.ifBlank { "en" }
-        // Offer to translate is OFF by default per user preference
-        val autoOffer = prefs.getBoolean(KEY_AUTO_OFFER_PILL, false)
-        val offlineEngine = prefs.getBoolean(KEY_USE_OFFLINE_ENGINE, false)
-
+        val prefsSnapshot = TranslationPrefsStore.load(context)
         _state.update {
             it.copy(
-                preferredTargetLang = savedTarget,
-                autoOfferEnabled = autoOffer,
-                useOfflineEngine = offlineEngine,
+                preferredTargetLang = prefsSnapshot.preferredTargetLang,
+                autoOfferEnabled = prefsSnapshot.autoOfferEnabled,
+                useOfflineEngine = prefsSnapshot.useOfflineEngine,
             )
         }
 
@@ -311,8 +243,7 @@ object UhTranslationManager {
     }
 
     fun setUseOfflineEngine(offline: Boolean) {
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            ?.edit()?.putBoolean(KEY_USE_OFFLINE_ENGINE, offline)?.apply()
+        TranslationPrefsStore.setUseOfflineEngine(appContext, offline)
         _state.update { it.copy(useOfflineEngine = offline, errorMessage = null) }
         if (offline) {
             refreshEngineCapabilities()
@@ -320,8 +251,7 @@ object UhTranslationManager {
     }
 
     fun setAutoOfferEnabled(enabled: Boolean) {
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            ?.edit()?.putBoolean(KEY_AUTO_OFFER_PILL, enabled)?.apply()
+        TranslationPrefsStore.setAutoOfferEnabled(appContext, enabled)
         _state.update { cur ->
             val hideOffer = !enabled && cur.pillPhase == TranslatePillPhase.OFFER
             cur.copy(
@@ -363,8 +293,7 @@ object UhTranslationManager {
     fun setPreferredTargetLanguage(langCode: String) {
         val clean = langCode.trim()
         if (clean.isBlank()) return
-        appContext?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            ?.edit()?.putString(KEY_PREFERRED_TARGET_LANG, clean)?.apply()
+        TranslationPrefsStore.setPreferredTargetLanguage(appContext, clean)
         _state.update { it.copy(preferredTargetLang = clean, errorMessage = null) }
     }
 
@@ -1283,69 +1212,30 @@ object UhTranslationManager {
         )
     }
 
-    private fun resolveSupportedFromCode(raw: String): String? {
-        val list = _state.value.fromLanguages
-        list.firstOrNull { it.code.equals(raw, ignoreCase = true) }?.let { return it.code }
-        val base = baseLang(raw)
-        return list.firstOrNull { baseLang(it.code).equals(base, ignoreCase = true) }?.code
-    }
+    private fun resolveSupportedFromCode(raw: String): String? =
+        TranslationLanguageHelpers.resolveSupportedCode(raw, _state.value.fromLanguages)
 
-    private fun resolveSupportedToCode(raw: String): String? {
-        val list = _state.value.toLanguages
-        list.firstOrNull { it.code.equals(raw, ignoreCase = true) }?.let { return it.code }
-        val base = baseLang(raw)
-        return list.firstOrNull { baseLang(it.code).equals(base, ignoreCase = true) }?.code
-    }
+    private fun resolveSupportedToCode(raw: String): String? =
+        TranslationLanguageHelpers.resolveSupportedCode(raw, _state.value.toLanguages)
 
     private fun baseLang(code: String): String =
-        code.trim().substringBefore("-").substringBefore("_").lowercase(Locale.ROOT)
+        TranslationLanguageHelpers.baseLang(code)
 
-    private fun extractHost(url: String): String = try {
-        URI(url).host?.removePrefix("www.")?.lowercase(Locale.ROOT).orEmpty()
-    } catch (_: Exception) {
-        ""
-    }
+    private fun extractHost(url: String): String =
+        TranslationLanguageHelpers.extractHost(url)
 
-    private fun isHostNeverTranslated(host: String, url: String, neverList: List<String>): Boolean {
-        if (neverList.isEmpty()) return false
-        val cleanHost = host.lowercase(Locale.ROOT)
-        return neverList.any { origin ->
-            val cleanOrigin = origin.trim().lowercase(Locale.ROOT)
-            val originHost = extractHost(cleanOrigin).ifBlank { cleanOrigin.removePrefix("www.") }
-            (cleanHost.isNotBlank() && originHost == cleanHost) ||
-                url.lowercase(Locale.ROOT).startsWith(cleanOrigin)
-        }
-    }
+    private fun isHostNeverTranslated(host: String, url: String, neverList: List<String>): Boolean =
+        TranslationLanguageHelpers.isHostNeverTranslated(host, url, neverList)
 
-    private fun languageShortLabel(langCode: String): String {
-        val clean = langCode.trim()
-        if (clean.isBlank()) return "EN"
-        return clean.substringBefore("-").uppercase(Locale.ROOT)
-    }
+    private fun languageShortLabel(langCode: String): String =
+        TranslationLanguageHelpers.languageShortLabel(langCode)
 
-    fun languageDisplayName(langCode: String): String {
-        if (langCode.equals("auto", ignoreCase = true)) return "Auto-detect"
-        return ONLINE_LANGUAGES.firstOrNull { it.code.equals(langCode, ignoreCase = true) }?.localizedDisplayName
-            ?: _state.value.fromLanguages.firstOrNull { it.code.equals(langCode, ignoreCase = true) }?.localizedDisplayName
-            ?: _state.value.toLanguages.firstOrNull { it.code.equals(langCode, ignoreCase = true) }?.localizedDisplayName
-            ?: ONLINE_LANGUAGES.firstOrNull { baseLang(it.code) == baseLang(langCode) }?.localizedDisplayName
-            ?: Locale.forLanguageTag(langCode).getDisplayLanguage(Locale.ENGLISH)
-                .replaceFirstChar { it.uppercase() }
-                .ifBlank { langCode.uppercase(Locale.ROOT) }
-    }
+    fun languageDisplayName(langCode: String): String =
+        TranslationLanguageHelpers.languageDisplayName(langCode, _state.value.fromLanguages, _state.value.toLanguages)
 
-    private fun formatDurationShort(durationMs: Long): String {
-        return if (durationMs < 1000L) {
-            "${durationMs.coerceAtLeast(50L)}ms"
-        } else {
-            String.format(Locale.US, "%.1fs", durationMs / 1000.0)
-        }
-    }
+    private fun formatDurationShort(durationMs: Long): String =
+        TranslationLanguageHelpers.formatDurationShort(durationMs)
 
-    fun formatBytes(bytes: Long?): String {
-        if (bytes == null || bytes <= 0L) return ""
-        val mb = bytes / (1024.0 * 1024.0)
-        return if (mb >= 1.0) String.format(Locale.US, "%.1f MB", mb)
-        else "${(bytes / 1024L).coerceAtLeast(1L)} KB"
-    }
+    fun formatBytes(bytes: Long?): String =
+        TranslationLanguageHelpers.formatBytes(bytes)
 }

@@ -140,4 +140,5 @@
     <string name="mozac_browser_errorpages_archive_retry">Try again</string>
     <string name="mozac_browser_errorpages_archive_search_web">Search the web</string>
     <string name="mozac_browser_errorpages_archive_unreachable">Web archive is unreachable</string>
+    <string name="mozac_feature_prompts_update_address_prompt_title">Update address?</string>
 </resources>

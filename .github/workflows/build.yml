@@ -14,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,6 +28,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: '9.6.0'
+          cache-cleanup: on-success
 
       - name: Decode keystore
         working-directory: src
@@ -207,3 +209,30 @@ jobs:
           git add -A
           git commit -m "Build $VN ($VC)"
           git push origin $TARGET_BRANCH --force
+
+      - name: Prune old branch caches
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${{ github.repository }}"
+          REF="${{ github.ref }}"
+          echo "Checking Actions caches for $REF (retaining latest 2)..."
+          CACHES=$(gh cache list --repo "$REPO" --ref "$REF" --sort last_accessed_at --order desc --limit 100 --json id,key,sizeInBytes)
+          TOTAL=$(echo "$CACHES" | jq 'length')
+          echo "Found $TOTAL cache(s) on $REF."
+          if [ "$TOTAL" -gt 2 ]; then
+            TO_DELETE=$(echo "$CACHES" | jq -r '.[2:] | .[].id')
+            FREED_BYTES=$(echo "$CACHES" | jq '[.[2:] | .[].sizeInBytes] | add // 0')
+            DELETED=0
+            for ID in $TO_DELETE; do
+              if gh cache delete "$ID" --repo "$REPO"; then
+                DELETED=$((DELETED + 1))
+              fi
+            done
+            FREED_MB=$(awk "BEGIN { printf \"%.1f\", $FREED_BYTES / 1048576 }")
+            echo "Pruned $DELETED stale cache(s) (~${FREED_MB} MB reclaimed)."
+          else
+            echo "Cache usage within retention limit; nothing to prune."
+          fi
