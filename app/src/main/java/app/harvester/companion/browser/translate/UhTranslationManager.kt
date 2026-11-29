@@ -123,7 +123,8 @@ object UhTranslationManager {
             return !tabId.isNullOrBlank() &&
                 tabId == onlineTranslatedTabId &&
                 !tabUrl.isNullOrBlank() &&
-                tabUrl == onlineTranslatedUrl
+                !onlineTranslatedUrl.isNullOrBlank() &&
+                tabUrl.substringBefore('#') == onlineTranslatedUrl.substringBefore('#')
         }
     }
 
@@ -362,8 +363,10 @@ object UhTranslationManager {
         val cur = _state.value
 
         // Clear online-translated marker & bar when user navigates to a different page/tab
+        val cleanCurUrl = cur.onlineTranslatedUrl?.substringBefore('#')
+        val cleanNewUrl = tabUrl?.substringBefore('#')
         if (cur.onlineTranslatedTabId != null &&
-            (tabId != cur.onlineTranslatedTabId || tabUrl != cur.onlineTranslatedUrl)
+            (tabId != cur.onlineTranslatedTabId || cleanNewUrl != cleanCurUrl)
         ) {
             _state.update {
                 it.copy(
@@ -780,8 +783,8 @@ object UhTranslationManager {
                 offerHost = null,
             )
         }
-        // Short initial delivery watchdog (6s) extended to 18s once content script ACKs receipt
-        scheduleTranslateWatchdog(6000L)
+        // Delivery watchdog (14s) extended to 24s once content script ACKs receipt
+        scheduleTranslateWatchdog(14000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
         val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(fromLang, toLang)
@@ -805,7 +808,7 @@ object UhTranslationManager {
     fun onOnlinePageTranslationAck() {
         val cur = _state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        scheduleTranslateWatchdog(18000L)
+        scheduleTranslateWatchdog(24000L)
         _state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
@@ -819,7 +822,7 @@ object UhTranslationManager {
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
         val clamped = progress.coerceIn(0.12f, 0.96f)
         // Extend watchdog while background full-page translation is actively making progress
-        scheduleTranslateWatchdog(18000L)
+        scheduleTranslateWatchdog(24000L)
         _state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,

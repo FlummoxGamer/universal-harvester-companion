@@ -339,6 +339,7 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun applyActiveTabSecureFlag(isPrivateTab: Boolean) {
+        UHLog.setPrivateModeActive(isPrivateTab)
         val blockScreenshots = SettingsPrefs.getBool(
             this,
             SettingsPrefs.K_TAB_PRIVATE_SECURE_SCREEN,

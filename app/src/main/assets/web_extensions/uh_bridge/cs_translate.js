@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module 6: UH Translate Full-Page Parallel Background Engine
+// UH Bridge Content Module 6: UH Translate Full-Page + Live Reader 2-Way Sync
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.isTopFrame) return;
@@ -12,22 +12,16 @@
     const TRANSLATABLE_ATTRS = ["placeholder", "title", "alt", "aria-label"];
     const FIRST_BATCH_SIZE = 8;
     const BATCH_SIZE = 12;
-    const PARALLEL_WORKERS = 2;
+    const PARALLEL_WORKERS = 3;
     const MAX_PAGE_NODES = 12000;
     const MAX_ATTR_ITEMS = 600;
+    const MAX_SHARED_MEM = 6000;
 
     /**
-     * Direct single-hop native bridge call from content script using GeckoView's
-     * nativeMessagingFromContent permission (avoids extra background.js relay overhead).
+     * Route all native translation RPCs cleanly through background.js's wired uhApp delegate
+     * (content-script direct sendNativeMessage is not forwarded on all GeckoView versions).
      */
-    function callNativeDirect(payload) {
-        const api = C.api;
-        const enriched = Object.assign({}, payload || {}, { pageUrl: window.location.href });
-        try {
-            if (api && api.runtime && typeof api.runtime.sendNativeMessage === "function") {
-                return api.runtime.sendNativeMessage("uhApp", enriched).catch(() => C.sendNativeCall(payload));
-            }
-        } catch (_e) {}
+    function callNativeBridge(payload) {
         return C.sendNativeCall(payload);
     }
 
@@ -41,10 +35,29 @@
     let scrollListenerBound = false;
     const pendingMutationNodes = new Set();
 
-    // Instant zero-lag Restore Original storage
+    // Instant zero-lag Restore Original storage + shared live translation cache (Webpage <-> Reader)
     const originalTextMap = new Map();
     const originalAttrMap = new Map(); // Map<Element, Map<attrName, originalValue>>
+    const translationMemory = new Map(); // Map<`${from}|${to}|${origTrim}`, string>
     let originalTitle = null;
+
+    function memKey(fromLang, toLang, origTrim) {
+        return `${fromLang || "auto"}|${toLang || "en"}|${origTrim}`;
+    }
+
+    function getSharedTranslation(fromLang, toLang, origTrim) {
+        return translationMemory.get(memKey(fromLang, toLang, origTrim));
+    }
+
+    function setSharedTranslation(fromLang, toLang, origTrim, translated) {
+        if (!origTrim || typeof translated !== "string" || !translated.trim()) return;
+        const k = memKey(fromLang, toLang, origTrim);
+        translationMemory.set(k, translated);
+        if (translationMemory.size > MAX_SHARED_MEM) {
+            const firstKey = translationMemory.keys().next().value;
+            if (firstKey !== undefined) translationMemory.delete(firstKey);
+        }
+    }
 
     function isInsideReaderChrome(el) {
         return !!(el && el.closest && el.closest("#uh-r-topbar, #uh-r-bottombar, #uh-r-sel-bar, #uh-r-exit-fs-btn"));
@@ -79,10 +92,6 @@
         return true;
     }
 
-    /**
-     * Collects translatable text nodes across the entire DOM tree including open Shadow DOM roots.
-     * Orders visible viewport nodes first, followed by all below-the-fold nodes in document order.
-     */
     function collectTextNodes(rootEl, allowInsideReader, skipAlreadyTracked) {
         const viewportNodes = [];
         const offscreenNodes = [];
@@ -202,7 +211,7 @@
     }
 
     async function requestBatchFast(texts, fromLang, toLang, sessionId) {
-        const resp = await callNativeDirect({
+        const resp = await callNativeBridge({
             type: "ONLINE_TRANSLATE_BATCH",
             fromLang: fromLang || "auto",
             toLang: toLang || "en",
@@ -217,22 +226,49 @@
             return { ok: true, count: 0, detectedLang: null };
         }
 
-        // Keep the very first visible-screen batch compact for instant <1s visual feedback
+        const effectiveFrom = fromLang || "auto";
+        const effectiveTo = toLang || "en";
+
+        // Apply instant hits from shared translationMemory immediately (0ms between Page <-> Reader)
+        const uncachedNodes = [];
+        let cachedApplied = 0;
+        for (let i = 0; i < nodes.length; i++) {
+            const node = nodes[i];
+            if (!node || !node.isConnected) continue;
+            if (!originalTextMap.has(node)) {
+                originalTextMap.set(node, node.nodeValue || "");
+            }
+            const origRaw = originalTextMap.get(node) || "";
+            const origTrim = origRaw.trim();
+            if (!origTrim) continue;
+            const hit = getSharedTranslation(effectiveFrom, effectiveTo, origTrim);
+            if (hit) {
+                node.nodeValue = preserveWhitespace(origRaw, hit);
+                cachedApplied++;
+            } else {
+                uncachedNodes.push(node);
+            }
+        }
+
+        if (!uncachedNodes.length) {
+            return { ok: true, count: cachedApplied, detectedLang: null };
+        }
+
         const batches = [];
         let cursor = 0;
-        if (nodes.length > FIRST_BATCH_SIZE) {
-            batches.push(nodes.slice(0, FIRST_BATCH_SIZE));
+        if (uncachedNodes.length > FIRST_BATCH_SIZE) {
+            batches.push(uncachedNodes.slice(0, FIRST_BATCH_SIZE));
             cursor = FIRST_BATCH_SIZE;
         }
-        for (let i = cursor; i < nodes.length; i += BATCH_SIZE) {
-            batches.push(nodes.slice(i, i + BATCH_SIZE));
+        for (let i = cursor; i < uncachedNodes.length; i += BATCH_SIZE) {
+            batches.push(uncachedNodes.slice(i, i + BATCH_SIZE));
         }
 
         let nextBatchIdx = 0;
         let completedBatches = 0;
-        let translatedCount = 0;
+        let translatedCount = cachedApplied;
         let detectedLang = null;
-        let anyOk = false;
+        let anyOk = cachedApplied > 0;
         let consecutiveFailures = 0;
         let firstError = null;
         let aborted = false;
@@ -255,7 +291,7 @@
                     return (originalTextMap.get(n) || "").trim();
                 });
 
-                const resp = await requestBatchFast(texts, fromLang, toLang, sessionId);
+                const resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId);
                 if (sessionId !== activeSessionId) break;
 
                 if (resp && resp.ok && Array.isArray(resp.translations)) {
@@ -266,10 +302,11 @@
                     }
                     for (let j = 0; j < slice.length && j < resp.translations.length; j++) {
                         const node = slice[j];
-                        const orig = originalTextMap.get(node);
+                        const orig = originalTextMap.get(node) || "";
                         const tr = resp.translations[j];
                         if (node.isConnected && typeof tr === "string" && tr.trim()) {
-                            node.nodeValue = preserveWhitespace(orig || "", tr);
+                            setSharedTranslation(effectiveFrom, effectiveTo, orig.trim(), tr);
+                            node.nodeValue = preserveWhitespace(orig, tr);
                             translatedCount++;
                         }
                     }
@@ -299,7 +336,7 @@
         await Promise.all(workers);
 
         return {
-            ok: anyOk || nodes.length === 0,
+            ok: anyOk || uncachedNodes.length === 0,
             count: translatedCount,
             detectedLang,
             error: firstError
@@ -313,7 +350,7 @@
             const slice = attrItems.slice(i, i + BATCH_SIZE).filter((item) => item.el && item.el.isConnected);
             if (!slice.length) continue;
             const texts = slice.map((item) => item.orig.trim());
-            const resp = await callNativeDirect({
+            const resp = await callNativeBridge({
                 type: "ONLINE_TRANSLATE_BATCH",
                 fromLang: fromLang || "auto",
                 toLang: toLang || "en",
@@ -397,13 +434,27 @@
         stopObservers();
         setReaderTranslatingIndicator(false);
 
+        const readerTrack = document.getElementById("uh-r-book-track");
+        let restoredReaderNodes = 0;
+        let readerMissingOriginalCount = 0;
+
         originalTextMap.forEach((origVal, node) => {
             try {
                 if (node && node.isConnected) {
                     node.nodeValue = origVal;
+                    if (readerTrack && readerTrack.contains(node)) {
+                        restoredReaderNodes++;
+                    }
                 }
             } catch (_e) {}
         });
+
+        // If Reader opened AFTER the page was already translated, rebuild Reader in-place from restored page
+        if (readerTrack && restoredReaderNodes === 0) {
+            const sampleReaderNodes = collectTextNodes(readerTrack, true, false);
+            readerMissingOriginalCount = sampleReaderNodes.length;
+        }
+
         originalTextMap.clear();
 
         originalAttrMap.forEach((attrBucket, el) => {
@@ -423,12 +474,16 @@
         }
         isPageTranslated = false;
 
-        if (C.onReaderLiveTranslationUpdated) {
-            try { C.onReaderLiveTranslationUpdated(null); } catch (_e) {}
+        if (readerTrack) {
+            if (readerMissingOriginalCount > 0 && C.onReaderNeedOriginalRebuild) {
+                try { C.onReaderNeedOriginalRebuild(); } catch (_e) {}
+            } else if (C.onReaderLiveTranslationUpdated) {
+                try { C.onReaderLiveTranslationUpdated(""); } catch (_e) {}
+            }
         }
 
         if (!silent) {
-            C.sendNativeCall({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: true,
                 restored: true,
@@ -441,7 +496,8 @@
 
     /**
      * Translates any remaining untranslated nodes inside an active Reader overlay
-     * (used when entering Reader Mode while a page is already translated).
+     * (used immediately when entering Reader Mode while a page is already translated).
+     * Instantaneous for any string already present in shared translationMemory.
      */
     async function ensureReaderContentTranslated(fromLang, toLang) {
         const readerArticle = document.getElementById("uh-r-book-track");
@@ -473,11 +529,11 @@
         activeToLang = toLang || "en";
 
         // Immediately confirm receipt to native manager so watchdog knows delivery succeeded
-        callNativeDirect({ type: "ONLINE_TRANSLATE_ACK" });
+        callNativeBridge({ type: "ONLINE_TRANSLATE_ACK" });
 
         const rootEl = document.body || document.documentElement;
         if (!rootEl) {
-            callNativeDirect({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: false,
                 error: "Page has no readable content"
@@ -496,9 +552,9 @@
         let lastProgressSent = 0;
         const emitProgress = (frac) => {
             const now = Date.now();
-            if (now - lastProgressSent < 160) return;
+            if (now - lastProgressSent < 140) return;
             lastProgressSent = now;
-            callNativeDirect({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_PROGRESS",
                 progress: frac
             });
@@ -519,7 +575,7 @@
 
             if (!readerRes.ok) {
                 restoreOnlinePageTranslation(true);
-                callNativeDirect({
+                callNativeBridge({
                     type: "ONLINE_TRANSLATE_DONE",
                     ok: false,
                     inReader: true,
@@ -534,7 +590,7 @@
                 try { C.onReaderLiveTranslationUpdated(activeToLang); } catch (_e) {}
             }
 
-            callNativeDirect({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: true,
                 restored: false,
@@ -544,7 +600,7 @@
                 toLang: activeToLang
             });
 
-            // Sync underlying page behind Reader in the background so exiting Reader stays translated
+            // Sync underlying page behind Reader using shared translationMemory so exiting Reader is instant
             const pageNodes = collectTextNodes(rootEl, false, true).slice(0, MAX_PAGE_NODES);
             if (pageNodes.length > 0 && sessionId === activeSessionId) {
                 translateNodesParallel(pageNodes, activeFromLang, activeToLang, sessionId, null).then(() => {
@@ -556,10 +612,10 @@
             return;
         }
 
-        // Standard full-page mode: viewport first, then complete below-the-fold document + Shadow DOM
+        // Standard full-page mode: viewport first, then below-the-fold + Shadow DOM
         const pageNodes = collectTextNodes(rootEl, false, false).slice(0, MAX_PAGE_NODES);
         if (!pageNodes.length) {
-            callNativeDirect({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: false,
                 error: "No translatable text found on this page"
@@ -578,7 +634,7 @@
 
         if (!result.ok) {
             restoreOnlinePageTranslation(true);
-            callNativeDirect({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: false,
                 error: result.error || "Translation failed"
@@ -588,7 +644,7 @@
 
         // Translate document title & UI attributes asynchronously
         if (originalTitle && originalTitle.trim().length > 1) {
-            callNativeDirect({
+            callNativeBridge({
                 type: "ONLINE_TRANSLATE_BATCH",
                 fromLang: activeFromLang,
                 toLang: activeToLang,
@@ -607,7 +663,7 @@
         isPageTranslated = true;
         startObservers(sessionId);
 
-        callNativeDirect({
+        callNativeBridge({
             type: "ONLINE_TRANSLATE_DONE",
             ok: true,
             restored: false,

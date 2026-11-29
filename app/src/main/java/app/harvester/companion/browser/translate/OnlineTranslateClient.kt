@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -20,15 +21,16 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * Low-latency resilient online translation client for UH Translate.
+ * High-reliability, multi-endpoint online translation client for UH Translate.
  *
- * Design:
- * - Tight per-request deadlines (3.5s connect, 5s read, 6.5s total call) so a slow route never hangs.
- * - Primary POST endpoint (`translate_a/single?client=gtx&dt=t`) + Android client mirror (`client=at`)
- *   using numeric line-anchor framing (`⟦0⟧ ...`) with exact alignment verification.
- * - Fast multi-`q` mirror (`clients5.google.com/translate_a/t?client=dict-chrome-ex`) handling both
- *   nested `[[text, lang], ...]` and flat `[text, ...]` JSON response shapes.
- * - Parallel bounded single-item fallback (never stalls on dead third-party relays) + LRU cache.
+ * Strategy:
+ * 1. Tier 1: Multi-`q` JSON array endpoints (`dict-chrome-ex`) returning exact 1:1 JSON arrays
+ *    with zero delimiter/anchor drift.
+ * 2. Tier 2: Length-safe anchored POST batches across multiple independent hosts (`translate.googleapis.com`,
+ *    `clients5.google.com`, `translate.google.com`) with partial-match preservation (only missing
+ *    segments fall through to Tier 3 instead of discarding successful segments).
+ * 3. Tier 3: Bounded parallel per-segment POST with automatic 1-time transient retry.
+ * 4. Fast 8s circuit recovery + in-memory LRU translation cache.
  */
 object OnlineTranslateClient {
 
@@ -39,35 +41,37 @@ object OnlineTranslateClient {
         val errorMessage: String? = null
     )
 
-    private const val MAX_CACHE_ENTRIES = 6000
+    private const val MAX_CACHE_ENTRIES = 8000
     private const val MAX_CONCURRENT_CHUNKS = 3
-    private const val MAX_FALLBACK_CONCURRENCY = 5
-    private const val CIRCUIT_BREAKER_COOLDOWN_MS = 35_000L
-    private const val CHUNK_HARD_TIMEOUT_MS = 9_500L
+    private const val MAX_FALLBACK_CONCURRENCY = 6
+    private const val CIRCUIT_BREAKER_COOLDOWN_MS = 8_000L
+    private const val CHUNK_HARD_TIMEOUT_MS = 12_500L
 
     private const val MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+        "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
 
-    private val SINGLE_POST_ENDPOINTS = listOf(
-        "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t",
-        "https://translate.googleapis.com/translate_a/single?client=at&dt=t",
-        "https://clients5.google.com/translate_a/single?client=gtx&dt=t"
-    )
-
-    private val MULTI_Q_GET_ENDPOINTS = listOf(
+    private val MULTI_Q_ENDPOINTS = listOf(
         "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex",
         "https://clients5.google.com/translate_a/t?client=dict-chrome-ex"
     )
 
-    private val ANCHOR_REGEX = Regex("\\[\\[UH(\\d+)\\]\\]")
+    private val SINGLE_POST_ENDPOINTS = listOf(
+        "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t",
+        "https://translate.googleapis.com/translate_a/single?client=at&dt=t",
+        "https://clients5.google.com/translate_a/single?client=gtx&dt=t",
+        "https://translate.google.com/translate_a/single?client=gtx&dt=t",
+        "https://translate.googleapis.com/translate_a/single?client=webapp&dt=t"
+    )
+
+    private val ANCHOR_REGEX = Regex("\\[\\[UH(\\d+)\\]\\]|⟦UH(\\d+)⟧")
 
     private val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(3500, TimeUnit.MILLISECONDS)
-            .readTimeout(5000, TimeUnit.MILLISECONDS)
-            .writeTimeout(4000, TimeUnit.MILLISECONDS)
-            .callTimeout(6500, TimeUnit.MILLISECONDS)
-            .retryOnConnectionFailure(false)
+            .connectTimeout(4000, TimeUnit.MILLISECONDS)
+            .readTimeout(6500, TimeUnit.MILLISECONDS)
+            .writeTimeout(4500, TimeUnit.MILLISECONDS)
+            .callTimeout(8000, TimeUnit.MILLISECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
 
@@ -105,6 +109,7 @@ object OnlineTranslateClient {
             "he", "iw" -> "iw"
             "fil", "tl" -> "tl"
             "nb", "no" -> "no"
+            "in", "id" -> "id"
             else -> c.substringBefore("_")
         }
     }
@@ -148,7 +153,7 @@ object OnlineTranslateClient {
             return@withContext BatchResult(out, null, ok = true)
         }
 
-        // Pack into compact fast-turnaround chunks (<= 1100 raw chars, <= 12 segments)
+        // Pack into compact fast chunks (<= 1100 raw chars, <= 12 segments)
         val chunks = mutableListOf<List<Int>>()
         var current = mutableListOf<Int>()
         var currentChars = 0
@@ -193,7 +198,9 @@ object OnlineTranslateClient {
                     val originalIdx = chunkIndices[j]
                     val tr = res.translations[j]
                     out[originalIdx] = tr
-                    putCached("$sl|$tl|${segments[originalIdx]}", tr)
+                    if (tr.isNotBlank()) {
+                        putCached("$sl|$tl|${segments[originalIdx]}", tr)
+                    }
                 }
             } else {
                 lastError = res.errorMessage ?: "Translation service unavailable"
@@ -217,30 +224,34 @@ object OnlineTranslateClient {
     }
 
     /**
-     * Fast, bounded execution path per chunk:
-     * 1. Framed POST batch on first available `translate_a/single` host (supports arbitrary lengths, zero URL-limit errors).
-     * 2. Multi-`q` GET mirror if POST framing shifted or host tripped.
-     * 3. Parallel per-item POST fallback for single-segment recovery.
+     * Multi-tier resilient execution path per chunk:
+     * 1. Single-segment: direct POST with retry across healthy hosts, falling back to multi-q GET.
+     * 2. Multi-segment Tier 1: Zero-delimiter multi-`q` JSON array GET (immune to anchor mangling).
+     * 3. Multi-segment Tier 2: Anchored POST batch with partial-match preservation (missing items
+     *    only go to Tier 3 instead of discarding the whole batch).
+     * 4. Tier 3: Bounded parallel individual POSTs with transient retry.
      */
     private suspend fun executeFastChunk(texts: List<String>, sl: String, tl: String): BatchResult {
         var lastErr: String? = null
 
-        // Single-segment fast path avoids framing overhead entirely
         if (texts.size == 1) {
             val (tr, det, err) = executeSinglePostAnyHost(texts[0], sl, tl)
             if (tr != null) return BatchResult(listOf(tr), det, ok = true)
             lastErr = err
-        } else {
-            // Tier 1: Anchored POST batch on primary single endpoint (fast, length-safe)
-            val anchored = postAnchoredBatch(texts, sl, tl)
-            if (anchored.ok && anchored.translations.size == texts.size) {
-                return anchored
+            for (base in MULTI_Q_ENDPOINTS) {
+                if (!isEndpointAvailable(base)) continue
+                val res = getMultiQBatch(base, texts, sl, tl)
+                if (res.ok && res.translations.size == 1) return res
+                lastErr = res.errorMessage ?: lastErr
             }
-            lastErr = anchored.errorMessage
+            delay(180L)
+            val (retryTr, retryDet, retryErr) = executeSinglePostAnyHost(texts[0], sl, tl, bypassCooldown = true)
+            if (retryTr != null) return BatchResult(listOf(retryTr), retryDet, ok = true)
+            return BatchResult(texts, null, ok = false, errorMessage = retryErr ?: lastErr ?: "Translation failed")
         }
 
-        // Tier 2: Fast multi-q GET batch (1:1 JSON array, no delimiter dependency)
-        for (base in MULTI_Q_GET_ENDPOINTS) {
+        // Tier 1: Multi-q GET JSON array (1:1 mapping, no anchor tokens to get altered by translator)
+        for (base in MULTI_Q_ENDPOINTS) {
             if (!isEndpointAvailable(base)) continue
             val res = getMultiQBatch(base, texts, sl, tl)
             if (res.ok && res.translations.size == texts.size) {
@@ -250,12 +261,45 @@ object OnlineTranslateClient {
             if (res.errorMessage == "Batch URL too long") break
         }
 
-        // Tier 3: Bounded parallel individual POSTs (handles any delimiter edge case cleanly)
+        // Tier 2: Anchored POST batch with partial-slice recovery
+        val anchored = postAnchoredBatchPartial(texts, sl, tl)
+        if (anchored.fullOk) {
+            return BatchResult(anchored.translations, anchored.detectedLang, ok = true)
+        }
+        lastErr = anchored.error ?: lastErr
+
+        // Only translate remaining unmatched indices in parallel
+        val missingIndices = anchored.missingIndices
+        if (missingIndices.isNotEmpty() && missingIndices.size < texts.size) {
+            val missingTexts = missingIndices.map { texts[it] }
+            val recovered = executeParallelSingleFallback(missingTexts, sl, tl, lastErr)
+            if (recovered.ok && recovered.translations.size == missingIndices.size) {
+                val merged = anchored.translations.toMutableList()
+                for (j in missingIndices.indices) {
+                    merged[missingIndices[j]] = recovered.translations[j]
+                }
+                return BatchResult(
+                    translations = merged,
+                    detectedSourceLang = anchored.detectedLang ?: recovered.detectedSourceLang,
+                    ok = true
+                )
+            }
+        }
+
+        // Tier 3: Bounded parallel individual POSTs (handles any delimiter/length edge case)
         return executeParallelSingleFallback(texts, sl, tl, lastErr)
     }
 
-    private fun postAnchoredBatch(texts: List<String>, sl: String, tl: String): BatchResult {
-        val sb = StringBuilder(texts.sumOf { it.length + 12 })
+    private data class PartialAnchorResult(
+        val translations: List<String>,
+        val missingIndices: List<Int>,
+        val detectedLang: String?,
+        val fullOk: Boolean,
+        val error: String?
+    )
+
+    private fun postAnchoredBatchPartial(texts: List<String>, sl: String, tl: String): PartialAnchorResult {
+        val sb = StringBuilder(texts.sumOf { it.length + 14 })
         for (i in texts.indices) {
             if (i > 0) sb.append('\n')
             val clean = texts[i].replace(Regex("[\\r\\n]+"), " ").replace("[[UH", "[UH")
@@ -263,48 +307,59 @@ object OnlineTranslateClient {
         }
         val payload = sb.toString()
         if (payload.length > 3800) {
-            return BatchResult(texts, null, ok = false, errorMessage = "Payload too large")
+            return PartialAnchorResult(texts, texts.indices.toList(), null, false, "Payload too large")
         }
 
         val (translatedAll, detected, err) = executeSinglePostAnyHost(payload, sl, tl)
         if (translatedAll == null) {
-            return BatchResult(texts, null, ok = false, errorMessage = err)
+            return PartialAnchorResult(texts, texts.indices.toList(), null, false, err)
         }
 
-        // Parse back by exact [[UH<idx>]] anchors so ordering is 100% deterministic
         val matches = ANCHOR_REGEX.findAll(translatedAll).toList()
-        if (matches.size != texts.size) {
-            return BatchResult(texts, detected, ok = false, errorMessage = "Anchor count mismatch")
+        if (matches.isEmpty()) {
+            return PartialAnchorResult(texts, texts.indices.toList(), detected, false, "No anchors returned")
         }
 
-        val result = MutableList(texts.size) { texts[it] }
-        var matchedCount = 0
+        val result = texts.toMutableList()
+        val matchedSet = HashSet<Int>(matches.size)
         for (mIdx in matches.indices) {
             val match = matches[mIdx]
-            val segIdx = match.groupValues[1].toIntOrNull() ?: continue
+            val idxStr = match.groupValues[1].ifBlank { match.groupValues[2] }
+            val segIdx = idxStr.toIntOrNull() ?: continue
             if (segIdx !in texts.indices) continue
             val contentStart = match.range.last + 1
             val contentEnd = if (mIdx + 1 < matches.size) matches[mIdx + 1].range.first else translatedAll.length
             val piece = translatedAll.substring(contentStart, contentEnd).trim()
             if (piece.isNotEmpty()) {
                 result[segIdx] = piece
-                matchedCount++
+                matchedSet.add(segIdx)
             }
         }
 
-        return if (matchedCount == texts.size) {
-            BatchResult(result, detected, ok = true)
-        } else {
-            BatchResult(texts, detected, ok = false, errorMessage = "Incomplete anchor parse")
-        }
+        val missing = texts.indices.filter { it !in matchedSet }
+        return PartialAnchorResult(
+            translations = result,
+            missingIndices = missing,
+            detectedLang = detected,
+            fullOk = missing.isEmpty(),
+            error = if (missing.isEmpty()) null else "Partial anchor match (${matchedSet.size}/${texts.size})"
+        )
     }
 
-    private fun executeSinglePostAnyHost(text: String, sl: String, tl: String): Triple<String?, String?, String?> {
+    private fun executeSinglePostAnyHost(
+        text: String,
+        sl: String,
+        tl: String,
+        bypassCooldown: Boolean = false
+    ): Triple<String?, String?, String?> {
         var lastErr: String? = null
-        val available = SINGLE_POST_ENDPOINTS.filter { isEndpointAvailable(it) }
-        val candidates = if (available.isNotEmpty()) available else listOf(SINGLE_POST_ENDPOINTS.first())
+        val available = if (bypassCooldown) {
+            SINGLE_POST_ENDPOINTS
+        } else {
+            SINGLE_POST_ENDPOINTS.filter { isEndpointAvailable(it) }.ifEmpty { SINGLE_POST_ENDPOINTS }
+        }
 
-        for (endpoint in candidates) {
+        for (endpoint in available) {
             val res = executeSinglePostRequest(endpoint, text, sl, tl)
             if (res.first != null) return res
             lastErr = res.third
@@ -356,7 +411,7 @@ object OnlineTranslateClient {
             }
         } catch (e: Exception) {
             UHLog.w("translate_online", "POST translate error ($endpointBase): ${e.message}")
-            tripCircuitBreaker(endpointBase, 20_000L)
+            tripCircuitBreaker(endpointBase)
             Triple(null, null, e.message ?: "Network error")
         }
     }
@@ -374,7 +429,7 @@ object OnlineTranslateClient {
                 .append("&tl=").append(encodeParam(tl))
             for (t in texts) {
                 sb.append("&q=").append(encodeParam(t))
-                if (sb.length > 3200) {
+                if (sb.length > 3100) {
                     return BatchResult(texts, null, ok = false, errorMessage = "Batch URL too long")
                 }
             }
@@ -402,7 +457,7 @@ object OnlineTranslateClient {
             }
         } catch (e: Exception) {
             UHLog.w("translate_online", "GET multi-q error ($endpointBase): ${e.message}")
-            tripCircuitBreaker(endpointBase, 20_000L)
+            tripCircuitBreaker(endpointBase)
             BatchResult(texts, null, ok = false, errorMessage = e.message ?: "Network error")
         }
     }
@@ -454,7 +509,12 @@ object OnlineTranslateClient {
         val results = texts.mapIndexed { idx, segment ->
             async(Dispatchers.IO) {
                 sem.withPermit {
-                    idx to executeSinglePostAnyHost(segment, sl, tl)
+                    var res = executeSinglePostAnyHost(segment, sl, tl)
+                    if (res.first == null) {
+                        delay(150L)
+                        res = executeSinglePostAnyHost(segment, sl, tl, bypassCooldown = true)
+                    }
+                    idx to res
                 }
             }
         }.awaitAll()

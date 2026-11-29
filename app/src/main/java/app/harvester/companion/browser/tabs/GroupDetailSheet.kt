@@ -3,6 +3,7 @@ package app.harvester.companion.browser.tabs
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -29,10 +30,13 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -53,10 +57,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -70,17 +77,17 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import app.harvester.companion.R
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Rock-solid Group Detail Sheet rendered inside a dedicated bottom-anchored Dialog
- * so LazyVerticalGrid vertical scrolling NEVER conflicts with Material3 ModalBottomSheet
- * nested-scroll anchor physics (fixes the 5+ tabs upward-swipe bounce bug completely).
- * Supports unlimited tabs, smooth header swipe-down dismiss, long-press context menu,
- * and viewport-live drag-to-reorder.
+ * Group Detail Window with Grid/List toggle, instant magnetic drag-to-reorder,
+ * trailing last-position drop slot, hold-to-split into new group, and dual
+ * bottom drag dock (Drop to ungroup | Move to group).
  */
 @Composable
 internal fun GroupDetailSheet(
@@ -89,17 +96,19 @@ internal fun GroupDetailSheet(
     selectedTabId: String?,
     pinnedIdSet: Set<String>,
     mutedIdSet: Set<String>,
+    initialIsListView: Boolean,
     palette: TabsTrayPalette,
     actions: TabsTrayActions,
     onEditGroup: () -> Unit,
     onMoveTabToGroup: (TabSessionState) -> Unit,
+    onRequestMergeCreateGroup: (List<String>, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
-    val maxSheetHeight = (screenHeightDp * 0.80f).coerceAtLeast(360.dp)
+    val maxSheetHeight = (screenHeightDp * 0.82f).coerceAtLeast(360.dp)
 
     val groupColor = Color(group.colorArgb)
     val sheetPalette = rememberTabsTrayPalette(isDark = palette.isDark, isPrivateSection = group.isPrivate)
@@ -109,24 +118,63 @@ internal fun GroupDetailSheet(
     val dismissThresholdPx = with(density) { 120.dp.toPx() }
     val sheetOffsetY = remember { Animatable(0f) }
 
+    var isGroupListView by remember(group.id) { mutableStateOf(initialIsListView) }
     var contextMenuTabId by remember { mutableStateOf<String?>(null) }
 
-    // Live grid-coordinate drag-to-reorder & drag-out-to-ungroup for member tabs inside the group
     val gridState = rememberLazyGridState()
+    val listState = rememberLazyListState()
     val latestMembers by rememberUpdatedState(members)
+
+    var containerTopLeftWindow by remember { mutableStateOf(Offset.Zero) }
+    var ungroupDockRect by remember { mutableStateOf<Rect?>(null) }
+    var moveGroupDockRect by remember { mutableStateOf<Rect?>(null) }
+
     var draggingTabId by remember { mutableStateOf<String?>(null) }
     var dragPointerViewport by remember { mutableStateOf(Offset.Zero) }
     var dragTouchOffsetInCard by remember { mutableStateOf(Offset.Zero) }
     var dragMovedDistance by remember { mutableFloatStateOf(0f) }
     var didLiveReorder by remember { mutableStateOf(false) }
     var lastReorderAtMs by remember { mutableLongStateOf(0L) }
+
+    var pendingMergeTabId by remember { mutableStateOf<String?>(null) }
+    var armedMergeTargetId by remember { mutableStateOf<String?>(null) }
+    var isOverTrailingEnd by remember { mutableStateOf(false) }
     var isOverUngroupZone by remember { mutableStateOf(false) }
-    val ungroupTopThresholdPx = with(density) { -28.dp.toPx() }
-    val ungroupBottomInsetPx = with(density) { 36.dp.toPx() }
+    var isOverMoveGroupZone by remember { mutableStateOf(false) }
+    var dwellJob by remember { mutableStateOf<Job?>(null) }
+
+    val minReorderDistancePx = with(density) { 10.dp.toPx() }
+    val mergeEdgeRatio = 0.22f
+    val mergeHoldDelayMs = 210L
+    val reorderCooldownMs = 110L
+    val fastDragSpeedPx = 11f
+
+    fun cancelDwell() {
+        dwellJob?.cancel()
+        dwellJob = null
+        pendingMergeTabId = null
+        armedMergeTargetId = null
+    }
+
+    fun armDwellFor(targetId: String) {
+        if (armedMergeTargetId == targetId) return
+        if (pendingMergeTabId == targetId && dwellJob?.isActive == true) return
+        dwellJob?.cancel()
+        pendingMergeTabId = targetId
+        armedMergeTargetId = null
+        dwellJob = scope.launch {
+            delay(mergeHoldDelayMs)
+            if (draggingTabId != null && pendingMergeTabId == targetId) {
+                armedMergeTargetId = targetId
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+    }
 
     fun performMemberReorder(dragId: String, targetId: String) {
+        if (dragMovedDistance < minReorderDistancePx) return
         val now = System.currentTimeMillis()
-        if (now - lastReorderAtMs < 150L) return
+        if (now - lastReorderAtMs < reorderCooldownMs) return
         val ids = latestMembers.map { it.id }.toMutableList()
         val fromIdx = ids.indexOf(dragId)
         val toIdx = ids.indexOf(targetId)
@@ -138,6 +186,44 @@ internal fun GroupDetailSheet(
             didLiveReorder = true
             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
+    }
+
+    fun performMemberMoveToEnd(dragId: String) {
+        if (dragMovedDistance < minReorderDistancePx) return
+        val now = System.currentTimeMillis()
+        if (now - lastReorderAtMs < reorderCooldownMs) return
+        val ids = latestMembers.map { it.id }.toMutableList()
+        val fromIdx = ids.indexOf(dragId)
+        if (fromIdx in 0 until ids.lastIndex) {
+            val moved = ids.removeAt(fromIdx)
+            ids.add(moved)
+            actions.onReorderGroupMembers(group.id, ids)
+            lastReorderAtMs = now
+            didLiveReorder = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    fun updateBottomDockHitZones(pointerViewport: Offset): Boolean {
+        val pointerWindow = containerTopLeftWindow + pointerViewport
+        val hitUngroup = ungroupDockRect?.contains(pointerWindow) == true
+        val hitMove = !hitUngroup && moveGroupDockRect?.contains(pointerWindow) == true
+        if ((hitUngroup && !isOverUngroupZone) || (hitMove && !isOverMoveGroupZone)) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        isOverUngroupZone = hitUngroup
+        isOverMoveGroupZone = hitMove
+        return hitUngroup || hitMove
+    }
+
+    fun clearDragState() {
+        cancelDwell()
+        draggingTabId = null
+        dragMovedDistance = 0f
+        didLiveReorder = false
+        isOverTrailingEnd = false
+        isOverUngroupZone = false
+        isOverMoveGroupZone = false
     }
 
     Dialog(
@@ -178,7 +264,7 @@ internal fun GroupDetailSheet(
                         .navigationBarsPadding()
                         .padding(bottom = 14.dp)
                 ) {
-                    // Dedicated swipe-down handle + header (isolated from LazyVerticalGrid scroll!)
+                    // Dedicated swipe-down handle + header
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -225,7 +311,7 @@ internal fun GroupDetailSheet(
                             )
                         }
 
-                        // Group Header
+                        // Group Header with Grid/List toggle
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -249,13 +335,33 @@ internal fun GroupDetailSheet(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (draggingTabId != null) {
-                                        "Drag out to ungroup • Drag over tab to reorder"
-                                    } else {
-                                        "${members.size} ${if (members.size == 1) "tab" else "tabs"} • Hold & drag to reorder or ungroup"
+                                    text = when {
+                                        isOverUngroupZone -> "Release to remove from group"
+                                        isOverMoveGroupZone -> "Release to move to another group"
+                                        armedMergeTargetId != null -> "Release to split into a new group"
+                                        draggingTabId != null -> "Drag to reorder • Hold on tab to split"
+                                        else -> "${members.size} ${if (members.size == 1) "tab" else "tabs"} • Drag to reorder or group"
                                     },
-                                    color = if (isOverUngroupZone) Color(0xFFF87171) else sheetPalette.onSurfaceSubtle,
-                                    fontSize = 12.sp
+                                    color = when {
+                                        isOverUngroupZone -> Color(0xFFF87171)
+                                        isOverMoveGroupZone || armedMergeTargetId != null -> sheetPalette.accent
+                                        else -> sheetPalette.onSurfaceSubtle
+                                    },
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { isGroupListView = !isGroupListView }
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        id = if (isGroupListView) R.drawable.uh_ic_tab_groups_24 else R.drawable.uh_ic_list_view_24
+                                    ),
+                                    contentDescription = if (isGroupListView) "Switch to grid view" else "Switch to list view",
+                                    tint = sheetPalette.onSurfaceSubtle,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             IconButton(
@@ -321,189 +427,533 @@ internal fun GroupDetailSheet(
                         )
                     }
 
-                    // Clean 2-column member grid — zero scroll conflict, zero bounce loop
-                    LazyVerticalGrid(
-                        state = gridState,
-                        columns = GridCells.Fixed(2),
-                        userScrollEnabled = draggingTabId == null,
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f, fill = false)
-                    ) {
-                        items(members, key = { it.id }) { tab ->
-                            val isDraggingThis = draggingTabId == tab.id
+                    val showTrailingSlot = draggingTabId != null &&
+                        members.size > 1 &&
+                        members.lastOrNull()?.id != draggingTabId
 
-                            Box(
-                                modifier = Modifier
-                                    .zIndex(if (isDraggingThis) 10f else 0f)
-                                    .graphicsLayer {
-                                        if (isDraggingThis) {
-                                            val curInfo = gridState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.key == tab.id }
-                                            if (curInfo != null) {
-                                                val desiredTopLeft = dragPointerViewport - dragTouchOffsetInCard
-                                                translationX = desiredTopLeft.x - curInfo.offset.x.toFloat()
-                                                translationY = desiredTopLeft.y - curInfo.offset.y.toFloat()
-                                            }
-                                            scaleX = 1.04f
-                                            scaleY = 1.04f
-                                            alpha = 0.94f
-                                        }
-                                    }
-                                    .pointerInput(tab.id) {
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = { downOffset ->
-                                                val info = gridState.layoutInfo.visibleItemsInfo
+                    if (isGroupListView) {
+                        LazyColumn(
+                            state = listState,
+                            userScrollEnabled = draggingTabId == null,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .onGloballyPositioned { coords ->
+                                    containerTopLeftWindow = coords.boundsInWindow().topLeft
+                                }
+                        ) {
+                            items(members, key = { it.id }) { tab ->
+                                val isDraggingThis = draggingTabId == tab.id
+                                val isArmedDropTarget = armedMergeTargetId == tab.id
+                                val rowScale by animateFloatAsState(
+                                    targetValue = when {
+                                        isDraggingThis -> 0.96f
+                                        isArmedDropTarget -> 1.025f
+                                        else -> 1f
+                                    },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "groupListDragScale"
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .then(if (!isDraggingThis) Modifier.animateItem() else Modifier)
+                                        .zIndex(if (isDraggingThis) 10f else 0f)
+                                        .graphicsLayer {
+                                            if (isDraggingThis) {
+                                                val curInfo = listState.layoutInfo.visibleItemsInfo
                                                     .firstOrNull { it.key == tab.id }
-                                                dragTouchOffsetInCard = downOffset
-                                                dragPointerViewport = if (info != null) {
-                                                    Offset(
-                                                        info.offset.x.toFloat() + downOffset.x,
-                                                        info.offset.y.toFloat() + downOffset.y
-                                                    )
-                                                } else downOffset
-                                                draggingTabId = tab.id
-                                                dragMovedDistance = 0f
-                                                didLiveReorder = false
-                                                isOverUngroupZone = false
-                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            },
-                                            onDragCancel = {
-                                                draggingTabId = null
-                                                dragMovedDistance = 0f
-                                                didLiveReorder = false
-                                                isOverUngroupZone = false
-                                            },
-                                            onDragEnd = {
-                                                val moved = dragMovedDistance
-                                                val reordered = didLiveReorder
-                                                val shouldUngroup = isOverUngroupZone
-                                                draggingTabId = null
-                                                dragMovedDistance = 0f
-                                                didLiveReorder = false
-                                                isOverUngroupZone = false
-                                                if (shouldUngroup) {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    actions.onRemoveTabFromGroup(tab.id)
-                                                    if (latestMembers.size <= 1) {
-                                                        onDismiss()
-                                                    }
-                                                } else if (!reordered && moved < 26f) {
-                                                    contextMenuTabId = tab.id
+                                                if (curInfo != null) {
+                                                    val desiredTop = dragPointerViewport.y - dragTouchOffsetInCard.y
+                                                    translationY = desiredTop - curInfo.offset.toFloat()
                                                 }
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragPointerViewport += dragAmount
-                                                dragMovedDistance += hypot(dragAmount.x, dragAmount.y)
-
-                                                val vpEnd = gridState.layoutInfo.viewportEndOffset.toFloat()
-                                                val outOfGridZone = dragPointerViewport.y < ungroupTopThresholdPx ||
-                                                    dragPointerViewport.y > (vpEnd - ungroupBottomInsetPx)
-                                                if (outOfGridZone != isOverUngroupZone) {
-                                                    isOverUngroupZone = outOfGridZone
-                                                    if (outOfGridZone) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    }
-                                                }
-                                                if (outOfGridZone) return@detectDragGesturesAfterLongPress
-
-                                                val target = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                                                    val key = item.key as? String ?: return@firstOrNull false
-                                                    if (key == tab.id) return@firstOrNull false
-                                                    val left = item.offset.x.toFloat()
-                                                    val top = item.offset.y.toFloat()
-                                                    dragPointerViewport.x in left..(left + item.size.width) &&
-                                                        dragPointerViewport.y in top..(top + item.size.height)
-                                                }
-                                                val targetId = target?.key as? String
-                                                if (targetId != null) {
-                                                    performMemberReorder(tab.id, targetId)
-                                                }
+                                                alpha = 0.94f
                                             }
+                                            scaleX = rowScale
+                                            scaleY = rowScale
+                                        }
+                                        .pointerInput(tab.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { downOffset ->
+                                                    val info = listState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.key == tab.id }
+                                                    dragTouchOffsetInCard = downOffset
+                                                    dragPointerViewport = if (info != null) {
+                                                        Offset(downOffset.x, info.offset.toFloat() + downOffset.y)
+                                                    } else downOffset
+                                                    draggingTabId = tab.id
+                                                    dragMovedDistance = 0f
+                                                    didLiveReorder = false
+                                                    isOverTrailingEnd = false
+                                                    isOverUngroupZone = false
+                                                    isOverMoveGroupZone = false
+                                                    cancelDwell()
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                },
+                                                onDragCancel = { clearDragState() },
+                                                onDragEnd = {
+                                                    val armedTarget = armedMergeTargetId
+                                                    val moved = dragMovedDistance
+                                                    val reordered = didLiveReorder
+                                                    val droppedEnd = isOverTrailingEnd
+                                                    val shouldUngroup = isOverUngroupZone
+                                                    val shouldMoveGroup = isOverMoveGroupZone
+                                                    clearDragState()
+                                                    when {
+                                                        shouldUngroup -> {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            actions.onRemoveTabFromGroup(tab.id)
+                                                            if (latestMembers.size <= 1) onDismiss()
+                                                        }
+                                                        shouldMoveGroup -> {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            onMoveTabToGroup(tab)
+                                                        }
+                                                        armedTarget != null -> {
+                                                            onRequestMergeCreateGroup(listOf(armedTarget, tab.id), group.isPrivate)
+                                                        }
+                                                        droppedEnd -> {
+                                                            performMemberMoveToEnd(tab.id)
+                                                        }
+                                                        !reordered && moved < 26f -> {
+                                                            contextMenuTabId = tab.id
+                                                        }
+                                                    }
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragPointerViewport += dragAmount
+                                                    val stepDist = hypot(dragAmount.x, dragAmount.y)
+                                                    dragMovedDistance += stepDist
+
+                                                    if (updateBottomDockHitZones(dragPointerViewport)) {
+                                                        cancelDwell()
+                                                        isOverTrailingEnd = false
+                                                        return@detectDragGesturesAfterLongPress
+                                                    }
+
+                                                    val layoutInfo = listState.layoutInfo
+                                                    val pointerY = dragPointerViewport.y
+                                                    val trailingInfo = layoutInfo.visibleItemsInfo.firstOrNull {
+                                                        it.key == "trailing_drop_slot"
+                                                    }
+                                                    val lastMemberId = latestMembers.lastOrNull()?.id
+                                                    val lastMemberInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
+                                                        val key = info.key as? String ?: return@lastOrNull false
+                                                        key != "trailing_drop_slot"
+                                                    }
+                                                    val overTrailing = trailingInfo != null &&
+                                                        pointerY in trailingInfo.offset.toFloat()..(trailingInfo.offset.toFloat() + trailingInfo.size)
+                                                    val pastLast = lastMemberInfo != null &&
+                                                        lastMemberInfo.key == lastMemberId &&
+                                                        lastMemberInfo.key != tab.id &&
+                                                        pointerY > (lastMemberInfo.offset.toFloat() + lastMemberInfo.size.toFloat() * 0.85f)
+
+                                                    if (overTrailing || pastLast) {
+                                                        cancelDwell()
+                                                        isOverTrailingEnd = true
+                                                        performMemberMoveToEnd(tab.id)
+                                                        return@detectDragGesturesAfterLongPress
+                                                    }
+                                                    isOverTrailingEnd = false
+
+                                                    val target = layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                                        val key = item.key as? String ?: return@firstOrNull false
+                                                        if (key == tab.id || key == "trailing_drop_slot") return@firstOrNull false
+                                                        val top = item.offset.toFloat()
+                                                        pointerY in top..(top + item.size)
+                                                    }
+                                                    val targetId = target?.key as? String
+                                                    if (targetId == null) {
+                                                        cancelDwell()
+                                                        return@detectDragGesturesAfterLongPress
+                                                    }
+                                                    val top = target.offset.toFloat()
+                                                    val height = target.size.toFloat().coerceAtLeast(1f)
+                                                    val padY = height * mergeEdgeRatio
+                                                    val inCenter = pointerY in (top + padY)..(top + height - padY)
+                                                    if (inCenter && stepDist < fastDragSpeedPx) {
+                                                        armDwellFor(targetId)
+                                                    } else {
+                                                        if (!inCenter) {
+                                                            cancelDwell()
+                                                            performMemberReorder(tab.id, targetId)
+                                                        } else if (armedMergeTargetId != targetId && stepDist >= fastDragSpeedPx) {
+                                                            cancelDwell()
+                                                            performMemberReorder(tab.id, targetId)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
+                                ) {
+                                    SwipeToCloseTabBox(
+                                        enabled = draggingTabId == null,
+                                        onClose = { actions.onCloseTab(tab.id) }
+                                    ) {
+                                        TabListRow(
+                                            tab = tab,
+                                            group = group,
+                                            palette = sheetPalette,
+                                            isSelected = tab.id == selectedTabId,
+                                            isPinned = tab.id in pinnedIdSet,
+                                            isMuted = tab.id in mutedIdSet,
+                                            isSleeping = TabMetaStore.isTabSleeping(tab, selectedTabId),
+                                            isMultiSelect = false,
+                                            isChecked = false,
+                                            isDropTarget = isArmedDropTarget,
+                                            isBeingDragged = isDraggingThis,
+                                            showContextMenu = contextMenuTabId == tab.id,
+                                            onDismissContextMenu = { contextMenuTabId = null },
+                                            onClick = {
+                                                onDismiss()
+                                                actions.onSelectTab(tab.id)
+                                            },
+                                            onClose = { actions.onCloseTab(tab.id) },
+                                            onToggleMute = { actions.onToggleMuteTab(tab) },
+                                            onTogglePin = { actions.onTogglePinTab(tab) },
+                                            onAddToGroup = { onMoveTabToGroup(tab) },
+                                            onRemoveFromGroup = { actions.onRemoveTabFromGroup(tab.id) },
+                                            onBookmark = { actions.onBookmarkTabs(listOf(tab.id)) },
+                                            onDuplicate = { actions.onDuplicateTab(tab) },
+                                            onShare = { actions.onShareTabs(listOf(tab.id)) },
+                                            showGroupAccent = false
                                         )
                                     }
-                            ) {
-                                SwipeToCloseTabBox(
-                                    enabled = draggingTabId == null,
-                                    onClose = { actions.onCloseTab(tab.id) }
+                                }
+                            }
+
+                            if (showTrailingSlot) {
+                                item(key = "trailing_drop_slot") {
+                                    TrailingEndDropSlot(
+                                        isList = true,
+                                        isHighlighted = isOverTrailingEnd,
+                                        palette = sheetPalette
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(2),
+                            userScrollEnabled = draggingTabId == null,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .onGloballyPositioned { coords ->
+                                    containerTopLeftWindow = coords.boundsInWindow().topLeft
+                                }
+                        ) {
+                            items(members, key = { it.id }) { tab ->
+                                val isDraggingThis = draggingTabId == tab.id
+                                val isArmedDropTarget = armedMergeTargetId == tab.id
+                                val dragScale by animateFloatAsState(
+                                    targetValue = when {
+                                        isDraggingThis -> 0.90f
+                                        isArmedDropTarget -> 1.035f
+                                        else -> 1f
+                                    },
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow
+                                    ),
+                                    label = "groupGridDragScale"
+                                )
+
+                                Box(
+                                    modifier = Modifier
+                                        .then(if (!isDraggingThis) Modifier.animateItem() else Modifier)
+                                        .zIndex(if (isDraggingThis) 10f else 0f)
+                                        .graphicsLayer {
+                                            if (isDraggingThis) {
+                                                val curInfo = gridState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.key == tab.id }
+                                                if (curInfo != null) {
+                                                    val desiredTopLeft = dragPointerViewport - dragTouchOffsetInCard
+                                                    translationX = desiredTopLeft.x - curInfo.offset.x.toFloat()
+                                                    translationY = desiredTopLeft.y - curInfo.offset.y.toFloat()
+                                                }
+                                                alpha = 0.94f
+                                            }
+                                            scaleX = dragScale
+                                            scaleY = dragScale
+                                        }
+                                        .pointerInput(tab.id) {
+                                            detectDragGesturesAfterLongPress(
+                                                onDragStart = { downOffset ->
+                                                    val info = gridState.layoutInfo.visibleItemsInfo
+                                                        .firstOrNull { it.key == tab.id }
+                                                    dragTouchOffsetInCard = downOffset
+                                                    dragPointerViewport = if (info != null) {
+                                                        Offset(
+                                                            info.offset.x.toFloat() + downOffset.x,
+                                                            info.offset.y.toFloat() + downOffset.y
+                                                        )
+                                                    } else downOffset
+                                                    draggingTabId = tab.id
+                                                    dragMovedDistance = 0f
+                                                    didLiveReorder = false
+                                                    isOverTrailingEnd = false
+                                                    isOverUngroupZone = false
+                                                    isOverMoveGroupZone = false
+                                                    cancelDwell()
+                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                },
+                                                onDragCancel = { clearDragState() },
+                                                onDragEnd = {
+                                                    val armedTarget = armedMergeTargetId
+                                                    val moved = dragMovedDistance
+                                                    val reordered = didLiveReorder
+                                                    val droppedEnd = isOverTrailingEnd
+                                                    val shouldUngroup = isOverUngroupZone
+                                                    val shouldMoveGroup = isOverMoveGroupZone
+                                                    clearDragState()
+                                                    when {
+                                                        shouldUngroup -> {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            actions.onRemoveTabFromGroup(tab.id)
+                                                            if (latestMembers.size <= 1) onDismiss()
+                                                        }
+                                                        shouldMoveGroup -> {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            onMoveTabToGroup(tab)
+                                                        }
+                                                        armedTarget != null -> {
+                                                            onRequestMergeCreateGroup(listOf(armedTarget, tab.id), group.isPrivate)
+                                                        }
+                                                        droppedEnd -> {
+                                                            performMemberMoveToEnd(tab.id)
+                                                        }
+                                                        !reordered && moved < 26f -> {
+                                                            contextMenuTabId = tab.id
+                                                        }
+                                                    }
+                                                },
+                                                onDrag = { change, dragAmount ->
+                                                    change.consume()
+                                                    dragPointerViewport += dragAmount
+                                                    val stepDist = hypot(dragAmount.x, dragAmount.y)
+                                                    dragMovedDistance += stepDist
+
+                                                    if (updateBottomDockHitZones(dragPointerViewport)) {
+                                                        cancelDwell()
+                                                        isOverTrailingEnd = false
+                                                        return@detectDragGesturesAfterLongPress
+                                                    }
+
+                                                    val layoutInfo = gridState.layoutInfo
+                                                    val trailingInfo = layoutInfo.visibleItemsInfo.firstOrNull {
+                                                        it.key == "trailing_drop_slot"
+                                                    }
+                                                    val lastMemberId = latestMembers.lastOrNull()?.id
+                                                    val lastMemberInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
+                                                        val key = info.key as? String ?: return@lastOrNull false
+                                                        key != "trailing_drop_slot"
+                                                    }
+                                                    val overTrailing = trailingInfo != null && run {
+                                                        val left = trailingInfo.offset.x.toFloat()
+                                                        val top = trailingInfo.offset.y.toFloat()
+                                                        dragPointerViewport.x in left..(left + trailingInfo.size.width) &&
+                                                            dragPointerViewport.y in top..(top + trailingInfo.size.height)
+                                                    }
+                                                    val pastLastCard = lastMemberInfo != null &&
+                                                        lastMemberInfo.key == lastMemberId &&
+                                                        lastMemberInfo.key != tab.id &&
+                                                        run {
+                                                            val lastTop = lastMemberInfo.offset.y.toFloat()
+                                                            val lastBottom = lastTop + lastMemberInfo.size.height.toFloat()
+                                                            val lastRight = lastMemberInfo.offset.x.toFloat() + lastMemberInfo.size.width.toFloat()
+                                                            val belowLast = dragPointerViewport.y > lastBottom - (lastMemberInfo.size.height * 0.15f)
+                                                            val rightOfLast = dragPointerViewport.y in lastTop..lastBottom &&
+                                                                dragPointerViewport.x > lastRight
+                                                            belowLast || rightOfLast
+                                                        }
+
+                                                    if (overTrailing || pastLastCard) {
+                                                        cancelDwell()
+                                                        isOverTrailingEnd = true
+                                                        performMemberMoveToEnd(tab.id)
+                                                        return@detectDragGesturesAfterLongPress
+                                                    }
+                                                    isOverTrailingEnd = false
+
+                                                    val target = layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                                        val key = item.key as? String ?: return@firstOrNull false
+                                                        if (key == tab.id || key == "trailing_drop_slot") return@firstOrNull false
+                                                        val left = item.offset.x.toFloat()
+                                                        val top = item.offset.y.toFloat()
+                                                        dragPointerViewport.x in left..(left + item.size.width) &&
+                                                            dragPointerViewport.y in top..(top + item.size.height)
+                                                    }
+                                                    val targetId = target?.key as? String
+                                                    if (targetId == null) {
+                                                        cancelDwell()
+                                                        return@detectDragGesturesAfterLongPress
+                                                    }
+                                                    val left = target.offset.x.toFloat()
+                                                    val top = target.offset.y.toFloat()
+                                                    val width = target.size.width.toFloat().coerceAtLeast(1f)
+                                                    val height = target.size.height.toFloat().coerceAtLeast(1f)
+                                                    val padX = width * mergeEdgeRatio
+                                                    val padY = height * mergeEdgeRatio
+                                                    val inCenter = dragPointerViewport.x in (left + padX)..(left + width - padX) &&
+                                                        dragPointerViewport.y in (top + padY)..(top + height - padY)
+                                                    if (inCenter && stepDist < fastDragSpeedPx) {
+                                                        armDwellFor(targetId)
+                                                    } else {
+                                                        if (!inCenter) {
+                                                            cancelDwell()
+                                                            performMemberReorder(tab.id, targetId)
+                                                        } else if (armedMergeTargetId != targetId && stepDist >= fastDragSpeedPx) {
+                                                            cancelDwell()
+                                                            performMemberReorder(tab.id, targetId)
+                                                        }
+                                                    }
+                                                }
+                                            )
+                                        }
                                 ) {
-                                    TabGridCard(
-                                        tab = tab,
-                                        group = group,
-                                        palette = sheetPalette,
-                                        isSelected = tab.id == selectedTabId,
-                                        isPinned = tab.id in pinnedIdSet,
-                                        isMuted = tab.id in mutedIdSet,
-                                        isSleeping = TabMetaStore.isTabSleeping(tab, selectedTabId),
-                                        isMultiSelect = false,
-                                        isChecked = false,
-                                        isDropTarget = false,
-                                        isBeingDragged = isDraggingThis,
-                                        showContextMenu = contextMenuTabId == tab.id,
-                                        onDismissContextMenu = { contextMenuTabId = null },
-                                        onClick = {
-                                            onDismiss()
-                                            actions.onSelectTab(tab.id)
-                                        },
-                                        onClose = { actions.onCloseTab(tab.id) },
-                                        onToggleMute = { actions.onToggleMuteTab(tab) },
-                                        onTogglePin = { actions.onTogglePinTab(tab) },
-                                        onAddToGroup = { onMoveTabToGroup(tab) },
-                                        onRemoveFromGroup = { actions.onRemoveTabFromGroup(tab.id) },
-                                        onBookmark = { actions.onBookmarkTabs(listOf(tab.id)) },
-                                        onDuplicate = { actions.onDuplicateTab(tab) },
-                                        onShare = { actions.onShareTabs(listOf(tab.id)) },
-                                        showGroupAccent = false
+                                    SwipeToCloseTabBox(
+                                        enabled = draggingTabId == null,
+                                        onClose = { actions.onCloseTab(tab.id) }
+                                    ) {
+                                        TabGridCard(
+                                            tab = tab,
+                                            group = group,
+                                            palette = sheetPalette,
+                                            isSelected = tab.id == selectedTabId,
+                                            isPinned = tab.id in pinnedIdSet,
+                                            isMuted = tab.id in mutedIdSet,
+                                            isSleeping = TabMetaStore.isTabSleeping(tab, selectedTabId),
+                                            isMultiSelect = false,
+                                            isChecked = false,
+                                            isDropTarget = isArmedDropTarget,
+                                            isBeingDragged = isDraggingThis,
+                                            showContextMenu = contextMenuTabId == tab.id,
+                                            onDismissContextMenu = { contextMenuTabId = null },
+                                            onClick = {
+                                                onDismiss()
+                                                actions.onSelectTab(tab.id)
+                                            },
+                                            onClose = { actions.onCloseTab(tab.id) },
+                                            onToggleMute = { actions.onToggleMuteTab(tab) },
+                                            onTogglePin = { actions.onTogglePinTab(tab) },
+                                            onAddToGroup = { onMoveTabToGroup(tab) },
+                                            onRemoveFromGroup = { actions.onRemoveTabFromGroup(tab.id) },
+                                            onBookmark = { actions.onBookmarkTabs(listOf(tab.id)) },
+                                            onDuplicate = { actions.onDuplicateTab(tab) },
+                                            onShare = { actions.onShareTabs(listOf(tab.id)) },
+                                            showGroupAccent = false
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (showTrailingSlot) {
+                                item(key = "trailing_drop_slot") {
+                                    TrailingEndDropSlot(
+                                        isList = false,
+                                        isHighlighted = isOverTrailingEnd,
+                                        palette = sheetPalette
                                     )
                                 }
                             }
                         }
                     }
 
-                    // Animated drag-out-to-ungroup drop dock shown while dragging a member tab
+                    // Dual drag dock: Ungroup | Move to group
                     AnimatedVisibility(
                         visible = draggingTabId != null,
                         enter = fadeIn() + slideInVertically { it / 2 },
                         exit = fadeOut() + slideOutVertically { it / 2 }
                     ) {
-                        val zoneTint = if (isOverUngroupZone) Color(0xFFF87171) else sheetPalette.onSurfaceSubtle
-                        val zoneBg = if (isOverUngroupZone) {
+                        val ungroupTint = if (isOverUngroupZone) Color(0xFFF87171) else sheetPalette.onSurfaceSubtle
+                        val ungroupBg = if (isOverUngroupZone) {
                             Color(0xFFF87171).copy(alpha = 0.16f)
-                        } else {
-                            chipBg
-                        }
+                        } else chipBg
+                        val moveTint = if (isOverMoveGroupZone) sheetPalette.accent else sheetPalette.onSurfaceSubtle
+                        val moveBg = if (isOverMoveGroupZone) {
+                            sheetPalette.accent.copy(alpha = 0.16f)
+                        } else chipBg
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 6.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(zoneBg)
-                                .border(
-                                    width = if (isOverUngroupZone) 1.5.dp else 1.dp,
-                                    color = if (isOverUngroupZone) Color(0xFFF87171) else sheetPalette.subtleBorder,
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_tab_groups_24),
-                                contentDescription = null,
-                                tint = zoneTint,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = if (isOverUngroupZone) "Release to remove from group" else "Drop here to ungroup",
-                                color = zoneTint,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { ungroupDockRect = it.boundsInWindow() }
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(ungroupBg)
+                                    .border(
+                                        width = if (isOverUngroupZone) 1.5.dp else 1.dp,
+                                        color = if (isOverUngroupZone) Color(0xFFF87171) else sheetPalette.subtleBorder,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                    contentDescription = null,
+                                    tint = ungroupTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isOverUngroupZone) "Release" else "Ungroup",
+                                    color = ungroupTint,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .onGloballyPositioned { moveGroupDockRect = it.boundsInWindow() }
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(moveBg)
+                                    .border(
+                                        width = if (isOverMoveGroupZone) 1.5.dp else 1.dp,
+                                        color = if (isOverMoveGroupZone) sheetPalette.accent else sheetPalette.subtleBorder,
+                                        shape = RoundedCornerShape(16.dp)
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    painter = painterResource(id = R.drawable.uh_ic_tab_groups_24),
+                                    contentDescription = null,
+                                    tint = moveTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = if (isOverMoveGroupZone) "Release" else "Move to group",
+                                    color = moveTint,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

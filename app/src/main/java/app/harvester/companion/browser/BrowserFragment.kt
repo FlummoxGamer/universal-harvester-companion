@@ -58,6 +58,8 @@ class BrowserFragment : Fragment() {
     private var hasLoadedInitialUrl = false
     private var engineViewRef: mozilla.components.concept.engine.EngineView? = null
     private var loadCaptureJob: kotlinx.coroutines.Job? = null
+    private var darkLoadScrim: View? = null
+    private var darkScrimDismissJob: kotlinx.coroutines.Job? = null
 
     private val downloadsFeature = ViewBoundFeatureWrapper<mozilla.components.feature.downloads.DownloadsFeature>()
     private var downloadDialog: androidx.appcompat.app.AlertDialog? = null
@@ -244,6 +246,33 @@ class BrowserFragment : Fragment() {
         val engineAndroidView = engineView.asView()
         binding.swipeRefresh.addView(engineAndroidView)
 
+        val initialBg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(context)
+        binding.swipeRefresh.setBackgroundColor(initialBg)
+        engineAndroidView.setBackgroundColor(initialBg)
+        applyGeckoCoverColor(engineAndroidView, initialBg)
+
+        // Pre-paint dark transition curtain behind overlays prevents Gecko surface white flash on dark load
+        val scrim = View(context).apply {
+            setBackgroundColor(initialBg)
+            visibility = if (app.harvester.companion.ThemePrefs.isDark(context)) View.VISIBLE else View.GONE
+            alpha = 1f
+            isClickable = false
+            isFocusable = false
+        }
+        val swipeIdx = binding.browserLayout.indexOfChild(binding.swipeRefresh)
+        binding.browserLayout.addView(
+            scrim,
+            if (swipeIdx >= 0) swipeIdx + 1 else 0,
+            ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+        )
+        darkLoadScrim = scrim
+        if (scrim.visibility == View.VISIBLE) {
+            scheduleDarkScrimAutoDismiss(420L)
+        }
+
         // Mount modular Compose overlay for Long-Press Context Menu, Smart JS & HTTPS Fallback banners
         val overlayComposeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -275,7 +304,7 @@ class BrowserFragment : Fragment() {
             }
         }
 
-        // Keep root XML container synchronized with Reader Mode theme or Light / Dark / AMOLED theme
+        // Keep root XML container, SwipeRefresh, and GeckoView cover synchronized with active theme
         val syncRootBackground = {
             val readerSt = app.harvester.companion.browser.reader.ReaderModeManager.state.value
             val bg = if (readerSt.isActive) {
@@ -285,6 +314,9 @@ class BrowserFragment : Fragment() {
             }
             binding.root.setBackgroundColor(bg)
             binding.browserLayout.setBackgroundColor(bg)
+            binding.swipeRefresh.setBackgroundColor(bg)
+            engineViewRef?.asView()?.setBackgroundColor(bg)
+            darkLoadScrim?.setBackgroundColor(bg)
         }
         syncRootBackground()
 
@@ -626,10 +658,12 @@ class BrowserFragment : Fragment() {
 
                     val host = UhShieldEngine.normalizeHost(content.url)
                     val tabChanged = tab.id != lastTabId
-                    if (tabChanged || host != lastNormalizedHost || tab.content.private != lastTabPrivate) {
+                    val hostChanged = host != lastNormalizedHost
+                    if (tabChanged || hostChanged || tab.content.private != lastTabPrivate) {
                         lastTabId = tab.id
                         lastNormalizedHost = host
                         lastTabPrivate = tab.content.private
+                        UHLog.setPrivateModeActive(tab.content.private)
                         viewModel.setToolbarAutoHidden(false)
                         UhShieldEngine.onTabNavigated(tab.id, content.url)
                         context?.let { ctx ->
@@ -638,9 +672,34 @@ class BrowserFragment : Fragment() {
                                 url = content.url,
                                 isPrivate = tab.content.private,
                             )
+                            if (app.harvester.companion.ThemePrefs.isDark(ctx) &&
+                                !app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive &&
+                                (tabChanged || (hostChanged && content.loading))
+                            ) {
+                                val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
+                                applyGeckoCoverColor(engineViewRef?.asView(), bg)
+                                showDarkLoadScrim(bg, 380L)
+                            }
                         }
                         if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
                             schedulePreviewCapture(350L)
+                        }
+                    }
+
+                    // Show brief dark cover only when transitioning into a fresh top-level load in dark mode
+                    context?.let { ctx ->
+                        if (app.harvester.companion.ThemePrefs.isDark(ctx) &&
+                            !app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive
+                        ) {
+                            if (!lastTabLoading && content.loading && content.progress < 25) {
+                                val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
+                                applyGeckoCoverColor(engineViewRef?.asView(), bg)
+                                showDarkLoadScrim(bg, 360L)
+                            } else if (!content.loading || content.progress >= 40) {
+                                dismissDarkLoadScrim(smooth = true)
+                            }
+                        } else {
+                            dismissDarkLoadScrim(smooth = false)
                         }
                     }
 
@@ -797,7 +856,14 @@ class BrowserFragment : Fragment() {
             return
         }
         val surfaceView = findSurfaceView(engineView)
-        if (surfaceView != null && surfaceView.width > 0 && surfaceView.height > 0) {
+        val holderSurface = try { surfaceView?.holder?.surface } catch (_: Exception) { null }
+        if (surfaceView != null &&
+            surfaceView.isAttachedToWindow &&
+            surfaceView.width > 0 &&
+            surfaceView.height > 0 &&
+            holderSurface != null &&
+            holderSurface.isValid
+        ) {
             try {
                 val bitmap = android.graphics.Bitmap.createBitmap(
                     surfaceView.width,
@@ -818,7 +884,9 @@ class BrowserFragment : Fragment() {
                 }, android.os.Handler(android.os.Looper.getMainLooper()))
                 return
             } catch (e: Exception) {
-                UHLog.w("preview_warn", "Surface PixelCopy failed: ${e.message}")
+                if (e !is IllegalArgumentException) {
+                    UHLog.w("preview_warn", "Surface PixelCopy failed: ${e.message}")
+                }
             }
         }
         try {
@@ -933,9 +1001,68 @@ class BrowserFragment : Fragment() {
         }
     }
 
+    private fun applyGeckoCoverColor(rootView: View?, colorInt: Int) {
+        if (rootView == null) return
+        try {
+            val m = rootView.javaClass.methods.firstOrNull {
+                it.name == "coverUntilFirstPaint" && it.parameterTypes.size == 1
+            }
+            if (m != null) {
+                m.invoke(rootView, colorInt)
+                return
+            }
+        } catch (_: Throwable) {}
+        if (rootView is ViewGroup) {
+            for (i in 0 until rootView.childCount) {
+                applyGeckoCoverColor(rootView.getChildAt(i), colorInt)
+            }
+        }
+    }
+
+    private fun showDarkLoadScrim(colorInt: Int, timeoutMs: Long) {
+        val scrim = darkLoadScrim ?: return
+        scrim.animate().cancel()
+        scrim.setBackgroundColor(colorInt)
+        scrim.alpha = 1f
+        scrim.visibility = View.VISIBLE
+        scheduleDarkScrimAutoDismiss(timeoutMs)
+    }
+
+    private fun scheduleDarkScrimAutoDismiss(timeoutMs: Long) {
+        darkScrimDismissJob?.cancel()
+        darkScrimDismissJob = viewLifecycleOwner.lifecycleScope.launch {
+            kotlinx.coroutines.delay(timeoutMs)
+            dismissDarkLoadScrim(smooth = true)
+        }
+    }
+
+    private fun dismissDarkLoadScrim(smooth: Boolean) {
+        darkScrimDismissJob?.cancel()
+        darkScrimDismissJob = null
+        val scrim = darkLoadScrim ?: return
+        if (scrim.visibility != View.VISIBLE) return
+        scrim.animate().cancel()
+        if (!smooth) {
+            scrim.visibility = View.GONE
+            scrim.alpha = 1f
+            return
+        }
+        scrim.animate()
+            .alpha(0f)
+            .setDuration(90L)
+            .withEndAction {
+                scrim.visibility = View.GONE
+                scrim.alpha = 1f
+            }
+            .start()
+    }
+
     override fun onDestroyView() {
         loadCaptureJob?.cancel()
         loadCaptureJob = null
+        darkScrimDismissJob?.cancel()
+        darkScrimDismissJob = null
+        darkLoadScrim = null
         engineViewRef = null
         _binding = null
         super.onDestroyView()

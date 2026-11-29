@@ -18,10 +18,19 @@
         } catch (_e) {}
     }
 
+    function isHttpTab(t) {
+        const u = (t && t.url) ? String(t.url) : "";
+        return !u || u.startsWith("http://") || u.startsWith("https://");
+    }
+
     function dispatchToTabs(tabs, msg) {
         if (!tabs || !tabs.length) return Promise.resolve(false);
-        const sendPromises = tabs.map((t) =>
-            api.tabs.sendMessage(t.id, msg).then(() => true).catch(() => false)
+        const candidates = tabs.filter(isHttpTab);
+        const targetTabs = candidates.length ? candidates : tabs;
+        const sendPromises = targetTabs.map((t) =>
+            api.tabs.sendMessage(t.id, msg)
+                .then((res) => (res && res.ok === false) ? false : true)
+                .catch(() => false)
         );
         return Promise.all(sendPromises).then((results) => results.some(Boolean));
     }
@@ -55,15 +64,20 @@
                             if (!delivered) reportDeliveryFailure(msg);
                             return;
                         }
-                        // Fallback when GeckoView doesn't flag the tab as active: query all tabs and target most recent HTTP(S) tab
+                        // Fallback when GeckoView doesn't flag the tab as active: target most recently accessed HTTP(S) tab
                         return api.tabs.query({}).then((allTabs) => {
-                            const sorted = (allTabs || []).slice().sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
-                            const target = sorted.find((t) => t.active) || sorted[0];
-                            if (!target) {
+                            const sorted = (allTabs || [])
+                                .slice()
+                                .sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0));
+                            const httpTarget = sorted.find((t) => t.active && isHttpTab(t)) ||
+                                sorted.find(isHttpTab) ||
+                                sorted.find((t) => t.active) ||
+                                sorted[0];
+                            if (!httpTarget) {
                                 reportDeliveryFailure(msg);
                                 return;
                             }
-                            return dispatchToTabs([target], msg).then((ok) => {
+                            return dispatchToTabs([httpTarget], msg).then((ok) => {
                                 if (!ok) reportDeliveryFailure(msg);
                             });
                         });

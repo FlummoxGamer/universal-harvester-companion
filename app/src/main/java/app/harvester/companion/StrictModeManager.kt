@@ -13,11 +13,22 @@ object StrictModeManager {
             .detectLeakedClosableObjects()
             .detectLeakedRegistrationObjects()
             .penaltyListener(java.util.concurrent.Executors.newSingleThreadExecutor()) { violation ->
-                if (violation.javaClass.simpleName == "InstanceCountViolation") return@penaltyListener
+                val cls = violation.javaClass.simpleName
+                if (cls == "InstanceCountViolation") return@penaltyListener
+                val stackLines = violation.stackTrace.map { it.toString() }
+                val isFrameworkSurfaceLeak = stackLines.any { line ->
+                    line.contains("DisplayEventReceiver") ||
+                        line.contains("Choreographer") ||
+                        line.contains("BlastBufferQueue") ||
+                        line.contains("SurfaceSyncGroup") ||
+                        line.contains("ThreadedRenderer")
+                }
+                if (isFrameworkSurfaceLeak) return@penaltyListener
+
                 val oldPolicy = StrictMode.allowThreadDiskWrites()
                 try {
-                    val trace = violation.stackTrace.joinToString("\n") { "  at $it" }
-                    UHLog.writeLeakLog("STRICTMODE LEAK: ${violation.javaClass.simpleName}\n$trace")
+                    val trace = stackLines.joinToString("\n") { "  at $it" }
+                    UHLog.writeLeakLog("STRICTMODE LEAK: $cls\n$trace")
                 } finally {
                     StrictMode.setThreadPolicy(oldPolicy)
                 }

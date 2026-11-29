@@ -93,7 +93,7 @@ fun ContinueReadingStrip(
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = "Continue reading",
+                text = "Continue",
                 color = textColor.copy(alpha = 0.88f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,

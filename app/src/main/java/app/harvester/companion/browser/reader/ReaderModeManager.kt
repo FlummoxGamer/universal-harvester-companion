@@ -165,6 +165,7 @@ object ReaderModeManager {
     fun onEligibilityFromPage(url: String, host: String, eligible: Boolean, active: Boolean) {
         val cleanHost = host.lowercase().removePrefix("www.")
         val current = _state.value
+        val normUrl = normalizeUrlWithoutFragment(url)
         _state.update {
             it.copy(
                 currentUrl = url.ifBlank { it.currentUrl },
@@ -173,8 +174,10 @@ object ReaderModeManager {
                 isActive = active
             )
         }
-        if (eligible && !active && cleanHost.isNotBlank() && cleanHost in current.autoReaderHosts && url != autoEnteredUrl) {
-            autoEnteredUrl = url
+        val shouldAutoEnter = current.prefs.globalAutoReader ||
+            (cleanHost.isNotBlank() && cleanHost in current.autoReaderHosts)
+        if (eligible && !active && shouldAutoEnter && normUrl.isNotBlank() && normUrl != autoEnteredUrl) {
+            autoEnteredUrl = normUrl
             mainHandler.post { enterReader() }
         }
     }
@@ -390,6 +393,20 @@ object ReaderModeManager {
         val next = if (enabled) _state.value.autoReaderHosts + host else _state.value.autoReaderHosts - host
         _state.update { it.copy(autoReaderHosts = next) }
         ReaderPrefsStore.saveAutoHosts(sharedPrefs, next)
+        if (enabled && _state.value.isEligible && !_state.value.isActive) {
+            val normUrl = normalizeUrlWithoutFragment(_state.value.currentUrl)
+            if (normUrl.isNotBlank()) autoEnteredUrl = normUrl
+            enterReader()
+        }
+    }
+
+    fun setGlobalAutoReader(enabled: Boolean) {
+        updatePrefs { it.copy(globalAutoReader = enabled) }
+        if (enabled && _state.value.isEligible && !_state.value.isActive) {
+            val normUrl = normalizeUrlWithoutFragment(_state.value.currentUrl)
+            if (normUrl.isNotBlank()) autoEnteredUrl = normUrl
+            enterReader()
+        }
     }
 
     // ---- Online Human Neural TTS Primary + Local Offline TTS Fallback ----

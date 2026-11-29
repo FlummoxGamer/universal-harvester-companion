@@ -26,7 +26,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
 
@@ -140,14 +139,6 @@ fun TabsTrayScreen(
         if (isMultiSelect) {
             isMultiSelect = false
             selectedIds = emptySet()
-        }
-    }
-
-    LaunchedEffect(activeUndo?.batchId) {
-        val batchId = activeUndo?.batchId
-        if (batchId != null) {
-            delay(4800L)
-            TabHistoryStore.dismissUndo(batchId)
         }
     }
 
@@ -524,6 +515,7 @@ fun TabsTrayScreen(
                 selectedTabId = selectedTabId,
                 pinnedIdSet = pinnedIdSet,
                 mutedIdSet = mutedIdSet,
+                initialIsListView = isListView,
                 palette = detailPalette,
                 actions = actions,
                 onEditGroup = {
@@ -535,6 +527,9 @@ fun TabsTrayScreen(
                 },
                 onMoveTabToGroup = { tab ->
                     addToGroupTabIds = listOf(tab.id) to detailGroup.isPrivate
+                },
+                onRequestMergeCreateGroup = { ids, isPriv ->
+                    createGroupDraft = CreateGroupDraft(tabIds = ids, isPrivate = isPriv)
                 },
                 onDismiss = { activeGroupDetailId = null }
             )

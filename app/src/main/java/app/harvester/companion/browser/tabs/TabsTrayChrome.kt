@@ -2,6 +2,9 @@ package app.harvester.companion.browser.tabs
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -9,6 +12,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -40,6 +44,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,13 +54,20 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Compact, centered, icon-only frosted section switcher (Normal | Private | Groups).
@@ -910,6 +922,11 @@ internal fun TabsUndoSnackbar(
         modifier = modifier
     ) {
         if (batch != null) {
+            val scope = rememberCoroutineScope()
+            val density = LocalDensity.current
+            val swipeDismissPx = with(density) { 104.dp.toPx() }
+            val dragOffsetX = remember(batch.batchId) { Animatable(0f) }
+
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = if (palette.isDark) Color(0xFF211B33) else Color(0xFF1F232B),
@@ -917,6 +934,39 @@ internal fun TabsUndoSnackbar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
+                    .graphicsLayer {
+                        val ratio = (abs(dragOffsetX.value) / (swipeDismissPx * 1.4f)).coerceIn(0f, 0.78f)
+                        alpha = 1f - ratio
+                    }
+                    .pointerInput(batch.batchId) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                scope.launch { dragOffsetX.snapTo(dragOffsetX.value + dragAmount) }
+                            },
+                            onDragEnd = {
+                                if (abs(dragOffsetX.value) >= swipeDismissPx) {
+                                    onDismiss()
+                                } else {
+                                    scope.launch {
+                                        dragOffsetX.animateTo(
+                                            0f,
+                                            spring(stiffness = Spring.StiffnessMediumLow)
+                                        )
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragOffsetX.animateTo(
+                                        0f,
+                                        spring(stiffness = Spring.StiffnessMediumLow)
+                                    )
+                                }
+                            }
+                        )
+                    }
                     .border(1.dp, palette.subtleBorder, RoundedCornerShape(18.dp))
             ) {
                 Row(

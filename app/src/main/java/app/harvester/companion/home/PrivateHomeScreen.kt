@@ -58,7 +58,6 @@ fun PrivateHomeScreen(
     val violetGlow = Color(0xFF7C3AED)
     val violetSoft = Color(0xFFB794F4)
     val cardSurface = Color(0xFF141024)
-    val roseAccent = Color(0xFFF87171)
 
     Box(
         modifier = modifier
@@ -87,8 +86,15 @@ fun PrivateHomeScreen(
                     )
                     .size(44.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF1E1533).copy(alpha = 0.88f))
-                    .border(1.dp, roseAccent.copy(alpha = 0.34f), CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                violetGlow.copy(alpha = 0.26f),
+                                cardSurface.copy(alpha = 0.92f),
+                            )
+                        )
+                    )
+                    .border(1.dp, violetSoft.copy(alpha = 0.34f), CircleShape)
                     .semantics { contentDescription = "Clear private session" }
                     .clickable(
                         role = Role.Button,
@@ -96,9 +102,10 @@ fun PrivateHomeScreen(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                PrivateDissolveSlashIcon(
-                    tint = roseAccent,
-                    modifier = Modifier.size(22.dp),
+                PrivateSweepFlameIcon(
+                    primaryTint = Color(0xFFEDE9FE),
+                    glowTint = violetSoft,
+                    modifier = Modifier.size(21.dp),
                 )
             }
         }

@@ -24,6 +24,7 @@ internal object ReaderPrefsStore {
     private const val K_FULLSCREEN = "fullscreen"
     private const val K_BRIGHTNESS = "brightness"
     private const val K_AUTO_HOSTS = "auto_reader_hosts"
+    private const val K_GLOBAL_AUTO_READER = "global_auto_reader"
 
     fun open(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,6 +48,7 @@ internal object ReaderPrefsStore {
         val pageMode = sp.getBoolean(K_PAGE_MODE, false)
         val isFullscreen = sp.getBoolean(K_FULLSCREEN, false)
         val brightness = sp.getFloat(K_BRIGHTNESS, -1f)
+        val globalAutoReader = sp.getBoolean(K_GLOBAL_AUTO_READER, false)
         val autoHosts = sp.getStringSet(K_AUTO_HOSTS, emptySet())?.toSet() ?: emptySet()
 
         val prefs = ReaderPrefsState(
@@ -62,7 +64,8 @@ internal object ReaderPrefsStore {
             voiceName = voiceName,
             pageMode = pageMode,
             isFullscreen = isFullscreen,
-            brightness = brightness
+            brightness = brightness,
+            globalAutoReader = globalAutoReader
         )
         return prefs to autoHosts
     }
@@ -82,6 +85,7 @@ internal object ReaderPrefsStore {
             ?.putBoolean(K_PAGE_MODE, p.pageMode)
             ?.putBoolean(K_FULLSCREEN, p.isFullscreen)
             ?.putFloat(K_BRIGHTNESS, p.brightness)
+            ?.putBoolean(K_GLOBAL_AUTO_READER, p.globalAutoReader)
             ?.apply()
     }
 

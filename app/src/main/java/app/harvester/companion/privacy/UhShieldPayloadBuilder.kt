@@ -41,11 +41,11 @@ internal object UhShieldPayloadBuilder {
         return JSONObject().apply {
             put("shieldLevel", state.level.code)
             put("totalRules", compiledSet.totalRules)
-            put("pausedHosts", pausedArr)
+            put("pausedHostsJson", pausedArr.toString())
             put("smartBlockJs", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_SCRIPT, false))
-            put("jsAllowOnceHosts", jsOnceArr)
-            put("jsAllowAlwaysHosts", jsAlwaysArr)
-            put("redirectAllowOnceHosts", redirectOnceArr)
+            put("jsAllowOnceHostsJson", jsOnceArr.toString())
+            put("jsAllowAlwaysHostsJson", jsAlwaysArr.toString())
+            put("redirectAllowOnceHostsJson", redirectOnceArr.toString())
             put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true))
             put("clearUrls", clearUrls)
             put("deAmp", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DEAMP, true))
@@ -64,7 +64,7 @@ internal object UhShieldPayloadBuilder {
             val darkActive = UhPrivacyController.isDarkModeActive(ctx)
             put("forceDarkWeb", darkActive)
             put("enhanceDark", darkActive && ThemePrefs.isAmoled(ctx))
-            put("darkBypassHosts", JSONArray())
+            put("darkBypassHostsJson", darkBypassArr.toString())
         }
     }
 
@@ -112,7 +112,7 @@ internal object UhShieldPayloadBuilder {
                             put("action", "SHIELD_CONFIG_CHUNK")
                             put("syncId", syncId)
                             put("kind", kind)
-                            put("items", arr)
+                            put("itemsJson", arr.toString())
                         }
                     )
                     arr = JSONArray()
@@ -125,7 +125,7 @@ internal object UhShieldPayloadBuilder {
                         put("action", "SHIELD_CONFIG_CHUNK")
                         put("syncId", syncId)
                         put("kind", kind)
-                        put("items", arr)
+                        put("itemsJson", arr.toString())
                     }
                 )
             }
@@ -157,7 +157,7 @@ internal object UhShieldPayloadBuilder {
                             put("action", "SHIELD_CONFIG_CHUNK")
                             put("syncId", syncId)
                             put("kind", "networkRules")
-                            put("items", arr)
+                            put("itemsJson", arr.toString())
                         }
                     )
                     arr = JSONArray()
@@ -170,7 +170,7 @@ internal object UhShieldPayloadBuilder {
                         put("action", "SHIELD_CONFIG_CHUNK")
                         put("syncId", syncId)
                         put("kind", "networkRules")
-                        put("items", arr)
+                        put("itemsJson", arr.toString())
                     }
                 )
             }
@@ -186,7 +186,7 @@ internal object UhShieldPayloadBuilder {
                     put("action", "SHIELD_CONFIG_CHUNK")
                     put("syncId", syncId)
                     put("kind", "removeParamRules")
-                    put("items", rpArr)
+                    put("itemsJson", rpArr.toString())
                 }
             )
         }

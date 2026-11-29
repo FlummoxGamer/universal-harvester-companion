@@ -44,6 +44,7 @@ object UHLog {
     @Volatile var sessionId: String = ""
         private set
     @Volatile private var verbose = false
+    @Volatile private var privateModeMuted = false
 
     private val listeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
@@ -231,16 +232,22 @@ object UHLog {
         appContext?.let { DebugPrefs.setVerboseLogging(it, on) }
     }
 
+    fun setPrivateModeActive(active: Boolean) {
+        privateModeMuted = active
+    }
+
     fun netNav(method: String, url: String, referer: String?, hasCookie: Boolean, hasAuth: Boolean) {
-        if (!verbose) return
+        if (privateModeMuted || !verbose) return
         write("net", "NAV $method $url")
     }
 
     fun netError(url: String, code: Int) {
+        if (privateModeMuted) return
         write("net", "ERROR $code $url")
     }
 
     private fun write(tag: String, msg: String) {
+        if (privateModeMuted) return
         val line = "${timeFormat.format(Date())} [$tag] $msg\n"
         
         for (l in listeners) {
@@ -318,6 +325,7 @@ object UHLog {
     }
 
     fun writeLeakLog(msg: String) {
+        if (privateModeMuted) return
         val clean = msg.replace("\n", " ")
         write("leak", "ERROR: $clean")
     }

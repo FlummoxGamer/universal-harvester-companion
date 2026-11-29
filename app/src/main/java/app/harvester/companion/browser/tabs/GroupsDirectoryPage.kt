@@ -54,9 +54,18 @@ import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
 import kotlin.math.hypot
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
 /**
- * Tab Groups Directory following the user's Grid/List view setting (Grid default with 2x2 collages),
- * featuring long-press context menu and smooth hold-and-drag reorder.
+ * Tab Groups Directory following the user's Grid/List view setting,
+ * featuring instant magnetic reorder, trailing end drop, and hold-to-merge groups.
  */
 @Composable
 internal fun GroupsDirectoryPage(
@@ -72,6 +81,8 @@ internal fun GroupsDirectoryPage(
     onEditGroup: (TabGroup) -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val columns = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 3 else 2
 
@@ -94,6 +105,7 @@ internal fun GroupsDirectoryPage(
 
     val slotBounds = remember { mutableStateMapOf<String, Rect>() }
     var draggingGroupId by remember { mutableStateOf<String?>(null) }
+    var draggingIsPrivate by remember { mutableStateOf(false) }
     var dragOriginCenter by remember { mutableStateOf(Offset.Zero) }
     var dragPointerDelta by remember { mutableStateOf(Offset.Zero) }
     var dragMovedDistance by remember { mutableFloatStateOf(0f) }
@@ -101,6 +113,39 @@ internal fun GroupsDirectoryPage(
     var lastReorderAtMs by remember { mutableLongStateOf(0L) }
     var lastLongPressAtMs by remember { mutableLongStateOf(0L) }
     var contextMenuGroupId by remember { mutableStateOf<String?>(null) }
+
+    var pendingMergeGroupId by remember { mutableStateOf<String?>(null) }
+    var armedMergeGroupId by remember { mutableStateOf<String?>(null) }
+    var isOverTrailingEnd by remember { mutableStateOf(false) }
+    var dwellJob by remember { mutableStateOf<Job?>(null) }
+
+    val minReorderDistPx = with(density) { 10.dp.toPx() }
+    val reorderCooldownMs = 110L
+    val mergeHoldDelayMs = 210L
+    val fastDragSpeedPx = 11f
+    val mergeEdgeRatio = 0.22f
+
+    fun cancelDwell() {
+        dwellJob?.cancel()
+        dwellJob = null
+        pendingMergeGroupId = null
+        armedMergeGroupId = null
+    }
+
+    fun armDwellFor(targetId: String) {
+        if (armedMergeGroupId == targetId) return
+        if (pendingMergeGroupId == targetId && dwellJob?.isActive == true) return
+        dwellJob?.cancel()
+        pendingMergeGroupId = targetId
+        armedMergeGroupId = null
+        dwellJob = scope.launch {
+            delay(mergeHoldDelayMs)
+            if (draggingGroupId != null && pendingMergeGroupId == targetId) {
+                armedMergeGroupId = targetId
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
+        }
+    }
 
     if (visibleGroups.isEmpty()) {
         Box(
@@ -147,14 +192,31 @@ internal fun GroupsDirectoryPage(
     }
 
     fun performGroupReorder(dragId: String, targetId: String, isPrivate: Boolean) {
+        if (dragMovedDistance < minReorderDistPx) return
         val now = System.currentTimeMillis()
-        if (now - lastReorderAtMs < 180L) return
+        if (now - lastReorderAtMs < reorderCooldownMs) return
         val list = (if (isPrivate) latestPrivateGroups else latestNormalGroups).map { it.id }.toMutableList()
         val fromIdx = list.indexOf(dragId)
         val toIdx = list.indexOf(targetId)
         if (fromIdx in list.indices && toIdx in list.indices && fromIdx != toIdx) {
             val moved = list.removeAt(fromIdx)
             list.add(toIdx, moved)
+            actions.onReorderGroupsDirectory(list, isPrivate)
+            lastReorderAtMs = now
+            didLiveReorder = true
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    fun performGroupMoveToEnd(dragId: String, isPrivate: Boolean) {
+        if (dragMovedDistance < minReorderDistPx) return
+        val now = System.currentTimeMillis()
+        if (now - lastReorderAtMs < reorderCooldownMs) return
+        val list = (if (isPrivate) latestPrivateGroups else latestNormalGroups).map { it.id }.toMutableList()
+        val fromIdx = list.indexOf(dragId)
+        if (fromIdx in 0 until list.lastIndex) {
+            val moved = list.removeAt(fromIdx)
+            list.add(moved)
             actions.onReorderGroupsDirectory(list, isPrivate)
             lastReorderAtMs = now
             didLiveReorder = true
@@ -175,8 +237,8 @@ internal fun GroupsDirectoryPage(
                     val currentSlotCenter = slotBounds[group.id]?.center ?: dragOriginCenter
                     translationX = liveCenter.x - currentSlotCenter.x
                     translationY = liveCenter.y - currentSlotCenter.y
-                    scaleX = 1.045f
-                    scaleY = 1.045f
+                    scaleX = 1.035f
+                    scaleY = 1.035f
                     alpha = 0.95f
                 }
             }
@@ -186,48 +248,111 @@ internal fun GroupsDirectoryPage(
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                cancelDwell()
                                 draggingGroupId = group.id
+                                draggingIsPrivate = group.isPrivate
                                 dragOriginCenter = slotBounds[group.id]?.center ?: Offset.Zero
                                 dragPointerDelta = Offset.Zero
                                 dragMovedDistance = 0f
                                 didLiveReorder = false
+                                isOverTrailingEnd = false
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 dragPointerDelta += dragAmount
-                                dragMovedDistance += hypot(dragAmount.x, dragAmount.y)
-                                if (dragMovedDistance > 22f) {
-                                    val liveCenter = dragOriginCenter + dragPointerDelta
-                                    val sameModeIds = (if (group.isPrivate) latestPrivateGroups else latestNormalGroups)
-                                        .map { it.id }
-                                        .toSet()
-                                    for ((candidateId, rect) in slotBounds.entries) {
-                                        if (candidateId == group.id || candidateId !in sameModeIds) continue
-                                        if (rect.contains(liveCenter)) {
-                                            performGroupReorder(group.id, candidateId, group.isPrivate)
-                                            break
-                                        }
+                                val stepDist = hypot(dragAmount.x, dragAmount.y)
+                                dragMovedDistance += stepDist
+                                if (dragMovedDistance <= minReorderDistPx) return@detectDragGesturesAfterLongPress
+
+                                val liveCenter = dragOriginCenter + dragPointerDelta
+                                val sameModeList = if (group.isPrivate) latestPrivateGroups else latestNormalGroups
+                                val lastSameModeId = sameModeList.lastOrNull()?.id
+                                val lastRect = lastSameModeId?.let { slotBounds[it] }
+
+                                val pastLast = lastSameModeId != null &&
+                                    lastSameModeId != group.id &&
+                                    lastRect != null &&
+                                    run {
+                                        val belowLast = liveCenter.y > lastRect.bottom - lastRect.height * 0.15f
+                                        val rightOfLast = liveCenter.y in lastRect.top..lastRect.bottom &&
+                                            liveCenter.x > lastRect.right
+                                        belowLast || rightOfLast
+                                    }
+
+                                if (pastLast) {
+                                    cancelDwell()
+                                    isOverTrailingEnd = true
+                                    performGroupMoveToEnd(group.id, group.isPrivate)
+                                    return@detectDragGesturesAfterLongPress
+                                }
+                                isOverTrailingEnd = false
+
+                                val sameModeIds = sameModeList.map { it.id }.toSet()
+                                var matchedId: String? = null
+                                var matchedRect: Rect? = null
+                                for ((candidateId, rect) in slotBounds.entries) {
+                                    if (candidateId == group.id || candidateId !in sameModeIds) continue
+                                    if (rect.contains(liveCenter)) {
+                                        matchedId = candidateId
+                                        matchedRect = rect
+                                        break
+                                    }
+                                }
+
+                                if (matchedId == null || matchedRect == null) {
+                                    cancelDwell()
+                                    return@detectDragGesturesAfterLongPress
+                                }
+
+                                val padX = matchedRect.width * mergeEdgeRatio
+                                val padY = matchedRect.height * mergeEdgeRatio
+                                val inCenter = liveCenter.x in (matchedRect.left + padX)..(matchedRect.right - padX) &&
+                                    liveCenter.y in (matchedRect.top + padY)..(matchedRect.bottom - padY)
+
+                                if (inCenter && stepDist < fastDragSpeedPx) {
+                                    armDwellFor(matchedId)
+                                } else {
+                                    if (!inCenter) {
+                                        cancelDwell()
+                                        performGroupReorder(group.id, matchedId, group.isPrivate)
+                                    } else if (armedMergeGroupId != matchedId && stepDist >= fastDragSpeedPx) {
+                                        cancelDwell()
+                                        performGroupReorder(group.id, matchedId, group.isPrivate)
                                     }
                                 }
                             },
                             onDragEnd = {
                                 lastLongPressAtMs = System.currentTimeMillis()
+                                val armedTarget = armedMergeGroupId
+                                val droppedEnd = isOverTrailingEnd
                                 val moved = dragMovedDistance
                                 val reordered = didLiveReorder
+                                cancelDwell()
                                 draggingGroupId = null
                                 dragPointerDelta = Offset.Zero
                                 dragMovedDistance = 0f
                                 didLiveReorder = false
-                                if (!reordered && moved < 24f) {
-                                    contextMenuGroupId = group.id
+                                isOverTrailingEnd = false
+                                when {
+                                    armedTarget != null -> {
+                                        actions.onMergeGroups(group.id, armedTarget)
+                                    }
+                                    droppedEnd -> {
+                                        performGroupMoveToEnd(group.id, group.isPrivate)
+                                    }
+                                    !reordered && moved < 24f -> {
+                                        contextMenuGroupId = group.id
+                                    }
                                 }
                             },
                             onDragCancel = {
                                 lastLongPressAtMs = System.currentTimeMillis()
+                                cancelDwell()
                                 draggingGroupId = null
                                 dragPointerDelta = Offset.Zero
                                 dragMovedDistance = 0f
                                 didLiveReorder = false
+                                isOverTrailingEnd = false
                             }
                         )
                     }
@@ -237,8 +362,21 @@ internal fun GroupsDirectoryPage(
             )
     }
 
+    val showNormalTrailingSlot = draggingGroupId != null &&
+        !draggingIsPrivate &&
+        normalGroups.size > 1 &&
+        normalGroups.lastOrNull()?.id != draggingGroupId &&
+        searchQuery.isBlank()
+
+    val showPrivateTrailingSlot = draggingGroupId != null &&
+        draggingIsPrivate &&
+        privateGroups.size > 1 &&
+        privateGroups.lastOrNull()?.id != draggingGroupId &&
+        searchQuery.isBlank()
+
     if (isListView) {
         LazyColumn(
+            userScrollEnabled = draggingGroupId == null,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 104.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
@@ -256,13 +394,23 @@ internal fun GroupsDirectoryPage(
                 }
                 items(normalGroups, key = { "dir_l_${it.id}" }) { group ->
                     val members = group.tabIds.mapNotNull { tabsById[it] }
+                    val isDraggingThis = draggingGroupId == group.id
+                    val isDropTarget = armedMergeGroupId == group.id
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDropTarget) 1.025f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "dirListScale"
+                    )
                     TabGroupListCard(
                         group = group,
                         members = members,
                         selectedTabId = selectedTabId,
                         palette = palette,
-                        isDropTarget = false,
-                        isBeingDragged = draggingGroupId == group.id,
+                        isDropTarget = isDropTarget,
+                        isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
                         onOpenGroup = {
@@ -277,9 +425,15 @@ internal fun GroupsDirectoryPage(
                         onUngroup = { actions.onUngroup(group.id) },
                         onCloseGroup = { actions.onCloseGroupTabs(group) },
                         modifier = Modifier
-                            .animateItem()
+                            .then(if (!isDraggingThis) Modifier.animateItem() else Modifier)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .then(groupDragModifier(group))
                     )
+                }
+                if (showNormalTrailingSlot) {
+                    item(key = "dir_trailing_norm") {
+                        TrailingEndDropSlot(isList = true, isHighlighted = isOverTrailingEnd, palette = palette)
+                    }
                 }
             }
 
@@ -297,13 +451,23 @@ internal fun GroupsDirectoryPage(
                 }
                 items(privateGroups, key = { "dir_lp_${it.id}" }) { group ->
                     val members = group.tabIds.mapNotNull { tabsById[it] }
+                    val isDraggingThis = draggingGroupId == group.id
+                    val isDropTarget = armedMergeGroupId == group.id
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDropTarget) 1.025f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "dirListPrivScale"
+                    )
                     TabGroupListCard(
                         group = group,
                         members = members,
                         selectedTabId = selectedTabId,
                         palette = palette,
-                        isDropTarget = false,
-                        isBeingDragged = draggingGroupId == group.id,
+                        isDropTarget = isDropTarget,
+                        isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
                         onOpenGroup = {
@@ -318,15 +482,22 @@ internal fun GroupsDirectoryPage(
                         onUngroup = { actions.onUngroup(group.id) },
                         onCloseGroup = { actions.onCloseGroupTabs(group) },
                         modifier = Modifier
-                            .animateItem()
+                            .then(if (!isDraggingThis) Modifier.animateItem() else Modifier)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .then(groupDragModifier(group))
                     )
+                }
+                if (showPrivateTrailingSlot) {
+                    item(key = "dir_trailing_priv") {
+                        TrailingEndDropSlot(isList = true, isHighlighted = isOverTrailingEnd, palette = palette)
+                    }
                 }
             }
         }
     } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
+            userScrollEnabled = draggingGroupId == null,
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 104.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -345,13 +516,23 @@ internal fun GroupsDirectoryPage(
                 }
                 items(normalGroups, key = { "dir_g_${it.id}" }) { group ->
                     val members = group.tabIds.mapNotNull { tabsById[it] }
+                    val isDraggingThis = draggingGroupId == group.id
+                    val isDropTarget = armedMergeGroupId == group.id
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDropTarget) 1.035f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "dirGridScale"
+                    )
                     TabGroupGridCard(
                         group = group,
                         members = members,
                         selectedTabId = selectedTabId,
                         palette = palette,
-                        isDropTarget = false,
-                        isBeingDragged = draggingGroupId == group.id,
+                        isDropTarget = isDropTarget,
+                        isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
                         onOpenGroup = {
@@ -366,9 +547,15 @@ internal fun GroupsDirectoryPage(
                         onUngroup = { actions.onUngroup(group.id) },
                         onCloseGroup = { actions.onCloseGroupTabs(group) },
                         modifier = Modifier
-                            .animateItem()
+                            .then(if (!isDraggingThis) Modifier.animateItem() else Modifier)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .then(groupDragModifier(group))
                     )
+                }
+                if (showNormalTrailingSlot) {
+                    item(key = "dir_trailing_norm_g") {
+                        TrailingEndDropSlot(isList = false, isHighlighted = isOverTrailingEnd, palette = palette)
+                    }
                 }
             }
 
@@ -387,13 +574,23 @@ internal fun GroupsDirectoryPage(
                 }
                 items(privateGroups, key = { "dir_gp_${it.id}" }) { group ->
                     val members = group.tabIds.mapNotNull { tabsById[it] }
+                    val isDraggingThis = draggingGroupId == group.id
+                    val isDropTarget = armedMergeGroupId == group.id
+                    val scale by animateFloatAsState(
+                        targetValue = if (isDropTarget) 1.035f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        label = "dirGridPrivScale"
+                    )
                     TabGroupGridCard(
                         group = group,
                         members = members,
                         selectedTabId = selectedTabId,
                         palette = palette,
-                        isDropTarget = false,
-                        isBeingDragged = draggingGroupId == group.id,
+                        isDropTarget = isDropTarget,
+                        isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
                         onOpenGroup = {
@@ -408,9 +605,15 @@ internal fun GroupsDirectoryPage(
                         onUngroup = { actions.onUngroup(group.id) },
                         onCloseGroup = { actions.onCloseGroupTabs(group) },
                         modifier = Modifier
-                            .animateItem()
+                            .then(if (!isDraggingThis) Modifier.animateItem() else Modifier)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
                             .then(groupDragModifier(group))
                     )
+                }
+                if (showPrivateTrailingSlot) {
+                    item(key = "dir_trailing_priv_g") {
+                        TrailingEndDropSlot(isList = false, isHighlighted = isOverTrailingEnd, palette = palette)
+                    }
                 }
             }
         }

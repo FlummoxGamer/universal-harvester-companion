@@ -151,14 +151,29 @@
         } catch (_e) {}
     }
 
+    function parseArrayOrJson(rawArr, rawJson) {
+        if (Array.isArray(rawArr)) return rawArr;
+        if (typeof rawJson === "string" && rawJson.length > 0) {
+            try {
+                const parsed = JSON.parse(rawJson);
+                if (Array.isArray(parsed)) return parsed;
+            } catch (_e) {}
+        }
+        return null;
+    }
+
     function applySettingsObject(cfg) {
         if (!cfg || typeof cfg !== "object") return;
         if (typeof cfg.shieldLevel === "number") shieldState.shieldLevel = cfg.shieldLevel;
-        if (Array.isArray(cfg.pausedHosts)) shieldState.pausedHosts = new Set(cfg.pausedHosts);
-        if (Array.isArray(cfg.redirectAllowOnceHosts)) shieldState.redirectAllowOnceHosts = new Set(cfg.redirectAllowOnceHosts);
+        const pausedHosts = parseArrayOrJson(cfg.pausedHosts, cfg.pausedHostsJson);
+        if (pausedHosts) shieldState.pausedHosts = new Set(pausedHosts);
+        const redirectAllowOnce = parseArrayOrJson(cfg.redirectAllowOnceHosts, cfg.redirectAllowOnceHostsJson);
+        if (redirectAllowOnce) shieldState.redirectAllowOnceHosts = new Set(redirectAllowOnce);
         if (typeof cfg.smartBlockJs === "boolean") shieldState.smartBlockJs = cfg.smartBlockJs;
-        if (Array.isArray(cfg.jsAllowOnceHosts)) shieldState.jsAllowOnceHosts = new Set(cfg.jsAllowOnceHosts);
-        if (Array.isArray(cfg.jsAllowAlwaysHosts)) shieldState.jsAllowAlwaysHosts = new Set(cfg.jsAllowAlwaysHosts);
+        const jsAllowOnce = parseArrayOrJson(cfg.jsAllowOnceHosts, cfg.jsAllowOnceHostsJson);
+        if (jsAllowOnce) shieldState.jsAllowOnceHosts = new Set(jsAllowOnce);
+        const jsAllowAlways = parseArrayOrJson(cfg.jsAllowAlwaysHosts, cfg.jsAllowAlwaysHostsJson);
+        if (jsAllowAlways) shieldState.jsAllowAlwaysHosts = new Set(jsAllowAlways);
         if (typeof cfg.cookieBanners === "boolean") shieldState.cookieBanners = cfg.cookieBanners;
         if (typeof cfg.clearUrls === "boolean") shieldState.clearUrls = cfg.clearUrls;
         if (typeof cfg.deAmp === "boolean") shieldState.deAmp = cfg.deAmp;
@@ -179,7 +194,8 @@
         if (typeof cfg.backgroundPlay === "boolean") shieldState.backgroundPlay = cfg.backgroundPlay;
         if (typeof cfg.forceDarkWeb === "boolean") shieldState.forceDarkWeb = cfg.forceDarkWeb;
         if (typeof cfg.enhanceDark === "boolean") shieldState.enhanceDark = cfg.enhanceDark;
-        if (Array.isArray(cfg.darkBypassHosts)) shieldState.darkBypassHosts = new Set(cfg.darkBypassHosts);
+        const darkBypass = parseArrayOrJson(cfg.darkBypassHosts, cfg.darkBypassHostsJson);
+        if (darkBypass) shieldState.darkBypassHosts = new Set(darkBypass);
     }
 
     function broadcastLiveSettingsToTabs() {
@@ -221,7 +237,7 @@
 
         if (msg.action === "SHIELD_CONFIG_CHUNK") {
             if (!stagingRules || msg.syncId !== stagingSyncId) return true;
-            const items = msg.items;
+            const items = parseArrayOrJson(msg.items, msg.itemsJson);
             if (!Array.isArray(items)) return true;
 
             switch (msg.kind) {

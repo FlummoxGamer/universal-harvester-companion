@@ -61,7 +61,8 @@ data class ReaderPrefsState(
     val voiceName: String = "",
     val pageMode: Boolean = false,
     val isFullscreen: Boolean = false,
-    val brightness: Float = -1f
+    val brightness: Float = -1f,
+    val globalAutoReader: Boolean = false
 ) {
     fun toJson(savedProgress: ReaderProgressStore.ArticleProgress? = null): JSONObject = JSONObject().apply {
         put("theme", theme.id)

@@ -1,9 +1,15 @@
 package app.harvester.companion.browser.tabs
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -35,10 +41,13 @@ object TabHistoryStore {
     private const val KEY_RECENTLY_CLOSED = "recently_closed_json"
     private const val KEY_LAST_ACCESSED = "last_accessed_json"
     private const val MAX_RECENTLY_CLOSED = 35
+    private const val UNDO_AUTO_DISMISS_MS = 4500L
 
     @Volatile
     private var appContext: Context? = null
     private val lock = Any()
+    private val undoScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var undoTimerJob: Job? = null
 
     private val _recentlyClosedFlow = MutableStateFlow<List<ClosedTabRecord>>(emptyList())
     val recentlyClosedFlow: StateFlow<List<ClosedTabRecord>> = _recentlyClosedFlow.asStateFlow()
@@ -136,6 +145,14 @@ object TabHistoryStore {
             .apply()
     }
 
+    private fun scheduleUndoAutoDismissLocked(batchId: String) {
+        undoTimerJob?.cancel()
+        undoTimerJob = undoScope.launch {
+            delay(UNDO_AUTO_DISMISS_MS)
+            dismissUndo(batchId)
+        }
+    }
+
     fun recordClosedBatch(
         label: String,
         records: List<ClosedTabRecord>,
@@ -161,17 +178,21 @@ object TabHistoryStore {
                 }
             }
             if (allowUndo) {
-                _activeUndoFlow.value = UndoTabBatch(
+                val batch = UndoTabBatch(
                     label = label,
                     tabs = records,
                     wasPrivate = wasPrivate
                 )
+                _activeUndoFlow.value = batch
+                scheduleUndoAutoDismissLocked(batch.batchId)
             }
         }
     }
 
     fun consumeUndo(): UndoTabBatch? {
         synchronized(lock) {
+            undoTimerJob?.cancel()
+            undoTimerJob = null
             val current = _activeUndoFlow.value ?: return null
             _activeUndoFlow.value = null
             if (!current.wasPrivate) {
@@ -188,6 +209,8 @@ object TabHistoryStore {
     fun dismissUndo(batchId: String? = null) {
         synchronized(lock) {
             if (batchId == null || _activeUndoFlow.value?.batchId == batchId) {
+                undoTimerJob?.cancel()
+                undoTimerJob = null
                 _activeUndoFlow.value = null
             }
         }
@@ -196,6 +219,8 @@ object TabHistoryStore {
     fun clearPrivateUndo() {
         synchronized(lock) {
             if (_activeUndoFlow.value?.wasPrivate == true) {
+                undoTimerJob?.cancel()
+                undoTimerJob = null
                 _activeUndoFlow.value = null
             }
         }

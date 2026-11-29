@@ -842,6 +842,18 @@ fun ReaderControlsSheet(
                             ReaderModeManager.setTtsEnabled(enabled)
                         }
                     )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                    )
+                    ReaderToggleRow(
+                        title = "Auto-Reader (All Articles)",
+                        subtitle = "Automatically open Reader Mode on every eligible article",
+                        checked = prefs.globalAutoReader,
+                        onCheckedChange = { enabled ->
+                            ReaderModeManager.setGlobalAutoReader(enabled)
+                        }
+                    )
 
                     if (state.currentHost.isNotBlank()) {
                         HorizontalDivider(

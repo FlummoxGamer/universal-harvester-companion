@@ -174,11 +174,17 @@
         return getTextLen(best) >= 380;
     }
 
+    function normalizeEligibilityHref(raw) {
+        const idx = String(raw || "").indexOf("#");
+        return idx >= 0 ? String(raw).slice(0, idx) : String(raw || "");
+    }
+
     function notifyEligibility(force) {
         const href = location.href || "";
+        const normHref = normalizeEligibilityHref(href);
         const eligible = checkEligibility();
-        if (!force && href === lastCheckedUrl && eligible === lastEligible) return;
-        lastCheckedUrl = href;
+        if (!force && normHref === lastCheckedUrl && eligible === lastEligible) return;
+        lastCheckedUrl = normHref;
         lastEligible = eligible;
         let host = "";
         try { host = new URL(href).hostname.toLowerCase(); } catch (_e) {}
@@ -277,6 +283,14 @@
         return out.length ? out : [clean];
     }
 
+    function expandImageTemplate(rawUrl) {
+        const s = String(rawUrl || "").trim();
+        if (!s) return "";
+        return s
+            .replace(/\{width\}|\{w\}/gi, "1200")
+            .replace(/\{height\}|\{h\}/gi, "0");
+    }
+
     function isPlaceholderImageUrl(rawUrl) {
         if (!rawUrl) return true;
         const s = String(rawUrl).trim();
@@ -299,7 +313,7 @@
         for (let i = 0; i < entries.length; i++) {
             const tokens = entries[i].split(/\s+/).filter(Boolean);
             if (!tokens.length) continue;
-            const candidate = tokens[0];
+            const candidate = expandImageTemplate(tokens[0]);
             if (isPlaceholderImageUrl(candidate)) continue;
             let score = 100;
             const desc = tokens[1] || "";
@@ -321,11 +335,12 @@
     function resolveBestImageUrl(imgEl) {
         const lazyAttrs = [
             "data-src", "data-lazy-src", "data-original", "data-actualsrc",
-            "data-hi-res-src", "data-url", "data-img", "data-image", "data-echo"
+            "data-hi-res-src", "data-full-src", "data-src-large", "data-src-medium",
+            "data-image-src", "data-url", "data-img", "data-image", "data-thumb", "data-echo"
         ];
         for (let i = 0; i < lazyAttrs.length; i++) {
-            const v = imgEl.getAttribute(lazyAttrs[i]);
-            if (v && !isPlaceholderImageUrl(v)) return v.trim();
+            const v = expandImageTemplate(imgEl.getAttribute(lazyAttrs[i]));
+            if (v && !isPlaceholderImageUrl(v)) return v;
         }
 
         const dataSrcset = imgEl.getAttribute("data-srcset") || imgEl.getAttribute("data-lazy-srcset");
@@ -333,13 +348,15 @@
         if (fromDataSrcset) return fromDataSrcset;
 
         // Check enclosing <picture><source srcset=...> for modern responsive images
-        const pic = imgEl.parentElement && imgEl.parentElement.tagName === "PICTURE" ? imgEl.parentElement : null;
+        const pic = imgEl.closest ? imgEl.closest("picture") : (imgEl.parentElement && imgEl.parentElement.tagName === "PICTURE" ? imgEl.parentElement : null);
         if (pic) {
             const sources = pic.querySelectorAll("source");
             for (let i = 0; i < sources.length; i++) {
                 const ss = sources[i].getAttribute("data-srcset") || sources[i].getAttribute("srcset");
                 const best = pickBestSrcsetUrl(ss);
                 if (best) return best;
+                const sSrc = expandImageTemplate(sources[i].getAttribute("data-src") || sources[i].getAttribute("src"));
+                if (sSrc && !isPlaceholderImageUrl(sSrc)) return sSrc;
             }
         }
 
@@ -347,11 +364,24 @@
         if (fromSrcset) return fromSrcset;
 
         if (imgEl.currentSrc && !isPlaceholderImageUrl(imgEl.currentSrc)) {
-            return String(imgEl.currentSrc).trim();
+            return expandImageTemplate(imgEl.currentSrc);
         }
 
-        const src = imgEl.getAttribute("src") || "";
-        if (src && !isPlaceholderImageUrl(src)) return src.trim();
+        const src = expandImageTemplate(imgEl.getAttribute("src") || "");
+        if (src && !isPlaceholderImageUrl(src)) return src;
+
+        // Fallback to parent data-src or CSS background-image url(...) on editorial wrappers
+        const parent = imgEl.parentElement;
+        if (parent) {
+            const pSrc = expandImageTemplate(parent.getAttribute("data-src") || parent.getAttribute("data-image") || "");
+            if (pSrc && !isPlaceholderImageUrl(pSrc)) return pSrc;
+            const bgStyle = parent.getAttribute("style") || "";
+            const bgMatch = bgStyle.match(/background-image\s*:\s*url\((['"]?)(.*?)\1\)/i);
+            if (bgMatch && bgMatch[2]) {
+                const bgUrl = expandImageTemplate(bgMatch[2]);
+                if (!isPlaceholderImageUrl(bgUrl)) return bgUrl;
+            }
+        }
 
         return "";
     }
@@ -367,7 +397,7 @@
         for (let i = 0; i < metaSelectors.length; i++) {
             const el = document.querySelector(metaSelectors[i]);
             if (!el) continue;
-            const raw = (el.getAttribute("content") || el.getAttribute("href") || "").trim();
+            const raw = expandImageTemplate(el.getAttribute("content") || el.getAttribute("href") || "");
             if (raw && !isPlaceholderImageUrl(raw)) {
                 try {
                     return new URL(raw, location.href).href;
@@ -376,7 +406,7 @@
                 }
             }
         }
-        const leadImg = document.querySelector("article figure img, main figure img, header figure img");
+        const leadImg = document.querySelector("article figure img, main figure img, header figure img, article img, main img");
         if (leadImg) {
             const resolved = resolveBestImageUrl(leadImg);
             if (resolved) {
@@ -422,13 +452,23 @@
             "script", "style", "noscript", "iframe", "form", "button", "input", "select",
             "textarea", "nav", "footer", "aside", "svg", "canvas", "audio", "video", "dialog",
             "[role='navigation']", "[role='banner']", "[role='complementary']", "[role='contentinfo']",
-            "[role='search']", "[role='dialog']", "[aria-hidden='true']", "[aria-modal='true']",
+            "[role='search']", "[role='dialog']", "[aria-modal='true']",
             "sup.reference", ".reference", ".mw-editsection", ".infobox", ".navbox", ".vertical-navbox",
             ".sidebar", ".reflist", ".references", ".hatnote", ".shortdescription", ".ambox",
             ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
             ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
         ].join(",");
         clone.querySelectorAll(stripSel).forEach((n) => n.remove());
+
+        // Preserve aria-hidden wrappers that contain editorial <figure>, <picture>, or <img>
+        clone.querySelectorAll("[aria-hidden='true']").forEach((n) => {
+            if (!n.isConnected) return;
+            if (n.querySelector("img, picture, figure")) {
+                n.removeAttribute("aria-hidden");
+            } else {
+                n.remove();
+            }
+        });
 
         // Keep real data tables wrapped in a scrollable container; remove layout/junk tables
         clone.querySelectorAll("table").forEach((tbl) => {
@@ -510,6 +550,28 @@
             el.removeAttribute("class");
             el.setAttribute("loading", "eager");
             el.setAttribute("decoding", "async");
+        });
+
+        // Promote editorial background-image hero cards that contain no <img> element
+        clone.querySelectorAll("figure, [style*='background-image'], [data-src]").forEach((holder) => {
+            if (!holder.isConnected || holder.querySelector("img")) return;
+            const bgAttr = expandImageTemplate(holder.getAttribute("data-src") || "");
+            let candidate = (!bgAttr || isPlaceholderImageUrl(bgAttr)) ? "" : bgAttr;
+            if (!candidate) {
+                const st = holder.getAttribute("style") || "";
+                const m = st.match(/background-image\s*:\s*url\((['"]?)(.*?)\1\)/i);
+                if (m && m[2]) {
+                    const bgUrl = expandImageTemplate(m[2]);
+                    if (!isPlaceholderImageUrl(bgUrl)) candidate = bgUrl;
+                }
+            }
+            if (candidate) {
+                const img = document.createElement("img");
+                try { img.setAttribute("src", new URL(candidate, location.href).href); } catch (_e) { img.setAttribute("src", candidate); }
+                img.setAttribute("loading", "eager");
+                img.setAttribute("decoding", "async");
+                holder.insertBefore(img, holder.firstChild);
+            }
         });
 
         // Unwrap <picture> elements so their resolved <img> renders cleanly
@@ -654,8 +716,12 @@
         const estMinutes = (latinWords / 235) + (cjkCount / 450);
         const readMins = Math.max(1, Math.round(estMinutes));
 
-        const hasBodyImages = clone.querySelectorAll("img").length > 0;
-        const heroImageUrl = hasBodyImages ? "" : extractHeroImageUrl();
+        const bodyImgs = Array.from(clone.querySelectorAll("img"));
+        const hasSubstantialBodyImage = bodyImgs.some((im) => {
+            const w = im.naturalWidth || parseInt(im.getAttribute("width") || "0", 10);
+            return w === 0 || w >= 240;
+        });
+        const heroImageUrl = hasSubstantialBodyImage ? "" : extractHeroImageUrl();
 
         return {
             title,
@@ -1118,6 +1184,7 @@
                 background: var(--uh-r-surface) !important;
                 font-weight: 700 !important;
             }
+            #${ROOT_ID} .uh-r-img-hidden,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track img,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figure,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figcaption,
@@ -1602,27 +1669,42 @@
         if (bodyEl) {
             bodyEl.innerHTML = article.bodyHtml;
         }
-        // Attach responsive image guards (drop broken images & tiny tracking pixels; update Book Pages on load)
+        // Attach non-destructive responsive image guards: retry once with no-referrer before hiding,
+        // and use .uh-r-img-hidden CSS class so Show Images toggle restores images cleanly.
         const trackEl = root.querySelector("#uh-r-book-track");
         if (trackEl) {
             trackEl.querySelectorAll("img").forEach((img) => {
                 const pruneIfTiny = () => {
-                    if (img.naturalWidth > 0 && img.naturalHeight > 0 && (img.naturalWidth < 64 || img.naturalHeight < 64)) {
+                    if (img.naturalWidth > 0 && img.naturalHeight > 0 && (img.naturalWidth < 48 || img.naturalHeight < 48)) {
                         const fig = img.closest("figure");
-                        if (fig && fig.querySelectorAll("img").length === 1) fig.remove();
-                        else img.remove();
+                        if (fig && fig.querySelectorAll("img").length === 1) fig.classList.add("uh-r-img-hidden");
+                        else img.classList.add("uh-r-img-hidden");
+                    } else if (img.naturalWidth > 0) {
+                        img.classList.remove("uh-r-img-hidden");
+                        const fig = img.closest("figure");
+                        if (fig) fig.classList.remove("uh-r-img-hidden");
                     }
                     if (readerActive && currentPrefs.pageMode) {
                         requestAnimationFrame(() => recalcPages(true));
                     }
                 };
-                img.addEventListener("load", pruneIfTiny, { once: true });
+                img.addEventListener("load", pruneIfTiny);
                 img.addEventListener("error", () => {
+                    if (!img.dataset.uhRetriedNoRef) {
+                        img.dataset.uhRetriedNoRef = "1";
+                        const curSrc = img.getAttribute("src") || "";
+                        img.referrerPolicy = "no-referrer";
+                        img.removeAttribute("crossorigin");
+                        if (curSrc) {
+                            img.setAttribute("src", curSrc);
+                            return;
+                        }
+                    }
                     const fig = img.closest("figure");
-                    if (fig && fig.querySelectorAll("img").length === 1) fig.remove();
-                    else img.remove();
-                }, { once: true });
-                if (img.complete) pruneIfTiny();
+                    if (fig && fig.querySelectorAll("img").length === 1) fig.classList.add("uh-r-img-hidden");
+                    else img.classList.add("uh-r-img-hidden");
+                });
+                if (img.complete && img.naturalWidth > 0) pruneIfTiny();
             });
         }
         currentSentences = article.sentences;
@@ -2110,20 +2192,58 @@
         });
     }
 
+    function restoreOrRebuildReaderContentInPlace() {
+        if (!readerActive) return;
+        const root = document.getElementById(ROOT_ID);
+        if (!root) return;
+        const vp = root.querySelector("#uh-r-viewport");
+        const savedScrollTop = vp ? vp.scrollTop : 0;
+        const savedPage = currentPage;
+
+        const article = sanitizeAndBuildArticle();
+        renderArticleIntoDom(root, article);
+
+        if (currentPrefs.pageMode) {
+            requestAnimationFrame(() => {
+                recalcPages(false);
+                goToPage(Math.min(savedPage, totalPages - 1), false);
+            });
+        } else if (vp) {
+            vp.scrollTop = savedScrollTop;
+            updateProgressLabel();
+        }
+
+        let host = "";
+        try { host = new URL(location.href).hostname.toLowerCase(); } catch (_e) {}
+        sendNative({
+            type: "READER_CONTENT_REFRESHED",
+            url: location.href,
+            host: host,
+            title: article.title,
+            readMins: article.readMins,
+            wordCount: article.wordCount,
+            lang: article.lang,
+            sentences: article.sentences.slice(0, 1200)
+        });
+    }
+
     if (globalThis.__uhCs) {
         globalThis.__uhCs.onReaderLiveTranslationUpdated = syncReaderLiveTranslationInPlace;
+        globalThis.__uhCs.onReaderNeedOriginalRebuild = restoreOrRebuildReaderContentInPlace;
         globalThis.__uhCs.setReaderTranslatingState = setReaderTranslatingState;
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-        setTimeout(() => notifyEligibility(false), 180);
+        setTimeout(() => notifyEligibility(false), 250);
     }, { once: true });
 
     window.addEventListener("load", () => {
         setTimeout(() => notifyEligibility(false), 350);
     }, { once: true });
 
-    setTimeout(() => notifyEligibility(false), 1200);
+    setTimeout(() => notifyEligibility(false), 250);
+    setTimeout(() => notifyEligibility(false), 900);
+    setTimeout(() => notifyEligibility(false), 2200);
 
     let prevHref = location.href;
     setInterval(() => {

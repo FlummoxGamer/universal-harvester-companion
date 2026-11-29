@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.harvester.companion.UHLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -20,6 +21,8 @@ class UhSearchViewModel(application: Application) : AndroidViewModel(application
             try {
                 val result = UhSearchDataProvider.fetchData(getApplication(), query, includeCurrentTab = showCurrentTab)
                 store.dispatch(UhSearchAction.UpdateResults(result.items, result.clipboardUrl, result.currentTab))
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 UHLog.throwable("search_error", "Failed updating search results", e)
             }

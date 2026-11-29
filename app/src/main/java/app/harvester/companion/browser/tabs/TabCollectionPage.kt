@@ -165,7 +165,7 @@ internal fun TabCollectionPage(
         val latestTrayItems by rememberUpdatedState(trayItems)
         val latestSortMode by rememberUpdatedState(sortMode)
 
-        // Viewport-local drag-to-reorder & drop-to-group engine (100% parity on Grid & List, Normal & Private!)
+        // Viewport-local drag-to-reorder & drop-to-group engine (instant magnetic swap + trailing last-slot + hold-to-merge)
         var draggingKey by remember { mutableStateOf<String?>(null) }
         var dragPointerViewport by remember { mutableStateOf(Offset.Zero) }
         var dragTouchOffsetInCard by remember { mutableStateOf(Offset.Zero) }
@@ -175,16 +175,16 @@ internal fun TabCollectionPage(
 
         var pendingMergeKey by remember { mutableStateOf<String?>(null) }
         var armedMergeTargetKey by remember { mutableStateOf<String?>(null) }
+        var isOverTrailingEnd by remember { mutableStateOf(false) }
         var dwellJob by remember { mutableStateOf<Job?>(null) }
-        var reorderJob by remember { mutableStateOf<Job?>(null) }
-        var pendingReorderTargetKey by remember { mutableStateOf<String?>(null) }
         var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
 
         val edgeThresholdPx = with(density) { 74.dp.toPx() }
-        val minReorderDistancePx = with(density) { 14.dp.toPx() }
-        val mergeEdgeRatio = 0.08f // Inner 84% merge magnet across all tabs & groups
-        val edgeReorderDelayMs = 420L
-        val reorderCooldownMs = 380L
+        val minReorderDistancePx = with(density) { 10.dp.toPx() }
+        val mergeEdgeRatio = 0.22f // Inner 56% hold zone for merge; outer rim / brisk motion swaps immediately
+        val mergeHoldDelayMs = 210L
+        val reorderCooldownMs = 110L
+        val fastDragSpeedPx = 11f
 
         // Smooth edge auto-scroll while dragging near top or bottom of Grid or List
         LaunchedEffect(draggingKey, autoScrollSpeed, isListView) {
@@ -198,29 +198,20 @@ internal fun TabCollectionPage(
             }
         }
 
-        fun cancelReorderDwell() {
-            reorderJob?.cancel()
-            reorderJob = null
-            pendingReorderTargetKey = null
-        }
-
         fun cancelDwell() {
             dwellJob?.cancel()
             dwellJob = null
             pendingMergeKey = null
             armedMergeTargetKey = null
-            cancelReorderDwell()
         }
 
         fun armDwellFor(targetKey: String, isGroupTarget: Boolean) {
-            cancelReorderDwell()
             if (armedMergeTargetKey == targetKey) return
             if (pendingMergeKey == targetKey && dwellJob?.isActive == true) return
             dwellJob?.cancel()
             pendingMergeKey = targetKey
             armedMergeTargetKey = null
-            // Responsive 84% center-magnet merge lock so dragging onto a tab or group feels effortless
-            val dwellMs = if (isGroupTarget) 60L else 75L
+            val dwellMs = if (isGroupTarget) 185L else mergeHoldDelayMs
             dwellJob = scope.launch {
                 delay(dwellMs)
                 if (draggingKey != null && pendingMergeKey == targetKey) {
@@ -231,6 +222,7 @@ internal fun TabCollectionPage(
         }
 
         fun performLiveReorder(fromKey: String, toKey: String) {
+            if (dragMovedDistance < minReorderDistancePx) return
             val now = System.currentTimeMillis()
             if (now - lastReorderAtMs < reorderCooldownMs) return
             val keys = latestTrayItems.map { it.key }.toMutableList()
@@ -249,22 +241,22 @@ internal fun TabCollectionPage(
             }
         }
 
-        fun scheduleEdgeReorder(fromKey: String, toKey: String, delayMs: Long) {
+        fun performMoveToEnd(fromKey: String) {
             if (dragMovedDistance < minReorderDistancePx) return
-            // Clear merge lock only after pointer intentionally exits the 84% center magnet
-            dwellJob?.cancel()
-            dwellJob = null
-            pendingMergeKey = null
-            armedMergeTargetKey = null
-            if (pendingReorderTargetKey == toKey && reorderJob?.isActive == true) return
-            reorderJob?.cancel()
-            pendingReorderTargetKey = toKey
-            reorderJob = scope.launch {
-                delay(delayMs)
-                if (draggingKey == fromKey && pendingReorderTargetKey == toKey && armedMergeTargetKey == null) {
-                    performLiveReorder(fromKey, toKey)
-                    pendingReorderTargetKey = null
+            val now = System.currentTimeMillis()
+            if (now - lastReorderAtMs < reorderCooldownMs) return
+            val keys = latestTrayItems.map { it.key }.toMutableList()
+            val fromIdx = keys.indexOf(fromKey)
+            if (fromIdx in 0 until keys.lastIndex) {
+                val moved = keys.removeAt(fromIdx)
+                keys.add(moved)
+                if (latestSortMode != TabSortMode.MANUAL) {
+                    onResetSortToManual()
                 }
+                TabGroupStore.setExactTrayOrder(keys, isPrivate)
+                lastReorderAtMs = now
+                didLiveReorder = true
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         }
 
@@ -311,6 +303,7 @@ internal fun TabCollectionPage(
                         draggingKey = itemKey
                         dragMovedDistance = 0f
                         didLiveReorder = false
+                        isOverTrailingEnd = false
                         autoScrollSpeed = 0f
                         cancelDwell()
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -319,11 +312,13 @@ internal fun TabCollectionPage(
                         draggingKey = null
                         dragMovedDistance = 0f
                         didLiveReorder = false
+                        isOverTrailingEnd = false
                         autoScrollSpeed = 0f
                         cancelDwell()
                     },
                     onDragEnd = {
                         val armedTarget = armedMergeTargetKey
+                        val droppedAtEnd = isOverTrailingEnd
                         val moved = dragMovedDistance
                         val reordered = didLiveReorder
 
@@ -331,11 +326,15 @@ internal fun TabCollectionPage(
                         draggingKey = null
                         dragMovedDistance = 0f
                         didLiveReorder = false
+                        isOverTrailingEnd = false
                         autoScrollSpeed = 0f
 
                         when {
                             canMergeIntoOthers && armedTarget != null -> {
                                 commitDropMerge(itemKey, armedTarget)
+                            }
+                            droppedAtEnd -> {
+                                performMoveToEnd(itemKey)
                             }
                             !reordered && moved < 26f -> {
                                 if (itemKey.startsWith("tab_")) {
@@ -349,7 +348,8 @@ internal fun TabCollectionPage(
                     onDrag = { change, dragAmount ->
                         change.consume()
                         dragPointerViewport += dragAmount
-                        dragMovedDistance += hypot(dragAmount.x, dragAmount.y)
+                        val stepDist = hypot(dragAmount.x, dragAmount.y)
+                        dragMovedDistance += stepDist
 
                         val pointerViewport = dragPointerViewport
                         val layoutInfo = gridState.layoutInfo
@@ -362,6 +362,42 @@ internal fun TabCollectionPage(
                             pointerViewport.y > vpEnd - edgeThresholdPx -> 18f
                             else -> 0f
                         }
+
+                        // Detect explicit trailing end slot or empty space past/right of last tray item
+                        val trailingSlotInfo = layoutInfo.visibleItemsInfo.firstOrNull {
+                            it.key == "trailing_drop_slot"
+                        }
+                        val lastTrayKey = latestTrayItems.lastOrNull()?.key
+                        val lastTrayInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
+                            val key = info.key as? String ?: return@lastOrNull false
+                            key.startsWith("tab_") || key.startsWith("grp_")
+                        }
+                        val overTrailingSlot = trailingSlotInfo != null && run {
+                            val left = trailingSlotInfo.offset.x.toFloat()
+                            val top = trailingSlotInfo.offset.y.toFloat()
+                            pointerViewport.x in left..(left + trailingSlotInfo.size.width) &&
+                                pointerViewport.y in top..(top + trailingSlotInfo.size.height)
+                        }
+                        val pastLastTrayCard = lastTrayInfo != null &&
+                            lastTrayInfo.key == lastTrayKey &&
+                            lastTrayInfo.key != itemKey &&
+                            run {
+                                val lastTop = lastTrayInfo.offset.y.toFloat()
+                                val lastBottom = lastTop + lastTrayInfo.size.height.toFloat()
+                                val lastRight = lastTrayInfo.offset.x.toFloat() + lastTrayInfo.size.width.toFloat()
+                                val belowLastRow = pointerViewport.y > lastBottom - (lastTrayInfo.size.height * 0.15f)
+                                val rightOfLastOnRow = pointerViewport.y in lastTop..lastBottom &&
+                                    pointerViewport.x > lastRight
+                                belowLastRow || rightOfLastOnRow
+                            }
+
+                        if (overTrailingSlot || pastLastTrayCard) {
+                            cancelDwell()
+                            isOverTrailingEnd = true
+                            performMoveToEnd(itemKey)
+                            return@detectDragGesturesAfterLongPress
+                        }
+                        isOverTrailingEnd = false
 
                         // Hit-test directly against real-time LazyGridState viewport items
                         val hoveredItem = layoutInfo.visibleItemsInfo.firstOrNull { info ->
@@ -386,18 +422,23 @@ internal fun TabCollectionPage(
                         val height = hoveredItem.size.height.toFloat().coerceAtLeast(1f)
 
                         if (canMergeIntoOthers) {
-                            // Wide 84% center magnet locks drop-to-group; outer 8% rim requires deliberate 420ms hold to reorder
                             val padX = width * mergeEdgeRatio
                             val padY = height * mergeEdgeRatio
                             val inCenterMagnet = pointerViewport.x in (left + padX)..(left + width - padX) &&
                                 pointerViewport.y in (top + padY)..(top + height - padY)
-                            if (inCenterMagnet) {
+                            if (inCenterMagnet && stepDist < fastDragSpeedPx) {
                                 armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
+                                if (!inCenterMagnet) {
+                                    cancelDwell()
+                                    performLiveReorder(itemKey, targetKey)
+                                } else if (armedMergeTargetKey != targetKey && stepDist >= fastDragSpeedPx) {
+                                    cancelDwell()
+                                    performLiveReorder(itemKey, targetKey)
+                                }
                             }
                         } else {
-                            scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
+                            performLiveReorder(itemKey, targetKey)
                         }
                     }
                 )
@@ -422,6 +463,7 @@ internal fun TabCollectionPage(
                         draggingKey = itemKey
                         dragMovedDistance = 0f
                         didLiveReorder = false
+                        isOverTrailingEnd = false
                         autoScrollSpeed = 0f
                         cancelDwell()
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -430,11 +472,13 @@ internal fun TabCollectionPage(
                         draggingKey = null
                         dragMovedDistance = 0f
                         didLiveReorder = false
+                        isOverTrailingEnd = false
                         autoScrollSpeed = 0f
                         cancelDwell()
                     },
                     onDragEnd = {
                         val armedTarget = armedMergeTargetKey
+                        val droppedAtEnd = isOverTrailingEnd
                         val moved = dragMovedDistance
                         val reordered = didLiveReorder
 
@@ -442,11 +486,15 @@ internal fun TabCollectionPage(
                         draggingKey = null
                         dragMovedDistance = 0f
                         didLiveReorder = false
+                        isOverTrailingEnd = false
                         autoScrollSpeed = 0f
 
                         when {
                             canMergeIntoOthers && armedTarget != null -> {
                                 commitDropMerge(itemKey, armedTarget)
+                            }
+                            droppedAtEnd -> {
+                                performMoveToEnd(itemKey)
                             }
                             !reordered && moved < 26f -> {
                                 if (itemKey.startsWith("tab_")) {
@@ -460,7 +508,8 @@ internal fun TabCollectionPage(
                     onDrag = { change, dragAmount ->
                         change.consume()
                         dragPointerViewport += dragAmount
-                        dragMovedDistance += hypot(dragAmount.x, dragAmount.y)
+                        val stepDist = hypot(dragAmount.x, dragAmount.y)
+                        dragMovedDistance += stepDist
 
                         val pointerY = dragPointerViewport.y
                         val layoutInfo = listState.layoutInfo
@@ -472,6 +521,29 @@ internal fun TabCollectionPage(
                             pointerY > vpEnd - edgeThresholdPx -> 16f
                             else -> 0f
                         }
+
+                        val trailingSlotInfo = layoutInfo.visibleItemsInfo.firstOrNull {
+                            it.key == "trailing_drop_slot"
+                        }
+                        val lastTrayKey = latestTrayItems.lastOrNull()?.key
+                        val lastTrayInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
+                            val key = info.key as? String ?: return@lastOrNull false
+                            key.startsWith("tab_") || key.startsWith("grp_")
+                        }
+                        val overTrailing = trailingSlotInfo != null &&
+                            pointerY in trailingSlotInfo.offset.toFloat()..(trailingSlotInfo.offset.toFloat() + trailingSlotInfo.size)
+                        val pastLastRow = lastTrayInfo != null &&
+                            lastTrayInfo.key == lastTrayKey &&
+                            lastTrayInfo.key != itemKey &&
+                            pointerY > (lastTrayInfo.offset.toFloat() + lastTrayInfo.size.toFloat() * 0.85f)
+
+                        if (overTrailing || pastLastRow) {
+                            cancelDwell()
+                            isOverTrailingEnd = true
+                            performMoveToEnd(itemKey)
+                            return@detectDragGesturesAfterLongPress
+                        }
+                        isOverTrailingEnd = false
 
                         val hoveredItem = layoutInfo.visibleItemsInfo.firstOrNull { info ->
                             val key = info.key as? String ?: return@firstOrNull false
@@ -493,18 +565,29 @@ internal fun TabCollectionPage(
                         if (canMergeIntoOthers) {
                             val padY = height * mergeEdgeRatio
                             val inCenter = pointerY in (top + padY)..(top + height - padY)
-                            if (inCenter) {
+                            if (inCenter && stepDist < fastDragSpeedPx) {
                                 armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
+                                if (!inCenter) {
+                                    cancelDwell()
+                                    performLiveReorder(itemKey, targetKey)
+                                } else if (armedMergeTargetKey != targetKey && stepDist >= fastDragSpeedPx) {
+                                    cancelDwell()
+                                    performLiveReorder(itemKey, targetKey)
+                                }
                             }
                         } else {
-                            scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
+                            performLiveReorder(itemKey, targetKey)
                         }
                     }
                 )
             }
         }
+
+        val showTrailingSlot = draggingKey != null &&
+            trayItems.isNotEmpty() &&
+            trayItems.lastOrNull()?.key != draggingKey &&
+            searchQuery.isBlank()
 
         if (isListView) {
             LazyColumn(
@@ -641,6 +724,16 @@ internal fun TabCollectionPage(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (showTrailingSlot) {
+                    item(key = "trailing_drop_slot") {
+                        TrailingEndDropSlot(
+                            isList = true,
+                            isHighlighted = isOverTrailingEnd,
+                            palette = palette
+                        )
                     }
                 }
 
@@ -801,6 +894,16 @@ internal fun TabCollectionPage(
                     }
                 }
 
+                if (showTrailingSlot) {
+                    item(key = "trailing_drop_slot") {
+                        TrailingEndDropSlot(
+                            isList = false,
+                            isHighlighted = isOverTrailingEnd,
+                            palette = palette
+                        )
+                    }
+                }
+
                 if (inactiveTabs.isNotEmpty()) {
                     item(key = "inactive_section", span = { GridItemSpan(maxLineSpan) }) {
                         InactiveTabsAccordion(
@@ -816,5 +919,37 @@ internal fun TabCollectionPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun TrailingEndDropSlot(
+    isList: Boolean,
+    isHighlighted: Boolean,
+    palette: TabsTrayPalette
+) {
+    val shape = RoundedCornerShape(if (isList) 16.dp else 20.dp)
+    val bg = if (isHighlighted) palette.accent.copy(alpha = 0.16f) else palette.cardBg.copy(alpha = 0.42f)
+    val borderColor = if (isHighlighted) palette.accent else palette.subtleBorder
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(if (isList) 54.dp else 136.dp)
+            .clip(shape)
+            .background(bg)
+            .border(
+                width = if (isHighlighted) 1.5.dp else 1.dp,
+                color = borderColor,
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "Move to end",
+            color = if (isHighlighted) palette.accent else palette.onSurfaceSubtle,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
     }
 }

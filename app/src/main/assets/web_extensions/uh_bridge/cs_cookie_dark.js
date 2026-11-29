@@ -166,6 +166,13 @@
                 fpSessionSalt: cfg.fpSessionSalt || ""
             }));
         } catch (_e) {}
+        try {
+            localStorage.setItem("__uh_dk_global_v2", JSON.stringify({
+                forceDarkWeb: cfg.forceDarkWeb === true,
+                enhanceDark: cfg.enhanceDark === true,
+                darkBypassed: cfg.darkBypassed === true
+            }));
+        } catch (_e) {}
         const shieldOn = (cfg.shieldLevel || 0) > 0 && !cfg.paused;
         C.applyCosmeticStyle(cfg.cosmetics || [], shieldOn);
         if (C.applyCustomStyleRules) C.applyCustomStyleRules(cfg.styleRules || [], shieldOn);

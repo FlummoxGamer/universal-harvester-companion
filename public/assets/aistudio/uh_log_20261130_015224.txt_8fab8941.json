@@ -1,0 +1,567 @@
+00:59:25.460 [boot] Harvester 2.4.143-dev (code 213)
+00:59:25.466 [boot] Android 10 · SDK 29
+00:59:25.467 [boot] Device OPPO RMX1801
+00:59:25.469 [boot] session=20261130_005925
+00:59:26.155 [perf] App onCreate: 768ms
+00:59:26.808 [lifecycle] Lazy-restored 11 normal tab(s) from SessionStorage.
+00:59:31.382 [ext] Installed built-in header-injector extension
+00:59:31.395 [ext] Installed built-in uh-bridge extension
+00:59:37.853 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.515 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.523 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.531 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.542 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.552 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.561 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.569 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.576 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.583 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.590 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.598 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.604 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.614 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.620 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.626 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.634 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.642 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.648 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.657 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.663 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.668 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.673 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.678 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.684 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.689 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.693 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.699 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.704 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.709 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.718 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.723 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.730 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.735 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.742 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.750 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.755 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.760 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.765 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.773 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.784 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.788 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.796 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.804 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.810 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.816 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.823 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.831 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.838 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.844 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.852 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.861 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.873 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.884 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.889 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.897 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.902 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.908 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.913 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.918 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.923 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.928 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.937 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.945 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.954 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.962 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.972 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.977 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.982 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.988 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.992 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:50.997 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.002 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.007 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.013 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.018 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.023 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.028 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.032 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.038 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.043 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.048 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.053 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.058 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.062 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.068 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.073 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.078 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.083 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.088 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.092 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.097 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.102 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.107 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.112 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.116 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.123 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.129 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.135 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.140 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.145 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.150 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.156 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.161 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.167 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.172 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:51.178 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+00:59:57.429 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+00:59:59.300 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+00:59:59.302 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+00:59:59.481 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+00:59:59.485 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+00:59:59.514 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+00:59:59.704 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+00:59:59.708 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+00:59:59.747 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+01:07:55.843 [lifecycle] Entering low-power sleep mode for background session retention.
+01:08:27.971 [lifecycle] Resumed from low-power sleep mode.
+01:13:05.684 [lifecycle] Entering low-power sleep mode for background session retention.
+01:15:41.392 [lifecycle] Resumed from low-power sleep mode.
+01:15:45.865 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.870 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.875 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.880 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.885 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.889 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.894 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.899 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.904 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.909 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.915 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.920 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.925 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.930 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.935 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.942 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.951 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.954 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.962 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.973 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.980 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.985 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.989 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.994 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:45.999 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.004 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.009 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.014 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.020 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.025 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.029 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.034 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.039 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.043 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.050 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.055 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.060 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.065 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.070 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.075 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.080 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.085 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.090 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.095 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.100 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.106 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.110 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.115 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.120 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.125 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.130 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.135 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.140 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.145 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.150 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.155 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.160 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.165 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.170 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.175 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.180 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.185 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.190 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.195 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.208 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.210 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.215 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.220 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.225 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.230 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.238 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.248 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.254 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.257 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.263 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.268 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.272 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.277 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.282 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.286 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.292 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.296 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.300 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.305 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.309 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.314 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.319 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.323 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.328 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.332 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.337 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.342 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.346 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.351 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.357 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.362 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.368 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.374 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.379 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.383 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.389 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.395 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.399 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.454 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.455 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:46.648 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:15:49.376 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+01:15:50.662 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+01:15:50.664 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+01:15:50.715 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+01:15:50.717 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+01:15:50.723 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+01:15:50.947 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+01:15:50.950 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+01:15:50.959 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+01:17:01.491 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:19:18.259 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:20:58.749 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:22:18.125 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.126 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.127 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.129 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.630 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.630 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.630 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.636 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:18.640 [reader] Neural TTS unavailable, switching smoothly to on-device voice
+01:22:40.954 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:40.954 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:40.957 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:40.957 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:41.475 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:41.476 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:41.475 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:41.480 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:41.482 [reader] Neural TTS unavailable, switching smoothly to on-device voice
+01:22:42.895 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:42.897 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:42.896 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:42.897 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:43.120 [reader_tts] WARN: Neural TTS error: StandaloneCoroutine was cancelled
+01:22:43.155 [reader_tts] WARN: Neural TTS WS failed (null): Canceled
+01:22:43.286 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:43.288 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:43.307 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:43.710 [reader_tts] WARN: Neural TTS error: StandaloneCoroutine was cancelled
+01:22:43.712 [reader_tts] WARN: Neural TTS WS failed (null): Canceled
+01:22:43.744 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:43.744 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:43.803 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.129 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.144 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.156 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.157 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.196 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.228 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.395 [reader_tts] WARN: Neural TTS error: StandaloneCoroutine was cancelled
+01:22:44.399 [reader_tts] WARN: Neural TTS WS failed (null): Canceled
+01:22:44.409 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.556 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.611 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.795 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.841 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.846 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:44.856 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.057 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.168 [reader_tts] WARN: Neural TTS error: StandaloneCoroutine was cancelled
+01:22:45.172 [reader_tts] WARN: Neural TTS WS failed (null): Canceled
+01:22:45.240 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.250 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.456 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.659 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.659 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.666 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:45.666 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:46.062 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:46.062 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:46.062 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:46.066 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:22:46.067 [reader] Neural TTS unavailable, switching smoothly to on-device voice
+01:23:22.347 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.348 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.351 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.362 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.747 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.748 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.749 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.780 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:23:22.781 [reader] Neural TTS unavailable, switching smoothly to on-device voice
+01:24:56.221 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.223 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.225 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.224 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.739 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.740 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.749 [reader] Neural TTS unavailable, switching smoothly to on-device voice
+01:24:56.755 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:24:56.757 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.467 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.470 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.470 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.473 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.985 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.983 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.988 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.987 [reader_tts] WARN: Neural TTS WS failed (403): Expected HTTP 101 response but was '403 Forbidden'
+01:25:19.992 [reader] Neural TTS unavailable, switching smoothly to on-device voice
+01:25:26.873 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:25:38.132 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:25:46.211 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:27:16.206 [lifecycle] Entering low-power sleep mode for background session retention.
+01:27:50.739 [lifecycle] Resumed from low-power sleep mode.
+01:28:49.493 [leak] ERROR: STRICTMODE LEAK: LeakedClosableViolation   at android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1877)   at dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:286)   at android.view.DisplayEventReceiver.dispose(DisplayEventReceiver.java:120)   at android.view.DisplayEventReceiver.finalize(DisplayEventReceiver.java:104)   at java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:289)   at java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:276)   at java.lang.Daemons$Daemon.run(Daemons.java:137)   at java.lang.Thread.run(Thread.java:919)
+01:28:49.495 [leak] ERROR: STRICTMODE LEAK: LeakedClosableViolation   at android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1877)   at dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:286)   at android.view.DisplayEventReceiver.dispose(DisplayEventReceiver.java:120)   at android.view.DisplayEventReceiver.finalize(DisplayEventReceiver.java:104)   at java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:289)   at java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:276)   at java.lang.Daemons$Daemon.run(Daemons.java:137)   at java.lang.Thread.run(Thread.java:919)
+01:28:50.713 [leak] ERROR: STRICTMODE LEAK: LeakedClosableViolation   at android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1877)   at dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:286)   at android.view.DisplayEventReceiver.dispose(DisplayEventReceiver.java:120)   at android.view.DisplayEventReceiver.finalize(DisplayEventReceiver.java:104)   at java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:289)   at java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:276)   at java.lang.Daemons$Daemon.run(Daemons.java:137)   at java.lang.Thread.run(Thread.java:919)
+01:28:50.717 [leak] ERROR: STRICTMODE LEAK: LeakedClosableViolation   at android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1877)   at dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:286)   at android.view.DisplayEventReceiver.dispose(DisplayEventReceiver.java:120)   at android.view.DisplayEventReceiver.finalize(DisplayEventReceiver.java:104)   at java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:289)   at java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:276)   at java.lang.Daemons$Daemon.run(Daemons.java:137)   at java.lang.Thread.run(Thread.java:919)
+01:29:37.203 [leak] ERROR: STRICTMODE LEAK: LeakedClosableViolation   at android.os.StrictMode$AndroidCloseGuardReporter.report(StrictMode.java:1877)   at dalvik.system.CloseGuard.warnIfOpen(CloseGuard.java:286)   at android.view.DisplayEventReceiver.dispose(DisplayEventReceiver.java:120)   at android.view.DisplayEventReceiver.finalize(DisplayEventReceiver.java:104)   at java.lang.Daemons$FinalizerDaemon.doFinalize(Daemons.java:289)   at java.lang.Daemons$FinalizerDaemon.runInternal(Daemons.java:276)   at java.lang.Daemons$Daemon.run(Daemons.java:137)   at java.lang.Thread.run(Thread.java:919)
+01:30:46.067 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:31:03.225 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:32:03.203 [lifecycle] Entering low-power sleep mode for background session retention.
+01:32:21.403 [lifecycle] Resumed from low-power sleep mode.
+01:37:28.248 [search_error] ERROR: Failed updating search results: JobCancellationException: StandaloneCoroutine was cancelled
+01:38:53.746 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.751 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.757 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.763 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.770 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.775 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.783 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.790 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.795 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.802 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.808 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.817 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.825 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.830 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.840 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.845 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.850 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.854 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.862 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.871 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.920 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.922 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.923 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.930 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.928 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.933 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.938 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.945 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.951 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.956 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.961 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.967 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.974 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.979 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.985 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.992 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:53.998 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.002 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.009 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.017 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.022 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.029 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.035 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.041 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.048 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.057 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.063 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.068 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.074 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.081 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.086 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.093 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.101 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.106 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.114 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.121 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.126 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.132 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.139 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.146 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.151 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.159 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.166 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.171 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.179 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.185 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.193 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.197 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.205 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.212 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.217 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.222 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.229 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.236 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.241 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.248 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.255 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.262 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.269 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.277 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.284 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.292 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.300 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.308 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.316 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.324 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.332 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.340 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.348 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.355 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.364 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.372 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.379 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.396 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.404 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.412 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.420 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.427 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.433 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.440 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.448 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.455 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.460 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.464 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.469 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:38:54.474 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.084 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.089 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.093 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.098 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.103 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.108 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.114 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.119 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.124 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.128 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.133 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.138 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.143 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.148 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.153 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.160 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.164 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.169 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.174 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.180 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.185 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.189 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.194 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.199 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.204 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.213 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.218 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.223 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.228 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.233 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.238 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.244 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.250 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.256 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.262 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.270 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.277 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.285 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.288 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.298 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.303 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.310 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.316 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.323 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.330 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.337 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.344 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.349 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.354 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.358 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.363 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.368 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.373 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.378 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.383 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.388 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.393 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.403 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.430 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.432 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.438 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.439 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.446 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.447 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.449 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.479 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.480 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.481 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.482 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.497 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.498 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.499 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.501 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.502 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.506 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.515 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.516 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.518 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.525 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.529 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.534 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.540 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.545 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.550 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.555 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.559 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.564 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.570 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.575 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.581 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.586 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.591 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.596 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.600 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.605 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.611 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.615 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.620 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.625 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.631 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.636 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.641 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.647 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.652 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.656 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:39:10.661 [shield] WARN: Failed pushing chunk msg: Array has incompatible type: class [Ljava.lang.String;
+01:43:45.159 [lifecycle] Entering low-power sleep mode for background session retention.
+01:43:46.022 [lifecycle] Resumed from low-power sleep mode.
+01:44:03.362 [preview_warn] WARN: Surface PixelCopy failed: Surface isn't valid, source.isValid() == false
+01:45:33.286 [lifecycle] Entering low-power sleep mode for background session retention.
+01:51:32.470 [lifecycle] Resumed from low-power sleep mode.

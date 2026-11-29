@@ -3,6 +3,7 @@ package app.harvester.companion.browser.reader
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import app.harvester.companion.UHLog
@@ -22,6 +23,7 @@ import okio.ByteString
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -30,6 +32,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.roundToInt
 
@@ -69,7 +72,8 @@ object NeuralTtsClient {
 
     data class SynthesizedChunk(
         val audioFile: File,
-        val words: List<WordMark>
+        val words: List<WordMark>,
+        val playbackSpeed: Float = 1.0f
     )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -79,6 +83,9 @@ object NeuralTtsClient {
     private val clockSkewSeconds = AtomicLong(0L)
     private val prefetchCache = ConcurrentHashMap<String, CompletableDeferred<SynthesizedChunk?>>()
     private val secureRandom = SecureRandom()
+    private val ws403Logged = AtomicBoolean(false)
+    @Volatile
+    private var wsCooldownUntilMs = 0L
 
     @Volatile
     private var mediaPlayer: MediaPlayer? = null
@@ -463,6 +470,7 @@ object NeuralTtsClient {
                             true
                         }
                         prepare()
+                        applySpeedIfNeeded(this, chunk.playbackSpeed)
                         start()
                     }
                     demoPlayer = mp
@@ -608,6 +616,7 @@ object NeuralTtsClient {
                     releaseAllPlayers()
                     val mp = createSpeechMediaPlayer(chunk.audioFile)
                     mp.prepare()
+                    applySpeedIfNeeded(mp, chunk.playbackSpeed)
                     mp.start()
                     mediaPlayer = mp
                     onSentenceStarted(sentenceIndex)
@@ -725,6 +734,7 @@ object NeuralTtsClient {
                     releaseNextPlayerOnly()
                     val nextMp = createSpeechMediaPlayer(nextChunk.audioFile)
                     nextMp.prepare()
+                    applySpeedIfNeeded(nextMp, nextChunk.playbackSpeed)
                     currentPlayer.setNextMediaPlayer(nextMp)
                     nextMediaPlayer = nextMp
                     nextPreparedChunk = nextChunk
@@ -751,6 +761,17 @@ object NeuralTtsClient {
                     .build()
             )
             setDataSource(audioFile.absolutePath)
+        }
+    }
+
+    private fun applySpeedIfNeeded(mp: MediaPlayer, speed: Float) {
+        if (kotlin.math.abs(speed - 1.0f) < 0.03f) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            runCatching {
+                val params = mp.playbackParams
+                params.speed = speed.coerceIn(0.5f, 2.5f)
+                mp.playbackParams = params
+            }
         }
     }
 
@@ -800,14 +821,97 @@ object NeuralTtsClient {
         ssmlLang: String,
         ratePct: Int
     ): SynthesizedChunk? {
-        val first = synthesizeOnce(ctx, rawText, voiceShortName, ssmlLang, ratePct)
-        if (first.first != null) return first.first
-        // If server rejected with 403 and returned a Date header, clockSkewSeconds was updated — retry once!
-        if (first.second) {
-            val second = synthesizeOnce(ctx, rawText, voiceShortName, ssmlLang, ratePct)
-            return second.first
+        val now = System.currentTimeMillis()
+        if (now >= wsCooldownUntilMs) {
+            val first = synthesizeOnce(ctx, rawText, voiceShortName, ssmlLang, ratePct)
+            if (first.first != null) {
+                wsCooldownUntilMs = 0L
+                return first.first
+            }
+            // If server rejected with 403 and returned a Date header, clockSkewSeconds was updated — retry once!
+            if (first.second) {
+                val second = synthesizeOnce(ctx, rawText, voiceShortName, ssmlLang, ratePct)
+                if (second.first != null) {
+                    wsCooldownUntilMs = 0L
+                    return second.first
+                }
+            }
+            // Back off WS retries for 3 minutes when WS endpoint rejects requests, and serve crisp online HTTP TTS immediately
+            wsCooldownUntilMs = System.currentTimeMillis() + 180_000L
         }
-        return null
+        return synthesizeViaOnlineHttpTts(ctx, rawText, ssmlLang, ratePct)
+    }
+
+    private fun splitForHttpTts(text: String, maxLen: Int = 180): List<String> {
+        val clean = text.replace(Regex("\\s+"), " ").trim()
+        if (clean.length <= maxLen) return if (clean.isEmpty()) emptyList() else listOf(clean)
+        val out = ArrayList<String>(4)
+        var start = 0
+        while (start < clean.length) {
+            var end = (start + maxLen).coerceAtMost(clean.length)
+            if (end < clean.length) {
+                val space = clean.lastIndexOf(' ', end)
+                if (space > start + 40) end = space
+            }
+            val piece = clean.substring(start, end).trim()
+            if (piece.isNotEmpty()) out.add(piece)
+            start = end
+            while (start < clean.length && clean[start] == ' ') start++
+        }
+        return out
+    }
+
+    private fun synthesizeViaOnlineHttpTts(
+        ctx: Context,
+        rawText: String,
+        langTag: String,
+        ratePct: Int
+    ): SynthesizedChunk? {
+        val segments = splitForHttpTts(rawText)
+        if (segments.isEmpty()) return null
+        val tl = normalizeBaseLang(langTag).ifBlank { "en" }
+        val speedFactor = (1.0f + ratePct / 100f).coerceIn(0.6f, 2.0f)
+        val merged = ByteArrayOutputStream(24 * 1024)
+
+        for (seg in segments) {
+            val encoded = runCatching { URLEncoder.encode(seg, "UTF-8") }.getOrNull() ?: continue
+            val urls = listOf(
+                "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=$tl&q=$encoded",
+                "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=$tl&q=$encoded"
+            )
+            var fetched: ByteArray? = null
+            for (u in urls) {
+                val req = Request.Builder()
+                    .url(u)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36")
+                    .header("Referer", "https://translate.google.com/")
+                    .build()
+                try {
+                    UhHttpClient.client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful) {
+                            val bytes = resp.body?.bytes()
+                            if (bytes != null && bytes.size >= 128) {
+                                fetched = bytes
+                            }
+                        }
+                    }
+                } catch (_: Exception) {}
+                if (fetched != null) break
+            }
+            if (fetched == null) return null
+            merged.write(fetched)
+        }
+
+        val allBytes = merged.toByteArray()
+        if (allBytes.size < 128) return null
+        return try {
+            val dir = File(ctx.cacheDir, "uh_neural_tts").apply { mkdirs() }
+            val file = File(dir, "http_${UUID.randomUUID().toString().replace("-", "")}.mp3")
+            file.writeBytes(allBytes)
+            SynthesizedChunk(file, emptyList(), playbackSpeed = speedFactor)
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private suspend fun synthesizeOnce(
@@ -836,7 +940,7 @@ object NeuralTtsClient {
             .header("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
             .header("Pragma", "no-cache")
             .header("Cache-Control", "no-cache")
-            .header("Cookie", "muid=$muid;")
+            .header("Cookie", "MUID=$muid;")
             .header("Accept-Language", "en-US,en;q=0.9")
             .header(
                 "User-Agent",
@@ -914,7 +1018,9 @@ object NeuralTtsClient {
                             skewUpdated = updateClockSkewFromHeader(dateHdr)
                         }
                     }
-                    UHLog.w("reader_tts", "Neural TTS WS failed (${response?.code}): ${t.message}")
+                    if (ws403Logged.compareAndSet(false, true)) {
+                        UHLog.w("reader_tts", "Neural TTS WS switched to online HTTP fallback (${response?.code}): ${t.message}")
+                    }
                     if (!resultDeferred.isCompleted) resultDeferred.complete(null to skewUpdated)
                 }
 
@@ -930,7 +1036,9 @@ object NeuralTtsClient {
             }
             return out
         } catch (e: Exception) {
-            UHLog.w("reader_tts", "Neural TTS error: ${e.message}")
+            if (ws403Logged.compareAndSet(false, true)) {
+                UHLog.w("reader_tts", "Neural TTS WS fallback engaged: ${e.message}")
+            }
             runCatching { ws?.cancel() }
             return null to false
         }

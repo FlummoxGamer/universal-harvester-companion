@@ -62,10 +62,12 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     if (!url.startsWith("http://") && !url.startsWith("https://")) continue
                     if (SearchHistoryUtils.isSearchUrl(context, url)) continue
 
+                    val cleanTitle = visit.title?.trim().orEmpty()
+                    if (SearchHistoryUtils.isSearchTitle(cleanTitle)) continue
+
                     val dedupKey = url.substringBefore('#').trimEnd('/').lowercase()
                     if (!seen.add(dedupKey)) continue
 
-                    val cleanTitle = visit.title?.trim().orEmpty()
                     val siteName = SiteNameResolver.resolve(url = url, pageTitle = cleanTitle)
                     resolved.add(
                         RecentVisitItem(
