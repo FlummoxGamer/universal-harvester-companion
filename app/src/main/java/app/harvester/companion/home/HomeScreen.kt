@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -103,8 +104,9 @@ fun HomeScreen(
             existing = shortcutToEdit,
             onDismiss = { isAdding = false; shortcutToEdit = null },
             onSave = { updated ->
-                if (shortcutToEdit != null) {
-                    onUpdateShortcut(shortcutToEdit!!, updated)
+                val editing = shortcutToEdit
+                if (editing != null) {
+                    onUpdateShortcut(editing, updated)
                 } else {
                     onAddShortcut(updated)
                 }
@@ -154,17 +156,18 @@ fun HomeScreen(
         )
 
         if (isLandscape) {
-            // Dedicated Landscape Two-Zone Layout: Clean hero brand left, bounded scrollable shortcut canvas right
+            // Landscape two-zone layout: centered brand/stats left, shortcut grid right
             Row(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .displayCutoutPadding()
                     .padding(
                         start = 24.dp,
-                        end = 60.dp,
-                        top = if (!isAddressBarBottom) 62.dp else 16.dp,
-                        bottom = if (isAddressBarBottom) 74.dp else 16.dp
+                        end = 24.dp,
+                        top = if (!isAddressBarBottom) 44.dp else 12.dp,
+                        bottom = if (isAddressBarBottom) 56.dp else 12.dp
                     ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(20.dp)

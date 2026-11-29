@@ -197,12 +197,12 @@
         if (!reqHost) return true;
         // Tier 1: Core infrastructure allowlist
         if (matchesDomainSet(reqHost, ESSENTIAL_JS_ALLOW_DOMAINS)) {
-            // Never exempt Google One-Tap or Cloudflare RUM telemetry scripts
+            // Never exempt third-party One-Tap sign-in or RUM telemetry scripts
             if (reqHost === "accounts.google.com" && urlStr && urlStr.includes("/gsi/")) return false;
             if (reqHost === "static.cloudflareinsights.com") return false;
             return true;
         }
-        // Google reCAPTCHA & YouTube iframe API hosted on google.com / youtube.com
+        // Captcha & embedded video player iframe APIs
         if (reqHost === "google.com" && urlStr && urlStr.includes("/recaptcha/")) return true;
         if (reqHost === "youtube.com" && urlStr && (urlStr.includes("/iframe_api") || urlStr.includes("/s/player/"))) return true;
 

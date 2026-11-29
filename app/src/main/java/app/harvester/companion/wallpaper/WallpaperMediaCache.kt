@@ -34,29 +34,40 @@ import kotlin.math.roundToInt
  * - Tracks live download progress and reactive local-ready notifications for Preview.
  * - Promotes assets cached during Preview straight into wallpaper storage on Apply
  *   with zero redundant re-downloads and zero ongoing background network streaming.
- * - Uses dual-mirror fallback (jsDelivr -> raw.githubusercontent.com) and Semaphore(2)
- *   throttling for motion thumbnails so fresh installs never rate-limit or hang.
+ * - Uses dual-mirror failover with per-host rate-limit circuit breakers and bounded
+ *   local-file thumbnail extraction so motion thumbnails and Apply never stall.
  */
 object WallpaperMediaCache {
 
     private const val CACHE_DIR_NAME = "wallpaper_remote_cache"
     private const val THUMB_DIR_NAME = "wallpaper_thumbs"
     private const val MAX_CACHE_BYTES = 180L * 1024L * 1024L // 180 MB cap for preview video cache
-    private const val VIDEO_DOWNLOAD_TIMEOUT_MS = 32_000L
-    private const val THUMB_EXTRACT_TIMEOUT_MS = 12_000L
+    private const val VIDEO_DOWNLOAD_TIMEOUT_MS = 28_000L
+    private const val THUMB_EXTRACT_TIMEOUT_MS = 14_000L
+    private const val THUMB_HEAD_BYTES = 1_572_864L // 1.5 MB faststart MP4 head probe
+    private const val MIRROR_COOLDOWN_MS = 45_000L
 
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<File?>>()
     private val inFlightCalls = ConcurrentHashMap<String, Call>()
     private val inFlightThumbs = ConcurrentHashMap<String, CompletableDeferred<File?>>()
-    private val thumbSemaphore = Semaphore(2)
+    private val mirrorCooldownUntil = ConcurrentHashMap<String, Long>()
+    private val thumbSemaphore = Semaphore(3)
 
     private val downloadClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(14, TimeUnit.SECONDS)
-            .writeTimeout(12, TimeUnit.SECONDS)
-            .callTimeout(28, TimeUnit.SECONDS)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .writeTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(24, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private val thumbClient: OkHttpClient by lazy {
+        UhHttpClient.client.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .callTimeout(11, TimeUnit.SECONDS)
             .build()
     }
 
@@ -147,7 +158,7 @@ object WallpaperMediaCache {
                     val bitmap = if (cachedVideo != null) {
                         extractScaledVideoFrameFromFile(cachedVideo.absolutePath, 500L)
                     } else {
-                        extractScaledVideoFrameFromUrlWithFallback(url, 500L)
+                        extractScaledVideoFrameViaBoundedHttp(appCtx, url, hash, 500L)
                     }
 
                     if (bitmap != null) {
@@ -197,20 +208,87 @@ object WallpaperMediaCache {
         }
     }
 
-    private fun extractScaledVideoFrameFromUrlWithFallback(url: String, timeMs: Long): Bitmap? {
-        for (candidate in WallpaperCatalog.candidateUrls(url)) {
-            val retriever = MediaMetadataRetriever()
-            val bmp = try {
-                retriever.setDataSource(candidate, mapOf("User-Agent" to UhHttpClient.DEFAULT_USER_AGENT))
-                extractFrameScaled(retriever, timeMs)
-            } catch (_: Exception) {
-                null
-            } finally {
-                try { retriever.release() } catch (_: Exception) {}
+    /**
+     * Fetches a bounded head slice via OkHttp (strictly cancellable and timeout-enforced)
+     * and extracts a frame locally, avoiding uninterruptible remote MediaMetadataRetriever hangs.
+     */
+    private suspend fun extractScaledVideoFrameViaBoundedHttp(
+        ctx: Context,
+        url: String,
+        hash: String,
+        timeMs: Long,
+    ): Bitmap? {
+        val orderedMirrors = prioritizedMirrors(url)
+        val headFile = File(cacheDir(ctx), "mhead_${hash}_${System.currentTimeMillis()}.tmp")
+        try {
+            for (candidate in orderedMirrors) {
+                val host = hostKey(candidate)
+                val req = Request.Builder()
+                    .url(candidate)
+                    .header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT)
+                    .header("Range", "bytes=0-${THUMB_HEAD_BYTES - 1}")
+                    .build()
+                val fetched = try {
+                    thumbClient.newCall(req).execute().use { resp ->
+                        if (resp.code == 429 || resp.code in 500..599) {
+                            markMirrorCooldown(host)
+                            return@use false
+                        }
+                        if (!resp.isSuccessful) return@use false
+                        val body = resp.body ?: return@use false
+                        headFile.outputStream().use { out ->
+                            body.byteStream().use { input ->
+                                val buf = ByteArray(16 * 1024)
+                                var written = 0L
+                                while (written < THUMB_HEAD_BYTES) {
+                                    val n = input.read(buf)
+                                    if (n <= 0) break
+                                    val toWrite = minOf(n.toLong(), THUMB_HEAD_BYTES - written).toInt()
+                                    out.write(buf, 0, toWrite)
+                                    written += toWrite
+                                }
+                            }
+                        }
+                        headFile.exists() && headFile.length() > 4096L
+                    }
+                } catch (_: Exception) {
+                    markMirrorCooldown(host)
+                    false
+                }
+
+                if (fetched) {
+                    val bmp = extractScaledVideoFrameFromFile(headFile.absolutePath, timeMs)
+                    if (bmp != null) return bmp
+                }
+                headFile.delete()
             }
-            if (bmp != null) return bmp
+        } finally {
+            headFile.delete()
         }
-        return null
+
+        // Tail-moov MP4 fallback: download full clip once via resilient cache and probe locally
+        val localVideo = getOrDownloadVideo(ctx, url) ?: return null
+        return extractScaledVideoFrameFromFile(localVideo.absolutePath, timeMs)
+    }
+
+    private fun hostKey(url: String): String = try {
+        java.net.URI(url).host?.lowercase().orEmpty()
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun markMirrorCooldown(host: String) {
+        if (host.isNotBlank()) {
+            mirrorCooldownUntil[host] = System.currentTimeMillis() + MIRROR_COOLDOWN_MS
+        }
+    }
+
+    private fun prioritizedMirrors(url: String): List<String> {
+        val candidates = WallpaperCatalog.candidateUrls(url)
+        val now = System.currentTimeMillis()
+        val healthy = candidates.filter { (mirrorCooldownUntil[hostKey(it)] ?: 0L) <= now }
+        val cooling = candidates.filterNot { it in healthy }
+        return healthy + cooling
     }
 
     private fun extractFrameScaled(retriever: MediaMetadataRetriever, timeMs: Long): Bitmap? {
@@ -368,7 +446,7 @@ object WallpaperMediaCache {
         callKey: String? = null,
         onProgress: ((Float) -> Unit)? = null,
     ): Boolean {
-        for (candidate in WallpaperCatalog.candidateUrls(url)) {
+        for (candidate in prioritizedMirrors(url)) {
             if (downloadSingleUrlToFile(candidate, destFile, callKey, onProgress)) {
                 return true
             }
@@ -384,6 +462,7 @@ object WallpaperMediaCache {
         onProgress: ((Float) -> Unit)? = null,
     ): Boolean {
         var call: Call? = null
+        val host = hostKey(url)
         return try {
             val request = Request.Builder()
                 .url(url)
@@ -395,6 +474,9 @@ object WallpaperMediaCache {
             }
             call.execute().use { response ->
                 if (!response.isSuccessful) {
+                    if (response.code == 429 || response.code in 500..599) {
+                        markMirrorCooldown(host)
+                    }
                     UHLog.w("wallpaper_warn", "Download HTTP ${response.code} for $url")
                     return false
                 }

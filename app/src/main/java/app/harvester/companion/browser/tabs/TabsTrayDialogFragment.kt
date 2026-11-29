@@ -238,7 +238,7 @@ class TabsTrayDialogFragment : DialogFragment() {
                                         wasPrivateClosed = true
                                     )
                                 } else {
-                                    // Shield Pinned tabs from Close All Tabs just like Brave / Edge
+                                    // Shield Pinned tabs from Close All Tabs
                                     val pinnedSet = TabMetaStore.pinnedIdsFlow.value.toSet()
                                     val normalTargets = tabs.filter { !it.content.private && it.id !in pinnedSet }
                                     if (normalTargets.isEmpty()) {
@@ -422,6 +422,9 @@ class TabsTrayDialogFragment : DialogFragment() {
                             onAddTabsToGroup = { groupId, tabIds ->
                                 tabIds.forEach { TabMetaStore.unpinTab(it) }
                                 TabGroupStore.addTabsToGroup(groupId, tabIds)
+                            },
+                            onMergeGroups = { sourceGroupId, targetGroupId ->
+                                TabGroupStore.mergeGroups(sourceGroupId, targetGroupId)
                             },
                             onRemoveTabFromGroup = { tabId ->
                                 TabGroupStore.removeTabFromGroups(tabId)

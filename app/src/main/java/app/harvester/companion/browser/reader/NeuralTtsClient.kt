@@ -24,7 +24,10 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -34,12 +37,12 @@ import kotlin.math.roundToInt
  * Online Neural TTS synthesizer for UH Reader Read Aloud.
  *
  * Features:
- * - Current Chromium 143+ Sec-MS-GEC + MUID cookie authentication for reliable online synthesis.
- * - Distinct human-sounding Neural voices across 35+ languages with short human names only.
- * - Strict gender preservation across languages (Male stays Male, Female stays Female).
- * - Default clear deep male narrator (Brian in English; primary male narrator per language).
- * - 2-sentence concurrent lookahead pre-buffering for gapless full-stop transitions.
- * - Instant voice preview demo line localized to the active article language.
+ * - Auto clock-skew corrected Sec-MS-GEC + MUID authentication for reliable online synthesis.
+ * - Distinct human Neural voices across 38+ languages & regional accents (US, UK, AU, IN, MX, CA, etc.).
+ * - Dual-MediaPlayer gapless audio chaining (`setNextMediaPlayer`) + 3-sentence parallel lookahead
+ *   prefetch for smooth, audiobook-narrator pacing without long inter-sentence pauses.
+ * - Trailing MP3 silence trimming so consecutive sentences flow naturally.
+ * - Instant localized voice preview demo line on tap.
  */
 object NeuralTtsClient {
 
@@ -47,7 +50,7 @@ object NeuralTtsClient {
     private const val CHROMIUM_FULL_VERSION = "143.0.3650.75"
     private const val SEC_MS_GEC_VERSION = "1-$CHROMIUM_FULL_VERSION"
     private const val WIN_EPOCH_OFFSET_SEC = 11644473600L
-    private const val SYNTH_TIMEOUT_MS = 7500L
+    private const val SYNTH_TIMEOUT_MS = 8000L
 
     data class NeuralVoiceSpec(
         val shortName: String,
@@ -73,11 +76,22 @@ object NeuralTtsClient {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val generation = AtomicLong(0L)
     private val demoGeneration = AtomicLong(0L)
+    private val clockSkewSeconds = AtomicLong(0L)
     private val prefetchCache = ConcurrentHashMap<String, CompletableDeferred<SynthesizedChunk?>>()
     private val secureRandom = SecureRandom()
 
     @Volatile
     private var mediaPlayer: MediaPlayer? = null
+    @Volatile
+    private var nextMediaPlayer: MediaPlayer? = null
+    @Volatile
+    private var nextPreparedFile: File? = null
+    @Volatile
+    private var nextPreparedIndex: Int = -1
+    @Volatile
+    private var nextPreparedChunk: SynthesizedChunk? = null
+    @Volatile
+    private var nextPreparedText: String = ""
     @Volatile
     private var demoPlayer: MediaPlayer? = null
     @Volatile
@@ -88,182 +102,202 @@ object NeuralTtsClient {
     private var demoJob: Job? = null
 
     /**
-     * Adaptive Multilingual Neural voices that speak 40+ languages fluently with natural accent.
-     * Brian (deep, clear male narrator) is the global default voice.
+     * Adaptive Multilingual Neural voices that narrate 40+ languages smoothly.
      */
     private val multilingualVoices: List<NeuralVoiceSpec> = listOf(
-        NeuralVoiceSpec("en-US-BrianMultilingualNeural", "Brian", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
-        NeuralVoiceSpec("en-US-AndrewMultilingualNeural", "Andrew", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
-        NeuralVoiceSpec("en-US-AvaMultilingualNeural", "Ava", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
-        NeuralVoiceSpec("en-US-EmmaMultilingualNeural", "Emma", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
+        NeuralVoiceSpec("en-US-BrianMultilingualNeural", "Brian · US", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
+        NeuralVoiceSpec("en-US-AndrewMultilingualNeural", "Andrew · US", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
+        NeuralVoiceSpec("en-US-AvaMultilingualNeural", "Ava · US", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
+        NeuralVoiceSpec("en-US-EmmaMultilingualNeural", "Emma · US", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
     )
 
     /**
-     * Verified high-naturalness Neural voices mapped by ISO-639 base language code.
-     * Short human names only; primary clear Male narrator listed first per language.
+     * Curated high-naturalness Neural voices mapped by ISO-639 base language code,
+     * with distinct regional accents where supported.
      */
     private val voiceCatalog: Map<String, List<NeuralVoiceSpec>> = mapOf(
         "en" to listOf(
-            NeuralVoiceSpec("en-US-BrianMultilingualNeural", "Brian", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
-            NeuralVoiceSpec("en-US-AndrewMultilingualNeural", "Andrew", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
-            NeuralVoiceSpec("en-GB-RyanNeural", "Ryan", ReaderVoiceGender.MALE, "en-GB"),
-            NeuralVoiceSpec("en-US-AvaMultilingualNeural", "Ava", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
-            NeuralVoiceSpec("en-US-EmmaMultilingualNeural", "Emma", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
-            NeuralVoiceSpec("en-GB-SoniaNeural", "Sonia", ReaderVoiceGender.FEMALE, "en-GB"),
+            NeuralVoiceSpec("en-US-BrianMultilingualNeural", "Brian · US", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
+            NeuralVoiceSpec("en-US-AndrewMultilingualNeural", "Andrew · US", ReaderVoiceGender.MALE, "en-US", isMultilingual = true),
+            NeuralVoiceSpec("en-GB-RyanNeural", "Ryan · UK", ReaderVoiceGender.MALE, "en-GB"),
+            NeuralVoiceSpec("en-AU-WilliamNeural", "William · AU", ReaderVoiceGender.MALE, "en-AU"),
+            NeuralVoiceSpec("en-IN-PrabhatNeural", "Prabhat · IN", ReaderVoiceGender.MALE, "en-IN"),
+            NeuralVoiceSpec("en-IE-ConnorNeural", "Connor · IE", ReaderVoiceGender.MALE, "en-IE"),
+            NeuralVoiceSpec("en-US-AvaMultilingualNeural", "Ava · US", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
+            NeuralVoiceSpec("en-US-EmmaMultilingualNeural", "Emma · US", ReaderVoiceGender.FEMALE, "en-US", isMultilingual = true),
+            NeuralVoiceSpec("en-GB-SoniaNeural", "Sonia · UK", ReaderVoiceGender.FEMALE, "en-GB"),
+            NeuralVoiceSpec("en-AU-NatashaNeural", "Natasha · AU", ReaderVoiceGender.FEMALE, "en-AU"),
+            NeuralVoiceSpec("en-IN-NeerjaNeural", "Neerja · IN", ReaderVoiceGender.FEMALE, "en-IN"),
+            NeuralVoiceSpec("en-IE-EmilyNeural", "Emily · IE", ReaderVoiceGender.FEMALE, "en-IE"),
         ),
         "hi" to listOf(
-            NeuralVoiceSpec("hi-IN-MadhurNeural", "Madhur", ReaderVoiceGender.MALE, "hi-IN"),
-            NeuralVoiceSpec("hi-IN-SwaraNeural", "Swara", ReaderVoiceGender.FEMALE, "hi-IN"),
+            NeuralVoiceSpec("hi-IN-MadhurNeural", "Madhur · IN", ReaderVoiceGender.MALE, "hi-IN"),
+            NeuralVoiceSpec("hi-IN-SwaraNeural", "Swara · IN", ReaderVoiceGender.FEMALE, "hi-IN"),
         ),
         "es" to listOf(
-            NeuralVoiceSpec("es-ES-AlvaroNeural", "Alvaro", ReaderVoiceGender.MALE, "es-ES"),
-            NeuralVoiceSpec("es-MX-JorgeNeural", "Jorge", ReaderVoiceGender.MALE, "es-MX"),
-            NeuralVoiceSpec("es-ES-ElviraNeural", "Elvira", ReaderVoiceGender.FEMALE, "es-ES"),
-            NeuralVoiceSpec("es-MX-DaliaNeural", "Dalia", ReaderVoiceGender.FEMALE, "es-MX"),
+            NeuralVoiceSpec("es-ES-AlvaroNeural", "Alvaro · ES", ReaderVoiceGender.MALE, "es-ES"),
+            NeuralVoiceSpec("es-MX-JorgeNeural", "Jorge · MX", ReaderVoiceGender.MALE, "es-MX"),
+            NeuralVoiceSpec("es-AR-TomasNeural", "Tomas · AR", ReaderVoiceGender.MALE, "es-AR"),
+            NeuralVoiceSpec("es-ES-ElviraNeural", "Elvira · ES", ReaderVoiceGender.FEMALE, "es-ES"),
+            NeuralVoiceSpec("es-MX-DaliaNeural", "Dalia · MX", ReaderVoiceGender.FEMALE, "es-MX"),
+            NeuralVoiceSpec("es-AR-ElenaNeural", "Elena · AR", ReaderVoiceGender.FEMALE, "es-AR"),
         ),
         "fr" to listOf(
-            NeuralVoiceSpec("fr-FR-RemyMultilingualNeural", "Remy", ReaderVoiceGender.MALE, "fr-FR", isMultilingual = true),
-            NeuralVoiceSpec("fr-FR-HenriNeural", "Henri", ReaderVoiceGender.MALE, "fr-FR"),
-            NeuralVoiceSpec("fr-FR-VivienneMultilingualNeural", "Vivienne", ReaderVoiceGender.FEMALE, "fr-FR", isMultilingual = true),
-            NeuralVoiceSpec("fr-FR-DeniseNeural", "Denise", ReaderVoiceGender.FEMALE, "fr-FR"),
+            NeuralVoiceSpec("fr-FR-RemyMultilingualNeural", "Remy · FR", ReaderVoiceGender.MALE, "fr-FR", isMultilingual = true),
+            NeuralVoiceSpec("fr-FR-HenriNeural", "Henri · FR", ReaderVoiceGender.MALE, "fr-FR"),
+            NeuralVoiceSpec("fr-CA-AntoineNeural", "Antoine · CA", ReaderVoiceGender.MALE, "fr-CA"),
+            NeuralVoiceSpec("fr-FR-VivienneMultilingualNeural", "Vivienne · FR", ReaderVoiceGender.FEMALE, "fr-FR", isMultilingual = true),
+            NeuralVoiceSpec("fr-FR-DeniseNeural", "Denise · FR", ReaderVoiceGender.FEMALE, "fr-FR"),
+            NeuralVoiceSpec("fr-CA-SylvieNeural", "Sylvie · CA", ReaderVoiceGender.FEMALE, "fr-CA"),
         ),
         "de" to listOf(
-            NeuralVoiceSpec("de-DE-FlorianMultilingualNeural", "Florian", ReaderVoiceGender.MALE, "de-DE", isMultilingual = true),
-            NeuralVoiceSpec("de-DE-ConradNeural", "Conrad", ReaderVoiceGender.MALE, "de-DE"),
-            NeuralVoiceSpec("de-DE-SeraphinaMultilingualNeural", "Seraphina", ReaderVoiceGender.FEMALE, "de-DE", isMultilingual = true),
-            NeuralVoiceSpec("de-DE-KatjaNeural", "Katja", ReaderVoiceGender.FEMALE, "de-DE"),
+            NeuralVoiceSpec("de-DE-FlorianMultilingualNeural", "Florian · DE", ReaderVoiceGender.MALE, "de-DE", isMultilingual = true),
+            NeuralVoiceSpec("de-DE-ConradNeural", "Conrad · DE", ReaderVoiceGender.MALE, "de-DE"),
+            NeuralVoiceSpec("de-AT-JonasNeural", "Jonas · AT", ReaderVoiceGender.MALE, "de-AT"),
+            NeuralVoiceSpec("de-DE-SeraphinaMultilingualNeural", "Seraphina · DE", ReaderVoiceGender.FEMALE, "de-DE", isMultilingual = true),
+            NeuralVoiceSpec("de-DE-KatjaNeural", "Katja · DE", ReaderVoiceGender.FEMALE, "de-DE"),
+            NeuralVoiceSpec("de-AT-IngridNeural", "Ingrid · AT", ReaderVoiceGender.FEMALE, "de-AT"),
         ),
         "pt" to listOf(
-            NeuralVoiceSpec("pt-BR-AntonioNeural", "Antonio", ReaderVoiceGender.MALE, "pt-BR"),
-            NeuralVoiceSpec("pt-PT-DuarteNeural", "Duarte", ReaderVoiceGender.MALE, "pt-PT"),
-            NeuralVoiceSpec("pt-BR-FranciscaNeural", "Francisca", ReaderVoiceGender.FEMALE, "pt-BR"),
-            NeuralVoiceSpec("pt-PT-RaquelNeural", "Raquel", ReaderVoiceGender.FEMALE, "pt-PT"),
+            NeuralVoiceSpec("pt-BR-AntonioNeural", "Antonio · BR", ReaderVoiceGender.MALE, "pt-BR"),
+            NeuralVoiceSpec("pt-PT-DuarteNeural", "Duarte · PT", ReaderVoiceGender.MALE, "pt-PT"),
+            NeuralVoiceSpec("pt-BR-FranciscaNeural", "Francisca · BR", ReaderVoiceGender.FEMALE, "pt-BR"),
+            NeuralVoiceSpec("pt-PT-RaquelNeural", "Raquel · PT", ReaderVoiceGender.FEMALE, "pt-PT"),
         ),
         "it" to listOf(
-            NeuralVoiceSpec("it-IT-DiegoNeural", "Diego", ReaderVoiceGender.MALE, "it-IT"),
-            NeuralVoiceSpec("it-IT-ElsaNeural", "Elsa", ReaderVoiceGender.FEMALE, "it-IT"),
+            NeuralVoiceSpec("it-IT-DiegoNeural", "Diego · IT", ReaderVoiceGender.MALE, "it-IT"),
+            NeuralVoiceSpec("it-IT-GiuseppeNeural", "Giuseppe · IT", ReaderVoiceGender.MALE, "it-IT"),
+            NeuralVoiceSpec("it-IT-ElsaNeural", "Elsa · IT", ReaderVoiceGender.FEMALE, "it-IT"),
+            NeuralVoiceSpec("it-IT-IsabellaNeural", "Isabella · IT", ReaderVoiceGender.FEMALE, "it-IT"),
         ),
         "ru" to listOf(
-            NeuralVoiceSpec("ru-RU-DmitryNeural", "Dmitry", ReaderVoiceGender.MALE, "ru-RU"),
-            NeuralVoiceSpec("ru-RU-SvetlanaNeural", "Svetlana", ReaderVoiceGender.FEMALE, "ru-RU"),
+            NeuralVoiceSpec("ru-RU-DmitryNeural", "Dmitry · RU", ReaderVoiceGender.MALE, "ru-RU"),
+            NeuralVoiceSpec("ru-RU-SvetlanaNeural", "Svetlana · RU", ReaderVoiceGender.FEMALE, "ru-RU"),
         ),
         "ja" to listOf(
-            NeuralVoiceSpec("ja-JP-KeitaNeural", "Keita", ReaderVoiceGender.MALE, "ja-JP"),
-            NeuralVoiceSpec("ja-JP-NanamiNeural", "Nanami", ReaderVoiceGender.FEMALE, "ja-JP"),
+            NeuralVoiceSpec("ja-JP-KeitaNeural", "Keita · JP", ReaderVoiceGender.MALE, "ja-JP"),
+            NeuralVoiceSpec("ja-JP-NanamiNeural", "Nanami · JP", ReaderVoiceGender.FEMALE, "ja-JP"),
         ),
         "ko" to listOf(
-            NeuralVoiceSpec("ko-KR-InJoonNeural", "InJoon", ReaderVoiceGender.MALE, "ko-KR"),
-            NeuralVoiceSpec("ko-KR-SunHiNeural", "Sun-Hi", ReaderVoiceGender.FEMALE, "ko-KR"),
+            NeuralVoiceSpec("ko-KR-InJoonNeural", "InJoon · KR", ReaderVoiceGender.MALE, "ko-KR"),
+            NeuralVoiceSpec("ko-KR-SunHiNeural", "Sun-Hi · KR", ReaderVoiceGender.FEMALE, "ko-KR"),
         ),
         "zh" to listOf(
-            NeuralVoiceSpec("zh-CN-YunxiNeural", "Yunxi", ReaderVoiceGender.MALE, "zh-CN"),
-            NeuralVoiceSpec("zh-TW-YunJheNeural", "YunJhe", ReaderVoiceGender.MALE, "zh-TW"),
-            NeuralVoiceSpec("zh-CN-XiaoxiaoNeural", "Xiaoxiao", ReaderVoiceGender.FEMALE, "zh-CN"),
-            NeuralVoiceSpec("zh-TW-HsiaoChenNeural", "HsiaoChen", ReaderVoiceGender.FEMALE, "zh-TW"),
+            NeuralVoiceSpec("zh-CN-YunxiNeural", "Yunxi · CN", ReaderVoiceGender.MALE, "zh-CN"),
+            NeuralVoiceSpec("zh-CN-YunjianNeural", "Yunjian · CN", ReaderVoiceGender.MALE, "zh-CN"),
+            NeuralVoiceSpec("zh-TW-YunJheNeural", "YunJhe · TW", ReaderVoiceGender.MALE, "zh-TW"),
+            NeuralVoiceSpec("zh-HK-WanLungNeural", "WanLung · HK", ReaderVoiceGender.MALE, "zh-HK"),
+            NeuralVoiceSpec("zh-CN-XiaoxiaoNeural", "Xiaoxiao · CN", ReaderVoiceGender.FEMALE, "zh-CN"),
+            NeuralVoiceSpec("zh-TW-HsiaoChenNeural", "HsiaoChen · TW", ReaderVoiceGender.FEMALE, "zh-TW"),
+            NeuralVoiceSpec("zh-HK-HiuMaanNeural", "HiuMaan · HK", ReaderVoiceGender.FEMALE, "zh-HK"),
         ),
         "ar" to listOf(
-            NeuralVoiceSpec("ar-SA-HamedNeural", "Hamed", ReaderVoiceGender.MALE, "ar-SA"),
-            NeuralVoiceSpec("ar-SA-ZariyahNeural", "Zariyah", ReaderVoiceGender.FEMALE, "ar-SA"),
+            NeuralVoiceSpec("ar-SA-HamedNeural", "Hamed · SA", ReaderVoiceGender.MALE, "ar-SA"),
+            NeuralVoiceSpec("ar-EG-ShakirNeural", "Shakir · EG", ReaderVoiceGender.MALE, "ar-EG"),
+            NeuralVoiceSpec("ar-SA-ZariyahNeural", "Zariyah · SA", ReaderVoiceGender.FEMALE, "ar-SA"),
+            NeuralVoiceSpec("ar-EG-SalmaNeural", "Salma · EG", ReaderVoiceGender.FEMALE, "ar-EG"),
         ),
         "tr" to listOf(
-            NeuralVoiceSpec("tr-TR-AhmetNeural", "Ahmet", ReaderVoiceGender.MALE, "tr-TR"),
-            NeuralVoiceSpec("tr-TR-EmelNeural", "Emel", ReaderVoiceGender.FEMALE, "tr-TR"),
+            NeuralVoiceSpec("tr-TR-AhmetNeural", "Ahmet · TR", ReaderVoiceGender.MALE, "tr-TR"),
+            NeuralVoiceSpec("tr-TR-EmelNeural", "Emel · TR", ReaderVoiceGender.FEMALE, "tr-TR"),
         ),
         "id" to listOf(
-            NeuralVoiceSpec("id-ID-ArdiNeural", "Ardi", ReaderVoiceGender.MALE, "id-ID"),
-            NeuralVoiceSpec("id-ID-GadisNeural", "Gadis", ReaderVoiceGender.FEMALE, "id-ID"),
+            NeuralVoiceSpec("id-ID-ArdiNeural", "Ardi · ID", ReaderVoiceGender.MALE, "id-ID"),
+            NeuralVoiceSpec("id-ID-GadisNeural", "Gadis · ID", ReaderVoiceGender.FEMALE, "id-ID"),
         ),
         "vi" to listOf(
-            NeuralVoiceSpec("vi-VN-NamMinhNeural", "NamMinh", ReaderVoiceGender.MALE, "vi-VN"),
-            NeuralVoiceSpec("vi-VN-HoaiMyNeural", "HoaiMy", ReaderVoiceGender.FEMALE, "vi-VN"),
+            NeuralVoiceSpec("vi-VN-NamMinhNeural", "NamMinh · VN", ReaderVoiceGender.MALE, "vi-VN"),
+            NeuralVoiceSpec("vi-VN-HoaiMyNeural", "HoaiMy · VN", ReaderVoiceGender.FEMALE, "vi-VN"),
         ),
         "th" to listOf(
-            NeuralVoiceSpec("th-TH-NiwatNeural", "Niwat", ReaderVoiceGender.MALE, "th-TH"),
-            NeuralVoiceSpec("th-TH-PremwadeeNeural", "Premwadee", ReaderVoiceGender.FEMALE, "th-TH"),
+            NeuralVoiceSpec("th-TH-NiwatNeural", "Niwat · TH", ReaderVoiceGender.MALE, "th-TH"),
+            NeuralVoiceSpec("th-TH-PremwadeeNeural", "Premwadee · TH", ReaderVoiceGender.FEMALE, "th-TH"),
         ),
         "nl" to listOf(
-            NeuralVoiceSpec("nl-NL-MaartenNeural", "Maarten", ReaderVoiceGender.MALE, "nl-NL"),
-            NeuralVoiceSpec("nl-NL-ColetteNeural", "Colette", ReaderVoiceGender.FEMALE, "nl-NL"),
+            NeuralVoiceSpec("nl-NL-MaartenNeural", "Maarten · NL", ReaderVoiceGender.MALE, "nl-NL"),
+            NeuralVoiceSpec("nl-BE-ArnaudNeural", "Arnaud · BE", ReaderVoiceGender.MALE, "nl-BE"),
+            NeuralVoiceSpec("nl-NL-ColetteNeural", "Colette · NL", ReaderVoiceGender.FEMALE, "nl-NL"),
+            NeuralVoiceSpec("nl-BE-DenaNeural", "Dena · BE", ReaderVoiceGender.FEMALE, "nl-BE"),
         ),
         "pl" to listOf(
-            NeuralVoiceSpec("pl-PL-MarekNeural", "Marek", ReaderVoiceGender.MALE, "pl-PL"),
-            NeuralVoiceSpec("pl-PL-ZofiaNeural", "Zofia", ReaderVoiceGender.FEMALE, "pl-PL"),
+            NeuralVoiceSpec("pl-PL-MarekNeural", "Marek · PL", ReaderVoiceGender.MALE, "pl-PL"),
+            NeuralVoiceSpec("pl-PL-ZofiaNeural", "Zofia · PL", ReaderVoiceGender.FEMALE, "pl-PL"),
         ),
         "uk" to listOf(
-            NeuralVoiceSpec("uk-UA-OstapNeural", "Ostap", ReaderVoiceGender.MALE, "uk-UA"),
-            NeuralVoiceSpec("uk-UA-PolinaNeural", "Polina", ReaderVoiceGender.FEMALE, "uk-UA"),
+            NeuralVoiceSpec("uk-UA-OstapNeural", "Ostap · UA", ReaderVoiceGender.MALE, "uk-UA"),
+            NeuralVoiceSpec("uk-UA-PolinaNeural", "Polina · UA", ReaderVoiceGender.FEMALE, "uk-UA"),
         ),
         "sv" to listOf(
-            NeuralVoiceSpec("sv-SE-MattiasNeural", "Mattias", ReaderVoiceGender.MALE, "sv-SE"),
-            NeuralVoiceSpec("sv-SE-SofieNeural", "Sofie", ReaderVoiceGender.FEMALE, "sv-SE"),
+            NeuralVoiceSpec("sv-SE-MattiasNeural", "Mattias · SE", ReaderVoiceGender.MALE, "sv-SE"),
+            NeuralVoiceSpec("sv-SE-SofieNeural", "Sofie · SE", ReaderVoiceGender.FEMALE, "sv-SE"),
         ),
         "bn" to listOf(
-            NeuralVoiceSpec("bn-IN-BashkarNeural", "Bashkar", ReaderVoiceGender.MALE, "bn-IN"),
-            NeuralVoiceSpec("bn-IN-TanishaaNeural", "Tanishaa", ReaderVoiceGender.FEMALE, "bn-IN"),
+            NeuralVoiceSpec("bn-IN-BashkarNeural", "Bashkar · IN", ReaderVoiceGender.MALE, "bn-IN"),
+            NeuralVoiceSpec("bn-IN-TanishaaNeural", "Tanishaa · IN", ReaderVoiceGender.FEMALE, "bn-IN"),
         ),
         "ur" to listOf(
-            NeuralVoiceSpec("ur-PK-AsadNeural", "Asad", ReaderVoiceGender.MALE, "ur-PK"),
-            NeuralVoiceSpec("ur-PK-UzmaNeural", "Uzma", ReaderVoiceGender.FEMALE, "ur-PK"),
+            NeuralVoiceSpec("ur-PK-AsadNeural", "Asad · PK", ReaderVoiceGender.MALE, "ur-PK"),
+            NeuralVoiceSpec("ur-PK-UzmaNeural", "Uzma · PK", ReaderVoiceGender.FEMALE, "ur-PK"),
         ),
         "ta" to listOf(
-            NeuralVoiceSpec("ta-IN-ValluvarNeural", "Valluvar", ReaderVoiceGender.MALE, "ta-IN"),
-            NeuralVoiceSpec("ta-IN-PallaviNeural", "Pallavi", ReaderVoiceGender.FEMALE, "ta-IN"),
+            NeuralVoiceSpec("ta-IN-ValluvarNeural", "Valluvar · IN", ReaderVoiceGender.MALE, "ta-IN"),
+            NeuralVoiceSpec("ta-IN-PallaviNeural", "Pallavi · IN", ReaderVoiceGender.FEMALE, "ta-IN"),
         ),
         "te" to listOf(
-            NeuralVoiceSpec("te-IN-MohanNeural", "Mohan", ReaderVoiceGender.MALE, "te-IN"),
-            NeuralVoiceSpec("te-IN-ShrutiNeural", "Shruti", ReaderVoiceGender.FEMALE, "te-IN"),
+            NeuralVoiceSpec("te-IN-MohanNeural", "Mohan · IN", ReaderVoiceGender.MALE, "te-IN"),
+            NeuralVoiceSpec("te-IN-ShrutiNeural", "Shruti · IN", ReaderVoiceGender.FEMALE, "te-IN"),
         ),
         "mr" to listOf(
-            NeuralVoiceSpec("mr-IN-ManoharNeural", "Manohar", ReaderVoiceGender.MALE, "mr-IN"),
-            NeuralVoiceSpec("mr-IN-AarohiNeural", "Aarohi", ReaderVoiceGender.FEMALE, "mr-IN"),
+            NeuralVoiceSpec("mr-IN-ManoharNeural", "Manohar · IN", ReaderVoiceGender.MALE, "mr-IN"),
+            NeuralVoiceSpec("mr-IN-AarohiNeural", "Aarohi · IN", ReaderVoiceGender.FEMALE, "mr-IN"),
         ),
         "gu" to listOf(
-            NeuralVoiceSpec("gu-IN-NiranjanNeural", "Niranjan", ReaderVoiceGender.MALE, "gu-IN"),
-            NeuralVoiceSpec("gu-IN-DhwaniNeural", "Dhwani", ReaderVoiceGender.FEMALE, "gu-IN"),
+            NeuralVoiceSpec("gu-IN-NiranjanNeural", "Niranjan · IN", ReaderVoiceGender.MALE, "gu-IN"),
+            NeuralVoiceSpec("gu-IN-DhwaniNeural", "Dhwani · IN", ReaderVoiceGender.FEMALE, "gu-IN"),
         ),
         "el" to listOf(
-            NeuralVoiceSpec("el-GR-NestorasNeural", "Nestoras", ReaderVoiceGender.MALE, "el-GR"),
-            NeuralVoiceSpec("el-GR-AthinaNeural", "Athina", ReaderVoiceGender.FEMALE, "el-GR"),
+            NeuralVoiceSpec("el-GR-NestorasNeural", "Nestoras · GR", ReaderVoiceGender.MALE, "el-GR"),
+            NeuralVoiceSpec("el-GR-AthinaNeural", "Athina · GR", ReaderVoiceGender.FEMALE, "el-GR"),
         ),
         "he" to listOf(
-            NeuralVoiceSpec("he-IL-AvriNeural", "Avri", ReaderVoiceGender.MALE, "he-IL"),
-            NeuralVoiceSpec("he-IL-HilaNeural", "Hila", ReaderVoiceGender.FEMALE, "he-IL"),
+            NeuralVoiceSpec("he-IL-AvriNeural", "Avri · IL", ReaderVoiceGender.MALE, "he-IL"),
+            NeuralVoiceSpec("he-IL-HilaNeural", "Hila · IL", ReaderVoiceGender.FEMALE, "he-IL"),
         ),
         "fa" to listOf(
-            NeuralVoiceSpec("fa-IR-FaridNeural", "Farid", ReaderVoiceGender.MALE, "fa-IR"),
-            NeuralVoiceSpec("fa-IR-DilaraNeural", "Dilara", ReaderVoiceGender.FEMALE, "fa-IR"),
+            NeuralVoiceSpec("fa-IR-FaridNeural", "Farid · IR", ReaderVoiceGender.MALE, "fa-IR"),
+            NeuralVoiceSpec("fa-IR-DilaraNeural", "Dilara · IR", ReaderVoiceGender.FEMALE, "fa-IR"),
         ),
         "cs" to listOf(
-            NeuralVoiceSpec("cs-CZ-AntoninNeural", "Antonin", ReaderVoiceGender.MALE, "cs-CZ"),
-            NeuralVoiceSpec("cs-CZ-VlastaNeural", "Vlasta", ReaderVoiceGender.FEMALE, "cs-CZ"),
+            NeuralVoiceSpec("cs-CZ-AntoninNeural", "Antonin · CZ", ReaderVoiceGender.MALE, "cs-CZ"),
+            NeuralVoiceSpec("cs-CZ-VlastaNeural", "Vlasta · CZ", ReaderVoiceGender.FEMALE, "cs-CZ"),
         ),
         "ro" to listOf(
-            NeuralVoiceSpec("ro-RO-EmilNeural", "Emil", ReaderVoiceGender.MALE, "ro-RO"),
-            NeuralVoiceSpec("ro-RO-AlinaNeural", "Alina", ReaderVoiceGender.FEMALE, "ro-RO"),
+            NeuralVoiceSpec("ro-RO-EmilNeural", "Emil · RO", ReaderVoiceGender.MALE, "ro-RO"),
+            NeuralVoiceSpec("ro-RO-AlinaNeural", "Alina · RO", ReaderVoiceGender.FEMALE, "ro-RO"),
         ),
         "hu" to listOf(
-            NeuralVoiceSpec("hu-HU-TamasNeural", "Tamas", ReaderVoiceGender.MALE, "hu-HU"),
-            NeuralVoiceSpec("hu-HU-NoemiNeural", "Noemi", ReaderVoiceGender.FEMALE, "hu-HU"),
+            NeuralVoiceSpec("hu-HU-TamasNeural", "Tamas · HU", ReaderVoiceGender.MALE, "hu-HU"),
+            NeuralVoiceSpec("hu-HU-NoemiNeural", "Noemi · HU", ReaderVoiceGender.FEMALE, "hu-HU"),
         ),
         "fi" to listOf(
-            NeuralVoiceSpec("fi-FI-HarriNeural", "Harri", ReaderVoiceGender.MALE, "fi-FI"),
-            NeuralVoiceSpec("fi-FI-NooraNeural", "Noora", ReaderVoiceGender.FEMALE, "fi-FI"),
+            NeuralVoiceSpec("fi-FI-HarriNeural", "Harri · FI", ReaderVoiceGender.MALE, "fi-FI"),
+            NeuralVoiceSpec("fi-FI-NooraNeural", "Noora · FI", ReaderVoiceGender.FEMALE, "fi-FI"),
         ),
         "da" to listOf(
-            NeuralVoiceSpec("da-DK-JeppeNeural", "Jeppe", ReaderVoiceGender.MALE, "da-DK"),
-            NeuralVoiceSpec("da-DK-ChristelNeural", "Christel", ReaderVoiceGender.FEMALE, "da-DK"),
+            NeuralVoiceSpec("da-DK-JeppeNeural", "Jeppe · DK", ReaderVoiceGender.MALE, "da-DK"),
+            NeuralVoiceSpec("da-DK-ChristelNeural", "Christel · DK", ReaderVoiceGender.FEMALE, "da-DK"),
         ),
         "nb" to listOf(
-            NeuralVoiceSpec("nb-NO-FinnNeural", "Finn", ReaderVoiceGender.MALE, "nb-NO"),
-            NeuralVoiceSpec("nb-NO-PernilleNeural", "Pernille", ReaderVoiceGender.FEMALE, "nb-NO"),
+            NeuralVoiceSpec("nb-NO-FinnNeural", "Finn · NO", ReaderVoiceGender.MALE, "nb-NO"),
+            NeuralVoiceSpec("nb-NO-PernilleNeural", "Pernille · NO", ReaderVoiceGender.FEMALE, "nb-NO"),
         ),
         "ms" to listOf(
-            NeuralVoiceSpec("ms-MY-OsmanNeural", "Osman", ReaderVoiceGender.MALE, "ms-MY"),
-            NeuralVoiceSpec("ms-MY-YasminNeural", "Yasmin", ReaderVoiceGender.FEMALE, "ms-MY"),
+            NeuralVoiceSpec("ms-MY-OsmanNeural", "Osman · MY", ReaderVoiceGender.MALE, "ms-MY"),
+            NeuralVoiceSpec("ms-MY-YasminNeural", "Yasmin · MY", ReaderVoiceGender.FEMALE, "ms-MY"),
         ),
         "fil" to listOf(
-            NeuralVoiceSpec("fil-PH-AngeloNeural", "Angelo", ReaderVoiceGender.MALE, "fil-PH"),
-            NeuralVoiceSpec("fil-PH-BlessicaNeural", "Blessica", ReaderVoiceGender.FEMALE, "fil-PH"),
+            NeuralVoiceSpec("fil-PH-AngeloNeural", "Angelo · PH", ReaderVoiceGender.MALE, "fil-PH"),
+            NeuralVoiceSpec("fil-PH-BlessicaNeural", "Blessica · PH", ReaderVoiceGender.FEMALE, "fil-PH"),
         ),
     )
 
@@ -298,13 +332,10 @@ object NeuralTtsClient {
 
     fun demoLineForLanguage(langTag: String): String {
         val base = normalizeBaseLang(langTag)
-        return demoLinesByLang[base] ?: demoLinesByLang["en"]!!
+        return demoLinesByLang[base] ?: demoLinesByLang["en"]
+            ?: "Hello, this is how your article will sound when read aloud."
     }
 
-    /**
-     * Returns native neural voices for [langTag] followed by adaptive multilingual neural voices
-     * (deduplicated), using short human names only.
-     */
     fun voicesForLanguage(langTag: String): List<ReaderVoiceOption> {
         val base = normalizeBaseLang(langTag)
         val nativeSpecs = voiceCatalog[base].orEmpty()
@@ -312,7 +343,6 @@ object NeuralTtsClient {
         for (spec in nativeSpecs) {
             combined[spec.shortName] = spec
         }
-        // Include adaptive multilingual voices so users can also keep a favorite narrator across languages
         for (multi in multilingualVoices) {
             if (!combined.containsKey(multi.shortName)) {
                 combined[multi.shortName] = multi
@@ -330,17 +360,9 @@ object NeuralTtsClient {
         }
     }
 
-    /**
-     * Resolves the best Neural voice for [langTag] while STRICTLY preserving the user's selected gender:
-     * - If the user picked an explicit voice matching this language OR a multilingual voice of the
-     *   same gender, keep that voice.
-     * - Otherwise switch automatically to the native neural voice for [langTag] that matches the
-     *   user's selected gender (Male stays Male, Female stays Female).
-     * - Default (AUTO / Male) picks the clear deep male narrator (Brian in English, native male elsewhere).
-     */
     fun resolveVoiceSpec(langTag: String, prefs: ReaderPrefsState): NeuralVoiceSpec {
         val base = normalizeBaseLang(langTag)
-        val nativePool = voiceCatalog[base] ?: voiceCatalog["en"]!!
+        val nativePool = voiceCatalog[base] ?: voiceCatalog["en"].orEmpty().ifEmpty { multilingualVoices }
         val targetGender = when (prefs.voiceGender) {
             ReaderVoiceGender.FEMALE -> ReaderVoiceGender.FEMALE
             ReaderVoiceGender.MALE, ReaderVoiceGender.AUTO -> ReaderVoiceGender.MALE
@@ -348,11 +370,8 @@ object NeuralTtsClient {
 
         if (prefs.voiceName.startsWith("neural:")) {
             val wanted = prefs.voiceName.removePrefix("neural:")
-            // 1. Exact match in the native language pool
             nativePool.firstOrNull { it.shortName == wanted }?.let { return it }
-            // 2. If user explicitly picked a multilingual voice, honor it across languages
             multilingualVoices.firstOrNull { it.shortName == wanted }?.let { return it }
-            // 3. Otherwise, infer gender from previously selected voice and pick native voice of SAME gender
             val prevSpec = findSpecByShortName(wanted)
             val lockedGender = prevSpec?.gender ?: targetGender
             return nativePool.firstOrNull { it.gender == lockedGender }
@@ -377,7 +396,7 @@ object NeuralTtsClient {
         activeJob?.cancel()
         activeJob = null
         stopWordTracker()
-        releasePlayer()
+        releaseAllPlayers()
         clearPrefetchCache()
     }
 
@@ -388,10 +407,6 @@ object NeuralTtsClient {
         releaseDemoPlayer()
     }
 
-    /**
-     * Plays a short localized demo sentence using the selected online neural voice so the user
-     * immediately hears what the voice sounds like on tap.
-     */
     fun speakDemoLine(
         context: Context,
         voiceShortName: String,
@@ -417,7 +432,7 @@ object NeuralTtsClient {
         val appCtx = context.applicationContext
 
         demoJob = scope.launch {
-            val chunk = synthesizeOnce(appCtx, demoText, voiceShortName, ssmlLang, ratePct)
+            val chunk = synthesizeWithSkewRetry(appCtx, demoText, voiceShortName, ssmlLang, ratePct)
             if (demoGeneration.get() != dGen) {
                 runCatching { chunk?.audioFile?.delete() }
                 return@launch
@@ -435,14 +450,7 @@ object NeuralTtsClient {
                     return@post
                 }
                 try {
-                    val mp = MediaPlayer().apply {
-                        setAudioAttributes(
-                            AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_MEDIA)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                                .build()
-                        )
-                        setDataSource(chunk.audioFile.absolutePath)
+                    val mp = createSpeechMediaPlayer(chunk.audioFile).apply {
                         setOnCompletionListener {
                             runCatching { chunk.audioFile.delete() }
                             releaseDemoPlayer()
@@ -470,60 +478,279 @@ object NeuralTtsClient {
     }
 
     /**
-     * Synthesizes and plays [sentence] while concurrently pre-buffering BOTH [nextSentence] and
-     * [nextNextSentence] so sentence handoffs are completely gapless.
+     * Gapless audiobook-grade narrator playback:
+     * Streams a sequence of `(sentenceIndex, cleanedText)` items starting from `startPos`,
+     * pre-buffering up to 3 sentences ahead and chaining a prepared `nextMediaPlayer` directly
+     * via `setNextMediaPlayer(...)` so transitions between sentences have zero dead-air pause.
      */
-    fun speakSentence(
+    fun speakSequence(
         context: Context,
-        sentence: String,
-        nextSentence: String?,
-        nextNextSentence: String? = null,
+        items: List<Pair<Int, String>>,
         langTag: String,
         prefs: ReaderPrefsState,
-        onWordProgress: (charOffset: Int, charLength: Int) -> Unit,
-        onCompleted: () -> Unit,
-        onFallbackNeeded: () -> Unit
+        onSentenceStarted: (sentenceIndex: Int) -> Unit,
+        onWordProgress: (sentenceIndex: Int, charOffset: Int, charLength: Int) -> Unit,
+        onSequenceCompleted: () -> Unit,
+        onFallbackNeeded: (failedSentenceIndex: Int) -> Unit
     ) {
+        if (items.isEmpty()) {
+            onSequenceCompleted()
+            return
+        }
         stopDemo()
         val gen = generation.incrementAndGet()
         activeJob?.cancel()
         stopWordTracker()
-        releasePlayer()
+        releaseAllPlayers()
 
         val spec = resolveVoiceSpec(langTag, prefs)
         val ratePct = ((prefs.ttsSpeed - 1.0f) * 100f).roundToInt().coerceIn(-40, 100)
         val appCtx = context.applicationContext
 
+        playPositionInSequence(
+            appCtx = appCtx,
+            gen = gen,
+            items = items,
+            pos = 0,
+            spec = spec,
+            ratePct = ratePct,
+            onSentenceStarted = onSentenceStarted,
+            onWordProgress = onWordProgress,
+            onSequenceCompleted = onSequenceCompleted,
+            onFallbackNeeded = onFallbackNeeded
+        )
+    }
+
+    private fun playPositionInSequence(
+        appCtx: Context,
+        gen: Long,
+        items: List<Pair<Int, String>>,
+        pos: Int,
+        spec: NeuralVoiceSpec,
+        ratePct: Int,
+        onSentenceStarted: (Int) -> Unit,
+        onWordProgress: (Int, Int, Int) -> Unit,
+        onSequenceCompleted: () -> Unit,
+        onFallbackNeeded: (Int) -> Unit
+    ) {
+        if (generation.get() != gen) return
+        if (pos !in items.indices) {
+            releaseAllPlayers()
+            onSequenceCompleted()
+            return
+        }
+
+        val (sentenceIndex, sentenceText) = items[pos]
+
+        // Pre-warm next 3 sentences concurrently
+        for (lookahead in 1..3) {
+            val aheadPos = pos + lookahead
+            if (aheadPos in items.indices) {
+                prefetch(appCtx, items[aheadPos].second, spec.shortName, spec.langTag, ratePct)
+            }
+        }
+
+        // Fast path: if the next MediaPlayer was already chained and started automatically by Android!
+        val alreadyPrepared = nextMediaPlayer
+        val alreadyChunk = nextPreparedChunk
+        if (alreadyPrepared != null && alreadyChunk != null && nextPreparedIndex == sentenceIndex) {
+            nextMediaPlayer = null
+            nextPreparedChunk = null
+            nextPreparedFile = null
+            nextPreparedIndex = -1
+            nextPreparedText = ""
+
+            val oldPlayer = mediaPlayer
+            mediaPlayer = alreadyPrepared
+            runCatching { oldPlayer?.release() }
+
+            onSentenceStarted(sentenceIndex)
+            attachActivePlayerCallbacks(
+                appCtx = appCtx,
+                gen = gen,
+                mp = alreadyPrepared,
+                chunk = alreadyChunk,
+                sentenceIndex = sentenceIndex,
+                sentenceText = sentenceText,
+                items = items,
+                pos = pos,
+                spec = spec,
+                ratePct = ratePct,
+                onSentenceStarted = onSentenceStarted,
+                onWordProgress = onWordProgress,
+                onSequenceCompleted = onSequenceCompleted,
+                onFallbackNeeded = onFallbackNeeded
+            )
+            // Start preparing the following sentence immediately for seamless chaining
+            prepareNextChainedPlayer(appCtx, gen, alreadyPrepared, items, pos + 1, spec, ratePct)
+            return
+        }
+
+        // Standard path for initial sentence (or if next audio wasn't ready before current ended)
+        activeJob?.cancel()
         activeJob = scope.launch {
-            val chunk = fetchOrSynthesize(appCtx, sentence, spec.shortName, spec.langTag, ratePct)
+            val chunk = fetchOrSynthesize(appCtx, sentenceText, spec.shortName, spec.langTag, ratePct)
             if (generation.get() != gen) return@launch
 
             if (chunk == null || !chunk.audioFile.exists() || chunk.audioFile.length() < 64L) {
                 mainHandler.post {
-                    if (generation.get() == gen) onFallbackNeeded()
+                    if (generation.get() == gen) onFallbackNeeded(sentenceIndex)
                 }
                 return@launch
             }
 
-            // Gapless 2-sentence concurrent pre-buffering while current sentence plays
-            if (!nextSentence.isNullOrBlank()) {
-                prefetch(appCtx, nextSentence, spec.shortName, spec.langTag, ratePct)
+            mainHandler.post {
+                if (generation.get() != gen) {
+                    runCatching { chunk.audioFile.delete() }
+                    return@post
+                }
+                try {
+                    releaseAllPlayers()
+                    val mp = createSpeechMediaPlayer(chunk.audioFile)
+                    mp.prepare()
+                    mp.start()
+                    mediaPlayer = mp
+                    onSentenceStarted(sentenceIndex)
+                    attachActivePlayerCallbacks(
+                        appCtx = appCtx,
+                        gen = gen,
+                        mp = mp,
+                        chunk = chunk,
+                        sentenceIndex = sentenceIndex,
+                        sentenceText = sentenceText,
+                        items = items,
+                        pos = pos,
+                        spec = spec,
+                        ratePct = ratePct,
+                        onSentenceStarted = onSentenceStarted,
+                        onWordProgress = onWordProgress,
+                        onSequenceCompleted = onSequenceCompleted,
+                        onFallbackNeeded = onFallbackNeeded
+                    )
+                    prepareNextChainedPlayer(appCtx, gen, mp, items, pos + 1, spec, ratePct)
+                } catch (e: Exception) {
+                    UHLog.w("reader_tts", "Neural MediaPlayer start failed: ${e.message}")
+                    runCatching { chunk.audioFile.delete() }
+                    releaseAllPlayers()
+                    if (generation.get() == gen) onFallbackNeeded(sentenceIndex)
+                }
             }
-            if (!nextNextSentence.isNullOrBlank()) {
-                prefetch(appCtx, nextNextSentence, spec.shortName, spec.langTag, ratePct)
+        }
+    }
+
+    private fun attachActivePlayerCallbacks(
+        appCtx: Context,
+        gen: Long,
+        mp: MediaPlayer,
+        chunk: SynthesizedChunk,
+        sentenceIndex: Int,
+        sentenceText: String,
+        items: List<Pair<Int, String>>,
+        pos: Int,
+        spec: NeuralVoiceSpec,
+        ratePct: Int,
+        onSentenceStarted: (Int) -> Unit,
+        onWordProgress: (Int, Int, Int) -> Unit,
+        onSequenceCompleted: () -> Unit,
+        onFallbackNeeded: (Int) -> Unit
+    ) {
+        mp.setOnCompletionListener {
+            stopWordTracker()
+            runCatching { chunk.audioFile.delete() }
+            if (generation.get() != gen) {
+                runCatching { mp.release() }
+                return@setOnCompletionListener
+            }
+            if (pos + 1 < items.size) {
+                playPositionInSequence(
+                    appCtx = appCtx,
+                    gen = gen,
+                    items = items,
+                    pos = pos + 1,
+                    spec = spec,
+                    ratePct = ratePct,
+                    onSentenceStarted = onSentenceStarted,
+                    onWordProgress = onWordProgress,
+                    onSequenceCompleted = onSequenceCompleted,
+                    onFallbackNeeded = onFallbackNeeded
+                )
+            } else {
+                releaseAllPlayers()
+                onSequenceCompleted()
+            }
+        }
+        mp.setOnErrorListener { _, _, _ ->
+            stopWordTracker()
+            runCatching { chunk.audioFile.delete() }
+            releaseAllPlayers()
+            if (generation.get() == gen) {
+                onFallbackNeeded(sentenceIndex)
+            }
+            true
+        }
+        startWordTracker(gen, mp, chunk.words, sentenceText) { offset, len ->
+            onWordProgress(sentenceIndex, offset, len)
+        }
+    }
+
+    private fun prepareNextChainedPlayer(
+        appCtx: Context,
+        gen: Long,
+        currentPlayer: MediaPlayer,
+        items: List<Pair<Int, String>>,
+        nextPos: Int,
+        spec: NeuralVoiceSpec,
+        ratePct: Int
+    ) {
+        if (nextPos !in items.indices) return
+        val (nextSentenceIdx, nextText) = items[nextPos]
+
+        scope.launch {
+            val nextChunk = fetchOrSynthesize(appCtx, nextText, spec.shortName, spec.langTag, ratePct)
+            if (generation.get() != gen) {
+                runCatching { nextChunk?.audioFile?.delete() }
+                return@launch
+            }
+            if (nextChunk == null || !nextChunk.audioFile.exists() || nextChunk.audioFile.length() < 64L) {
+                return@launch
             }
 
             mainHandler.post {
-                if (generation.get() != gen) return@post
-                playChunk(
-                    gen = gen,
-                    chunk = chunk,
-                    sourceText = sentence,
-                    onWordProgress = onWordProgress,
-                    onCompleted = onCompleted,
-                    onFallbackNeeded = onFallbackNeeded
-                )
+                if (generation.get() != gen || mediaPlayer !== currentPlayer) {
+                    // Current player already moved on; cache chunk back if still useful or delete
+                    runCatching { nextChunk.audioFile.delete() }
+                    return@post
+                }
+                try {
+                    releaseNextPlayerOnly()
+                    val nextMp = createSpeechMediaPlayer(nextChunk.audioFile)
+                    nextMp.prepare()
+                    currentPlayer.setNextMediaPlayer(nextMp)
+                    nextMediaPlayer = nextMp
+                    nextPreparedChunk = nextChunk
+                    nextPreparedFile = nextChunk.audioFile
+                    nextPreparedIndex = nextSentenceIdx
+                    nextPreparedText = nextText
+                } catch (e: Exception) {
+                    UHLog.w("reader_tts", "Gapless next-player chain skipped: ${e.message}")
+                    releaseNextPlayerOnly()
+                    // Re-insert into prefetchCache so onCompletion can still play it without re-downloading
+                    val key = cacheKey(nextText, spec.shortName, ratePct)
+                    prefetchCache[key] = CompletableDeferred(nextChunk)
+                }
             }
+        }
+    }
+
+    private fun createSpeechMediaPlayer(audioFile: File): MediaPlayer {
+        return MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            setDataSource(audioFile.absolutePath)
         }
     }
 
@@ -532,7 +759,7 @@ object NeuralTtsClient {
         if (prefetchCache.containsKey(key)) return
         val deferred = CompletableDeferred<SynthesizedChunk?>()
         if (prefetchCache.putIfAbsent(key, deferred) != null) return
-        if (prefetchCache.size > 6) {
+        if (prefetchCache.size > 8) {
             val oldest = prefetchCache.keys.firstOrNull { it != key }
             if (oldest != null) {
                 prefetchCache.remove(oldest)?.let { d ->
@@ -543,7 +770,7 @@ object NeuralTtsClient {
             }
         }
         scope.launch {
-            val res = synthesizeOnce(ctx, text, voiceShortName, ssmlLang, ratePct)
+            val res = synthesizeWithSkewRetry(ctx, text, voiceShortName, ssmlLang, ratePct)
             deferred.complete(res)
         }
     }
@@ -563,7 +790,24 @@ object NeuralTtsClient {
                 return cached
             }
         }
-        return synthesizeOnce(ctx, text, voiceShortName, ssmlLang, ratePct)
+        return synthesizeWithSkewRetry(ctx, text, voiceShortName, ssmlLang, ratePct)
+    }
+
+    private suspend fun synthesizeWithSkewRetry(
+        ctx: Context,
+        rawText: String,
+        voiceShortName: String,
+        ssmlLang: String,
+        ratePct: Int
+    ): SynthesizedChunk? {
+        val first = synthesizeOnce(ctx, rawText, voiceShortName, ssmlLang, ratePct)
+        if (first.first != null) return first.first
+        // If server rejected with 403 and returned a Date header, clockSkewSeconds was updated — retry once!
+        if (first.second) {
+            val second = synthesizeOnce(ctx, rawText, voiceShortName, ssmlLang, ratePct)
+            return second.first
+        }
+        return null
     }
 
     private suspend fun synthesizeOnce(
@@ -572,11 +816,11 @@ object NeuralTtsClient {
         voiceShortName: String,
         ssmlLang: String,
         ratePct: Int
-    ): SynthesizedChunk? {
+    ): Pair<SynthesizedChunk?, Boolean> {
         val text = rawText.trim()
-        if (text.isEmpty()) return null
+        if (text.isEmpty()) return null to false
 
-        val resultDeferred = CompletableDeferred<SynthesizedChunk?>()
+        val resultDeferred = CompletableDeferred<Pair<SynthesizedChunk?, Boolean>>()
         val connId = UUID.randomUUID().toString().replace("-", "")
         val reqId = UUID.randomUUID().toString().replace("-", "")
         val gec = generateSecMsGec()
@@ -593,7 +837,6 @@ object NeuralTtsClient {
             .header("Pragma", "no-cache")
             .header("Cache-Control", "no-cache")
             .header("Cookie", "muid=$muid;")
-            .header("Accept-Encoding", "gzip, deflate, br")
             .header("Accept-Language", "en-US,en;q=0.9")
             .header(
                 "User-Agent",
@@ -601,7 +844,7 @@ object NeuralTtsClient {
             )
             .build()
 
-        val audioBuffer = ByteArrayOutputStream(24 * 1024)
+        val audioBuffer = ByteArrayOutputStream(28 * 1024)
         val words = mutableListOf<WordMark>()
         val rateSign = if (ratePct >= 0) "+${ratePct}%" else "${ratePct}%"
         val escapedText = escapeXml(text)
@@ -615,13 +858,14 @@ object NeuralTtsClient {
         try {
             ws = UhHttpClient.client.newWebSocket(request, object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    val configMsg = "X-Timestamp:${utcTimestamp()}\r\n" +
+                    val ts = utcTimestamp()
+                    val configMsg = "X-Timestamp:$ts\r\n" +
                         "Content-Type:application/json; charset=utf-8\r\n" +
                         "Path:speech.config\r\n\r\n" +
                         "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"true\"},\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}\r\n"
                     val ssmlMsg = "X-RequestId:$reqId\r\n" +
                         "Content-Type:application/ssml+xml\r\n" +
-                        "X-Timestamp:${utcTimestamp()}Z\r\n" +
+                        "X-Timestamp:$ts\r\n" +
                         "Path:ssml\r\n\r\n" +
                         ssml
                     webSocket.send(configMsg)
@@ -641,9 +885,9 @@ object NeuralTtsClient {
                             val file = File(dir, "chunk_${reqId}.mp3")
                             runCatching { file.writeBytes(bytes) }
                             val aligned = alignWordOffsetsToText(words, text)
-                            resultDeferred.complete(SynthesizedChunk(file, aligned))
+                            resultDeferred.complete(SynthesizedChunk(file, aligned) to false)
                         } else {
-                            resultDeferred.complete(null)
+                            resultDeferred.complete(null to false)
                         }
                         runCatching { webSocket.close(1000, "done") }
                     }
@@ -663,71 +907,47 @@ object NeuralTtsClient {
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    var skewUpdated = false
+                    if (response?.code == 403) {
+                        val dateHdr = response.header("Date")
+                        if (!dateHdr.isNullOrBlank()) {
+                            skewUpdated = updateClockSkewFromHeader(dateHdr)
+                        }
+                    }
                     UHLog.w("reader_tts", "Neural TTS WS failed (${response?.code}): ${t.message}")
-                    if (!resultDeferred.isCompleted) resultDeferred.complete(null)
+                    if (!resultDeferred.isCompleted) resultDeferred.complete(null to skewUpdated)
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    if (!resultDeferred.isCompleted) resultDeferred.complete(null)
+                    if (!resultDeferred.isCompleted) resultDeferred.complete(null to false)
                 }
             })
 
             val out = withTimeoutOrNull(SYNTH_TIMEOUT_MS) { resultDeferred.await() }
             if (out == null) {
                 runCatching { ws.cancel() }
+                return null to false
             }
             return out
         } catch (e: Exception) {
             UHLog.w("reader_tts", "Neural TTS error: ${e.message}")
             runCatching { ws?.cancel() }
-            return null
+            return null to false
         }
     }
 
-    private fun playChunk(
-        gen: Long,
-        chunk: SynthesizedChunk,
-        sourceText: String,
-        onWordProgress: (Int, Int) -> Unit,
-        onCompleted: () -> Unit,
-        onFallbackNeeded: () -> Unit
-    ) {
-        try {
-            val mp = MediaPlayer().apply {
-                setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-                setDataSource(chunk.audioFile.absolutePath)
-                setOnCompletionListener {
-                    stopWordTracker()
-                    runCatching { chunk.audioFile.delete() }
-                    releasePlayer()
-                    if (generation.get() == gen) {
-                        onCompleted()
-                    }
-                }
-                setOnErrorListener { _, _, _ ->
-                    stopWordTracker()
-                    runCatching { chunk.audioFile.delete() }
-                    releasePlayer()
-                    if (generation.get() == gen) {
-                        onFallbackNeeded()
-                    }
-                    true
-                }
-                prepare()
-                start()
-            }
-            mediaPlayer = mp
-            startWordTracker(gen, mp, chunk.words, sourceText, onWordProgress)
-        } catch (e: Exception) {
-            UHLog.w("reader_tts", "Neural MediaPlayer failed: ${e.message}")
-            runCatching { chunk.audioFile.delete() }
-            releasePlayer()
-            if (generation.get() == gen) onFallbackNeeded()
+    private fun updateClockSkewFromHeader(dateHeader: String): Boolean {
+        return try {
+            val fmt = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
+            fmt.timeZone = TimeZone.getTimeZone("GMT")
+            val serverDate = fmt.parse(dateHeader) ?: return false
+            val serverSec = serverDate.time / 1000L
+            val localSec = System.currentTimeMillis() / 1000L
+            val skew = serverSec - localSec
+            clockSkewSeconds.set(skew)
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -789,7 +1009,25 @@ object NeuralTtsClient {
         wordTrackerRunnable = null
     }
 
-    private fun releasePlayer() {
+    private fun releaseNextPlayerOnly() {
+        val next = nextMediaPlayer
+        nextMediaPlayer = null
+        nextPreparedChunk = null
+        val f = nextPreparedFile
+        nextPreparedFile = null
+        nextPreparedIndex = -1
+        nextPreparedText = ""
+        if (next != null) {
+            runCatching { if (next.isPlaying) next.stop() }
+            runCatching { next.release() }
+        }
+        if (f != null) {
+            runCatching { f.delete() }
+        }
+    }
+
+    private fun releaseAllPlayers() {
+        releaseNextPlayerOnly()
         val mp = mediaPlayer
         mediaPlayer = null
         if (mp != null) {
@@ -878,7 +1116,7 @@ object NeuralTtsClient {
     }
 
     private fun generateSecMsGec(): String {
-        val nowSec = System.currentTimeMillis() / 1000L
+        val nowSec = (System.currentTimeMillis() / 1000L) + clockSkewSeconds.get()
         var ticks = nowSec + WIN_EPOCH_OFFSET_SEC
         ticks -= (ticks % 300L)
         val fileTime = ticks * 10_000_000L
@@ -892,9 +1130,9 @@ object NeuralTtsClient {
     }
 
     private fun utcTimestamp(): String {
-        val fmt = java.text.SimpleDateFormat("EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'", Locale.US)
-        fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-        return fmt.format(java.util.Date())
+        val fmt = SimpleDateFormat("EEE MMM dd yyyy HH:mm:ss 'GMT+0000 (Coordinated Universal Time)'", Locale.US)
+        fmt.timeZone = TimeZone.getTimeZone("UTC")
+        return fmt.format(Date(System.currentTimeMillis() + clockSkewSeconds.get() * 1000L))
     }
 
     private fun escapeXml(s: String): String = s

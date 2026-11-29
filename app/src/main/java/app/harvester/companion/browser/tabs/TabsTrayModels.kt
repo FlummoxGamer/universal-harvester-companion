@@ -112,6 +112,7 @@ data class TabsTrayActions(
     val onBookmarkTabs: (List<String>) -> Unit,
     val onCreateGroup: (name: String, colorArgb: Long, tabIds: List<String>, isPrivate: Boolean) -> Unit,
     val onAddTabsToGroup: (groupId: String, tabIds: List<String>) -> Unit,
+    val onMergeGroups: (sourceGroupId: String, targetGroupId: String) -> Unit,
     val onRemoveTabFromGroup: (String) -> Unit,
     val onRenameGroup: (groupId: String, name: String, colorArgb: Long) -> Unit,
     val onUngroup: (groupId: String) -> Unit,

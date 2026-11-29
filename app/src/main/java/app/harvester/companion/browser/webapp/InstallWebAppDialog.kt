@@ -71,16 +71,16 @@ fun InstallWebAppDialog(
         }
     }
 
-    val initialLabel = remember(url, pageTitle, manifest) {
-        if (isPwa) {
-            manifest?.shortName?.ifBlank { manifest.name }
-                ?: pageTitle.ifBlank { ShortcutStore.shortNameFor(url) }
-        } else {
-            pageTitle.ifBlank { ShortcutStore.shortNameFor(url) }
-        }
+    val autoName = remember(url, pageTitle, manifest) {
+        SiteNameResolver.resolve(
+            url = url,
+            pageTitle = pageTitle,
+            manifest = manifest,
+        )
     }
 
-    var label by remember(initialLabel) { mutableStateOf(initialLabel) }
+    var customLabel by remember(url, autoName) { mutableStateOf("") }
+    val resolvedName = customLabel.trim().ifBlank { autoName }
     var resolvedBitmap by remember(url, manifest) { mutableStateOf<Bitmap?>(tabIcon) }
     var isResolvingIcon by remember(url, manifest) { mutableStateOf(true) }
 
@@ -124,7 +124,7 @@ fun InstallWebAppDialog(
                         if (bmp != null && !bmp.isRecycled) {
                             Image(
                                 bitmap = bmp.asImageBitmap(),
-                                contentDescription = label,
+                                contentDescription = resolvedName,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(44.dp)
@@ -182,9 +182,16 @@ fun InstallWebAppDialog(
             }
 
             OutlinedTextField(
-                value = label,
-                onValueChange = { label = it },
-                label = { Text(if (isPwa) "App name" else "Shortcut name") },
+                value = customLabel,
+                onValueChange = { customLabel = it },
+                label = { Text(if (isPwa) "App name (optional)" else "Shortcut name (optional)") },
+                placeholder = { Text(autoName) },
+                supportingText = {
+                    Text(
+                        text = "Leave blank to auto-name as \"$autoName\"",
+                        fontSize = 11.sp,
+                    )
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -198,7 +205,7 @@ fun InstallWebAppDialog(
                         WebAppStore.pinWebAppOrShortcut(
                             activityContext = context,
                             pageUrl = url,
-                            title = label,
+                            title = resolvedName,
                             iconBitmap = bmp,
                             manifest = manifest,
                         )
@@ -221,7 +228,7 @@ fun InstallWebAppDialog(
             // Secondary action: Add to UH Browser Home Grid
             OutlinedButton(
                 onClick = {
-                    onAddToUhHomeGrid(label)
+                    onAddToUhHomeGrid(resolvedName)
                     onDismiss()
                 },
                 shape = RoundedCornerShape(14.dp),

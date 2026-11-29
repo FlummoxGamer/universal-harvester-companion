@@ -248,6 +248,18 @@ object GeckoWebExtensionBridge {
         }
     }
 
+    fun sendReaderTranslatingState(translating: Boolean) {
+        val port = activeBridgePort ?: return
+        mainHandler.post {
+            try {
+                port.postMessage(JSONObject().apply {
+                    put("action", "READER_TRANSLATING_STATE")
+                    put("translating", translating)
+                })
+            } catch (_: Exception) {}
+        }
+    }
+
     fun pushCnameBlockedHost(subdomain: String, target: String, isTracker: Boolean) {
         val port = activeBridgePort ?: return
         mainHandler.post {
@@ -611,6 +623,7 @@ object GeckoWebExtensionBridge {
                 "ONLINE_TRANSLATE_DONE" -> {
                     val ok = json.optBoolean("ok", false)
                     val restored = json.optBoolean("restored", false)
+                    val inReader = json.optBoolean("inReader", false)
                     val translatedCount = json.optInt("translatedCount", 0)
                     val detectedLang = json.optString("detectedLang", "").ifBlank { null }
                     val toLang = json.optString("toLang", "").ifBlank { null }
@@ -622,7 +635,8 @@ object GeckoWebExtensionBridge {
                             translatedCount = translatedCount,
                             detectedLang = detectedLang,
                             toLang = toLang,
-                            error = error
+                            error = error,
+                            inReader = inReader
                         )
                     }
                     GeckoResult.fromValue(true)

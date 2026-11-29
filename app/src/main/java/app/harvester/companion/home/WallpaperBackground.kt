@@ -66,12 +66,14 @@ fun WallpaperBackground(
                 transform = activeTransform,
                 clipBounds = clipBounds,
                 isPlaybackActive = isPlaybackActive,
+                isLandscape = isLandscape,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
             ImageWallpaper(
                 path = path,
                 transform = activeTransform,
+                isLandscape = isLandscape,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -91,6 +93,7 @@ fun WallpaperBackground(
 private fun ImageWallpaper(
     path: String,
     transform: WallpaperTransform,
+    isLandscape: Boolean,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -117,11 +120,12 @@ private fun ImageWallpaper(
         }
     }
 
-    val request = remember(context, model, clamped.scale) {
+    val request = remember(context, model, clamped.scale, isLandscape) {
         val (targetW, targetH) = WallpaperDisplayMetrics.getDecodeTargetSize(context, clamped.scale)
         ImageRequest.Builder(context)
             .data(model)
             .size(targetW, targetH)
+            .scale(coil.size.Scale.FILL)
             .precision(Precision.INEXACT)
             .bitmapConfig(Bitmap.Config.ARGB_8888)
             .allowHardware(true)
@@ -136,10 +140,11 @@ private fun ImageWallpaper(
         val viewW = constraints.maxWidth.toFloat()
         val viewH = constraints.maxHeight.toFloat()
         val viewAspect = if (viewW > 0f && viewH > 0f) viewW / viewH else 0f
-        val (cropX, cropY) = WallpaperTransform.computeCropFactors(mediaAspect, viewAspect)
         val exact = clamped.clampedForAspect(mediaAspect, viewAspect)
 
-        val imageModifier = if (viewW > 0f && viewH > 0f && mediaAspect > 0.01f) {
+        // Use pure fillMaxSize + ContentScale.Crop when unframed so desktop/portrait wallpapers never squash
+        val imageModifier = if (!exact.isIdentity && viewW > 0f && viewH > 0f && mediaAspect > 0.01f) {
+            val (cropX, cropY) = WallpaperTransform.computeCropFactors(mediaAspect, viewAspect)
             val contentW = with(density) { (viewW * cropX).toDp() }
             val contentH = with(density) { (viewH * cropY).toDp() }
             Modifier
@@ -151,16 +156,7 @@ private fun ImageWallpaper(
                     translationY = exact.offsetYFraction * viewH
                 }
         } else {
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    if (!exact.isIdentity) {
-                        scaleX = exact.scale
-                        scaleY = exact.scale
-                        translationX = exact.offsetXFraction * size.width
-                        translationY = exact.offsetYFraction * size.height
-                    }
-                }
+            Modifier.fillMaxSize()
         }
 
         AsyncImage(
@@ -168,10 +164,11 @@ private fun ImageWallpaper(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             onSuccess = { state ->
-                if (mediaAspect <= 0.01f) {
-                    val d = state.result.drawable
-                    if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
-                        mediaAspect = d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
+                val d = state.result.drawable
+                if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0) {
+                    val decodedAspect = d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
+                    if (decodedAspect > 0.01f) {
+                        mediaAspect = decodedAspect
                     }
                 }
             },
@@ -186,6 +183,7 @@ private fun VideoWallpaper(
     transform: WallpaperTransform,
     clipBounds: VideoClipBounds?,
     isPlaybackActive: Boolean,
+    isLandscape: Boolean,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -239,12 +237,13 @@ private fun VideoWallpaper(
         }
     }
 
-    val posterRequest = remember(context, path, posterFile, clipBounds) {
+    val posterRequest = remember(context, path, posterFile, clipBounds, isLandscape) {
         val (targetW, targetH) = WallpaperDisplayMetrics.getDecodeTargetSize(context, transform.scale)
         val data: Any = posterFile ?: mediaUri
         ImageRequest.Builder(context)
             .data(data)
             .size(targetW, targetH)
+            .scale(coil.size.Scale.FILL)
             .precision(Precision.INEXACT)
             .bitmapConfig(Bitmap.Config.ARGB_8888)
             .apply {
@@ -266,8 +265,8 @@ private fun VideoWallpaper(
 
         // Hold pixel-aligned full-res poster underneath so startup & Battery Saver never flash black
         if (!firstFrameRendered || isPowerSaveMode) {
-            val (cropX, cropY) = WallpaperTransform.computeCropFactors(effectiveAspect, viewAspect)
-            val posterModifier = if (viewW > 0f && viewH > 0f && effectiveAspect > 0.01f) {
+            val posterModifier = if (!exactTransform.isIdentity && viewW > 0f && viewH > 0f && effectiveAspect > 0.01f) {
+                val (cropX, cropY) = WallpaperTransform.computeCropFactors(effectiveAspect, viewAspect)
                 val contentW = with(density) { (viewW * cropX).toDp() }
                 val contentH = with(density) { (viewH * cropY).toDp() }
                 Modifier

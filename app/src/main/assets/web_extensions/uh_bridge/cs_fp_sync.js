@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 0: Zero-Race Synchronous document_start Guard
-// Brave-Grade Stealth Farbling (Canvas, Masked+Farbled WebGL, Full-Buffer Audio,
+// Stealth Farbling (Canvas, Masked+Farbled WebGL, Full-Buffer Audio,
 // Clean Fallback-Locked Fonts, Auto DNT Off) + Precision Click-Hijack Defuser
 // with Universal Captcha/Verification Exemption & Prototype-Level Stealth.
 // -----------------------------------------------------------------------------
@@ -122,7 +122,7 @@
         } catch (_e) {}
 
         // ---------------------------------------------------------------------
-        // PART 1: Brave-Grade Stealth Anti-Fingerprinting (Zero Bot Flags)
+        // PART 1: Stealth Anti-Fingerprinting (Zero Bot Flags)
         // Preserves genuine Gecko UA, real screen/DPR, real PluginArray, and real timezone
         // while masking GPU hardware and farbling Canvas, WebGL, Audio, Fonts & ClientRects.
         // ---------------------------------------------------------------------
@@ -154,7 +154,7 @@
                 return (fnv1a(fpSeed + ":s:" + idx) & 1) === 0 ? 1 : -1;
             };
 
-            // 1) Prototype-Level Navigator Hygiene (NO fake UA/screen/plugins — zero Turnstile/DataDome flags!)
+            // 1) Prototype-Level Navigator Hygiene (NO fake UA/screen/plugins — zero anti-bot flags!)
             try {
                 var navProto = (typeof Navigator !== "undefined" && Navigator.prototype) || Object.getPrototypeOf(navigator);
                 if (navProto) {
@@ -240,7 +240,7 @@
                 }
             } catch (_e) {}
 
-            // 3) Canvas 2D + WebGL Canvas + OffscreenCanvas Brave-Style Farbling
+            // 3) Canvas 2D + WebGL Canvas + OffscreenCanvas Stealth Farbling
             var webglCanvases = new WeakMap();
             try {
                 var origGetContext = HTMLCanvasElement.prototype.getContext;
@@ -333,7 +333,7 @@
             } catch (_e) {}
 
             // 4) WebGL: Mask Real GPU Hardware + Per-Origin/Per-Session Farbling On Top
-            // Real GPU vendor/renderer is 100% masked ("Mozilla" Firefox-crowd mask) while
+            // Real GPU vendor/renderer is 100% masked (common engine crowd mask) while
             // WebGL pixels, extensions, and shader precision/ranges are farbled per-origin & per-session.
             try {
                 var patchWebGL = function (proto) {
@@ -341,7 +341,7 @@
                     var origGetParam = proto.getParameter;
                     if (typeof origGetParam === "function") {
                         proto.getParameter = cloak(function getParameter(param) {
-                            // Mask real GPU hardware completely (never leak real Snapdragon/Mali or static Adreno 640)
+                            // Mask real GPU hardware completely (never leak actual device GPU strings)
                             if (param === 37445) return "Mozilla"; // UNMASKED_VENDOR_WEBGL
                             if (param === 37446) return "Mozilla"; // UNMASKED_RENDERER_WEBGL
                             if (param === 7936) return "Mozilla";  // VENDOR

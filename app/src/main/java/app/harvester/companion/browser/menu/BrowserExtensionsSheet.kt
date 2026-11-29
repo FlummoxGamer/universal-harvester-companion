@@ -149,8 +149,7 @@ fun BrowserExtensionsSheet(
         }
     }
 
-    if (confirmUninstallItem != null) {
-        val target = confirmUninstallItem!!
+    confirmUninstallItem?.let { target ->
         AlertDialog(
             onDismissRequest = { confirmUninstallItem = null },
             title = { Text("Remove ${target.name}?", color = MaterialTheme.colorScheme.onSurface) },

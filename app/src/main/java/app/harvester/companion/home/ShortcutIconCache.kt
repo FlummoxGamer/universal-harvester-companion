@@ -212,7 +212,7 @@ object ShortcutIconCache {
                 }
 
                 // 3. Multi-source high-resolution discovery (never downgrades existing crisp icons;
-                //    also automatically heals previously degraded low-res icons like 32x32 YouTube).
+                //    also automatically heals previously degraded low-res 32x32 icons).
                 val candidates = buildCandidateUrls(pageUrl, explicitIconUrl)
                 var bestBytes: ByteArray? = null
                 var bestBitmap: Bitmap? = null
@@ -519,7 +519,7 @@ object ShortcutIconCache {
                 val body = resp.body ?: return emptyList()
 
                 // Read up to 64KB in a loop (a single .read() over TLS often stops at 2-4KB
-                // before YouTube's <link sizes="144x144"> tag!)
+                // before high-res <link sizes="144x144"> icon tags!)
                 val maxBytes = 65536
                 val buf = ByteArray(maxBytes)
                 var totalRead = 0

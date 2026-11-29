@@ -17,7 +17,7 @@ class TransparentCornerTransformation : Transformation {
         /**
          * Fast bulk-array flood fill that strips uniform white/light-neutral square box
          * backgrounds from favicon corners while preserving full-bleed colored brand icons
-         * (such as solid red YouTube or dark GitHub/X badges).
+         * (such as solid colored or dark full-bleed badges).
          */
         fun removeSolidCorners(input: Bitmap): Bitmap {
             val w = input.width

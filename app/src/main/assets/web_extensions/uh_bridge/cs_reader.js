@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Script: Kindle-Class Book Reader Mode + Paged Flip + Live TTS
+// UH Bridge Content Script: Book Reader Mode + Paged Flip + Live Read Aloud
 // -----------------------------------------------------------------------------
 (function () {
     if (window.top !== window) return;
@@ -13,6 +13,7 @@
 
     let readerActive = false;
     let chromeVisible = true;
+    let isTranslatingReader = false;
     let lastCheckedUrl = "";
     let lastEligible = false;
     let savedHtmlOverflow = "";
@@ -40,8 +41,8 @@
         isFullscreen: false
     };
 
-    const UNLIKELY_RE = /banner|breadcrumbs?|combx|comments?|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|share|sponsor|supplemental|ad-break|ad-slot|advert|agegate|pagination|pager|popup|yom-remote|cookie|newsletter|subscribe|promo|widget|nav|toolbar|modal|outbrain|taboola|recirc|trending|most-read|read-next|recommend|author-bio|toc|table-of-contents|tag-list|tags/i;
-    const POSITIVE_RE = /article|body|content|entry|hentry|h-entry|main|post|text|blog|story|markdown|prose|wiki|chapter/i;
+    const UNLIKELY_RE = /\b(ad-break|ad-slot|ad-box|ad-container|advert|advertisement|agegate|author-bio|breadcrumbs?|combx|comment-list|comments-area|cookie-banner|cookie-notice|disqus|gdpr|most-read|newsletter|outbrain|pager|pagination|popup|promo-box|read-next|recirc|recommend|related-posts|related-articles|remark|replies|rss|share-bar|share-buttons|shoutbox|sidebar|skyscraper|social-share|sponsor|sponsored|subscribe-box|supplemental|taboola|tag-list|trending-posts|yom-remote)\b/i;
+    const POSITIVE_RE = /article|body|content|entry|hentry|h-entry|main|post|text|blog|story|markdown|prose|wiki|chapter|figure|hero|lead|summary|richtext|editorial/i;
 
     const EXCLUDED_HOSTS = new Set([
         "www.youtube.com", "m.youtube.com", "youtube.com",
@@ -138,7 +139,7 @@
         let bestScore = -1;
 
         const candidates = document.querySelectorAll("article, main, [role='main'], section, div");
-        const limit = Math.min(candidates.length, 320);
+        const limit = Math.min(candidates.length, 2500);
         for (let i = 0; i < limit; i++) {
             const el = candidates[i];
             if (el.id === ROOT_ID || el.closest("#" + ROOT_ID)) continue;
@@ -242,11 +243,11 @@
         return base === "ar" || base === "he" || base === "fa" || base === "ur";
     }
 
-    // Unicode-safe sentence splitter supporting English, European, Hindi (।), CJK (。！？), Arabic (؟)
+    // Unicode-safe narrator phrase splitter supporting English, European, Hindi (।), CJK (。！？), Arabic (؟)
     function splitIntoSentences(text) {
         const clean = String(text || "").replace(/\s+/g, " ").trim();
         if (!clean) return [];
-        if (clean.length <= 160) return [clean];
+        if (clean.length <= 220) return [clean];
 
         const out = [];
         let buf = "";
@@ -257,8 +258,7 @@
             const isLatinEnd = (ch === "." || ch === "!" || ch === "?") &&
                 (i + 1 === clean.length || clean[i + 1] === " " || clean[i + 1] === "\"" || clean[i + 1] === "”" || clean[i + 1] === ")");
 
-            if ((isCjkEnd || isLatinEnd) && buf.trim().length >= 22) {
-                // Avoid splitting common abbreviations like Mr., Dr., U.S., e.g.
+            if ((isCjkEnd || isLatinEnd) && buf.trim().length >= 42) {
                 const tail = buf.trim().slice(-5);
                 if (ch === "." && /\b(Mr|Ms|Dr|St|vs|No|Jr|Sr)\.$/i.test(tail)) {
                     continue;
@@ -268,13 +268,100 @@
             }
         }
         if (buf.trim().length > 0) {
-            if (out.length > 0 && buf.trim().length < 16) {
+            if (out.length > 0 && buf.trim().length < 36) {
                 out[out.length - 1] += " " + buf.trim();
             } else {
                 out.push(buf.trim());
             }
         }
         return out.length ? out : [clean];
+    }
+
+    function isPlaceholderImageUrl(rawUrl) {
+        if (!rawUrl) return true;
+        const s = String(rawUrl).trim();
+        if (!s) return true;
+        const lower = s.toLowerCase();
+        if (lower.startsWith("data:image/gif") || lower.startsWith("data:image/svg+xml")) return true;
+        if (lower.startsWith("data:image/") && s.length < 320) return true;
+        if (lower === "about:blank" || lower.startsWith("javascript:")) return true;
+        if (/(?:^|[/_-])(1x1|pixel|spacer|blank|transparent|empty|grey-placeholder)\.(gif|png|jpg|webp|svg)(?:$|\?)/i.test(lower)) {
+            return true;
+        }
+        return false;
+    }
+
+    function pickBestSrcsetUrl(srcset) {
+        if (!srcset || typeof srcset !== "string") return "";
+        const entries = srcset.split(",").map((part) => part.trim()).filter(Boolean);
+        let bestUrl = "";
+        let bestScore = -1;
+        for (let i = 0; i < entries.length; i++) {
+            const tokens = entries[i].split(/\s+/).filter(Boolean);
+            if (!tokens.length) continue;
+            const candidate = tokens[0];
+            if (isPlaceholderImageUrl(candidate)) continue;
+            let score = 100;
+            const desc = tokens[1] || "";
+            if (desc.endsWith("w")) {
+                const w = parseInt(desc, 10);
+                if (!isNaN(w)) score = w;
+            } else if (desc.endsWith("x")) {
+                const x = parseFloat(desc);
+                if (!isNaN(x)) score = Math.round(x * 800);
+            }
+            if (score > bestScore) {
+                bestScore = score;
+                bestUrl = candidate;
+            }
+        }
+        return bestUrl;
+    }
+
+    function resolveBestImageUrl(imgEl) {
+        const lazyAttrs = [
+            "data-src", "data-lazy-src", "data-original", "data-actualsrc",
+            "data-hi-res-src", "data-url", "data-img", "data-image", "data-echo"
+        ];
+        for (let i = 0; i < lazyAttrs.length; i++) {
+            const v = imgEl.getAttribute(lazyAttrs[i]);
+            if (v && !isPlaceholderImageUrl(v)) return v.trim();
+        }
+
+        const dataSrcset = imgEl.getAttribute("data-srcset") || imgEl.getAttribute("data-lazy-srcset");
+        const fromDataSrcset = pickBestSrcsetUrl(dataSrcset);
+        if (fromDataSrcset) return fromDataSrcset;
+
+        // Check enclosing <picture><source srcset=...> for modern responsive images
+        const pic = imgEl.parentElement && imgEl.parentElement.tagName === "PICTURE" ? imgEl.parentElement : null;
+        if (pic) {
+            const sources = pic.querySelectorAll("source");
+            for (let i = 0; i < sources.length; i++) {
+                const ss = sources[i].getAttribute("data-srcset") || sources[i].getAttribute("srcset");
+                const best = pickBestSrcsetUrl(ss);
+                if (best) return best;
+            }
+        }
+
+        const fromSrcset = pickBestSrcsetUrl(imgEl.getAttribute("srcset"));
+        if (fromSrcset) return fromSrcset;
+
+        const src = imgEl.getAttribute("src") || "";
+        if (src && !isPlaceholderImageUrl(src)) return src.trim();
+
+        return "";
+    }
+
+    function isLikelyDataTable(tableEl) {
+        if (!tableEl) return false;
+        const clsId = (typeof tableEl.className === "string" ? tableEl.className : "") + " " + (tableEl.id || "");
+        if (/infobox|navbox|vertical-navbox|sidebar|metadata|ambox|mbox|toc/i.test(clsId)) return false;
+        const rows = tableEl.querySelectorAll("tr");
+        if (rows.length < 2) return false;
+        const cells = tableEl.querySelectorAll("th, td");
+        if (cells.length < 4) return false;
+        const txtLen = getTextLen(tableEl);
+        return txtLen >= 30;
     }
 
     function sanitizeAndBuildArticle() {
@@ -287,14 +374,28 @@
             "script", "style", "noscript", "iframe", "form", "button", "input", "select",
             "textarea", "nav", "footer", "aside", "svg", "canvas", "audio", "video", "dialog",
             "[role='navigation']", "[role='banner']", "[role='complementary']", "[role='contentinfo']",
-            "[role='search']", "[role='dialog']", "[role='note']", "[aria-hidden='true']", "[aria-modal='true']",
-            // Wikipedia & editorial non-narrative clutter (citations, edit links, infoboxes, tables, captions, reflists)
+            "[role='search']", "[role='dialog']", "[aria-hidden='true']", "[aria-modal='true']",
             "sup.reference", ".reference", ".mw-editsection", ".infobox", ".navbox", ".vertical-navbox",
-            ".sidebar", ".thumbcaption", "figcaption", "table", ".wikitable", ".reflist", ".references",
-            ".hatnote", ".shortdescription", ".ambox", ".mbox-small", ".noprint", ".metadata",
-            ".mw-jump-link", ".catlinks", ".printfooter", ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
+            ".sidebar", ".reflist", ".references", ".hatnote", ".shortdescription", ".ambox",
+            ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
+            ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
         ].join(",");
         clone.querySelectorAll(stripSel).forEach((n) => n.remove());
+
+        // Keep real data tables wrapped in a scrollable container; remove layout/junk tables
+        clone.querySelectorAll("table").forEach((tbl) => {
+            if (!tbl.isConnected) return;
+            if (!isLikelyDataTable(tbl)) {
+                tbl.remove();
+            } else {
+                const wrap = document.createElement("div");
+                wrap.className = "uh-r-table-wrap";
+                if (tbl.parentNode) {
+                    tbl.parentNode.insertBefore(wrap, tbl);
+                    wrap.appendChild(tbl);
+                }
+            }
+        });
 
         // Remove trailing Reference / External Links / Further Reading / See Also sections
         clone.querySelectorAll("h2, h3").forEach((heading) => {
@@ -311,10 +412,12 @@
             }
         });
 
-        // Prune junk containers regardless of text length (comments, related lists, sidebars, nav menus)
+        // Prune genuine clutter containers while protecting editorial copy and hero media
         const cloneTotalLen = Math.max(1, getTextLen(clone));
         clone.querySelectorAll("div, section, ul, ol, header").forEach((n) => {
             if (!n.isConnected) return;
+            // Never delete containers holding substantial article media or headings
+            if (n.querySelector("h1, figure img, picture img")) return;
             const clsId = (typeof n.className === "string" ? n.className : "") + " " + (n.id || "");
             const nLen = getTextLen(n);
             const links = n.querySelectorAll("a");
@@ -323,45 +426,90 @@
             const linkDensity = nLen > 0 ? (linkChars / nLen) : 0;
 
             const isUnlikely = UNLIKELY_RE.test(clsId) && !POSITIVE_RE.test(clsId);
-            const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.45 && (linkDensity > 0.35 || n.querySelectorAll("p").length === 0);
-            const isLinkList = (n.tagName === "UL" || n.tagName === "OL") && linkDensity > 0.65 && nLen < cloneTotalLen * 0.6;
-            const isLargeBoilerplate = isUnlikely && (nLen < cloneTotalLen * 0.55 || linkDensity > 0.45);
+            const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.55 && n.querySelectorAll("p").length === 0;
+            const isLinkList = (n.tagName === "UL" || n.tagName === "OL") && linkDensity > 0.78 && nLen < cloneTotalLen * 0.45 && n.querySelectorAll("li").length >= 3;
+            const isLargeBoilerplate = isUnlikely && (nLen < cloneTotalLen * 0.45 || linkDensity > 0.50);
 
             if (isHeaderNoise || isLinkList || isLargeBoilerplate) {
                 n.remove();
             }
         });
 
+        // Resolve lazy-loaded & responsive images cleanly before stripping attributes
+        clone.querySelectorAll("img").forEach((el) => {
+            if (!el.isConnected) return;
+            const wAttr = parseInt(el.getAttribute("width") || "0", 10);
+            const hAttr = parseInt(el.getAttribute("height") || "0", 10);
+            if ((wAttr > 0 && wAttr <= 2) || (hAttr > 0 && hAttr <= 2)) {
+                el.remove();
+                return;
+            }
+            const resolvedSrc = resolveBestImageUrl(el);
+            if (!resolvedSrc) {
+                el.remove();
+                return;
+            }
+            try {
+                el.setAttribute("src", new URL(resolvedSrc, location.href).href);
+            } catch (_e) {
+                el.setAttribute("src", resolvedSrc);
+            }
+            el.removeAttribute("width");
+            el.removeAttribute("height");
+            el.removeAttribute("style");
+            el.removeAttribute("srcset");
+            el.removeAttribute("sizes");
+            el.removeAttribute("class");
+            el.setAttribute("loading", "eager");
+            el.setAttribute("decoding", "async");
+        });
+
+        // Unwrap <picture> elements so their resolved <img> renders cleanly
+        clone.querySelectorAll("picture").forEach((pic) => {
+            const img = pic.querySelector("img");
+            if (img && pic.parentNode) {
+                pic.parentNode.insertBefore(img, pic);
+            }
+            pic.remove();
+        });
+
         clone.querySelectorAll("*").forEach((el) => {
             const tag = el.tagName;
-            if (tag === "IMG") {
-                const src = el.getAttribute("src") || el.getAttribute("data-src") || el.getAttribute("data-original") || "";
-                if (!src || src.startsWith("data:image/gif")) {
-                    el.remove();
-                    return;
-                }
-                try {
-                    el.setAttribute("src", new URL(src, location.href).href);
-                } catch (_e) {}
-                el.removeAttribute("width");
-                el.removeAttribute("height");
-                el.removeAttribute("style");
-                el.removeAttribute("srcset");
-                el.removeAttribute("class");
-                el.setAttribute("loading", "lazy");
-            } else if (tag === "A") {
+            if (tag === "IMG") return;
+            if (tag === "A") {
                 const href = el.getAttribute("href");
                 if (href) {
                     try { el.setAttribute("href", new URL(href, location.href).href); } catch (_e) {}
                 }
                 el.removeAttribute("style");
                 el.removeAttribute("class");
+            } else if (el.className === "uh-r-table-wrap") {
+                el.removeAttribute("style");
+                el.removeAttribute("id");
             } else {
                 el.removeAttribute("style");
                 el.removeAttribute("class");
                 el.removeAttribute("id");
                 el.removeAttribute("width");
                 el.removeAttribute("height");
+            }
+        });
+
+        // Convert double-<br> walls of text inside <div> or <p> into clean separate paragraphs
+        clone.querySelectorAll("p, div").forEach((block) => {
+            if (!block.isConnected || block.querySelector("p, div, table, ul, ol, blockquote, figure, pre")) return;
+            const brs = block.querySelectorAll("br");
+            if (brs.length >= 2) {
+                const htmlParts = block.innerHTML.split(/(?:<br\s*\/?>\s*){2,}/i).map((s) => s.trim()).filter(Boolean);
+                if (htmlParts.length >= 2) {
+                    const frag = document.createDocumentFragment();
+                    htmlParts.forEach((part) => {
+                        const p = document.createElement("p");
+                        p.innerHTML = part;
+                        frag.appendChild(p);
+                    });
+                    if (block.parentNode) block.parentNode.replaceChild(frag, block);
+                }
             }
         });
 
@@ -382,22 +530,21 @@
         const byline = (authorMeta || (bylineEl ? bylineEl.textContent : "") || "").replace(/\s+/g, " ").trim().slice(0, 90);
         const host = location.hostname.replace(/^www\./i, "");
 
-        // Index readable blocks into clean sentence-level spans (strictly deduplicating nested blocks)
+        // Index readable blocks into sentence spans while preserving rich inline HTML (bold, italic, links, code)
         const sentences = [];
         const seenTexts = new Set();
         const readableNodes = clone.querySelectorAll("p, h2, h3, h4, blockquote, li, pre");
         readableNodes.forEach((node) => {
             if (!node.isConnected) return;
-            if (node.closest("pre") && node.tagName !== "PRE") return;
+            if (node.closest("pre, table, figcaption") && node.tagName !== "PRE") return;
             if (node.parentElement && node.parentElement.closest("p, blockquote, pre, li")) return;
-            if (node.querySelector("p, blockquote, pre, h2, h3, h4")) return;
+            if (node.querySelector("p, blockquote, pre, h2, h3, h4, table")) return;
 
             const txt = (node.textContent || "").replace(/\s+/g, " ").trim();
             if (txt.length < 4) return;
-            // Skip tiny pure-link menu/tag items
             if (node.tagName === "LI") {
                 const aChars = Array.from(node.querySelectorAll("a")).reduce((acc, a) => acc + getTextLen(a), 0);
-                if (txt.length < 48 && aChars / txt.length > 0.85) return;
+                if (txt.length < 44 && aChars / txt.length > 0.88) return;
             }
             if (node.tagName === "PRE") {
                 const idx = sentences.length;
@@ -405,11 +552,13 @@
                 sentences.push(txt);
                 return;
             }
-            const parts = splitIntoSentences(txt);
-            if (!node.querySelector("img")) {
+
+            const hasRichInline = !!node.querySelector("img, a, strong, b, em, i, code, mark, sup, sub, br");
+            if (!hasRichInline) {
+                const parts = splitIntoSentences(txt);
                 const spans = parts.map((part) => {
                     const norm = part.toLowerCase();
-                    if (part.length > 24 && seenTexts.has(norm)) {
+                    if (part.length > 28 && seenTexts.has(norm)) {
                         return escapeHtml(part);
                     }
                     seenTexts.add(norm);
@@ -419,9 +568,15 @@
                 }).join(" ");
                 node.innerHTML = spans;
             } else {
-                const idx = sentences.length;
-                node.setAttribute("data-uh-s", String(idx));
-                sentences.push(txt);
+                // Keep rich inline HTML untouched so bold/italic/links/breaks stay properly formatted
+                const norm = txt.toLowerCase();
+                if (txt.length <= 28 || !seenTexts.has(norm)) {
+                    seenTexts.add(norm);
+                    const idx = sentences.length;
+                    node.classList.add("uh-s");
+                    node.setAttribute("data-uh-s", String(idx));
+                    sentences.push(txt);
+                }
             }
         });
 
@@ -550,7 +705,7 @@
                 transition: width 140ms ease-out !important;
             }
 
-            /* Integrated non-moving compact top & bottom Kindle bars */
+            /* Integrated non-moving compact top & bottom book bars */
             #${ROOT_ID} .uh-r-bar {
                 position: fixed !important;
                 left: 0 !important;
@@ -644,6 +799,26 @@
                 stroke-linecap: round !important;
                 stroke-linejoin: round !important;
             }
+            @keyframes uh-r-spin {
+                0% { transform: rotate(0deg); }
+                100% { transform: rotate(360deg); }
+            }
+            #${ROOT_ID} .uh-r-btn.uh-translating {
+                position: relative !important;
+                background: var(--uh-r-tts-bg) !important;
+                color: var(--uh-r-accent) !important;
+            }
+            #${ROOT_ID} .uh-r-btn.uh-translating::after {
+                content: "" !important;
+                width: 12px !important;
+                height: 12px !important;
+                border: 2px solid var(--uh-r-accent) !important;
+                border-top-color: transparent !important;
+                border-radius: 50% !important;
+                animation: uh-r-spin 0.75s linear infinite !important;
+                display: inline-block !important;
+                margin-left: 2px !important;
+            }
 
             /* Exit Fullscreen pill: visible smoothly whenever fullscreen is active and chrome is hidden */
             #${ROOT_ID} .uh-r-exit-fs {
@@ -730,7 +905,7 @@
                 widows: 2 !important;
             }
 
-            /* Kindle Literary Book Typography */
+            /* Clean Editorial Book Typography */
             #${ROOT_ID} .uh-r-header {
                 margin-bottom: 18px !important;
             }
@@ -781,19 +956,24 @@
             }
             #${ROOT_ID} .uh-r-body {
                 font-size: var(--uh-r-size, 19px) !important;
-                line-height: var(--uh-r-lh, 1.78) !important;
+                line-height: var(--uh-r-lh, 1.72) !important;
                 word-wrap: break-word !important;
                 overflow-wrap: break-word !important;
-                text-align: justify !important;
-                hyphens: auto !important;
-                -webkit-hyphens: auto !important;
+                text-align: start !important;
+                hyphens: none !important;
+                -webkit-hyphens: none !important;
             }
             #${ROOT_ID} .uh-r-body p {
-                margin: 0 0 0.72em 0 !important;
+                margin: 0 0 1.05em 0 !important;
                 text-indent: 0 !important;
             }
-            #${ROOT_ID} .uh-r-body p + p {
-                text-indent: 1.45em !important;
+            #${ROOT_ID} .uh-r-body ul,
+            #${ROOT_ID} .uh-r-body ol {
+                margin: 0 0 1.05em 0 !important;
+                padding-inline-start: 1.45em !important;
+            }
+            #${ROOT_ID} .uh-r-body li {
+                margin: 0 0 0.48em 0 !important;
             }
             #${ROOT_ID} .uh-r-body h2, #${ROOT_ID} .uh-r-body h3, #${ROOT_ID} .uh-r-body h4 {
                 margin: 1.45em 0 0.55em 0 !important;
@@ -824,10 +1004,27 @@
                 border-radius: 8px !important;
                 text-align: start !important;
             }
+            #${ROOT_ID} .uh-r-body code {
+                padding: 1px 5px !important;
+                font-size: 0.88em !important;
+            }
             #${ROOT_ID} .uh-r-body pre {
                 padding: 12px !important;
                 overflow-x: auto !important;
                 font-size: 0.82em !important;
+                margin: 1em 0 !important;
+            }
+            #${ROOT_ID} .uh-r-body figure {
+                margin: 1.25em 0 !important;
+                padding: 0 !important;
+            }
+            #${ROOT_ID} .uh-r-body figcaption {
+                font-family: system-ui, -apple-system, 'Roboto', sans-serif !important;
+                font-size: 0.78em !important;
+                line-height: 1.45 !important;
+                color: var(--uh-r-muted) !important;
+                margin-top: 6px !important;
+                text-align: center !important;
             }
             #${ROOT_ID} .uh-r-body img {
                 display: block !important;
@@ -836,13 +1033,37 @@
                 border-radius: 10px !important;
                 margin: 1.1em auto !important;
             }
+            #${ROOT_ID} .uh-r-body .uh-r-table-wrap {
+                overflow-x: auto !important;
+                margin: 1.15em 0 !important;
+                border-radius: 10px !important;
+                border: 1px solid var(--uh-r-border) !important;
+            }
+            #${ROOT_ID} .uh-r-body table {
+                width: 100% !important;
+                border-collapse: collapse !important;
+                font-size: 0.86em !important;
+                line-height: 1.45 !important;
+            }
+            #${ROOT_ID} .uh-r-body th,
+            #${ROOT_ID} .uh-r-body td {
+                padding: 8px 10px !important;
+                border-bottom: 1px solid var(--uh-r-border) !important;
+                text-align: start !important;
+                vertical-align: top !important;
+            }
+            #${ROOT_ID} .uh-r-body th {
+                background: var(--uh-r-surface) !important;
+                font-weight: 700 !important;
+            }
             #${ROOT_ID}.uh-reader-no-images img,
             #${ROOT_ID}.uh-reader-no-images figure,
+            #${ROOT_ID}.uh-reader-no-images figcaption,
             #${ROOT_ID}.uh-reader-no-images picture {
                 display: none !important;
             }
 
-            /* Sentence-level TTS highlight & user Kindle highlights */
+            /* Sentence-level TTS highlight & user reading highlights */
             #${ROOT_ID} .uh-s {
                 border-radius: 4px !important;
                 transition: background 160ms ease !important;
@@ -858,7 +1079,7 @@
                 padding: 0 2px !important;
             }
 
-            /* Compact Kindle Text Selection Action Pill */
+            /* Compact Text Selection Action Pill */
             #${ROOT_ID} .uh-r-sel-bar {
                 position: fixed !important;
                 z-index: 2147483647 !important;
@@ -916,6 +1137,16 @@
         if (fsBtn) {
             fsBtn.classList.toggle("uh-active", currentPrefs.isFullscreen === true);
         }
+        const translateBtn = root.querySelector("#uh-r-translate-btn");
+        if (translateBtn) {
+            translateBtn.classList.toggle("uh-translating", isTranslatingReader === true);
+            translateBtn.setAttribute("aria-busy", isTranslatingReader ? "true" : "false");
+        }
+    }
+
+    function setReaderTranslatingState(translating) {
+        isTranslatingReader = translating === true;
+        updateChromeClasses();
     }
 
     function recalcPages(preservePage) {
@@ -1185,7 +1416,7 @@
             hideSelectionBar();
         });
 
-        // Kindle Touch Swipe (Book Pages) + Center Tap to toggle Chrome + Edge Tap to turn pages
+        // Touch Swipe (Book Pages) + Center Tap to toggle bars + Edge Tap to turn pages
         let startX = 0;
         let startY = 0;
         let startTime = 0;
@@ -1452,6 +1683,18 @@
             lang: article.lang,
             sentences: article.sentences.slice(0, 1200)
         });
+
+        // If the webpage is already translated online, ensure 100% of Reader blocks are translated too
+        try {
+            const uhCs = globalThis.__uhCs;
+            if (uhCs && uhCs.isOnlinePageTranslated && uhCs.isOnlinePageTranslated() && uhCs.ensureReaderContentTranslated) {
+                const target = uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : "en";
+                const src = uhCs.getActiveTranslateSource ? uhCs.getActiveTranslateSource() : "auto";
+                if (target) {
+                    uhCs.ensureReaderContentTranslated(src, target).catch(() => {});
+                }
+            }
+        } catch (_e) {}
     }
 
     function exitReader() {
@@ -1614,6 +1857,10 @@
             );
             return Promise.resolve(true);
         }
+        if (msg.action === "READER_TRANSLATING_STATE") {
+            setReaderTranslatingState(msg.translating === true);
+            return Promise.resolve(true);
+        }
         if (msg.action === "READER_CHECK") {
             notifyEligibility(true);
             return Promise.resolve(true);
@@ -1692,6 +1939,7 @@
 
     if (globalThis.__uhCs) {
         globalThis.__uhCs.onReaderLiveTranslationUpdated = syncReaderLiveTranslationInPlace;
+        globalThis.__uhCs.setReaderTranslatingState = setReaderTranslatingState;
     }
 
     document.addEventListener("DOMContentLoaded", () => {

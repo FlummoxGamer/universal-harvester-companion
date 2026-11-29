@@ -894,12 +894,6 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
         Surface(
             shape = pillShape,
             color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
-            shadowElevation = 2.dp,
-            border = androidx.compose.foundation.BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(pillShape)

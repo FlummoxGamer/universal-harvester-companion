@@ -39,7 +39,7 @@ import kotlin.coroutines.resume
  * - Real image file sharing via FileProvider URI
  * - Smart downloads routed through UH DownloadUseCases + DownloadLocationResolver
  * - Real ML Kit OCR over OkHttp-fetched Bitmaps & data: URIs
- * - Google Lens reverse image search inside a UH tab
+ * - Visual reverse image search inside a UH tab
  */
 object ContextMenuActions {
 

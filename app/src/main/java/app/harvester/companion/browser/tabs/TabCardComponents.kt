@@ -238,7 +238,7 @@ internal fun TabGridCard(
                         .background(palette.previewBg)
                 ) {
                     if (isDropTarget) {
-                        // Chrome-style 2x2 Group Morph Transition preview frame
+                        // 2x2 Group Morph Transition preview frame
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()

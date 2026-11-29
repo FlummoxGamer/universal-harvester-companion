@@ -164,7 +164,7 @@
                         return { cancel: true };
                     }
 
-                    // 0B) Google One-Tap Sign-In iframe/script killer (automatically active with UH Shield)
+                    // 0B) Third-party One-Tap Sign-In iframe/script killer (automatically active with UH Shield)
                     if (
                         shieldState.annoyances &&
                         shieldState.shieldLevel !== 0 &&
@@ -174,7 +174,7 @@
                         details.url.includes("/gsi/")
                     ) {
                         B.queueBlockedStat(pageHost, false, reqHost, details.type);
-                        B.queueRequestLog(pageHost, reqHost, details.url, details.type, "BLOCKED_AD", "Google One-Tap");
+                        B.queueRequestLog(pageHost, reqHost, details.url, details.type, "BLOCKED_AD", "One-Tap Sign-In");
                         B.notifyElementCollapse(details);
                         return { cancel: true };
                     }

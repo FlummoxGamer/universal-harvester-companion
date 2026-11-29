@@ -21,6 +21,7 @@
             "js": [
                 "cs_fp_sync.js",
                 "cs_cosmetics.js",
+                "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "cs_media_pip.js",
                 "cs_translate.js",

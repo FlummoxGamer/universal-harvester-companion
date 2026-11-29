@@ -31,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -82,6 +83,7 @@ fun TranslateSheet(
     val mgrState by UhTranslationManager.state.collectAsState()
 
     var currentPage by remember { mutableStateOf(TranslateSheetPage.Main) }
+    var waitingForPackSetup by remember { mutableStateOf(false) }
 
     val isTranslated = mgrState.isCurrentTabTranslated(
         tabId = activeTabId,
@@ -106,6 +108,16 @@ fun TranslateSheet(
         }
     }
 
+    // Auto-dismiss once an in-sheet offline pack download & translation finishes cleanly
+    LaunchedEffect(waitingForPackSetup, isProcessing, isTranslated, mgrState.errorMessage) {
+        if (waitingForPackSetup && !isProcessing && isTranslated && mgrState.errorMessage.isNullOrBlank()) {
+            waitingForPackSetup = false
+            onDismiss()
+        } else if (waitingForPackSetup && !isProcessing && !mgrState.errorMessage.isNullOrBlank()) {
+            waitingForPackSetup = false
+        }
+    }
+
     val fromLabel = mgrState.sourceTabDisplayLabel()
     val toLabel = mgrState.targetTabDisplayLabel()
     val resolvedFromForOfflineCheck = if (mgrState.isAutoDetect) {
@@ -115,6 +127,8 @@ fun TranslateSheet(
     }
     val isPairReadyOffline = UhTranslationManager.isModelDownloaded(resolvedFromForOfflineCheck) &&
         UhTranslationManager.isModelDownloaded(effectiveTo)
+    val isDownloadingPack = mgrState.useOfflineEngine &&
+        (mgrState.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL || (waitingForPackSetup && isProcessing))
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -135,6 +149,7 @@ fun TranslateSheet(
                         fromLabel = fromLabel,
                         toLabel = toLabel,
                         isPairReadyOffline = isPairReadyOffline,
+                        isDownloadingPack = isDownloadingPack,
                         isTranslated = isTranslated,
                         isProcessing = isProcessing,
                         onSelectAutoDetect = { UhTranslationManager.setSourceAutoDetect() },
@@ -143,8 +158,13 @@ fun TranslateSheet(
                         onSwap = { UhTranslationManager.swapLanguages() },
                         onToggleOffline = { UhTranslationManager.setUseOfflineEngine(it) },
                         onTranslate = {
+                            val needsPackDownload = mgrState.useOfflineEngine && !isPairReadyOffline
                             UhTranslationManager.translateActiveTab(effectiveFrom, effectiveTo)
-                            onDismiss()
+                            if (needsPackDownload) {
+                                waitingForPackSetup = true
+                            } else {
+                                onDismiss()
+                            }
                         },
                         onShowOriginal = {
                             UhTranslationManager.restoreActiveTab()
@@ -186,6 +206,7 @@ private fun TranslateMainPanel(
     fromLabel: String,
     toLabel: String,
     isPairReadyOffline: Boolean,
+    isDownloadingPack: Boolean,
     isTranslated: Boolean,
     isProcessing: Boolean,
     onSelectAutoDetect: () -> Unit,
@@ -378,7 +399,51 @@ private fun TranslateMainPanel(
             }
         }
 
-        if (!mgrState.errorMessage.isNullOrBlank()) {
+        if (isDownloadingPack) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = mgrState.statusMessage ?: "Downloading offline language pack…",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = onDismiss,
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        ) {
+                            Text("Background", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                    )
+                    Text(
+                        text = "First-time setup saves this pack on your device so future translations are instant.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+        } else if (!mgrState.errorMessage.isNullOrBlank()) {
             Text(
                 text = mgrState.errorMessage,
                 color = MaterialTheme.colorScheme.error,
@@ -424,7 +489,11 @@ private fun TranslateMainPanel(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Translating…", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (isDownloadingPack) "Downloading pack…" else "Translating…",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
                 } else {
                     Text(
                         text = if (isTranslated) "Re-translate" else "Translate Page",

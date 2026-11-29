@@ -312,6 +312,38 @@ object TabGroupStore {
         }
     }
 
+    fun mergeGroups(sourceGroupId: String, targetGroupId: String) {
+        if (sourceGroupId.isBlank() || targetGroupId.isBlank() || sourceGroupId == targetGroupId) return
+        synchronized(lock) {
+            val isPriv = privateGroups.any { it.id == targetGroupId }
+            val list = if (isPriv) privateGroups else normalGroups
+            val source = list.firstOrNull { it.id == sourceGroupId } ?: return
+            val target = list.firstOrNull { it.id == targetGroupId } ?: return
+            if (source.isPrivate != target.isPrivate) return
+
+            val combinedIds = (target.tabIds + source.tabIds).distinct()
+            val updated = list.mapNotNull { g ->
+                when (g.id) {
+                    targetGroupId -> g.copy(tabIds = combinedIds)
+                    sourceGroupId -> null
+                    else -> g
+                }
+            }
+
+            val trayFlow = if (isPriv) _privateTrayOrderFlow else _normalTrayOrderFlow
+            val updatedKeys = trayFlow.value.filterNot { it == groupKey(sourceGroupId) }
+            setTrayOrderLocked(updatedKeys, isPriv)
+
+            if (isPriv) {
+                privateGroups = updated
+                commitPrivateGroupsLocked()
+            } else {
+                normalGroups = updated
+                persistNormalGroupsLocked()
+            }
+        }
+    }
+
     fun addTabsToGroup(groupId: String, tabIds: List<String>) {
         tabIds.forEach { addTabToGroup(groupId, it) }
     }

@@ -13,16 +13,23 @@ import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
- * High-speed online translation client for UH Translate.
+ * Multi-endpoint resilient online translation client for UH Translate.
  *
- * Uses a multi-segment native batch endpoint (`translate_a/t` with multi-`q` form parameters)
- * that returns exact 1:1 JSON arrays with zero delimiter splitting, backed by a secondary mirror
- * and single-item GET fallback, plus an in-memory LRU cache and parallel chunk dispatch.
+ * Strategy:
+ * 1. Primary native multi-`q` GET batch on primary + mirror endpoints (exact 1:1 JSON arrays,
+ *    zero delimiter ambiguity, fast HTTP/2 keep-alive reuse).
+ * 2. Secondary packed-POST single endpoint (`translate_a/single?client=gtx`) with non-verbal
+ *    punctuation separator and exact-count verification.
+ * 3. Tertiary public neural translation mirrors (Lingva) when primary hosts are unreachable or
+ *    rate-limited on the user's network.
+ * 4. Per-host circuit-breaker cooldowns + parallel chunk & fallback execution (never sequential).
  */
 object OnlineTranslateClient {
 
@@ -33,23 +40,41 @@ object OnlineTranslateClient {
         val errorMessage: String? = null
     )
 
-    private const val MAX_CACHE_ENTRIES = 4000
-    private const val MAX_CONCURRENT_CHUNKS = 3
-    private const val BROWSER_UA =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
+    private const val MAX_CACHE_ENTRIES = 6000
+    private const val MAX_CONCURRENT_CHUNKS = 4
+    private const val MAX_FALLBACK_CONCURRENCY = 6
+    private const val CIRCUIT_BREAKER_COOLDOWN_MS = 45_000L
+    private const val PACK_SEPARATOR = "\n❖❖❖\n"
+    private const val PACK_SEPARATOR_TRIM = "❖❖❖"
 
-    private val BATCH_ENDPOINTS = listOf(
+    private const val BROWSER_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+
+    private val MULTI_Q_GET_ENDPOINTS = listOf(
         "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex",
         "https://clients5.google.com/translate_a/t?client=dict-chrome-ex"
     )
 
+    private const val SINGLE_POST_ENDPOINT =
+        "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t"
+
+    private val LINGVA_MIRRORS = listOf(
+        "https://lingva.ml/api/v1",
+        "https://lingva.lunar.icu/api/v1"
+    )
+
     private val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(6, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .callTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(6, TimeUnit.SECONDS)
+            .callTimeout(11, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .build()
     }
+
+    // Per-endpoint circuit breaker timestamps (epoch ms until retry allowed)
+    private val endpointCooldownUntil = ConcurrentHashMap<String, Long>()
 
     private val cacheLock = Any()
     private val cache = object : LinkedHashMap<String, String>(512, 0.75f, true) {
@@ -60,6 +85,19 @@ object OnlineTranslateClient {
 
     private fun getCached(key: String): String? = synchronized(cacheLock) { cache[key] }
     private fun putCached(key: String, value: String) = synchronized(cacheLock) { cache[key] = value }
+
+    private fun isEndpointAvailable(key: String): Boolean {
+        val until = endpointCooldownUntil[key] ?: return true
+        if (System.currentTimeMillis() >= until) {
+            endpointCooldownUntil.remove(key)
+            return true
+        }
+        return false
+    }
+
+    private fun tripCircuitBreaker(key: String, cooldownMs: Long = CIRCUIT_BREAKER_COOLDOWN_MS) {
+        endpointCooldownUntil[key] = System.currentTimeMillis() + cooldownMs
+    }
 
     fun normalizeApiCode(code: String): String {
         val c = code.trim().lowercase(Locale.ROOT)
@@ -85,7 +123,7 @@ object OnlineTranslateClient {
     }
 
     /**
-     * Translates [segments] with exact 1:1 alignment using parallel native multi-segment requests.
+     * Translates [segments] with exact 1:1 alignment using parallel multi-endpoint batching.
      */
     suspend fun translateBatch(
         segments: List<String>,
@@ -116,13 +154,13 @@ object OnlineTranslateClient {
             return@withContext BatchResult(out, null, ok = true)
         }
 
-        // Pack into compact batches (<= 2800 chars, <= 24 segments) for fast low-latency responses
+        // Pack into URL-safe fast chunks (<= 1400 raw chars, <= 16 segments) for low-latency GET/POST
         val chunks = mutableListOf<List<Int>>()
         var current = mutableListOf<Int>()
         var currentChars = 0
         for (idx in uncachedIndices) {
-            val len = segments[idx].length + 4
-            if (current.isNotEmpty() && (currentChars + len > 2800 || current.size >= 24)) {
+            val len = segments[idx].length + 12
+            if (current.isNotEmpty() && (currentChars + len > 1400 || current.size >= 16)) {
                 chunks.add(current)
                 current = mutableListOf()
                 currentChars = 0
@@ -138,7 +176,7 @@ object OnlineTranslateClient {
                 async {
                     sem.withPermit {
                         val texts = chunkIndices.map { segments[it] }
-                        chunkIndices to executeNativeMultiBatch(texts, sl, tl)
+                        chunkIndices to executeResilientBatch(texts, sl, tl)
                     }
                 }
             }.awaitAll()
@@ -161,7 +199,7 @@ object OnlineTranslateClient {
                     putCached("$sl|$tl|${segments[originalIdx]}", tr)
                 }
             } else {
-                lastError = res.errorMessage ?: "Network error"
+                lastError = res.errorMessage ?: "Translation service unavailable"
             }
         }
 
@@ -182,123 +220,168 @@ object OnlineTranslateClient {
     }
 
     /**
-     * Tries the multi-`q` native batch endpoint across primary + mirror hosts,
-     * falling back to GET `translate_a/single` per item if both mirrors reject the batch.
+     * Multi-tier resilient execution for a chunk:
+     * Tier 1: Native multi-`q` GET batch across primary + mirror hosts (skipped if URL too long).
+     * Tier 2: Packed POST on `translate_a/single?client=gtx` with separator integrity check.
+     * Tier 3: Parallel individual requests (`translate_a/single` + Lingva mirrors).
      */
-    private fun executeNativeMultiBatch(texts: List<String>, sl: String, tl: String): BatchResult {
+    private suspend fun executeResilientBatch(texts: List<String>, sl: String, tl: String): BatchResult {
         var lastErr: String? = null
 
-        for (base in BATCH_ENDPOINTS) {
-            val res = postMultiQBatch(base, texts, sl, tl)
+        // Tier 1: Native multi-`q` GET batch (1:1 JSON array, no separator ambiguity)
+        for (base in MULTI_Q_GET_ENDPOINTS) {
+            if (!isEndpointAvailable(base)) continue
+            val res = getMultiQBatch(base, texts, sl, tl)
             if (res.ok && res.translations.size == texts.size) {
                 return res
             }
             lastErr = res.errorMessage
         }
 
-        // Resilient fallback: translate segments via GET `translate_a/single`
-        val fallbackOut = MutableList(texts.size) { texts[it] }
-        var detected: String? = null
-        var okCount = 0
-        for (i in texts.indices) {
-            val (tr, det, err) = executeSingleGetRequest(texts[i], sl, tl)
-            if (tr != null) {
-                fallbackOut[i] = tr
-                okCount++
-                if (detected == null && !det.isNullOrBlank()) detected = det
-            } else if (lastErr == null) {
-                lastErr = err
+        // Tier 2: Packed POST on `translate_a/single?client=gtx` (handles long strings cleanly)
+        if (isEndpointAvailable(SINGLE_POST_ENDPOINT)) {
+            val packedRes = postPackedSingleBatch(texts, sl, tl)
+            if (packedRes.ok && packedRes.translations.size == texts.size) {
+                return packedRes
             }
+            lastErr = packedRes.errorMessage ?: lastErr
         }
-        return if (okCount > 0) {
-            BatchResult(fallbackOut, detected, ok = true)
-        } else {
-            BatchResult(texts, null, ok = false, errorMessage = lastErr ?: "Translation failed")
-        }
+
+        // Tier 3: Parallel per-segment requests across `translate_a/single` + Lingva mirrors
+        return executeParallelSingleFallback(texts, sl, tl, lastErr)
     }
 
-    private fun postMultiQBatch(
+    private fun getMultiQBatch(
         endpointBase: String,
         texts: List<String>,
         sl: String,
         tl: String
     ): BatchResult {
         return try {
-            val url = "$endpointBase&sl=${encodeParam(sl)}&tl=${encodeParam(tl)}"
-            val formBuilder = FormBody.Builder()
+            val sb = StringBuilder(512)
+            sb.append(endpointBase)
+                .append("&sl=").append(encodeParam(sl))
+                .append("&tl=").append(encodeParam(tl))
             for (t in texts) {
-                formBuilder.add("q", t)
+                sb.append("&q=").append(encodeParam(t))
+                // Stay well under conservative 3,800-char GET URI limits
+                if (sb.length > 3600) {
+                    return BatchResult(texts, null, ok = false, errorMessage = "Batch URL too long")
+                }
             }
+
             val req = Request.Builder()
-                .url(url)
-                .post(formBuilder.build())
-                .header("User-Agent", BROWSER_UA)
-                .header("Accept", "application/json, text/plain, */*")
-                .build()
-
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    return BatchResult(texts, null, ok = false, errorMessage = "HTTP ${resp.code}")
-                }
-                val raw = resp.body?.string().orEmpty().trim()
-                if (raw.isBlank()) {
-                    return BatchResult(texts, null, ok = false, errorMessage = "Empty response")
-                }
-
-                val root = JSONArray(raw)
-                // Case A: single text item with sl=auto -> [["translated", "en"]] or ["translated", "en"]
-                if (texts.size == 1) {
-                    val first = root.opt(0)
-                    if (first is String) {
-                        val det = root.optString(1, "").ifBlank { null }
-                        return BatchResult(listOf(first), det, ok = true)
-                    } else if (first is JSONArray) {
-                        val tr = first.optString(0, texts[0])
-                        val det = first.optString(1, "").ifBlank { null }
-                        return BatchResult(listOf(tr), det, ok = true)
-                    }
-                }
-
-                if (root.length() != texts.size) {
-                    return BatchResult(texts, null, ok = false, errorMessage = "Mismatched batch length")
-                }
-
-                val translated = ArrayList<String>(texts.size)
-                var detected: String? = null
-                for (i in 0 until root.length()) {
-                    val item = root.opt(i)
-                    when (item) {
-                        is JSONArray -> {
-                            translated.add(item.optString(0, texts[i]))
-                            if (detected == null) {
-                                val det = item.optString(1, "").ifBlank { null }
-                                if (det != null) detected = det
-                            }
-                        }
-                        is String -> translated.add(item)
-                        else -> translated.add(texts[i])
-                    }
-                }
-                BatchResult(translated, detected, ok = true)
-            }
-        } catch (e: Exception) {
-            UHLog.w("translate_online", "Batch endpoint error ($endpointBase): ${e.message}")
-            BatchResult(texts, null, ok = false, errorMessage = e.message ?: "Network error")
-        }
-    }
-
-    private fun executeSingleGetRequest(text: String, sl: String, tl: String): Triple<String?, String?, String?> {
-        return try {
-            val encoded = encodeParam(text.take(4000))
-            val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeParam(sl)}&tl=${encodeParam(tl)}&dt=t&q=$encoded"
-            val req = Request.Builder()
-                .url(url)
+                .url(sb.toString())
                 .get()
                 .header("User-Agent", BROWSER_UA)
                 .header("Accept", "application/json, text/plain, */*")
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
+                    tripCircuitBreaker(endpointBase)
+                    return BatchResult(texts, null, ok = false, errorMessage = "HTTP ${resp.code}")
+                }
+                if (!resp.isSuccessful) {
+                    return BatchResult(texts, null, ok = false, errorMessage = "HTTP ${resp.code}")
+                }
+                val raw = resp.body?.string().orEmpty().trim()
+                if (raw.isBlank() || !raw.startsWith("[")) {
+                    return BatchResult(texts, null, ok = false, errorMessage = "Invalid response")
+                }
+                parseMultiQJson(raw, texts)
+            }
+        } catch (e: Exception) {
+            UHLog.w("translate_online", "GET multi-q error ($endpointBase): ${e.message}")
+            tripCircuitBreaker(endpointBase, 25_000L)
+            BatchResult(texts, null, ok = false, errorMessage = e.message ?: "Network error")
+        }
+    }
+
+    private fun parseMultiQJson(raw: String, texts: List<String>): BatchResult {
+        val root = JSONArray(raw)
+        if (texts.size == 1) {
+            val first = root.opt(0)
+            if (first is String) {
+                val det = root.optString(1, "").ifBlank { null }
+                return BatchResult(listOf(first), det, ok = true)
+            } else if (first is JSONArray) {
+                val tr = first.optString(0, texts[0])
+                val det = first.optString(1, "").ifBlank { null }
+                return BatchResult(listOf(tr), det, ok = true)
+            }
+        }
+
+        if (root.length() != texts.size) {
+            return BatchResult(texts, null, ok = false, errorMessage = "Mismatched batch length")
+        }
+
+        val translated = ArrayList<String>(texts.size)
+        var detected: String? = null
+        for (i in 0 until root.length()) {
+            val item = root.opt(i)
+            when (item) {
+                is JSONArray -> {
+                    translated.add(item.optString(0, texts[i]))
+                    if (detected == null) {
+                        val det = item.optString(1, "").ifBlank { null }
+                        if (det != null) detected = det
+                    }
+                }
+                is String -> translated.add(item)
+                else -> translated.add(texts[i])
+            }
+        }
+        return BatchResult(translated, detected, ok = true)
+    }
+
+    private fun postPackedSingleBatch(texts: List<String>, sl: String, tl: String): BatchResult {
+        if (texts.size == 1) {
+            val (tr, det, err) = executeSinglePostRequest(texts[0], sl, tl)
+            return if (tr != null) {
+                BatchResult(listOf(tr), det, ok = true)
+            } else {
+                BatchResult(texts, null, ok = false, errorMessage = err)
+            }
+        }
+
+        // Normalize internal newlines to spaces so the separator stays unambiguous
+        val normalized = texts.map { it.replace(Regex("[\\r\\n]+"), " ").replace(PACK_SEPARATOR_TRIM, " ") }
+        val joined = normalized.joinToString(PACK_SEPARATOR)
+        if (joined.length > 4200) {
+            return BatchResult(texts, null, ok = false, errorMessage = "Packed payload too large")
+        }
+
+        val (translatedAll, detected, err) = executeSinglePostRequest(joined, sl, tl)
+        if (translatedAll == null) {
+            return BatchResult(texts, null, ok = false, errorMessage = err)
+        }
+
+        val parts = translatedAll.split(Regex("\\s*❖\\s*❖\\s*❖\\s*"))
+        if (parts.size != texts.size) {
+            return BatchResult(texts, detected, ok = false, errorMessage = "Packed split mismatch")
+        }
+        return BatchResult(parts.map { it.trim() }, detected, ok = true)
+    }
+
+    private fun executeSinglePostRequest(text: String, sl: String, tl: String): Triple<String?, String?, String?> {
+        return try {
+            val url = "$SINGLE_POST_ENDPOINT&sl=${encodeParam(sl)}&tl=${encodeParam(tl)}"
+            val body = FormBody.Builder()
+                .add("q", text.take(4500))
+                .build()
+            val req = Request.Builder()
+                .url(url)
+                .post(body)
+                .header("User-Agent", BROWSER_UA)
+                .header("Accept", "application/json, text/plain, */*")
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
+                    tripCircuitBreaker(SINGLE_POST_ENDPOINT)
+                    return Triple(null, null, "HTTP ${resp.code}")
+                }
                 if (!resp.isSuccessful) {
                     return Triple(null, null, "HTTP ${resp.code}")
                 }
@@ -319,11 +402,115 @@ object OnlineTranslateClient {
                 Triple(sb.toString(), detected, null)
             }
         } catch (e: Exception) {
-            UHLog.w("translate_online", "Single GET translate error: ${e.message}")
+            UHLog.w("translate_online", "Single POST translate error: ${e.message}")
+            tripCircuitBreaker(SINGLE_POST_ENDPOINT, 25_000L)
             Triple(null, null, e.message ?: "Network unavailable")
+        }
+    }
+
+    private suspend fun executeParallelSingleFallback(
+        texts: List<String>,
+        sl: String,
+        tl: String,
+        priorError: String?
+    ): BatchResult = coroutineScope {
+        val sem = Semaphore(MAX_FALLBACK_CONCURRENCY)
+        val results = texts.mapIndexed { idx, segment ->
+            async(Dispatchers.IO) {
+                sem.withPermit {
+                    idx to translateSingleAnyEndpoint(segment, sl, tl)
+                }
+            }
+        }.awaitAll()
+
+        val fallbackOut = MutableList(texts.size) { texts[it] }
+        var detected: String? = null
+        var okCount = 0
+        var lastErr = priorError
+
+        for ((idx, triple) in results) {
+            val (tr, det, err) = triple
+            if (tr != null) {
+                fallbackOut[idx] = tr
+                okCount++
+                if (detected == null && !det.isNullOrBlank()) detected = det
+            } else if (err != null) {
+                lastErr = err
+            }
+        }
+
+        if (okCount > 0) {
+            BatchResult(fallbackOut, detected, ok = true)
+        } else {
+            BatchResult(texts, null, ok = false, errorMessage = lastErr ?: "Translation failed")
+        }
+    }
+
+    private fun translateSingleAnyEndpoint(text: String, sl: String, tl: String): Triple<String?, String?, String?> {
+        var lastErr: String? = null
+        if (isEndpointAvailable(SINGLE_POST_ENDPOINT)) {
+            val res = executeSinglePostRequest(text, sl, tl)
+            if (res.first != null) return res
+            lastErr = res.third
+        }
+
+        // Failover to Lingva public mirrors (works even when primary hosts are blocked/rate-limited)
+        val lingvaSl = if (sl == "auto") "auto" else sl.lowercase(Locale.ROOT).substringBefore("-")
+        val lingvaTl = when (tl) {
+            "zh-CN" -> "zh"
+            "zh-TW" -> "zh_HANT"
+            else -> tl.lowercase(Locale.ROOT).substringBefore("-")
+        }
+        val encodedQuery = encodePathSegment(text.take(1200))
+        for (mirror in LINGVA_MIRRORS) {
+            if (!isEndpointAvailable(mirror)) continue
+            val res = executeLingvaGet(mirror, lingvaSl, lingvaTl, encodedQuery)
+            if (res.first != null) return res
+            lastErr = res.third
+        }
+        return Triple(null, null, lastErr ?: "Translation unavailable")
+    }
+
+    private fun executeLingvaGet(
+        mirrorBase: String,
+        sl: String,
+        tl: String,
+        encodedQuery: String
+    ): Triple<String?, String?, String?> {
+        return try {
+            val url = "$mirrorBase/$sl/$tl/$encodedQuery"
+            val req = Request.Builder()
+                .url(url)
+                .get()
+                .header("User-Agent", BROWSER_UA)
+                .header("Accept", "application/json")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
+                    tripCircuitBreaker(mirrorBase)
+                    return Triple(null, null, "HTTP ${resp.code}")
+                }
+                if (!resp.isSuccessful) {
+                    return Triple(null, null, "HTTP ${resp.code}")
+                }
+                val raw = resp.body?.string().orEmpty()
+                if (raw.isBlank()) return Triple(null, null, "Empty mirror response")
+                val obj = JSONObject(raw)
+                val tr = obj.optString("translation", "").ifBlank { null }
+                    ?: return Triple(null, null, "Missing translation field")
+                val info = obj.optJSONObject("info")
+                val det = info?.optString("detectedSource", "")?.ifBlank { null }
+                Triple(tr, det, null)
+            }
+        } catch (e: Exception) {
+            tripCircuitBreaker(mirrorBase, 45_000L)
+            Triple(null, null, e.message ?: "Mirror unavailable")
         }
     }
 
     private fun encodeParam(value: String): String =
         runCatching { URLEncoder.encode(value, "UTF-8") }.getOrDefault(value)
+
+    private fun encodePathSegment(value: String): String =
+        runCatching { URLEncoder.encode(value, "UTF-8").replace("+", "%20") }.getOrDefault(value)
 }

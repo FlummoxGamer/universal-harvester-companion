@@ -1,15 +1,13 @@
 package app.harvester.companion.wallpaper
 
 import android.graphics.Matrix
+import android.graphics.SurfaceTexture
 import android.view.TextureView
 import android.view.View
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -17,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.Player
@@ -25,245 +22,209 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 
 /**
- * Pure Compose programmatic TextureView video surface:
- * - Uses ExoPlayer's native [ExoPlayer.setVideoTextureView] binding keyed cleanly to [exoPlayer]
- *   so switching wallpapers while paused or returning from another Activity attaches instantaneously
- *   with zero frozen-frame surface loss.
- * - Enforces a strict two-frame GPU commit barrier (`firstFrameRendered && hasValidMatrix` +
- *   two `TextureView.post` ticks after `setTransform`) before [revealAlpha] ever leaves `0f`,
- *   eliminating stretched/weird-size frames and split-second luminance flashes.
- * - Applies unified aspect-aware [WallpaperTransform] (including 1.0x panning of wide/tall clips
- *   and 1x..4x zoom) directly in hardware via `TextureView.setTransform(Matrix)`.
+ * Hardware-accelerated TextureView surface for motion wallpapers and video trimming.
+ * Recomputes the exact aspect-preserving Matrix on every video size update, layout change,
+ * and orientation flip so wide or tall videos never squash or stretch in portrait or landscape.
  */
 @Composable
 fun WallpaperVideoSurface(
     exoPlayer: ExoPlayer,
-    modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     transform: WallpaperTransform = WallpaperTransform.Identity,
     initialVideoWidth: Int = 0,
     initialVideoHeight: Int = 0,
     initialRotationDegrees: Int = 0,
     revealImmediately: Boolean = false,
+    modifier: Modifier = Modifier,
     onVideoAspectResolved: ((Float) -> Unit)? = null,
     onFirstFrameRendered: (() -> Unit)? = null,
 ) {
+    val latestOnAspect by rememberUpdatedState(onVideoAspectResolved)
+    val latestOnFirstFrame by rememberUpdatedState(onFirstFrameRendered)
     val latestTransform by rememberUpdatedState(transform)
     val latestContentScale by rememberUpdatedState(contentScale)
-    val latestOnAspectResolved by rememberUpdatedState(onVideoAspectResolved)
-    val latestOnFirstFrame by rememberUpdatedState(onFirstFrameRendered)
 
-    key(exoPlayer) {
-        var videoWidth by remember {
-            mutableIntStateOf(
-                if (exoPlayer.videoSize.width > 0) exoPlayer.videoSize.width else initialVideoWidth,
-            )
-        }
-        var videoHeight by remember {
-            mutableIntStateOf(
-                if (exoPlayer.videoSize.height > 0) exoPlayer.videoSize.height else initialVideoHeight,
-            )
-        }
-        var pixelRatio by remember {
-            mutableFloatStateOf(
-                if (exoPlayer.videoSize.pixelWidthHeightRatio > 0f) exoPlayer.videoSize.pixelWidthHeightRatio else 1f,
-            )
-        }
-        var rotationDegrees by remember {
-            mutableIntStateOf(
-                if (exoPlayer.videoSize.width > 0) exoPlayer.videoSize.unappliedRotationDegrees else initialRotationDegrees,
-            )
-        }
-        var firstFrameRendered by remember { mutableStateOf(revealImmediately) }
-        var hasValidMatrix by remember { mutableStateOf(false) }
-        var matrixCommitted by remember { mutableStateOf(false) }
-        var notifiedFirstFrame by remember { mutableStateOf(false) }
+    val initRotated = (initialRotationDegrees % 180) != 0
+    val initDispW = if (initRotated) initialVideoHeight else initialVideoWidth
+    val initDispH = if (initRotated) initialVideoWidth else initialVideoHeight
+    val initAspect = if (initDispW > 0 && initDispH > 0) initDispW.toFloat() / initDispH.toFloat() else 0f
 
-        val textureViewRef = remember { mutableStateOf<TextureView?>(null) }
-        val boundTextureViewRef = remember { mutableStateOf<TextureView?>(null) }
+    var videoAspect by remember(exoPlayer) { mutableFloatStateOf(initAspect) }
+    var viewWidth by remember { mutableIntStateOf(0) }
+    var viewHeight by remember { mutableIntStateOf(0) }
+    var firstFrameReady by remember(exoPlayer, revealImmediately) { mutableStateOf(revealImmediately) }
+    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
 
-        fun syncTransform(tv: TextureView) {
-            val aspect = applyVideoTransform(
-                textureView = tv,
-                videoWidth = videoWidth,
-                videoHeight = videoHeight,
-                pixelRatio = pixelRatio,
-                rotationDegrees = rotationDegrees,
-                contentScale = latestContentScale,
-                transform = latestTransform,
-            )
-            if (aspect > 0f) {
-                hasValidMatrix = true
-                latestOnAspectResolved?.invoke(aspect)
+    LaunchedEffect(initAspect) {
+        if (initAspect > 0.01f && videoAspect <= 0.01f) {
+            videoAspect = initAspect
+            latestOnAspect?.invoke(initAspect)
+        }
+    }
+
+    fun applyVideoMatrix(tv: TextureView?) {
+        val view = tv ?: return
+        val vw = view.width.toFloat()
+        val vh = view.height.toFloat()
+        val vAspect = videoAspect
+        if (vw <= 0f || vh <= 0f || vAspect <= 0.01f) return
+
+        val viewAspect = vw / vh
+        val baseScaleX: Float
+        val baseScaleY: Float
+        if (latestContentScale == ContentScale.Fit) {
+            if (vAspect > viewAspect) {
+                baseScaleX = 1f
+                baseScaleY = viewAspect / vAspect
+            } else {
+                baseScaleX = vAspect / viewAspect
+                baseScaleY = 1f
+            }
+        } else {
+            // ContentScale.Crop: preserve exact aspect ratio while filling full bounds
+            if (vAspect > viewAspect) {
+                baseScaleX = vAspect / viewAspect
+                baseScaleY = 1f
+            } else {
+                baseScaleX = 1f
+                baseScaleY = viewAspect / vAspect
             }
         }
 
-        // Two-frame GPU commit barrier: wait until BOTH the first frame is decoded AND
-        // the exact aspect/crop transform matrix has survived two Choreographer draw passes.
-        LaunchedEffect(firstFrameRendered, hasValidMatrix, revealImmediately) {
-            if (!matrixCommitted && hasValidMatrix && (firstFrameRendered || revealImmediately)) {
-                val tv = textureViewRef.value
-                if (tv != null) {
-                    syncTransform(tv)
-                    tv.post {
-                        syncTransform(tv)
-                        tv.post {
-                            matrixCommitted = true
-                            if (!notifiedFirstFrame && firstFrameRendered) {
-                                notifiedFirstFrame = true
-                                latestOnFirstFrame?.invoke()
-                            }
+        val clamped = if (latestContentScale == ContentScale.Fit) {
+            WallpaperTransform.Identity
+        } else {
+            latestTransform.clampedForAspect(vAspect, viewAspect)
+        }
+
+        val finalScaleX = baseScaleX * clamped.scale
+        val finalScaleY = baseScaleY * clamped.scale
+        val matrix = Matrix().apply {
+            setScale(finalScaleX, finalScaleY, vw / 2f, vh / 2f)
+            if (latestContentScale != ContentScale.Fit) {
+                postTranslate(clamped.offsetXFraction * vw, clamped.offsetYFraction * vh)
+            }
+        }
+        view.setTransform(matrix)
+    }
+
+    DisposableEffect(exoPlayer) {
+        val currentSize = exoPlayer.videoSize
+        if (currentSize.width > 0 && currentSize.height > 0) {
+            val aspect = resolveDisplayAspect(currentSize)
+            if (aspect > 0.01f) {
+                videoAspect = aspect
+                latestOnAspect?.invoke(aspect)
+            }
+        }
+
+        val listener = object : Player.Listener {
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    val aspect = resolveDisplayAspect(videoSize)
+                    if (aspect > 0.01f) {
+                        videoAspect = aspect
+                        latestOnAspect?.invoke(aspect)
+                        applyVideoMatrix(textureViewRef)
+                    }
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                firstFrameReady = true
+                textureViewRef?.alpha = 1f
+                applyVideoMatrix(textureViewRef)
+                latestOnFirstFrame?.invoke()
+            }
+        }
+
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
+            textureViewRef?.let { tv ->
+                try {
+                    exoPlayer.clearVideoTextureView(tv)
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(transform, contentScale, videoAspect, viewWidth, viewHeight, firstFrameReady) {
+        textureViewRef?.let { tv ->
+            tv.alpha = if (firstFrameReady) 1f else 0f
+            applyVideoMatrix(tv)
+        }
+    }
+
+    AndroidView(
+        modifier = modifier,
+        factory = { ctx ->
+            TextureView(ctx).apply {
+                isOpaque = false
+                alpha = if (firstFrameReady) 1f else 0f
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, w: Int, h: Int) {
+                        viewWidth = w
+                        viewHeight = h
+                        exoPlayer.setVideoTextureView(this@apply)
+                        applyVideoMatrix(this@apply)
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, w: Int, h: Int) {
+                        viewWidth = w
+                        viewHeight = h
+                        applyVideoMatrix(this@apply)
+                    }
+
+                    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+                        try {
+                            exoPlayer.clearVideoTextureView(this@apply)
+                        } catch (_: Exception) {
+                        }
+                        return true
+                    }
+
+                    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+                }
+                addOnLayoutChangeListener(
+                    View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                        val nw = right - left
+                        val nh = bottom - top
+                        val ow = oldRight - oldLeft
+                        val oh = oldBottom - oldTop
+                        if (nw != ow || nh != oh) {
+                            viewWidth = nw
+                            viewHeight = nh
+                            applyVideoMatrix(this)
                         }
                     }
-                } else {
-                    matrixCommitted = true
-                    if (!notifiedFirstFrame && firstFrameRendered) {
-                        notifiedFirstFrame = true
-                        latestOnFirstFrame?.invoke()
-                    }
-                }
+                )
+                exoPlayer.setVideoTextureView(this)
+                textureViewRef = this
             }
-        }
-
-        DisposableEffect(exoPlayer) {
-            val listener = object : Player.Listener {
-                override fun onVideoSizeChanged(videoSize: VideoSize) {
-                    if (videoSize.width > 0 && videoSize.height > 0) {
-                        videoWidth = videoSize.width
-                        videoHeight = videoSize.height
-                        pixelRatio = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
-                        rotationDegrees = videoSize.unappliedRotationDegrees
-                        textureViewRef.value?.let { syncTransform(it) }
-                    }
+        },
+        update = { tv ->
+            textureViewRef = tv
+            if (tv.width > 0 && tv.height > 0) {
+                if (tv.width != viewWidth || tv.height != viewHeight) {
+                    viewWidth = tv.width
+                    viewHeight = tv.height
                 }
-
-                override fun onRenderedFirstFrame() {
-                    textureViewRef.value?.let { syncTransform(it) }
-                    firstFrameRendered = true
-                }
+                applyVideoMatrix(tv)
             }
-            exoPlayer.addListener(listener)
-            onDispose {
-                exoPlayer.removeListener(listener)
-                boundTextureViewRef.value?.let { tv ->
-                    try {
-                        exoPlayer.clearVideoTextureView(tv)
-                    } catch (_: Exception) {
-                    }
-                }
-                boundTextureViewRef.value = null
-            }
-        }
-
-        val isReadyToShow = if (revealImmediately) {
-            hasValidMatrix && matrixCommitted
-        } else {
-            firstFrameRendered && hasValidMatrix && matrixCommitted
-        }
-        val revealAlpha by animateFloatAsState(
-            targetValue = if (isReadyToShow) 1f else 0f,
-            animationSpec = tween(durationMillis = if (revealImmediately) 0 else 160),
-            label = "video_surface_reveal_alpha",
-        )
-
-        AndroidView(
-            factory = { ctx ->
-                TextureView(ctx).apply {
-                    isOpaque = false
-                    textureViewRef.value = this
-                    boundTextureViewRef.value = this
-                    addOnLayoutChangeListener(
-                        View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                            syncTransform(this)
-                        },
-                    )
-                    exoPlayer.setVideoTextureView(this)
-                    syncTransform(this)
-                }
-            },
-            update = { tv ->
-                textureViewRef.value = tv
-                if (boundTextureViewRef.value !== tv) {
-                    boundTextureViewRef.value = tv
-                    exoPlayer.setVideoTextureView(tv)
-                }
-                syncTransform(tv)
-            },
-            modifier = modifier.graphicsLayer {
-                alpha = revealAlpha
-            },
-        )
-    }
+            tv.alpha = if (firstFrameReady) 1f else 0f
+        },
+    )
 }
 
-/**
- * Computes and applies the exact aspect-preserving Crop/Fit + pan/zoom [Matrix] on [textureView].
- * Returns the resolved display aspect ratio (`effectiveWidth / effectiveHeight`), or `0f` if not ready.
- */
-private fun applyVideoTransform(
-    textureView: TextureView,
-    videoWidth: Int,
-    videoHeight: Int,
-    pixelRatio: Float,
-    rotationDegrees: Int,
-    contentScale: ContentScale,
-    transform: WallpaperTransform,
-): Float {
-    val viewW = textureView.width.toFloat()
-    val viewH = textureView.height.toFloat()
-    if (viewW <= 0f || viewH <= 0f || videoWidth <= 0 || videoHeight <= 0) return 0f
-
-    val rotated = rotationDegrees == 90 || rotationDegrees == 270
-    val effectiveVideoW = if (rotated) videoHeight.toFloat() else videoWidth * pixelRatio
-    val effectiveVideoH = if (rotated) videoWidth * pixelRatio else videoHeight.toFloat()
-    if (effectiveVideoW <= 0f || effectiveVideoH <= 0f) return 0f
-
-    val videoAspect = effectiveVideoW / effectiveVideoH
-    val viewAspect = viewW / viewH
-
-    var baseScaleX = 1f
-    var baseScaleY = 1f
-    if (contentScale == ContentScale.Fit) {
-        if (videoAspect > viewAspect) {
-            baseScaleY = viewAspect / videoAspect
-        } else {
-            baseScaleX = videoAspect / viewAspect
-        }
+private fun resolveDisplayAspect(videoSize: VideoSize): Float {
+    if (videoSize.width <= 0 || videoSize.height <= 0) return 0f
+    val pixelRatio = if (videoSize.pixelWidthHeightRatio > 0f) videoSize.pixelWidthHeightRatio else 1f
+    val rotated = (videoSize.unappliedRotationDegrees % 180) != 0
+    return if (rotated) {
+        videoSize.height.toFloat() / (videoSize.width.toFloat() * pixelRatio)
     } else {
-        if (videoAspect > viewAspect) {
-            baseScaleX = videoAspect / viewAspect
-        } else {
-            baseScaleY = viewAspect / viewAspect
-        }
+        (videoSize.width.toFloat() * pixelRatio) / videoSize.height.toFloat()
     }
-
-    val safeScale = if (contentScale == ContentScale.Crop) {
-        transform.scale.coerceIn(1f, WallpaperTransform.MAX_SCALE)
-    } else 1f
-
-    val totalScaleX = baseScaleX * safeScale
-    val totalScaleY = baseScaleY * safeScale
-
-    val tx = if (contentScale == ContentScale.Crop) {
-        val maxOffX = ((totalScaleX - 1f) * viewW / 2f).coerceAtLeast(0f)
-        (transform.offsetXFraction * viewW).coerceIn(-maxOffX, maxOffX)
-    } else 0f
-
-    val ty = if (contentScale == ContentScale.Crop) {
-        val maxOffY = ((totalScaleY - 1f) * viewH / 2f).coerceAtLeast(0f)
-        (transform.offsetYFraction * viewH).coerceIn(-maxOffY, maxOffY)
-    } else 0f
-
-    val pivotX = viewW / 2f
-    val pivotY = viewH / 2f
-    val matrix = Matrix()
-    if (rotationDegrees != 0) {
-        matrix.postRotate(rotationDegrees.toFloat(), pivotX, pivotY)
-    }
-    matrix.postScale(totalScaleX, totalScaleY, pivotX, pivotY)
-    if (tx != 0f || ty != 0f) {
-        matrix.postTranslate(tx, ty)
-    }
-    textureView.setTransform(matrix)
-    return videoAspect
 }

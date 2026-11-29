@@ -61,15 +61,8 @@ object ShortcutStore {
             .edit().putString(KEY, arr.toString()).apply()
     }
     
-    fun shortNameFor(targetUrl: String): String {
-        var clean = targetUrl.trim()
-        clean = clean.removePrefix("https://").removePrefix("http://")
-        clean = clean.removePrefix("www.").removePrefix("m.")
-        clean = clean.substringBefore("/")
-        val dotIndex = clean.lastIndexOf('.')
-        if (dotIndex > 0) clean = clean.substring(0, dotIndex)
-        return clean.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.ROOT) else it.toString() }
-    }
+    fun shortNameFor(targetUrl: String): String =
+        app.harvester.companion.browser.webapp.SiteNameResolver.fromUrl(targetUrl)
 
     fun add(ctx: Context, s: Shortcut) {
         val current = list(ctx)

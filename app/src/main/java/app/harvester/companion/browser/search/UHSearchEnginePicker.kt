@@ -74,8 +74,9 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                 editingEngine = null
             },
             onSave = { name, url ->
-                val ok = if (editingEngine != null) {
-                    SearchEnginePrefs.updateCustom(context, editingEngine!!.id, name, url)
+                val activeEdit = editingEngine
+                val ok = if (activeEdit != null) {
+                    SearchEnginePrefs.updateCustom(context, activeEdit.id, name, url)
                 } else {
                     SearchEnginePrefs.addCustom(context, name, url)
                 }

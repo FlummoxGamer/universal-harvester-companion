@@ -263,12 +263,8 @@ object WebAppStore {
                 putExtra(WebAppActivity.EXTRA_START_URL, startUrl)
                 putExtra(WebAppActivity.EXTRA_TITLE, cleanLabel)
                 putExtra(WebAppActivity.EXTRA_DISPLAY_MODE, manifest.display.name)
-                if (manifest.themeColor != null) {
-                    putExtra(WebAppActivity.EXTRA_THEME_COLOR, manifest.themeColor!!)
-                }
-                if (manifest.backgroundColor != null) {
-                    putExtra(WebAppActivity.EXTRA_BG_COLOR, manifest.backgroundColor!!)
-                }
+                manifest.themeColor?.let { putExtra(WebAppActivity.EXTRA_THEME_COLOR, it) }
+                manifest.backgroundColor?.let { putExtra(WebAppActivity.EXTRA_BG_COLOR, it) }
                 addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             }
         } else {

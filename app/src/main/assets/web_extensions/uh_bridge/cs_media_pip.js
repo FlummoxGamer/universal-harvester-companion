@@ -73,7 +73,7 @@
             artist = host || "UH Browser";
         }
 
-        // Artwork fallbacks: YouTube thumbnail -> video poster -> og:image
+        // Artwork fallbacks: video thumbnail -> video poster -> og:image
         if (!artworkUrl && (host === "youtube.com" || host === "m.youtube.com" || host === "youtu.be")) {
             try {
                 const u = new URL(window.location.href);

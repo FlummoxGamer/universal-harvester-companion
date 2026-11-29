@@ -176,6 +176,8 @@ internal fun TabCollectionPage(
         var pendingMergeKey by remember { mutableStateOf<String?>(null) }
         var armedMergeTargetKey by remember { mutableStateOf<String?>(null) }
         var dwellJob by remember { mutableStateOf<Job?>(null) }
+        var reorderJob by remember { mutableStateOf<Job?>(null) }
+        var pendingReorderTargetKey by remember { mutableStateOf<String?>(null) }
         var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
 
         val edgeThresholdPx = with(density) { 74.dp.toPx() }
@@ -192,21 +194,29 @@ internal fun TabCollectionPage(
             }
         }
 
+        fun cancelReorderDwell() {
+            reorderJob?.cancel()
+            reorderJob = null
+            pendingReorderTargetKey = null
+        }
+
         fun cancelDwell() {
             dwellJob?.cancel()
             dwellJob = null
             pendingMergeKey = null
             armedMergeTargetKey = null
+            cancelReorderDwell()
         }
 
         fun armDwellFor(targetKey: String, isGroupTarget: Boolean) {
+            cancelReorderDwell()
             if (armedMergeTargetKey == targetKey) return
             if (pendingMergeKey == targetKey && dwellJob?.isActive == true) return
             dwellJob?.cancel()
             pendingMergeKey = targetKey
             armedMergeTargetKey = null
-            // Snappy Chrome-style group-morph response when hovering over a card center
-            val dwellMs = if (isGroupTarget) 75L else 105L
+            // Responsive center-magnet merge lock so dragging across a card never shuffles it away
+            val dwellMs = if (isGroupTarget) 55L else 70L
             dwellJob = scope.launch {
                 delay(dwellMs)
                 if (draggingKey != null && pendingMergeKey == targetKey) {
@@ -218,7 +228,7 @@ internal fun TabCollectionPage(
 
         fun performLiveReorder(fromKey: String, toKey: String) {
             val now = System.currentTimeMillis()
-            if (now - lastReorderAtMs < 150L) return
+            if (now - lastReorderAtMs < 180L) return
             val keys = latestTrayItems.map { it.key }.toMutableList()
             val fromIdx = keys.indexOf(fromKey)
             val toIdx = keys.indexOf(toKey)
@@ -232,6 +242,49 @@ internal fun TabCollectionPage(
                 lastReorderAtMs = now
                 didLiveReorder = true
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+
+        fun scheduleEdgeReorder(fromKey: String, toKey: String, delayMs: Long) {
+            // Clear merge lock only after pointer exits the center magnet
+            dwellJob?.cancel()
+            dwellJob = null
+            pendingMergeKey = null
+            armedMergeTargetKey = null
+            if (pendingReorderTargetKey == toKey && reorderJob?.isActive == true) return
+            reorderJob?.cancel()
+            pendingReorderTargetKey = toKey
+            reorderJob = scope.launch {
+                delay(delayMs)
+                if (draggingKey == fromKey && pendingReorderTargetKey == toKey && armedMergeTargetKey == null) {
+                    performLiveReorder(fromKey, toKey)
+                    pendingReorderTargetKey = null
+                }
+            }
+        }
+
+        fun commitDropMerge(dragKey: String, armedTarget: String) {
+            when {
+                dragKey.startsWith("tab_") && armedTarget.startsWith("grp_") -> {
+                    val grpId = armedTarget.removePrefix("grp_")
+                    val tabId = dragKey.removePrefix("tab_")
+                    actions.onAddTabsToGroup(grpId, listOf(tabId))
+                }
+                dragKey.startsWith("tab_") && armedTarget.startsWith("tab_") -> {
+                    val otherTabId = armedTarget.removePrefix("tab_")
+                    val tabId = dragKey.removePrefix("tab_")
+                    onRequestMergeCreateGroup(listOf(otherTabId, tabId), isPrivate)
+                }
+                dragKey.startsWith("grp_") && armedTarget.startsWith("grp_") -> {
+                    val srcGrpId = dragKey.removePrefix("grp_")
+                    val dstGrpId = armedTarget.removePrefix("grp_")
+                    actions.onMergeGroups(srcGrpId, dstGrpId)
+                }
+                dragKey.startsWith("grp_") && armedTarget.startsWith("tab_") -> {
+                    val srcGrpId = dragKey.removePrefix("grp_")
+                    val targetTabId = armedTarget.removePrefix("tab_")
+                    actions.onAddTabsToGroup(srcGrpId, listOf(targetTabId))
+                }
             }
         }
 
@@ -276,15 +329,8 @@ internal fun TabCollectionPage(
                         autoScrollSpeed = 0f
 
                         when {
-                            canMergeIntoOthers && armedTarget != null && armedTarget.startsWith("grp_") -> {
-                                val grpId = armedTarget.removePrefix("grp_")
-                                val tabId = itemKey.removePrefix("tab_")
-                                actions.onAddTabsToGroup(grpId, listOf(tabId))
-                            }
-                            canMergeIntoOthers && armedTarget != null && armedTarget.startsWith("tab_") -> {
-                                val otherTabId = armedTarget.removePrefix("tab_")
-                                val tabId = itemKey.removePrefix("tab_")
-                                onRequestMergeCreateGroup(listOf(otherTabId, tabId), isPrivate)
+                            canMergeIntoOthers && armedTarget != null -> {
+                                commitDropMerge(itemKey, armedTarget)
                             }
                             !reordered && moved < 26f -> {
                                 if (itemKey.startsWith("tab_")) {
@@ -313,7 +359,6 @@ internal fun TabCollectionPage(
                         }
 
                         // Hit-test directly against real-time LazyGridState viewport items
-                        // (immune to HorizontalPager X-offset -> 100% identical accuracy on Private & Normal!)
                         val hoveredItem = layoutInfo.visibleItemsInfo.firstOrNull { info ->
                             val key = info.key as? String ?: return@firstOrNull false
                             if (key == itemKey) return@firstOrNull false
@@ -335,32 +380,19 @@ internal fun TabCollectionPage(
                         val width = hoveredItem.size.width.toFloat().coerceAtLeast(1f)
                         val height = hoveredItem.size.height.toFloat().coerceAtLeast(1f)
 
-                        if (canMergeIntoOthers && targetKey.startsWith("grp_")) {
-                            // Generous 72% center sticky magnet on existing Groups; moving to outer edge reorders smoothly
-                            val padX = width * 0.14f
-                            val padY = height * 0.14f
-                            val inGroupCenter = pointerViewport.x in (left + padX)..(left + width - padX) &&
+                        if (canMergeIntoOthers) {
+                            // Generous center magnet (inner 68%) locks merge; outer edge uses brief hysteresis
+                            // so dragging from one card into another's center never pushes the target away.
+                            val padX = width * 0.16f
+                            val padY = height * 0.16f
+                            val inCenterMagnet = pointerViewport.x in (left + padX)..(left + width - padX) &&
                                 pointerViewport.y in (top + padY)..(top + height - padY)
-                            if (inGroupCenter) {
-                                armDwellFor(targetKey, isGroupTarget = true)
+                            if (inCenterMagnet) {
+                                armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                cancelDwell()
-                                performLiveReorder(itemKey, targetKey)
-                            }
-                        } else if (canMergeIntoOthers && targetKey.startsWith("tab_")) {
-                            // Chrome-style 56% center group-morph zone; pushing past outer edge triggers smooth reorder
-                            val padX = width * 0.22f
-                            val padY = height * 0.22f
-                            val inTabCenter = pointerViewport.x in (left + padX)..(left + width - padX) &&
-                                pointerViewport.y in (top + padY)..(top + height - padY)
-                            if (inTabCenter) {
-                                armDwellFor(targetKey, isGroupTarget = false)
-                            } else {
-                                cancelDwell()
-                                performLiveReorder(itemKey, targetKey)
+                                scheduleEdgeReorder(itemKey, targetKey, delayMs = 190L)
                             }
                         } else {
-                            // Dragging a group card always reorders smoothly
                             cancelDwell()
                             performLiveReorder(itemKey, targetKey)
                         }
@@ -410,15 +442,8 @@ internal fun TabCollectionPage(
                         autoScrollSpeed = 0f
 
                         when {
-                            canMergeIntoOthers && armedTarget != null && armedTarget.startsWith("grp_") -> {
-                                val grpId = armedTarget.removePrefix("grp_")
-                                val tabId = itemKey.removePrefix("tab_")
-                                actions.onAddTabsToGroup(grpId, listOf(tabId))
-                            }
-                            canMergeIntoOthers && armedTarget != null && armedTarget.startsWith("tab_") -> {
-                                val otherTabId = armedTarget.removePrefix("tab_")
-                                val tabId = itemKey.removePrefix("tab_")
-                                onRequestMergeCreateGroup(listOf(otherTabId, tabId), isPrivate)
+                            canMergeIntoOthers && armedTarget != null -> {
+                                commitDropMerge(itemKey, armedTarget)
                             }
                             !reordered && moved < 26f -> {
                                 if (itemKey.startsWith("tab_")) {
@@ -462,23 +487,13 @@ internal fun TabCollectionPage(
                         val top = hoveredItem.offset.toFloat()
                         val height = hoveredItem.size.toFloat().coerceAtLeast(1f)
 
-                        if (canMergeIntoOthers && targetKey.startsWith("grp_")) {
+                        if (canMergeIntoOthers) {
                             val padY = height * 0.18f
                             val inCenter = pointerY in (top + padY)..(top + height - padY)
                             if (inCenter) {
-                                armDwellFor(targetKey, isGroupTarget = true)
+                                armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                cancelDwell()
-                                performLiveReorder(itemKey, targetKey)
-                            }
-                        } else if (canMergeIntoOthers && targetKey.startsWith("tab_")) {
-                            val padY = height * 0.24f
-                            val inCenter = pointerY in (top + padY)..(top + height - padY)
-                            if (inCenter) {
-                                armDwellFor(targetKey, isGroupTarget = false)
-                            } else {
-                                cancelDwell()
-                                performLiveReorder(itemKey, targetKey)
+                                scheduleEdgeReorder(itemKey, targetKey, delayMs = 155L)
                             }
                         } else {
                             cancelDwell()
@@ -546,7 +561,7 @@ internal fun TabCollectionPage(
                                         scaleX = rowScale
                                         scaleY = rowScale
                                     }
-                                    .trayListDragModifier(itemKey = item.key, canMergeIntoOthers = false)
+                                    .trayListDragModifier(itemKey = item.key, canMergeIntoOthers = true)
                             ) {
                                 TabGroupListCard(
                                     group = item.group,
@@ -701,7 +716,7 @@ internal fun TabCollectionPage(
                                         scaleX = dragScale
                                         scaleY = dragScale
                                     }
-                                    .trayCardDragModifier(itemKey = item.key, canMergeIntoOthers = false)
+                                    .trayCardDragModifier(itemKey = item.key, canMergeIntoOthers = true)
                             ) {
                                 TabGroupGridCard(
                                     group = item.group,

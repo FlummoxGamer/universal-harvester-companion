@@ -65,7 +65,40 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         application.registerActivityLifecycleCallbacks(this)
         application.registerComponentCallbacks(this)
         restoreIfNeeded()
+        startAutoGroupChildTabObserver()
         startAutoSaveLoop()
+    }
+
+    private var groupChildObserverJob: Job? = null
+
+    /**
+     * Automatically attaches links opened in a new tab from a grouped tab into the same group,
+     * strictly respecting Normal vs. Private isolation.
+     */
+    private fun startAutoGroupChildTabObserver() {
+        groupChildObserverJob?.cancel()
+        groupChildObserverJob = scope.launch(Dispatchers.Default) {
+            val seenIds = components.store.state.tabs.map { it.id }.toMutableSet()
+            components.store.stateFlow.collect { state ->
+                val currentIds = HashSet<String>(state.tabs.size)
+                for (tab in state.tabs) {
+                    currentIds.add(tab.id)
+                    if (seenIds.add(tab.id)) {
+                        val parentId = tab.parentId
+                        if (!parentId.isNullOrBlank()) {
+                            val parentGroup = TabGroupStore.groupForTab(parentId)
+                            if (parentGroup != null &&
+                                parentGroup.isPrivate == tab.content.private &&
+                                TabGroupStore.groupForTab(tab.id) == null
+                            ) {
+                                TabGroupStore.addTabToGroup(parentGroup.id, tab.id)
+                            }
+                        }
+                    }
+                }
+                seenIds.retainAll(currentIds)
+            }
+        }
     }
 
     private fun restoreIfNeeded() {

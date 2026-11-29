@@ -302,6 +302,7 @@ object UhTranslationManager {
                         pillCanRetry = true,
                     )
                 }
+                GeckoWebExtensionBridge.sendReaderTranslatingState(false)
                 schedulePillAutoHide(5500L)
             }
         }
@@ -494,18 +495,21 @@ object UhTranslationManager {
                         )
                     }
                     schedulePillAutoHide(1600L)
-                    ReaderModeManager.onPageTranslationChanged(targetCode)
-                    // Persist downloaded packs in GeckoView Offline Packs store so next time is instant!
+                    GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+                    ReaderModeManager.onPageTranslationChanged(targetCode, alreadyAppliedInReader = false)
+                    // Persist downloaded packs in Offline Packs store so next time is instant
                     persistOfflinePacksForPair(fromCode, targetCode)
                     return
                 } else if (tabState.isTranslateProcessing) {
                     val elapsed = System.currentTimeMillis() - translateStartedAtMs
-                    if (elapsed > 2200L && cur.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL) {
+                    if (elapsed > 1500L && cur.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL) {
                         val fromName = languageDisplayName(lastRequestedFrom)
+                        val sizeStr = formatBytes(cur.pairDownloadSizeBytes)
+                        val hint = if (sizeStr.isNotBlank()) " ($sizeStr)" else ""
                         _state.update {
                             it.copy(
-                                pillMessage = "Downloading $fromName pack…",
-                                statusMessage = "Downloading $fromName pack…",
+                                pillMessage = "Downloading $fromName pack$hint…",
+                                statusMessage = "Downloading & setting up $fromName offline pack$hint…",
                             )
                         }
                     }
@@ -526,6 +530,7 @@ object UhTranslationManager {
                             pillCanRetry = true,
                         )
                     }
+                    GeckoWebExtensionBridge.sendReaderTranslatingState(false)
                     schedulePillAutoHide(5500L)
                     return
                 }
@@ -842,11 +847,13 @@ object UhTranslationManager {
             )
         }
         scheduleTranslateWatchdog(28000L)
+        GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
         val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(fromLang, toLang)
         if (!dispatched) {
             pendingOnlineTabId = null
             cancelTranslateWatchdog()
+            GeckoWebExtensionBridge.sendReaderTranslatingState(false)
             _state.update {
                 it.copy(
                     isBusy = false,
@@ -880,9 +887,11 @@ object UhTranslationManager {
         @Suppress("UNUSED_PARAMETER") translatedCount: Int,
         detectedLang: String?,
         toLang: String?,
-        error: String?
+        error: String?,
+        inReader: Boolean = false
     ) {
         cancelTranslateWatchdog()
+        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
         val tabId = pendingOnlineTabId ?: storeRef?.state?.selectedTab?.id
         val tabUrl = pendingOnlineTabUrl ?: storeRef?.state?.selectedTab?.content?.url
         pendingOnlineTabId = null
@@ -903,7 +912,7 @@ object UhTranslationManager {
                     pillProgress = 0f,
                 )
             }
-            ReaderModeManager.onPageTranslationChanged(null)
+            ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = inReader)
             return
         }
 
@@ -949,7 +958,7 @@ object UhTranslationManager {
         }
         // Auto-hide pill promptly once full-page translation finishes
         schedulePillAutoHide(1600L)
-        ReaderModeManager.onPageTranslationChanged(finalTo)
+        ReaderModeManager.onPageTranslationChanged(finalTo, alreadyAppliedInReader = inReader)
     }
 
     private fun translateActiveTabOffline(
@@ -987,8 +996,10 @@ object UhTranslationManager {
 
         val needsDownload = !isModelDownloaded(cleanFrom) || !isModelDownloaded(cleanTo)
         val phase = if (needsDownload) TranslatePillPhase.DOWNLOADING_MODEL else TranslatePillPhase.TRANSLATING
+        val sizeStr = formatBytes(_state.value.pairDownloadSizeBytes)
+        val sizeSuffix = if (sizeStr.isNotBlank()) " ($sizeStr)" else ""
         val statusMsg = if (needsDownload) {
-            "Preparing ${languageDisplayName(cleanFrom)} offline pack…"
+            "Downloading & setting up ${languageDisplayName(cleanFrom)} pack$sizeSuffix…"
         } else {
             "Translating offline to ${languageShortLabel(cleanTo)}…"
         }
@@ -1013,7 +1024,8 @@ object UhTranslationManager {
                 offerHost = null,
             )
         }
-        scheduleTranslateWatchdog(if (needsDownload) 45000L else 18000L)
+        GeckoWebExtensionBridge.sendReaderTranslatingState(true)
+        scheduleTranslateWatchdog(if (needsDownload) 90000L else 20000L)
 
         mainHandler.post {
             try {
@@ -1025,6 +1037,7 @@ object UhTranslationManager {
             } catch (e: Exception) {
                 pendingTabId = null
                 cancelTranslateWatchdog()
+                GeckoWebExtensionBridge.sendReaderTranslatingState(false)
                 UHLog.w("translate", "requestTranslate failed: ${e.message}")
                 val errMsg = e.message ?: "Offline translation failed."
                 _state.update {
@@ -1050,6 +1063,7 @@ object UhTranslationManager {
 
         cancelTranslateWatchdog()
         cancelPillAutoHide()
+        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
         pendingTabId = null
         pendingOnlineTabId = null
         pendingOnlineTabUrl = null
@@ -1086,7 +1100,7 @@ object UhTranslationManager {
                 }
             }
         }
-        ReaderModeManager.onPageTranslationChanged(null)
+        ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = false)
     }
 
     fun setLanguageRule(languageCode: String, setting: LanguageSetting) {

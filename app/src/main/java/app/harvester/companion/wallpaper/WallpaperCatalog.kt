@@ -5,7 +5,7 @@ import kotlin.math.roundToInt
 
 /**
  * Curated wallpaper catalog with verified Motion assets, deduplicated collections,
- * and dynamic full-screen-resolution Unsplash URL resolution (q=100, no 2000px cap).
+ * and dynamic full-screen-resolution photo URL resolution (q=100, no 2000px cap).
  */
 object WallpaperCatalog {
 

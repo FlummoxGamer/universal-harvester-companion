@@ -472,10 +472,10 @@
     }
 
     // -------------------------------------------------------------------------
-    // Annoyance Killer Pack (Google One-Tap, Open-in-App, Newsletters, Chat Bubbles, Sponsored Cards)
+    // Annoyance Killer Pack (One-Tap Sign-In, Open-in-App, Newsletters, Chat Bubbles, Sponsored Cards)
     // -------------------------------------------------------------------------
     const ANNOYANCE_DIRECT_SELECTORS = [
-        // 1) Sign in with Google One-Tap popups
+        // 1) One-Tap Sign-In popups
         "#credential_picker_container",
         "#credential_picker_iframe",
         "div[data-id='credential_picker_container']",
@@ -519,7 +519,7 @@
 
         let killed = 0;
 
-        // A) Direct selector sweep (Google One-Tap, smartbanners, floating chat widgets)
+        // A) Direct selector sweep (One-Tap Sign-In, smartbanners, floating chat widgets)
         try {
             const directNodes = document.querySelectorAll(ANNOYANCE_DIRECT_SELECTORS);
             for (let i = 0; i < directNodes.length; i++) {

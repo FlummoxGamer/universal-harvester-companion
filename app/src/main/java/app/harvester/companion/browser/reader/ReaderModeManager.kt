@@ -157,7 +157,7 @@ object ReaderModeManager {
 
     private const val EXTRA_DIM_THRESHOLD = 0.20f
     private const val MAX_DIMMER_ALPHA = 0.78f
-    private const val LOCAL_LOOKAHEAD_COUNT = 2
+    private const val LOCAL_LOOKAHEAD_COUNT = 4
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(ReaderUiState())
@@ -170,7 +170,7 @@ object ReaderModeManager {
     private val savedSentenceByUrl = ConcurrentHashMap<String, Int>()
     private val ttsSessionGen = AtomicLong(0L)
 
-    // Bundled on-device ML Kit Language Identifier for 100+ languages (including Latin scripts)
+    // Bundled on-device Language Identifier for 100+ languages (including Latin scripts)
     private val languageIdentifier by lazy {
         LanguageIdentification.getClient(
             LanguageIdentificationOptions.Builder()
@@ -179,7 +179,7 @@ object ReaderModeManager {
         )
     }
 
-    // Verified Google / Android TTS voice suffix -> gender maps (zero guessing!)
+    // Verified on-device TTS voice suffix -> gender maps
     private val knownFemaleVoiceTokens = setOf(
         // English US/GB/AU/IN
         "sfg", "tpf", "iol", "iob", "gba", "sfb", "afc", "gbf", "aud", "ena", "ene",
@@ -480,23 +480,22 @@ object ReaderModeManager {
         }
     }
 
-    fun onPageTranslationChanged(targetLangCode: String? = null) {
+    fun onPageTranslationChanged(targetLangCode: String? = null, alreadyAppliedInReader: Boolean = false) {
         if (!_state.value.isActive) return
         if (!targetLangCode.isNullOrBlank()) {
             val norm = NeuralTtsClient.normalizeBaseLang(targetLangCode)
             _state.update { it.copy(detectedLang = norm) }
             appContext?.let { ensureTtsReadyAndCatalogVoices(it, norm) }
         }
+        // When online translation already translated the open Reader DOM in place, do NOT
+        // re-clone the underlying page (which would overwrite the translated Reader article).
+        if (alreadyAppliedInReader) return
+
         mainHandler.postDelayed({
             if (_state.value.isActive) {
                 GeckoWebExtensionBridge.sendReaderCommand("READER_REFRESH_CONTENT")
             }
-        }, 280L)
-        mainHandler.postDelayed({
-            if (_state.value.isActive) {
-                GeckoWebExtensionBridge.sendReaderCommand("READER_REFRESH_CONTENT")
-            }
-        }, 950L)
+        }, 420L)
     }
 
     fun onReaderExitedFromPage() {
@@ -889,47 +888,53 @@ object ReaderModeManager {
         val st = _state.value
         if (!st.isActive) return
 
-        val actualIdx = findNextSpeakableIndex(st.sentences, index)
-        if (actualIdx < 0) {
+        val sequence = mutableListOf<Pair<Int, String>>()
+        for (i in index.coerceAtLeast(0) until st.sentences.size) {
+            val cleaned = cleanSentenceForSpeech(st.sentences[i], st.detectedLang)
+            if (cleaned.length >= 2 && !isUnnecessaryBoilerplate(cleaned)) {
+                sequence.add(i to cleaned)
+            }
+        }
+        if (sequence.isEmpty()) {
             stopTts()
             return
         }
-        val cleanText = cleanSentenceForSpeech(st.sentences[actualIdx], st.detectedLang)
-        val nextIdx = findNextSpeakableIndex(st.sentences, actualIdx + 1)
-        val nextCleanText = if (nextIdx >= 0) cleanSentenceForSpeech(st.sentences[nextIdx], st.detectedLang) else null
-        val nextNextIdx = if (nextIdx >= 0) findNextSpeakableIndex(st.sentences, nextIdx + 1) else -1
-        val nextNextCleanText = if (nextNextIdx >= 0) cleanSentenceForSpeech(st.sentences[nextNextIdx], st.detectedLang) else null
 
+        val firstIdx = sequence.first().first
         if (st.currentUrl.isNotBlank()) {
-            savedSentenceByUrl[st.currentUrl] = actualIdx
+            savedSentenceByUrl[st.currentUrl] = firstIdx
         }
-        _state.update { it.copy(ttsPlaying = true, ttsIndex = actualIdx) }
-        GeckoWebExtensionBridge.sendReaderTtsHighlight(actualIdx, playing = true)
+        _state.update { it.copy(ttsPlaying = true, ttsIndex = firstIdx) }
+        GeckoWebExtensionBridge.sendReaderTtsHighlight(firstIdx, playing = true)
 
-        NeuralTtsClient.speakSentence(
+        NeuralTtsClient.speakSequence(
             context = ctx,
-            sentence = cleanText,
-            nextSentence = nextCleanText,
-            nextNextSentence = nextNextCleanText,
+            items = sequence,
             langTag = st.detectedLang,
             prefs = st.prefs,
-            onWordProgress = { charOffset, charLen ->
+            onSentenceStarted = { sentenceIdx ->
+                if (ttsSessionGen.get() != gen || !_state.value.isActive) return@speakSequence
+                val curUrl = _state.value.currentUrl
+                if (curUrl.isNotBlank()) {
+                    savedSentenceByUrl[curUrl] = sentenceIdx
+                }
+                _state.update { it.copy(ttsPlaying = true, ttsIndex = sentenceIdx) }
+                GeckoWebExtensionBridge.sendReaderTtsHighlight(sentenceIdx, playing = true)
+            },
+            onWordProgress = { sentenceIdx, charOffset, charLen ->
                 if (ttsSessionGen.get() == gen && _state.value.ttsPlaying) {
-                    GeckoWebExtensionBridge.sendReaderTtsWord(actualIdx, charOffset, charLen)
+                    GeckoWebExtensionBridge.sendReaderTtsWord(sentenceIdx, charOffset, charLen)
                 }
             },
-            onCompleted = {
-                if (ttsSessionGen.get() != gen || !_state.value.ttsPlaying) return@speakSentence
-                if (nextIdx >= 0) {
-                    speakNeuralAt(ctx, gen, nextIdx)
-                } else {
+            onSequenceCompleted = {
+                if (ttsSessionGen.get() == gen && _state.value.ttsPlaying) {
                     stopTts()
                 }
             },
-            onFallbackNeeded = {
+            onFallbackNeeded = { failedIdx ->
                 if (ttsSessionGen.get() == gen && _state.value.isActive) {
-                    UHLog.d("reader", "Neural TTS unavailable, switching seamlessly to device TTS")
-                    speakLocalFrom(ctx, gen, actualIdx)
+                    UHLog.d("reader", "Neural TTS unavailable, switching smoothly to on-device voice")
+                    speakLocalFrom(ctx, gen, failedIdx)
                 }
             }
         )
@@ -1016,45 +1021,100 @@ object ReaderModeManager {
         }
     }
 
+    private fun scoreLocalVoiceNaturalness(voice: Voice): Int {
+        val n = voice.name.lowercase(Locale.ROOT)
+        val features = voice.features?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
+        var score = voice.quality
+        // Penalize robotic/compact/legacy speech engines
+        if (n.contains("espeak") || n.contains("pico") || n.contains("compact") || n.contains("legacy")) {
+            score -= 260
+        }
+        if (n.contains("low") || features.contains("notinstalled")) {
+            score -= 220
+        }
+        // Prefer modern neural/high-clarity offline models
+        if (n.contains("local") && voice.quality >= Voice.QUALITY_HIGH) {
+            score += 90
+        }
+        if (voice.quality >= Voice.QUALITY_VERY_HIGH) {
+            score += 120
+        }
+        if (!voice.isNetworkConnectionRequired) {
+            score += 40
+        }
+        return score
+    }
+
+    private fun isRoboticOrUnusableLocalVoice(voice: Voice): Boolean {
+        val n = voice.name.lowercase(Locale.ROOT)
+        val features = voice.features?.joinToString(" ")?.lowercase(Locale.ROOT).orEmpty()
+        if (features.contains("notinstalled")) return true
+        if (voice.quality < Voice.QUALITY_NORMAL) return true
+        if (n.contains("espeak") || n.contains("pico") || n.contains("compact")) return true
+        return false
+    }
+
     private fun applyLocalVoiceOnce(engine: TextToSpeech, langTag: String, prefs: ReaderPrefsState) {
         val voiceKey = "${langTag}|${prefs.voiceGender.id}|${prefs.voiceName}"
         if (voiceKey == lastAppliedLocalVoiceKey) return
 
-        val locale = Locale.forLanguageTag(langTag.ifBlank { Locale.getDefault().toLanguageTag() })
+        val neuralSpec = if (prefs.voiceName.startsWith("neural:")) {
+            NeuralTtsClient.findSpecByShortName(prefs.voiceName.removePrefix("neural:"))
+        } else null
+
+        val preferredTag = neuralSpec?.langTag?.ifBlank { null } ?: langTag.ifBlank { Locale.getDefault().toLanguageTag() }
+        val locale = Locale.forLanguageTag(preferredTag)
+        val targetCountry = locale.country.uppercase(Locale.ROOT)
+
         try {
             val allVoices = engine.voices.orEmpty()
-            val baseLang = NeuralTtsClient.normalizeBaseLang(locale.language)
-            val matching = allVoices
-                .filter { v ->
-                    v.locale != null &&
-                        NeuralTtsClient.normalizeBaseLang(v.locale.language) == baseLang
-                }
+            val baseLang = NeuralTtsClient.normalizeBaseLang(langTag.ifBlank { locale.language })
+            val rawMatching = allVoices.filter { v ->
+                v.locale != null &&
+                    NeuralTtsClient.normalizeBaseLang(v.locale.language) == baseLang
+            }
+            val curated = rawMatching
+                .filterNot { isRoboticOrUnusableLocalVoice(it) }
+                .ifEmpty { rawMatching }
                 .sortedWith(
-                    compareByDescending<Voice> { it.quality }
+                    compareByDescending<Voice> { scoreLocalVoiceNaturalness(it) }
                         .thenByDescending { !it.isNetworkConnectionRequired }
                         .thenBy { it.latency }
                 )
 
             val wantedLocalName = prefs.voiceName.removePrefix("local:")
             val exactVoice = if (prefs.voiceName.startsWith("local:") && wantedLocalName.isNotBlank()) {
-                matching.firstOrNull { it.name == wantedLocalName }
+                allVoices.firstOrNull { it.name == wantedLocalName }
             } else null
 
-            val chosenVoice = exactVoice ?: when (prefs.voiceGender) {
-                ReaderVoiceGender.FEMALE -> matching.firstOrNull { inferLocalVoiceGender(it) == ReaderVoiceGender.FEMALE }
-                    ?: matching.firstOrNull()
-                ReaderVoiceGender.MALE -> matching.firstOrNull { inferLocalVoiceGender(it) == ReaderVoiceGender.MALE }
-                    ?: matching.firstOrNull()
-                ReaderVoiceGender.AUTO -> matching.firstOrNull()
+            val effectiveGender = neuralSpec?.gender ?: prefs.voiceGender
+            val genderPool = when (effectiveGender) {
+                ReaderVoiceGender.FEMALE -> curated.filter { inferLocalVoiceGender(it) == ReaderVoiceGender.FEMALE }.ifEmpty { curated }
+                ReaderVoiceGender.MALE -> curated.filter { inferLocalVoiceGender(it) == ReaderVoiceGender.MALE }.ifEmpty { curated }
+                ReaderVoiceGender.AUTO -> curated
             }
+
+            // Prefer matching accent/region when available (e.g. UK, AU, IN, MX) so distinct accents sound distinct
+            val accentPool = if (targetCountry.isNotBlank()) {
+                genderPool.filter { it.locale?.country.equals(targetCountry, ignoreCase = true) }.ifEmpty { genderPool }
+            } else genderPool
+
+            val chosenVoice = exactVoice ?: if (accentPool.isNotEmpty()) {
+                val pickIdx = if (neuralSpec != null && accentPool.size > 1) {
+                    (neuralSpec.shortName.hashCode().and(0x7fffffff)) % accentPool.size
+                } else 0
+                accentPool[pickIdx]
+            } else null
 
             if (chosenVoice != null) {
                 engine.voice = chosenVoice
+                engine.setPitch(1.0f)
             } else {
                 val res = engine.setLanguage(locale)
                 if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
                     engine.language = Locale.getDefault()
                 }
+                engine.setPitch(1.0f)
             }
             lastAppliedLocalVoiceKey = voiceKey
         } catch (e: Exception) {
@@ -1065,45 +1125,55 @@ object ReaderModeManager {
 
     private fun updateVoiceCatalog(engine: TextToSpeech?, langTag: String) {
         val options = mutableListOf<ReaderVoiceOption>()
-        // 1. Online Human Neural Voices first (native + multilingual, short names only)
+        // 1. Online Human Neural Voices first (native accents + multilingual)
         options.addAll(NeuralTtsClient.voicesForLanguage(langTag))
 
-        // 2. Installed On-Device Offline Voices for this language
+        // 2. Curated Natural On-Device Offline Voices (high-clarity, non-robotic, region-tagged)
         var offlineCount = 0
         if (engine != null) {
             try {
                 val baseLang = NeuralTtsClient.normalizeBaseLang(langTag)
-                val voices = engine.voices.orEmpty()
-                    .filter { v ->
-                        v.locale != null &&
-                            NeuralTtsClient.normalizeBaseLang(v.locale.language) == baseLang &&
-                            !v.isNetworkConnectionRequired
-                    }
+                val allOffline = engine.voices.orEmpty().filter { v ->
+                    v.locale != null &&
+                        !v.isNetworkConnectionRequired &&
+                        !isRoboticOrUnusableLocalVoice(v)
+                }
+                val langMatches = allOffline.filter {
+                    NeuralTtsClient.normalizeBaseLang(it.locale.language) == baseLang
+                }
+                // If no language-specific offline voice is installed, surface top universal natural offline voices
+                val pool = (if (langMatches.isNotEmpty()) langMatches else allOffline)
                     .sortedWith(
-                        compareByDescending<Voice> { it.quality }
+                        compareByDescending<Voice> { scoreLocalVoiceNaturalness(it) }
                             .thenBy { it.latency }
                     )
 
                 var fCount = 0
                 var mCount = 0
                 var aCount = 0
-                for (v in voices) {
+                val seenLabels = HashSet<String>()
+                for (v in pool) {
                     val gender = inferLocalVoiceGender(v)
+                    val region = v.locale?.country?.uppercase(Locale.ROOT)?.takeIf { it.length == 2 }
+                    val regionTag = if (region != null) " · $region" else ""
                     val label = when (gender) {
                         ReaderVoiceGender.FEMALE -> {
                             fCount++
-                            if (fCount > 3) continue
-                            if (fCount == 1) "Offline Female" else "Offline Female $fCount"
+                            if (fCount > 4) continue
+                            val base = if (fCount == 1) "Natural Female$regionTag" else "Natural Female $fCount$regionTag"
+                            if (seenLabels.add(base)) base else "Natural Female $fCount"
                         }
                         ReaderVoiceGender.MALE -> {
                             mCount++
-                            if (mCount > 3) continue
-                            if (mCount == 1) "Offline Male" else "Offline Male $mCount"
+                            if (mCount > 4) continue
+                            val base = if (mCount == 1) "Natural Male$regionTag" else "Natural Male $mCount$regionTag"
+                            if (seenLabels.add(base)) base else "Natural Male $mCount"
                         }
                         ReaderVoiceGender.AUTO -> {
                             aCount++
                             if (aCount > 2) continue
-                            if (aCount == 1) "Offline Voice" else "Offline Voice $aCount"
+                            val base = if (aCount == 1) "Natural Voice$regionTag" else "Natural Voice $aCount$regionTag"
+                            if (seenLabels.add(base)) base else "Natural Voice $aCount"
                         }
                     }
                     offlineCount++
@@ -1165,7 +1235,7 @@ object ReaderModeManager {
     }
 
     /**
-     * Smart article & Wikipedia speech cleaner:
+     * Smart article & encyclopedia speech cleaner:
      * - Strips URLs, citation brackets ([1], [a], [citation needed], [edit]), IPA phonetics, and audio tags.
      * - Normalizes currency, units, percentages, and common abbreviations so numbers sound natural.
      */

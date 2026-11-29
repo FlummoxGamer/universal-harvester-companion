@@ -426,7 +426,7 @@
 
     // -------------------------------------------------------------------------
     // Runtime Guards: Bounce-Tracker, Background Play, WebRTC, Popunder/Meta-Refresh,
-    // Spam Push Blocker, YouTube Ad-JSON Pruner & Hybrid Anti-Fingerprinting
+    // Spam Push Blocker, Video Ad-JSON Pruner & Hybrid Anti-Fingerprinting
     // -------------------------------------------------------------------------
     const POPUNDER_REGEX = /(jaya9|babu88|krikya|baji(?:live|999|88)|bj88|crickex|jeebet|jeetbuzz|jeetwin|mcw\d+|casinomcw|nagad88|popads|popcash|propellerads|propellerclick|exoclick|exosrv|realsrv|magsrv|pemsrv|juicyads|trafficjunky|trafficstars|adsterra|hilltopads|clickadu|monetag|pushame|popunder|afu\.php|adclick\.php|admaven|galaksion|richads|evadav|onclickalgo|highperformanceformat|profitablecpmrate|acscdn|effectivegatecpm|topcreativeformat|directlink|smartlink|1xbet|melbet|mostbet|betwinner|parimatch)/i;
     const PUSH_SPAM_SW_REGEX = /(pushame|monetag|propeller|evadav|richads|galaksion|admaven|popads|sw-check-permissions|\/push\/sw|\/sw-push)/i;
@@ -687,7 +687,7 @@
     }
 
     // -------------------------------------------------------------------------
-    // Built-In Video / YouTube Ad-JSON Pruner & Skipper
+    // Built-In Video Ad-JSON Pruner & Skipper
     // -------------------------------------------------------------------------
     function installVideoAdPruner() {
         if (window.__uhVideoAdPrunerInstalled) return;
