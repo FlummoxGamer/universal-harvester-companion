@@ -155,27 +155,38 @@ object GeckoWebExtensionBridge {
 
     fun triggerOnlinePageTranslation(fromLang: String, toLang: String): Boolean {
         val port = activeBridgePort ?: return false
-        return try {
-            port.postMessage(JSONObject().apply {
-                put("action", "ONLINE_TRANSLATE_PAGE")
-                put("fromLang", fromLang.ifBlank { "auto" })
-                put("toLang", toLang.ifBlank { "en" })
-            })
-            true
-        } catch (e: Exception) {
-            UHLog.w("translate_online", "Failed sending ONLINE_TRANSLATE_PAGE: ${e.message}")
-            false
+        mainHandler.post {
+            try {
+                port.postMessage(JSONObject().apply {
+                    put("action", "ONLINE_TRANSLATE_PAGE")
+                    put("fromLang", fromLang.ifBlank { "auto" })
+                    put("toLang", toLang.ifBlank { "en" })
+                })
+            } catch (e: Exception) {
+                UHLog.w("translate_online", "Failed sending ONLINE_TRANSLATE_PAGE: ${e.message}")
+                UhTranslationManager.onOnlinePageTranslationDone(
+                    ok = false,
+                    restored = false,
+                    translatedCount = 0,
+                    detectedLang = null,
+                    toLang = toLang,
+                    error = "Translator bridge unavailable"
+                )
+            }
         }
+        return true
     }
 
     fun restoreOnlinePageTranslation() {
         val port = activeBridgePort ?: return
-        try {
-            port.postMessage(JSONObject().apply {
-                put("action", "RESTORE_ONLINE_TRANSLATION")
-            })
-        } catch (e: Exception) {
-            UHLog.w("translate_online", "Failed sending RESTORE_ONLINE_TRANSLATION: ${e.message}")
+        mainHandler.post {
+            try {
+                port.postMessage(JSONObject().apply {
+                    put("action", "RESTORE_ONLINE_TRANSLATION")
+                })
+            } catch (e: Exception) {
+                UHLog.w("translate_online", "Failed sending RESTORE_ONLINE_TRANSLATION: ${e.message}")
+            }
         }
     }
 
@@ -255,6 +266,18 @@ object GeckoWebExtensionBridge {
                 port.postMessage(JSONObject().apply {
                     put("action", "READER_TRANSLATING_STATE")
                     put("translating", translating)
+                })
+            } catch (_: Exception) {}
+        }
+    }
+
+    fun sendReaderOfflineTranslateSweep(targetLang: String) {
+        val port = activeBridgePort ?: return
+        mainHandler.post {
+            try {
+                port.postMessage(JSONObject().apply {
+                    put("action", "READER_OFFLINE_TRANSLATE_SWEEP")
+                    put("targetLang", targetLang)
                 })
             } catch (_: Exception) {}
         }
@@ -610,6 +633,13 @@ object GeckoWebExtensionBridge {
                         }
                     }
                     result
+                }
+
+                "ONLINE_TRANSLATE_ACK" -> {
+                    mainHandler.post {
+                        UhTranslationManager.onOnlinePageTranslationAck()
+                    }
+                    GeckoResult.fromValue(true)
                 }
 
                 "ONLINE_TRANSLATE_PROGRESS" -> {

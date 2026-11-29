@@ -346,9 +346,43 @@
         const fromSrcset = pickBestSrcsetUrl(imgEl.getAttribute("srcset"));
         if (fromSrcset) return fromSrcset;
 
+        if (imgEl.currentSrc && !isPlaceholderImageUrl(imgEl.currentSrc)) {
+            return String(imgEl.currentSrc).trim();
+        }
+
         const src = imgEl.getAttribute("src") || "";
         if (src && !isPlaceholderImageUrl(src)) return src.trim();
 
+        return "";
+    }
+
+    function extractHeroImageUrl() {
+        const metaSelectors = [
+            "meta[property='og:image:secure_url']",
+            "meta[property='og:image']",
+            "meta[name='twitter:image']",
+            "meta[name='twitter:image:src']",
+            "link[rel='image_src']"
+        ];
+        for (let i = 0; i < metaSelectors.length; i++) {
+            const el = document.querySelector(metaSelectors[i]);
+            if (!el) continue;
+            const raw = (el.getAttribute("content") || el.getAttribute("href") || "").trim();
+            if (raw && !isPlaceholderImageUrl(raw)) {
+                try {
+                    return new URL(raw, location.href).href;
+                } catch (_e) {
+                    return raw;
+                }
+            }
+        }
+        const leadImg = document.querySelector("article figure img, main figure img, header figure img");
+        if (leadImg) {
+            const resolved = resolveBestImageUrl(leadImg);
+            if (resolved) {
+                try { return new URL(resolved, location.href).href; } catch (_e) { return resolved; }
+            }
+        }
         return "";
     }
 
@@ -369,6 +403,20 @@
         const clone = root ? root.cloneNode(true) : document.body.cloneNode(true);
         const insideOverlay = clone.querySelector("#" + ROOT_ID);
         if (insideOverlay) insideOverlay.remove();
+
+        // Unwrap lazy-load fallback <img> tags nested inside <noscript> before stripping <noscript>
+        clone.querySelectorAll("noscript").forEach((ns) => {
+            try {
+                const raw = (ns.textContent || ns.innerHTML || "").trim();
+                if (!raw || raw.indexOf("<img") === -1) return;
+                const holder = document.createElement("div");
+                holder.innerHTML = raw;
+                const fallbackImg = holder.querySelector("img");
+                if (fallbackImg && ns.parentNode) {
+                    ns.parentNode.insertBefore(fallbackImg, ns);
+                }
+            } catch (_e) {}
+        });
 
         const stripSel = [
             "script", "style", "noscript", "iframe", "form", "button", "input", "select",
@@ -606,10 +654,14 @@
         const estMinutes = (latinWords / 235) + (cjkCount / 450);
         const readMins = Math.max(1, Math.round(estMinutes));
 
+        const hasBodyImages = clone.querySelectorAll("img").length > 0;
+        const heroImageUrl = hasBodyImages ? "" : extractHeroImageUrl();
+
         return {
             title,
             byline,
             host,
+            heroImageUrl,
             bodyHtml,
             sentences,
             wordCount,
@@ -892,8 +944,9 @@
                 padding-left: var(--uh-r-pad, 24px) !important;
                 padding-right: var(--uh-r-pad, 24px) !important;
             }
-            #${ROOT_ID}.uh-r-paged .uh-r-body img {
-                max-height: 48vh !important;
+            #${ROOT_ID}.uh-r-paged .uh-r-body img,
+            #${ROOT_ID}.uh-r-paged .uh-r-hero-figure img {
+                max-height: 44vh !important;
                 width: auto !important;
                 max-width: calc(100vw - (var(--uh-r-pad, 24px) * 2)) !important;
                 object-fit: contain !important;
@@ -1026,12 +1079,21 @@
                 margin-top: 6px !important;
                 text-align: center !important;
             }
-            #${ROOT_ID} .uh-r-body img {
+            #${ROOT_ID} .uh-r-body img,
+            #${ROOT_ID} .uh-r-hero-figure img {
                 display: block !important;
+                width: auto !important;
                 max-width: 100% !important;
+                max-height: 58vh !important;
                 height: auto !important;
-                border-radius: 10px !important;
-                margin: 1.1em auto !important;
+                object-fit: contain !important;
+                border-radius: 12px !important;
+                margin: 1.15em auto !important;
+                background: var(--uh-r-surface) !important;
+            }
+            #${ROOT_ID} .uh-r-hero-figure {
+                margin: 0 0 1.25em 0 !important;
+                padding: 0 !important;
             }
             #${ROOT_ID} .uh-r-body .uh-r-table-wrap {
                 overflow-x: auto !important;
@@ -1056,10 +1118,11 @@
                 background: var(--uh-r-surface) !important;
                 font-weight: 700 !important;
             }
-            #${ROOT_ID}.uh-reader-no-images img,
-            #${ROOT_ID}.uh-reader-no-images figure,
-            #${ROOT_ID}.uh-reader-no-images figcaption,
-            #${ROOT_ID}.uh-reader-no-images picture {
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track img,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figure,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figcaption,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track picture,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-hero-figure {
                 display: none !important;
             }
 
@@ -1231,6 +1294,7 @@
     function applyReaderStyle(prefs) {
         const prevPageMode = currentPrefs.pageMode;
         const prevFullscreen = currentPrefs.isFullscreen;
+        const prevShowImages = currentPrefs.showImages;
         currentPrefs = Object.assign({}, currentPrefs, prefs || {});
         if (prefs && typeof prefs.isFullscreen === "boolean" && prefs.isFullscreen !== prevFullscreen) {
             chromeVisible = !prefs.isFullscreen;
@@ -1254,7 +1318,7 @@
         updateChromeClasses();
 
         if (currentPrefs.pageMode) {
-            requestAnimationFrame(() => recalcPages(prevPageMode === true));
+            requestAnimationFrame(() => recalcPages(prevPageMode === true && prevShowImages === currentPrefs.showImages));
         } else {
             const track = root.querySelector("#uh-r-book-track");
             if (track) track.style.transform = "none";
@@ -1527,15 +1591,39 @@
         const headerEl = root.querySelector("#uh-r-header");
         if (headerEl) {
             headerEl.innerHTML = `
-                <div class="uh-r-meta">${metaBits.join("")}</div>
+                <div class="uh-r-meta" translate="no">${metaBits.join("")}</div>
                 <h1 class="uh-r-title">${escapeHtml(article.title)}</h1>
                 ${article.byline ? `<div class="uh-r-byline">By ${escapeHtml(article.byline)}</div>` : ""}
-                <div class="uh-r-ornament">✦</div>
+                <div class="uh-r-ornament" translate="no">✦</div>
+                ${article.heroImageUrl ? `<figure class="uh-r-hero-figure"><img src="${escapeHtml(article.heroImageUrl)}" loading="eager" decoding="async" alt=""></figure>` : ""}
             `;
         }
         const bodyEl = root.querySelector("#uh-r-body");
         if (bodyEl) {
             bodyEl.innerHTML = article.bodyHtml;
+        }
+        // Attach responsive image guards (drop broken images & tiny tracking pixels; update Book Pages on load)
+        const trackEl = root.querySelector("#uh-r-book-track");
+        if (trackEl) {
+            trackEl.querySelectorAll("img").forEach((img) => {
+                const pruneIfTiny = () => {
+                    if (img.naturalWidth > 0 && img.naturalHeight > 0 && (img.naturalWidth < 64 || img.naturalHeight < 64)) {
+                        const fig = img.closest("figure");
+                        if (fig && fig.querySelectorAll("img").length === 1) fig.remove();
+                        else img.remove();
+                    }
+                    if (readerActive && currentPrefs.pageMode) {
+                        requestAnimationFrame(() => recalcPages(true));
+                    }
+                };
+                img.addEventListener("load", pruneIfTiny, { once: true });
+                img.addEventListener("error", () => {
+                    const fig = img.closest("figure");
+                    if (fig && fig.querySelectorAll("img").length === 1) fig.remove();
+                    else img.remove();
+                }, { once: true });
+                if (img.complete) pruneIfTiny();
+            });
         }
         currentSentences = article.sentences;
         currentDetectedLang = article.lang || "en";
@@ -1591,8 +1679,8 @@
         const root = document.createElement("div");
         root.id = ROOT_ID;
         root.innerHTML = `
-            <div class="uh-r-progress-track"><div class="uh-r-progress-fill" id="uh-r-prog"></div></div>
-            <div class="uh-r-bar uh-r-topbar" id="uh-r-topbar">
+            <div class="uh-r-progress-track notranslate" translate="no"><div class="uh-r-progress-fill" id="uh-r-prog"></div></div>
+            <div class="uh-r-bar uh-r-topbar notranslate" id="uh-r-topbar" translate="no">
                 <button type="button" class="uh-r-btn" id="uh-r-exit-btn" aria-label="Exit Reader">
                     <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
                 </button>
@@ -1604,7 +1692,7 @@
                     <svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
                 </button>
             </div>
-            <button type="button" class="uh-r-exit-fs" id="uh-r-exit-fs-btn">Exit Fullscreen</button>
+            <button type="button" class="uh-r-exit-fs notranslate" id="uh-r-exit-fs-btn" translate="no">Exit Fullscreen</button>
             <div class="uh-r-viewport" id="uh-r-viewport">
                 <div class="uh-r-container">
                     <div class="uh-r-book-track" id="uh-r-book-track">
@@ -1613,7 +1701,7 @@
                     </div>
                 </div>
             </div>
-            <div class="uh-r-bar uh-r-bottombar" id="uh-r-bottombar">
+            <div class="uh-r-bar uh-r-bottombar notranslate" id="uh-r-bottombar" translate="no">
                 <button type="button" class="uh-r-btn" id="uh-r-tts-btn" aria-label="Read Aloud">
                     <svg viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
                 </button>
@@ -1625,14 +1713,15 @@
                     <button type="button" class="uh-r-btn" id="uh-r-controls-btn" aria-label="Reader Settings">Aa</button>
                 </div>
             </div>
-            <div class="uh-r-sel-bar" id="uh-r-sel-bar">
+            <div class="uh-r-sel-bar notranslate" id="uh-r-sel-bar" translate="no">
                 <button type="button" class="uh-r-sel-btn" id="uh-r-sel-hl">Highlight</button>
                 <button type="button" class="uh-r-sel-btn" id="uh-r-sel-tts">Read here</button>
                 <button type="button" class="uh-r-sel-btn" id="uh-r-sel-copy">Copy</button>
             </div>
         `;
 
-        document.documentElement.appendChild(root);
+        // Mount inside document.body so GeckoView's on-device translator can translate Reader paragraphs in-place
+        (document.body || document.documentElement).appendChild(root);
         renderArticleIntoDom(root, article);
         bindInteractions(root);
         applyReaderStyle(prefs);
@@ -1861,12 +1950,96 @@
             setReaderTranslatingState(msg.translating === true);
             return Promise.resolve(true);
         }
+        if (msg.action === "READER_OFFLINE_TRANSLATE_SWEEP") {
+            runOfflineReaderTranslateSweep(msg.targetLang || "");
+            return Promise.resolve(true);
+        }
         if (msg.action === "READER_CHECK") {
             notifyEligibility(true);
             return Promise.resolve(true);
         }
         return undefined;
     });
+
+    let offlineSyncObserver = null;
+    let offlineSyncTimer = null;
+
+    /**
+     * Keeps Reader Mode open while GeckoView's on-device translator translates #uh-r-book-track
+     * in-place, gently touching offscreen paragraphs so GeckoView's viewport intersection observer
+     * queues the entire article rather than only the visible top fold.
+     */
+    function runOfflineReaderTranslateSweep(targetLang) {
+        if (!readerActive) return;
+        const root = document.getElementById(ROOT_ID);
+        const track = root ? root.querySelector("#uh-r-book-track") : null;
+        if (!root || !track) return;
+
+        if (offlineSyncObserver) {
+            try { offlineSyncObserver.disconnect(); } catch (_e) {}
+            offlineSyncObserver = null;
+        }
+        if (offlineSyncTimer) {
+            clearTimeout(offlineSyncTimer);
+            offlineSyncTimer = null;
+        }
+
+        const scheduleSync = () => {
+            if (offlineSyncTimer) clearTimeout(offlineSyncTimer);
+            offlineSyncTimer = setTimeout(() => {
+                offlineSyncTimer = null;
+                if (readerActive) {
+                    syncReaderLiveTranslationInPlace(targetLang || "");
+                }
+            }, 650);
+        };
+
+        try {
+            offlineSyncObserver = new MutationObserver(() => {
+                if (!readerActive) {
+                    if (offlineSyncObserver) offlineSyncObserver.disconnect();
+                    return;
+                }
+                scheduleSync();
+            });
+            offlineSyncObserver.observe(track, {
+                characterData: true,
+                childList: true,
+                subtree: true
+            });
+            setTimeout(() => {
+                if (offlineSyncObserver) {
+                    try { offlineSyncObserver.disconnect(); } catch (_e) {}
+                    offlineSyncObserver = null;
+                }
+            }, 14000);
+        } catch (_e) {}
+
+        // Nudge offscreen Reader blocks through GeckoView's lazy translation queue without losing scroll position
+        const vp = root.querySelector("#uh-r-viewport");
+        if (vp && !currentPrefs.pageMode) {
+            const origScroll = vp.scrollTop;
+            const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
+            if (maxScroll > 120) {
+                const steps = Math.min(12, Math.max(2, Math.ceil(maxScroll / Math.max(320, vp.clientHeight * 0.9))));
+                let step = 1;
+                const tick = () => {
+                    if (!readerActive || currentPrefs.pageMode) return;
+                    if (step <= steps) {
+                        vp.scrollTop = Math.round((maxScroll * step) / steps);
+                        step++;
+                        setTimeout(tick, 55);
+                    } else {
+                        vp.scrollTop = origScroll;
+                        scheduleSync();
+                    }
+                };
+                setTimeout(tick, 180);
+                return;
+            }
+        }
+        scheduleSync();
+    }
 
     /**
      * Called directly by cs_translate.js after live in-place UH Translate finishes on the open Reader DOM.

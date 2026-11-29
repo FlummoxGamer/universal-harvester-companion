@@ -10,10 +10,26 @@
     ]);
 
     const TRANSLATABLE_ATTRS = ["placeholder", "title", "alt", "aria-label"];
-    const BATCH_SIZE = 16;
-    const PARALLEL_WORKERS = 4;
+    const FIRST_BATCH_SIZE = 8;
+    const BATCH_SIZE = 12;
+    const PARALLEL_WORKERS = 2;
     const MAX_PAGE_NODES = 12000;
     const MAX_ATTR_ITEMS = 600;
+
+    /**
+     * Direct single-hop native bridge call from content script using GeckoView's
+     * nativeMessagingFromContent permission (avoids extra background.js relay overhead).
+     */
+    function callNativeDirect(payload) {
+        const api = C.api;
+        const enriched = Object.assign({}, payload || {}, { pageUrl: window.location.href });
+        try {
+            if (api && api.runtime && typeof api.runtime.sendNativeMessage === "function") {
+                return api.runtime.sendNativeMessage("uhApp", enriched).catch(() => C.sendNativeCall(payload));
+            }
+        } catch (_e) {}
+        return C.sendNativeCall(payload);
+    }
 
     let activeSessionId = 0;
     let isPageTranslated = false;
@@ -185,52 +201,14 @@
         }, 420);
     }
 
-    async function requestBatchWithSplitRetry(texts, fromLang, toLang, sessionId) {
-        const resp = await C.sendNativeCall({
+    async function requestBatchFast(texts, fromLang, toLang, sessionId) {
+        const resp = await callNativeDirect({
             type: "ONLINE_TRANSLATE_BATCH",
             fromLang: fromLang || "auto",
             toLang: toLang || "en",
             texts: texts
         });
         if (sessionId !== activeSessionId) return null;
-        if (resp && resp.ok && Array.isArray(resp.translations)) {
-            return resp;
-        }
-        // Retry once by splitting a failing batch into two smaller halves so below-the-fold chunks never get dropped
-        if (texts.length > 4) {
-            const mid = Math.ceil(texts.length / 2);
-            const [left, right] = await Promise.all([
-                C.sendNativeCall({
-                    type: "ONLINE_TRANSLATE_BATCH",
-                    fromLang: fromLang || "auto",
-                    toLang: toLang || "en",
-                    texts: texts.slice(0, mid)
-                }),
-                C.sendNativeCall({
-                    type: "ONLINE_TRANSLATE_BATCH",
-                    fromLang: fromLang || "auto",
-                    toLang: toLang || "en",
-                    texts: texts.slice(mid)
-                })
-            ]);
-            if (sessionId !== activeSessionId) return null;
-            const leftOk = left && left.ok && Array.isArray(left.translations);
-            const rightOk = right && right.ok && Array.isArray(right.translations);
-            if (leftOk || rightOk) {
-                const merged = [];
-                for (let i = 0; i < mid; i++) {
-                    merged.push(leftOk && i < left.translations.length ? left.translations[i] : texts[i]);
-                }
-                for (let i = 0; i < texts.length - mid; i++) {
-                    merged.push(rightOk && i < right.translations.length ? right.translations[i] : texts[mid + i]);
-                }
-                return {
-                    ok: true,
-                    translations: merged,
-                    detectedLang: (left && left.detectedLang) || (right && right.detectedLang) || ""
-                };
-            }
-        }
         return resp;
     }
 
@@ -239,8 +217,14 @@
             return { ok: true, count: 0, detectedLang: null };
         }
 
+        // Keep the very first visible-screen batch compact for instant <1s visual feedback
         const batches = [];
-        for (let i = 0; i < nodes.length; i += BATCH_SIZE) {
+        let cursor = 0;
+        if (nodes.length > FIRST_BATCH_SIZE) {
+            batches.push(nodes.slice(0, FIRST_BATCH_SIZE));
+            cursor = FIRST_BATCH_SIZE;
+        }
+        for (let i = cursor; i < nodes.length; i += BATCH_SIZE) {
             batches.push(nodes.slice(i, i + BATCH_SIZE));
         }
 
@@ -271,7 +255,7 @@
                     return (originalTextMap.get(n) || "").trim();
                 });
 
-                const resp = await requestBatchWithSplitRetry(texts, fromLang, toLang, sessionId);
+                const resp = await requestBatchFast(texts, fromLang, toLang, sessionId);
                 if (sessionId !== activeSessionId) break;
 
                 if (resp && resp.ok && Array.isArray(resp.translations)) {
@@ -329,7 +313,7 @@
             const slice = attrItems.slice(i, i + BATCH_SIZE).filter((item) => item.el && item.el.isConnected);
             if (!slice.length) continue;
             const texts = slice.map((item) => item.orig.trim());
-            const resp = await C.sendNativeCall({
+            const resp = await callNativeDirect({
                 type: "ONLINE_TRANSLATE_BATCH",
                 fromLang: fromLang || "auto",
                 toLang: toLang || "en",
@@ -488,9 +472,12 @@
         activeFromLang = fromLang || "auto";
         activeToLang = toLang || "en";
 
+        // Immediately confirm receipt to native manager so watchdog knows delivery succeeded
+        callNativeDirect({ type: "ONLINE_TRANSLATE_ACK" });
+
         const rootEl = document.body || document.documentElement;
         if (!rootEl) {
-            C.sendNativeCall({
+            callNativeDirect({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: false,
                 error: "Page has no readable content"
@@ -511,7 +498,7 @@
             const now = Date.now();
             if (now - lastProgressSent < 160) return;
             lastProgressSent = now;
-            C.sendNativeCall({
+            callNativeDirect({
                 type: "ONLINE_TRANSLATE_PROGRESS",
                 progress: frac
             });
@@ -532,7 +519,7 @@
 
             if (!readerRes.ok) {
                 restoreOnlinePageTranslation(true);
-                C.sendNativeCall({
+                callNativeDirect({
                     type: "ONLINE_TRANSLATE_DONE",
                     ok: false,
                     inReader: true,
@@ -547,7 +534,7 @@
                 try { C.onReaderLiveTranslationUpdated(activeToLang); } catch (_e) {}
             }
 
-            C.sendNativeCall({
+            callNativeDirect({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: true,
                 restored: false,
@@ -572,7 +559,7 @@
         // Standard full-page mode: viewport first, then complete below-the-fold document + Shadow DOM
         const pageNodes = collectTextNodes(rootEl, false, false).slice(0, MAX_PAGE_NODES);
         if (!pageNodes.length) {
-            C.sendNativeCall({
+            callNativeDirect({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: false,
                 error: "No translatable text found on this page"
@@ -591,7 +578,7 @@
 
         if (!result.ok) {
             restoreOnlinePageTranslation(true);
-            C.sendNativeCall({
+            callNativeDirect({
                 type: "ONLINE_TRANSLATE_DONE",
                 ok: false,
                 error: result.error || "Translation failed"
@@ -601,7 +588,7 @@
 
         // Translate document title & UI attributes asynchronously
         if (originalTitle && originalTitle.trim().length > 1) {
-            C.sendNativeCall({
+            callNativeDirect({
                 type: "ONLINE_TRANSLATE_BATCH",
                 fromLang: activeFromLang,
                 toLang: activeToLang,
@@ -620,7 +607,7 @@
         isPageTranslated = true;
         startObservers(sessionId);
 
-        C.sendNativeCall({
+        callNativeDirect({
             type: "ONLINE_TRANSLATE_DONE",
             ok: true,
             restored: false,

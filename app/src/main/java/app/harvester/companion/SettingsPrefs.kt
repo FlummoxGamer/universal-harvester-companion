@@ -14,6 +14,7 @@ object SettingsPrefs {
     private val _swipeFullscreenFlow = MutableStateFlow<Boolean?>(null)
     private val _customDownloadUriFlow = MutableStateFlow<String?>(null)
     private val _homeStatsEnabledFlow = MutableStateFlow<Boolean?>(null)
+    private val _homeContinueReadingEnabledFlow = MutableStateFlow<Boolean?>(null)
     private val _forceDarkWebFlow = MutableStateFlow<Boolean?>(null)
     private val _enhanceDarkFlow = MutableStateFlow<Boolean?>(null)
     private val _tabGroupStripFlow = MutableStateFlow<Boolean?>(null)
@@ -60,6 +61,14 @@ object SettingsPrefs {
         }
         @Suppress("UNCHECKED_CAST")
         return _homeStatsEnabledFlow.asStateFlow() as StateFlow<Boolean>
+    }
+
+    fun homeContinueReadingEnabledFlow(ctx: Context): StateFlow<Boolean> {
+        if (_homeContinueReadingEnabledFlow.value == null) {
+            _homeContinueReadingEnabledFlow.value = getBool(ctx, K_HOME_SHOW_CONTINUE_READING, true)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return _homeContinueReadingEnabledFlow.asStateFlow() as StateFlow<Boolean>
     }
 
     fun forceDarkWebFlow(ctx: Context): StateFlow<Boolean> {
@@ -127,6 +136,7 @@ object SettingsPrefs {
             K_AUTO_HIDE_BAR -> _autoHideBarFlow.value = v
             K_SWIPE_FULLSCREEN -> _swipeFullscreenFlow.value = v
             K_HOME_SHOW_STATS -> _homeStatsEnabledFlow.value = v
+            K_HOME_SHOW_CONTINUE_READING -> _homeContinueReadingEnabledFlow.value = v
             K_FORCE_DARK_SITES -> {
                 _forceDarkWebFlow.value = v
                 try {
@@ -182,6 +192,7 @@ object SettingsPrefs {
     const val K_FORCE_DARK_SITES = "force_dark_sites"
     const val K_DARK_BYPASS_HOSTS = "force_dark_bypass_hosts"
     const val K_HOME_SHOW_STATS = "home_show_protection_stats"
+    const val K_HOME_SHOW_CONTINUE_READING = "home_show_continue_reading"
     const val K_ASK_DL = "ask_before_download"
     const val K_DL_LOCATION = "download_location"
     const val K_DELETE_BEHAVIOR = "delete_download_behavior"

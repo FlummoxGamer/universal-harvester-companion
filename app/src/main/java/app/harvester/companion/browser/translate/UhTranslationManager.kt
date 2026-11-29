@@ -496,7 +496,12 @@ object UhTranslationManager {
                     }
                     schedulePillAutoHide(1600L)
                     GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-                    ReaderModeManager.onPageTranslationChanged(targetCode, alreadyAppliedInReader = false)
+                    if (ReaderModeManager.state.value.isActive) {
+                        GeckoWebExtensionBridge.sendReaderOfflineTranslateSweep(targetCode)
+                        ReaderModeManager.onPageTranslationChanged(targetCode, alreadyAppliedInReader = true)
+                    } else {
+                        ReaderModeManager.onPageTranslationChanged(targetCode, alreadyAppliedInReader = false)
+                    }
                     // Persist downloaded packs in Offline Packs store so next time is instant
                     persistOfflinePacksForPair(fromCode, targetCode)
                     return
@@ -846,7 +851,8 @@ object UhTranslationManager {
                 offerHost = null,
             )
         }
-        scheduleTranslateWatchdog(28000L)
+        // Short initial delivery watchdog (6s) extended to 18s once content script ACKs receipt
+        scheduleTranslateWatchdog(6000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
         val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(fromLang, toLang)
@@ -867,12 +873,24 @@ object UhTranslationManager {
         }
     }
 
+    fun onOnlinePageTranslationAck() {
+        val cur = _state.value
+        if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
+        scheduleTranslateWatchdog(18000L)
+        _state.update {
+            it.copy(
+                pillPhase = TranslatePillPhase.TRANSLATING,
+                pillProgress = it.pillProgress.coerceAtLeast(0.12f),
+            )
+        }
+    }
+
     fun onOnlinePageTranslationProgress(progress: Float) {
         val cur = _state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        val clamped = progress.coerceIn(0.08f, 0.96f)
+        val clamped = progress.coerceIn(0.12f, 0.96f)
         // Extend watchdog while background full-page translation is actively making progress
-        scheduleTranslateWatchdog(25000L)
+        scheduleTranslateWatchdog(18000L)
         _state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
@@ -1029,6 +1047,9 @@ object UhTranslationManager {
 
         mainHandler.post {
             try {
+                if (ReaderModeManager.state.value.isActive) {
+                    GeckoWebExtensionBridge.sendReaderOfflineTranslateSweep(cleanTo)
+                }
                 session.requestTranslate(
                     fromLanguage = cleanFrom,
                     toLanguage = cleanTo,

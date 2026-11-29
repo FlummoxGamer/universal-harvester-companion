@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -197,6 +198,18 @@ class CustomizeHomeActivity : AppCompatActivity() {
                             key = SettingsPrefs.K_HOME_SHOW_STATS,
                             default = true,
                             iconRes = R.drawable.fx_ic_shield_lock_24,
+                            insideCard = true,
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                        )
+                        SettingsSwitchRow(
+                            title = "Show Continue Reading on Home",
+                            subtitle = "Displays a compact strip of your recently visited pages below shortcuts",
+                            key = SettingsPrefs.K_HOME_SHOW_CONTINUE_READING,
+                            default = true,
+                            iconRes = R.drawable.ic_history,
                             insideCard = true,
                         )
                     }

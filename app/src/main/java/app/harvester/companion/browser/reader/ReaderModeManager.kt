@@ -327,8 +327,18 @@ object ReaderModeManager {
         }
     }
 
+    private fun normalizeUrlWithoutFragment(url: String): String =
+        url.trim().substringBefore('#')
+
     fun onActiveTabChanged(url: String) {
+        val cur = _state.value
+        if (cur.isActive && url.isNotBlank() &&
+            normalizeUrlWithoutFragment(url).equals(normalizeUrlWithoutFragment(cur.currentUrl), ignoreCase = true)
+        ) {
+            return
+        }
         pauseTts(keepHighlight = false)
+        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
         val host = extractCleanHost(url)
         val isHttp = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
         _state.update {
@@ -500,6 +510,7 @@ object ReaderModeManager {
 
     fun onReaderExitedFromPage() {
         pauseTts(keepHighlight = false)
+        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
         _state.update {
             it.copy(
                 isActive = false,
@@ -537,6 +548,7 @@ object ReaderModeManager {
 
     fun exitReader() {
         pauseTts(keepHighlight = false)
+        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
         GeckoWebExtensionBridge.sendReaderCommand("READER_EXIT")
         _state.update { it.copy(isActive = false, controlsSheetVisible = false) }
     }
@@ -743,6 +755,27 @@ object ReaderModeManager {
         }
     }
 
+    fun cycleTtsSpeed() {
+        val steps = floatArrayOf(0.8f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        val cur = _state.value.prefs.ttsSpeed
+        val next = steps.firstOrNull { it > cur + 0.04f } ?: steps.first()
+        setTtsSpeed(next)
+    }
+
+    fun seekToSentenceFromMedia(positionMs: Long) {
+        val ctx = appContext ?: return
+        val s = _state.value
+        if (s.sentences.isEmpty()) return
+        val targetIdx = ((positionMs / 1000L).toInt() - 1).coerceIn(0, s.sentences.lastIndex)
+        if (s.ttsPlaying) {
+            speakFromIndex(ctx, targetIdx)
+        } else {
+            if (s.currentUrl.isNotBlank()) savedSentenceByUrl[s.currentUrl] = targetIdx
+            _state.update { it.copy(ttsIndex = targetIdx) }
+            if (s.isActive) GeckoWebExtensionBridge.sendReaderTtsHighlight(targetIdx, playing = false)
+        }
+    }
+
     fun pauseTts(keepHighlight: Boolean = true) {
         stopAllEnginesInternal()
         val st = _state.value
@@ -756,6 +789,10 @@ object ReaderModeManager {
             )
         }
         _state.update { it.copy(ttsPlaying = false) }
+        appContext?.let { ctx ->
+            val keepNotif = keepHighlight && st.isActive && st.sentences.isNotEmpty() && st.ttsIndex >= 0
+            ReaderTtsMediaService.sync(ctx, shouldRun = keepNotif, isPlaying = false)
+        }
     }
 
     fun stopTts() {
@@ -768,6 +805,7 @@ object ReaderModeManager {
             GeckoWebExtensionBridge.sendReaderTtsHighlight(-1, playing = false)
         }
         _state.update { it.copy(ttsPlaying = false, ttsIndex = -1) }
+        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
     }
 
     private fun stopAllEnginesInternal() {
@@ -906,6 +944,7 @@ object ReaderModeManager {
         }
         _state.update { it.copy(ttsPlaying = true, ttsIndex = firstIdx) }
         GeckoWebExtensionBridge.sendReaderTtsHighlight(firstIdx, playing = true)
+        ReaderTtsMediaService.sync(ctx, shouldRun = true, isPlaying = true)
 
         NeuralTtsClient.speakSequence(
             context = ctx,
@@ -988,6 +1027,7 @@ object ReaderModeManager {
         }
         _state.update { it.copy(ttsPlaying = true, ttsIndex = actualIdx) }
         GeckoWebExtensionBridge.sendReaderTtsHighlight(actualIdx, playing = true)
+        ReaderTtsMediaService.sync(ctx, shouldRun = true, isPlaying = true)
 
         try {
             applyLocalVoiceOnce(engine, st.detectedLang, st.prefs)

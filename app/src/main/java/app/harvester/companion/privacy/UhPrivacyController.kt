@@ -122,15 +122,30 @@ object UhPrivacyController {
      */
     fun isForceDarkWebEffectivelyEnabled(ctx: Context): Boolean = isDarkModeActive(ctx)
 
-    fun isSiteDarkBypassed(ctx: Context, urlOrHost: String): Boolean = false
+    fun isSiteDarkBypassed(ctx: Context, urlOrHost: String): Boolean {
+        val clean = UhShieldEngine.normalizeHost(urlOrHost)
+        if (clean.isBlank()) return false
+        return clean in SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS)
+    }
 
-    fun toggleSiteDarkBypass(ctx: Context, urlOrHost: String): Boolean = false
+    fun toggleSiteDarkBypass(ctx: Context, urlOrHost: String): Boolean {
+        val clean = UhShieldEngine.normalizeHost(urlOrHost)
+        if (clean.isBlank()) return false
+        val current = SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS)
+        val bypassed = clean !in current
+        val next = if (bypassed) current + clean else current - clean
+        SettingsPrefs.setStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS, next)
+        _darkBypassHosts.value = next
+        pushLightweightSettingsToExtension()
+        return bypassed
+    }
 
     fun removeSiteDarkBypass(ctx: Context, host: String) {
         val clean = UhShieldEngine.normalizeHost(host)
         val next = SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS) - clean
         SettingsPrefs.setStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS, next)
         _darkBypassHosts.value = next
+        pushLightweightSettingsToExtension()
     }
 
     fun buildPreferredColorScheme(ctx: Context): PreferredColorScheme {

@@ -176,8 +176,10 @@ object WebAppStore {
         }
 
         // 5. Generate clean branded monogram icon with site's theme color or UH palette
-        val label = manifest?.shortName?.ifBlank { manifest.name }
-            ?: ShortcutStore.shortNameFor(pageUrl).ifBlank { "W" }
+        val label = SiteNameResolver.resolve(
+            url = pageUrl,
+            manifest = manifest,
+        ).ifBlank { "W" }
         generateMonogramBitmap(
             label = label,
             accentColor = manifest?.themeColor ?: pickColorForHost(pageUrl),
@@ -224,7 +226,13 @@ object WebAppStore {
 
         val isPwa = isPwaInstallable(manifest)
         val cleanLabel = title.trim()
-            .ifBlank { manifest?.shortName?.ifBlank { manifest.name } ?: ShortcutStore.shortNameFor(pageUrl) }
+            .ifBlank {
+                SiteNameResolver.resolve(
+                    url = pageUrl,
+                    pageTitle = title,
+                    manifest = manifest,
+                )
+            }
             .ifBlank { "Web App" }
             .take(36)
 

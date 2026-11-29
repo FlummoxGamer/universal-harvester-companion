@@ -181,6 +181,10 @@ internal fun TabCollectionPage(
         var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
 
         val edgeThresholdPx = with(density) { 74.dp.toPx() }
+        val minReorderDistancePx = with(density) { 14.dp.toPx() }
+        val mergeEdgeRatio = 0.08f // Inner 84% merge magnet across all tabs & groups
+        val edgeReorderDelayMs = 420L
+        val reorderCooldownMs = 380L
 
         // Smooth edge auto-scroll while dragging near top or bottom of Grid or List
         LaunchedEffect(draggingKey, autoScrollSpeed, isListView) {
@@ -215,8 +219,8 @@ internal fun TabCollectionPage(
             dwellJob?.cancel()
             pendingMergeKey = targetKey
             armedMergeTargetKey = null
-            // Responsive center-magnet merge lock so dragging across a card never shuffles it away
-            val dwellMs = if (isGroupTarget) 55L else 70L
+            // Responsive 84% center-magnet merge lock so dragging onto a tab or group feels effortless
+            val dwellMs = if (isGroupTarget) 60L else 75L
             dwellJob = scope.launch {
                 delay(dwellMs)
                 if (draggingKey != null && pendingMergeKey == targetKey) {
@@ -228,7 +232,7 @@ internal fun TabCollectionPage(
 
         fun performLiveReorder(fromKey: String, toKey: String) {
             val now = System.currentTimeMillis()
-            if (now - lastReorderAtMs < 180L) return
+            if (now - lastReorderAtMs < reorderCooldownMs) return
             val keys = latestTrayItems.map { it.key }.toMutableList()
             val fromIdx = keys.indexOf(fromKey)
             val toIdx = keys.indexOf(toKey)
@@ -246,7 +250,8 @@ internal fun TabCollectionPage(
         }
 
         fun scheduleEdgeReorder(fromKey: String, toKey: String, delayMs: Long) {
-            // Clear merge lock only after pointer exits the center magnet
+            if (dragMovedDistance < minReorderDistancePx) return
+            // Clear merge lock only after pointer intentionally exits the 84% center magnet
             dwellJob?.cancel()
             dwellJob = null
             pendingMergeKey = null
@@ -381,20 +386,18 @@ internal fun TabCollectionPage(
                         val height = hoveredItem.size.height.toFloat().coerceAtLeast(1f)
 
                         if (canMergeIntoOthers) {
-                            // Generous center magnet (inner 68%) locks merge; outer edge uses brief hysteresis
-                            // so dragging from one card into another's center never pushes the target away.
-                            val padX = width * 0.16f
-                            val padY = height * 0.16f
+                            // Wide 84% center magnet locks drop-to-group; outer 8% rim requires deliberate 420ms hold to reorder
+                            val padX = width * mergeEdgeRatio
+                            val padY = height * mergeEdgeRatio
                             val inCenterMagnet = pointerViewport.x in (left + padX)..(left + width - padX) &&
                                 pointerViewport.y in (top + padY)..(top + height - padY)
                             if (inCenterMagnet) {
                                 armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                scheduleEdgeReorder(itemKey, targetKey, delayMs = 190L)
+                                scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
                             }
                         } else {
-                            cancelDwell()
-                            performLiveReorder(itemKey, targetKey)
+                            scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
                         }
                     }
                 )
@@ -488,16 +491,15 @@ internal fun TabCollectionPage(
                         val height = hoveredItem.size.toFloat().coerceAtLeast(1f)
 
                         if (canMergeIntoOthers) {
-                            val padY = height * 0.18f
+                            val padY = height * mergeEdgeRatio
                             val inCenter = pointerY in (top + padY)..(top + height - padY)
                             if (inCenter) {
                                 armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                scheduleEdgeReorder(itemKey, targetKey, delayMs = 155L)
+                                scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
                             }
                         } else {
-                            cancelDwell()
-                            performLiveReorder(itemKey, targetKey)
+                            scheduleEdgeReorder(itemKey, targetKey, delayMs = edgeReorderDelayMs)
                         }
                     }
                 )

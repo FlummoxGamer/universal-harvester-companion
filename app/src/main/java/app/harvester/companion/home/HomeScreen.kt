@@ -87,6 +87,7 @@ import kotlinx.coroutines.launch
 @Composable
 fun HomeScreen(
     shortcuts: List<Shortcut>,
+    recentVisits: List<RecentVisitItem> = emptyList(),
     wallpaperState: WallpaperStore.WallpaperState,
     isWallpaperPlaybackActive: Boolean = true,
     onShortcutOpen: (String) -> Unit,
@@ -129,6 +130,7 @@ fun HomeScreen(
 
     val context = LocalContext.current
     val showHomeStats by SettingsPrefs.homeStatsEnabledFlow(context).collectAsState()
+    val showContinueReading by SettingsPrefs.homeContinueReadingEnabledFlow(context).collectAsState()
     val isAddressBarBottom by SettingsPrefs.addressBarBottomFlow(context).collectAsState()
     val shieldState by UhShieldEngine.state.collectAsState()
 
@@ -156,7 +158,7 @@ fun HomeScreen(
         )
 
         if (isLandscape) {
-            // Landscape two-zone layout: centered brand/stats left, shortcut grid right
+            // Top-aligned two-column landscape layout with balanced top margin
             Row(
                 modifier = Modifier
                     .fillMaxSize()
@@ -166,17 +168,17 @@ fun HomeScreen(
                     .padding(
                         start = 24.dp,
                         end = 24.dp,
-                        top = if (!isAddressBarBottom) 44.dp else 12.dp,
-                        bottom = if (isAddressBarBottom) 56.dp else 12.dp
+                        top = if (!isAddressBarBottom) 56.dp else 22.dp,
+                        bottom = if (isAddressBarBottom) 60.dp else 14.dp
                     ),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(22.dp)
             ) {
                 Box(
                     modifier = Modifier
                         .weight(0.32f)
-                        .fillMaxHeight(),
-                    contentAlignment = Alignment.Center
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.TopCenter
                 ) {
                     if (showHomeStats) {
                         HomeProtectionStatsBar(
@@ -199,35 +201,54 @@ fun HomeScreen(
                     }
                 }
 
-                // Invisible Bounded Scrollable Container (zero outer background, clean clipping)
-                BoxWithConstraints(
+                Column(
                     modifier = Modifier
                         .weight(0.68f)
                         .fillMaxHeight(),
-                    contentAlignment = Alignment.Center
+                    verticalArrangement = Arrangement.Top
                 ) {
-                    val containerMaxHeight = (maxHeight * 0.94f).coerceAtLeast(160.dp)
-                    Box(
+                    val hasStrip = showContinueReading && recentVisits.isNotEmpty()
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = containerMaxHeight)
-                            .background(Color.Transparent)
-                            .clipToBounds()
+                            .weight(1f, fill = false),
+                        contentAlignment = Alignment.TopCenter
                     ) {
-                        ShortcutsGrid(
-                            shortcuts = shortcuts,
-                            columns = 5,
-                            gridState = gridState,
-                            reorderableState = reorderableState,
+                        val containerMaxHeight = (maxHeight * if (hasStrip) 0.92f else 0.96f).coerceAtLeast(116.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = containerMaxHeight)
+                                .background(Color.Transparent)
+                                .clipToBounds()
+                        ) {
+                            ShortcutsGrid(
+                                shortcuts = shortcuts,
+                                columns = 5,
+                                gridState = gridState,
+                                reorderableState = reorderableState,
+                                textColor = textColor,
+                                shadowColor = shadowColor,
+                                hasWallpaper = hasWallpaper,
+                                popupForShortcut = popupForShortcut,
+                                onPopupChange = { popupForShortcut = it },
+                                onShortcutOpen = onShortcutOpen,
+                                onEditShortcut = { shortcutToEdit = it },
+                                onRemoveShortcut = onRemoveShortcut,
+                                onAddClick = { isAdding = true }
+                            )
+                        }
+                    }
+
+                    if (hasStrip) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        ContinueReadingStrip(
+                            items = recentVisits,
                             textColor = textColor,
                             shadowColor = shadowColor,
                             hasWallpaper = hasWallpaper,
-                            popupForShortcut = popupForShortcut,
-                            onPopupChange = { popupForShortcut = it },
-                            onShortcutOpen = onShortcutOpen,
-                            onEditShortcut = { shortcutToEdit = it },
-                            onRemoveShortcut = onRemoveShortcut,
-                            onAddClick = { isAdding = true }
+                            compact = true,
+                            onOpenUrl = onShortcutOpen,
                         )
                     }
                 }
@@ -304,7 +325,19 @@ fun HomeScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(0.36f))
+                if (showContinueReading && recentVisits.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(18.dp))
+                    ContinueReadingStrip(
+                        items = recentVisits,
+                        textColor = textColor,
+                        shadowColor = shadowColor,
+                        hasWallpaper = hasWallpaper,
+                        compact = false,
+                        onOpenUrl = onShortcutOpen,
+                    )
+                }
+
+                Spacer(modifier = Modifier.weight(0.28f))
             }
         }
     }
@@ -496,7 +529,16 @@ private fun ShortcutItem(
     isDragging: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val tileSurface = MaterialTheme.colorScheme.surface.copy(alpha = if (isDragging) 0.94f else 0.78f)
+    val tileSurface = when {
+        isDragging -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+        hasWallpaper -> MaterialTheme.colorScheme.surface.copy(alpha = 0.74f)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val tileBorder = if (hasWallpaper) {
+        Color.White.copy(alpha = 0.20f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
+    }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.background(Color.Transparent)
@@ -506,7 +548,7 @@ private fun ShortcutItem(
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(tileSurface)
-                .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                .border(if (hasWallpaper) 0.8.dp else 0.6.dp, tileBorder, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             ShortcutIcon(
@@ -578,12 +620,22 @@ private fun AddShortcutItem(
                 onClick = onClick
             )
     ) {
+        val addSurface = if (hasWallpaper) {
+            MaterialTheme.colorScheme.surface.copy(alpha = 0.62f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f)
+        }
+        val addBorder = if (hasWallpaper) {
+            Color.White.copy(alpha = 0.20f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.36f)
+        }
         Box(
             modifier = Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.66f))
-                .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp)),
+                .background(addSurface)
+                .border(if (hasWallpaper) 0.8.dp else 0.6.dp, addBorder, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             Icon(

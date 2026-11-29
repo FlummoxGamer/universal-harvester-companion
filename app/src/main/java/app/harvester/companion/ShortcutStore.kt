@@ -61,8 +61,15 @@ object ShortcutStore {
             .edit().putString(KEY, arr.toString()).apply()
     }
     
-    fun shortNameFor(targetUrl: String): String =
-        app.harvester.companion.browser.webapp.SiteNameResolver.fromUrl(targetUrl)
+    fun shortNameFor(targetUrl: String, pageTitle: String = ""): String =
+        if (pageTitle.isNotBlank()) {
+            app.harvester.companion.browser.webapp.SiteNameResolver.resolve(
+                url = targetUrl,
+                pageTitle = pageTitle,
+            )
+        } else {
+            app.harvester.companion.browser.webapp.SiteNameResolver.fromUrl(targetUrl)
+        }
 
     fun add(ctx: Context, s: Shortcut) {
         val current = list(ctx)

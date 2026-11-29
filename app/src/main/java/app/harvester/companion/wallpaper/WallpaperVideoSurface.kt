@@ -23,8 +23,10 @@ import androidx.media3.exoplayer.ExoPlayer
 
 /**
  * Hardware-accelerated TextureView surface for motion wallpapers and video trimming.
- * Recomputes the exact aspect-preserving Matrix on every video size update, layout change,
- * and orientation flip so wide or tall videos never squash or stretch in portrait or landscape.
+ *
+ * Rebinds [exoPlayer] cleanly whenever the active wallpaper player changes (zero app restart),
+ * crossfades smoothly from the cached poster to live video on first rendered frame, and
+ * recomputes the aspect-preserving Matrix across orientation and layout changes.
  */
 @Composable
 fun WallpaperVideoSurface(
@@ -39,6 +41,7 @@ fun WallpaperVideoSurface(
     onVideoAspectResolved: ((Float) -> Unit)? = null,
     onFirstFrameRendered: (() -> Unit)? = null,
 ) {
+    val latestPlayer by rememberUpdatedState(exoPlayer)
     val latestOnAspect by rememberUpdatedState(onVideoAspectResolved)
     val latestOnFirstFrame by rememberUpdatedState(onFirstFrameRendered)
     val latestTransform by rememberUpdatedState(transform)
@@ -81,7 +84,6 @@ fun WallpaperVideoSurface(
                 baseScaleY = 1f
             }
         } else {
-            // ContentScale.Crop: preserve exact aspect ratio while filling full bounds
             if (vAspect > viewAspect) {
                 baseScaleX = vAspect / viewAspect
                 baseScaleY = 1f
@@ -108,7 +110,9 @@ fun WallpaperVideoSurface(
         view.setTransform(matrix)
     }
 
-    DisposableEffect(exoPlayer) {
+    // Bind every new ExoPlayer instance directly to the live TextureView immediately
+    DisposableEffect(exoPlayer, textureViewRef) {
+        val tv = textureViewRef
         val currentSize = exoPlayer.videoSize
         if (currentSize.width > 0 && currentSize.height > 0) {
             val aspect = resolveDisplayAspect(currentSize)
@@ -131,30 +135,50 @@ fun WallpaperVideoSurface(
             }
 
             override fun onRenderedFirstFrame() {
+                if (firstFrameReady) return
                 firstFrameReady = true
-                textureViewRef?.alpha = 1f
-                applyVideoMatrix(textureViewRef)
-                latestOnFirstFrame?.invoke()
+                val activeTv = textureViewRef
+                applyVideoMatrix(activeTv)
+                if (activeTv != null && !revealImmediately) {
+                    activeTv.animate().cancel()
+                    activeTv.animate()
+                        .alpha(1f)
+                        .setDuration(220L)
+                        .withEndAction { latestOnFirstFrame?.invoke() }
+                        .start()
+                } else {
+                    activeTv?.alpha = 1f
+                    latestOnFirstFrame?.invoke()
+                }
             }
         }
 
         exoPlayer.addListener(listener)
+
+        if (tv != null) {
+            tv.animate().cancel()
+            tv.alpha = if (firstFrameReady) 1f else 0f
+            try {
+                exoPlayer.setVideoTextureView(tv)
+            } catch (_: Exception) {
+            }
+            applyVideoMatrix(tv)
+        }
+
         onDispose {
             exoPlayer.removeListener(listener)
-            textureViewRef?.let { tv ->
+            tv?.let { view ->
+                view.animate().cancel()
                 try {
-                    exoPlayer.clearVideoTextureView(tv)
+                    exoPlayer.clearVideoTextureView(view)
                 } catch (_: Exception) {
                 }
             }
         }
     }
 
-    LaunchedEffect(transform, contentScale, videoAspect, viewWidth, viewHeight, firstFrameReady) {
-        textureViewRef?.let { tv ->
-            tv.alpha = if (firstFrameReady) 1f else 0f
-            applyVideoMatrix(tv)
-        }
+    LaunchedEffect(transform, contentScale, videoAspect, viewWidth, viewHeight) {
+        applyVideoMatrix(textureViewRef)
     }
 
     AndroidView(
@@ -167,7 +191,10 @@ fun WallpaperVideoSurface(
                     override fun onSurfaceTextureAvailable(surface: SurfaceTexture, w: Int, h: Int) {
                         viewWidth = w
                         viewHeight = h
-                        exoPlayer.setVideoTextureView(this@apply)
+                        try {
+                            latestPlayer.setVideoTextureView(this@apply)
+                        } catch (_: Exception) {
+                        }
                         applyVideoMatrix(this@apply)
                     }
 
@@ -179,7 +206,7 @@ fun WallpaperVideoSurface(
 
                     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
                         try {
-                            exoPlayer.clearVideoTextureView(this@apply)
+                            latestPlayer.clearVideoTextureView(this@apply)
                         } catch (_: Exception) {
                         }
                         return true
@@ -200,12 +227,13 @@ fun WallpaperVideoSurface(
                         }
                     }
                 )
-                exoPlayer.setVideoTextureView(this)
                 textureViewRef = this
             }
         },
         update = { tv ->
-            textureViewRef = tv
+            if (textureViewRef !== tv) {
+                textureViewRef = tv
+            }
             if (tv.width > 0 && tv.height > 0) {
                 if (tv.width != viewWidth || tv.height != viewHeight) {
                     viewWidth = tv.width
@@ -213,7 +241,6 @@ fun WallpaperVideoSurface(
                 }
                 applyVideoMatrix(tv)
             }
-            tv.alpha = if (firstFrameReady) 1f else 0f
         },
     )
 }

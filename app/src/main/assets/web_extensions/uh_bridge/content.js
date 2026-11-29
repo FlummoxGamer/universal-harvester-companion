@@ -158,11 +158,14 @@
         } else if (msg.action === "ONLINE_TRANSLATE_PAGE" && isTopFrame) {
             if (C.runOnlinePageTranslation) {
                 C.runOnlinePageTranslation(msg.fromLang || "auto", msg.toLang || "en");
+                return Promise.resolve({ ok: true });
             }
+            return Promise.resolve({ ok: false });
         } else if (msg.action === "RESTORE_ONLINE_TRANSLATION" && isTopFrame) {
             if (C.restoreOnlinePageTranslation) {
                 C.restoreOnlinePageTranslation(false);
             }
+            return Promise.resolve({ ok: true });
         } else if (msg.action === "START_ELEMENT_PICKER" && isTopFrame) {
             if (C.startElementPicker) C.startElementPicker();
         } else if (msg.action === "APPLY_LIVE_PAGE_CONFIG" && isTopFrame) {

@@ -632,7 +632,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun addToUhHomeGrid(url: String, title: String): Boolean {
         if (url.isBlank() || url == "about:blank") return false
-        val name = title.ifBlank { ShortcutStore.shortNameFor(url) }.take(24)
+        val name = ShortcutStore.shortNameFor(url, title).take(24)
         ShortcutStore.add(
             context,
             Shortcut(

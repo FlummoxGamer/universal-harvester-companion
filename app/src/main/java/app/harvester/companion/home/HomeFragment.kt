@@ -62,6 +62,7 @@ class HomeFragment : Fragment() {
             val wallpaperState by homeViewModel.wallpaperState.collectAsState()
             val isEditing by browserViewModel.isEditing.collectAsState()
             val shortcuts by homeViewModel.shortcuts.collectAsState()
+            val recentVisits by homeViewModel.recentVisits.collectAsState()
 
             val lightStatusOverride = when {
                 isEditing -> null
@@ -94,6 +95,12 @@ class HomeFragment : Fragment() {
                 }
             }
 
+            LaunchedEffect(isHomeDestination) {
+                if (isHomeDestination) {
+                    homeViewModel.refresh()
+                }
+            }
+
             // Capture an authentic live Home screen snapshot whenever wallpaper or shortcuts change
             val hostView = LocalView.current
             LaunchedEffect(
@@ -120,9 +127,6 @@ class HomeFragment : Fragment() {
                     PrivateHomeScreen(
                         privateTabCount = privateTabCount,
                         hasTempSearches = tempPrivateQueries.isNotEmpty(),
-                        onSearchClick = {
-                            browserViewModel.enterEditMode("")
-                        },
                         onClearPrivateSession = {
                             PrivateSessionNotificationManager.closeAllPrivateTabs(requireContext(), components)
                             Toast.makeText(requireContext(), "Private session cleared", Toast.LENGTH_SHORT).show()
@@ -131,6 +135,7 @@ class HomeFragment : Fragment() {
                 } else {
                     HomeScreen(
                         shortcuts = shortcuts,
+                        recentVisits = recentVisits,
                         wallpaperState = wallpaperState,
                         isWallpaperPlaybackActive = isHomeDestination && !isEditing,
                         onShortcutOpen = { url ->
