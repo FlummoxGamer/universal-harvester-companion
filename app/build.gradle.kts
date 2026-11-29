@@ -12,8 +12,8 @@ android {
     applicationId = "app.harvester.companion"
     minSdk = 29
     targetSdk = 36
-    versionCode = 212
-    versionName = "2.4.141"
+    versionCode = 213
+    versionName = "2.4.143"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
