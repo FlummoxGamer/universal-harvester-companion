@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -924,31 +926,53 @@ internal fun TabsUndoSnackbar(
         if (batch != null) {
             val scope = rememberCoroutineScope()
             val density = LocalDensity.current
-            val swipeDismissPx = with(density) { 104.dp.toPx() }
+            val swipeDismissPx = with(density) { 88.dp.toPx() }
             val dragOffsetX = remember(batch.batchId) { Animatable(0f) }
+            val accentTint = if (batch.wasPrivate) PrivateAccentColor else Color(0xFF7DD3FC)
+            val glassTint = if (palette.isDark) {
+                Color(0xFF191528).copy(alpha = 0.78f)
+            } else {
+                Color(0xFF181C24).copy(alpha = 0.80f)
+            }
+            val capsuleShape = RoundedCornerShape(26.dp)
 
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = if (palette.isDark) Color(0xFF211B33) else Color(0xFF1F232B),
-                shadowElevation = 10.dp,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
-                    .graphicsLayer {
-                        val ratio = (abs(dragOffsetX.value) / (swipeDismissPx * 1.4f)).coerceIn(0f, 0.78f)
-                        alpha = 1f - ratio
-                    }
-                    .pointerInput(batch.batchId) {
-                        detectHorizontalDragGestures(
-                            onHorizontalDrag = { change, dragAmount ->
-                                change.consume()
-                                scope.launch { dragOffsetX.snapTo(dragOffsetX.value + dragAmount) }
-                            },
-                            onDragEnd = {
-                                if (abs(dragOffsetX.value) >= swipeDismissPx) {
-                                    onDismiss()
-                                } else {
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = capsuleShape,
+                    color = glassTint,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .widthIn(min = 210.dp, max = 328.dp)
+                        .offset { IntOffset(dragOffsetX.value.roundToInt(), 0) }
+                        .graphicsLayer {
+                            val ratio = (abs(dragOffsetX.value) / (swipeDismissPx * 1.4f)).coerceIn(0f, 0.82f)
+                            alpha = 1f - ratio
+                        }
+                        .pointerInput(batch.batchId) {
+                            detectHorizontalDragGestures(
+                                onHorizontalDrag = { change, dragAmount ->
+                                    change.consume()
+                                    scope.launch { dragOffsetX.snapTo(dragOffsetX.value + dragAmount) }
+                                },
+                                onDragEnd = {
+                                    if (abs(dragOffsetX.value) >= swipeDismissPx) {
+                                        onDismiss()
+                                    } else {
+                                        scope.launch {
+                                            dragOffsetX.animateTo(
+                                                0f,
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
                                     scope.launch {
                                         dragOffsetX.animateTo(
                                             0f,
@@ -956,49 +980,53 @@ internal fun TabsUndoSnackbar(
                                         )
                                     }
                                 }
-                            },
-                            onDragCancel = {
-                                scope.launch {
-                                    dragOffsetX.animateTo(
-                                        0f,
-                                        spring(stiffness = Spring.StiffnessMediumLow)
-                                    )
-                                }
-                            }
-                        )
-                    }
-                    .border(1.dp, palette.subtleBorder, RoundedCornerShape(18.dp))
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                            )
+                        }
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), capsuleShape)
                 ) {
-                    Text(
-                        text = batch.label,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    TextButton(onClick = onUndo) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text(
-                            text = "UNDO",
-                            color = if (batch.wasPrivate) PrivateAccentColor else Color(0xFF7DD3FC),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
+                            text = batch.label,
+                            color = Color.White.copy(alpha = 0.94f),
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                    }
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_close_24),
-                            contentDescription = "Dismiss",
-                            tint = Color.White.copy(alpha = 0.65f),
-                            modifier = Modifier.size(16.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(accentTint.copy(alpha = 0.18f))
+                                .clickable(onClick = onUndo)
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "UNDO",
+                                color = accentTint,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.3.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                contentDescription = "Dismiss",
+                                tint = Color.White.copy(alpha = 0.62f),
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
                     }
                 }
             }

@@ -63,7 +63,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -180,11 +179,11 @@ internal fun TabCollectionPage(
         var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
 
         val edgeThresholdPx = with(density) { 74.dp.toPx() }
-        val minReorderDistancePx = with(density) { 10.dp.toPx() }
-        val mergeEdgeRatio = 0.22f // Inner 56% hold zone for merge; outer rim / brisk motion swaps immediately
-        val mergeHoldDelayMs = 210L
-        val reorderCooldownMs = 110L
-        val fastDragSpeedPx = 11f
+        val minReorderDistancePx = with(density) { 12.dp.toPx() }
+        val mergeEdgeRatio = 0.15f // Wide inner 70% center merge magnet; outer 15% edge reorders calmly
+        val mergeHoldDelayMs = 165L
+        val reorderCooldownMs = 390L
+        val fastDragSpeedPx = 22f
 
         // Smooth edge auto-scroll while dragging near top or bottom of Grid or List
         LaunchedEffect(draggingKey, autoScrollSpeed, isListView) {
@@ -211,7 +210,7 @@ internal fun TabCollectionPage(
             dwellJob?.cancel()
             pendingMergeKey = targetKey
             armedMergeTargetKey = null
-            val dwellMs = if (isGroupTarget) 185L else mergeHoldDelayMs
+            val dwellMs = if (isGroupTarget) 145L else mergeHoldDelayMs
             dwellJob = scope.launch {
                 delay(dwellMs)
                 if (draggingKey != null && pendingMergeKey == targetKey) {
@@ -363,20 +362,11 @@ internal fun TabCollectionPage(
                             else -> 0f
                         }
 
-                        // Detect explicit trailing end slot or empty space past/right of last tray item
-                        val trailingSlotInfo = layoutInfo.visibleItemsInfo.firstOrNull {
-                            it.key == "trailing_drop_slot"
-                        }
+                        // Detect coordinate space past/right of last tray item so dropping at the end works without visible placeholder UI
                         val lastTrayKey = latestTrayItems.lastOrNull()?.key
                         val lastTrayInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
                             val key = info.key as? String ?: return@lastOrNull false
                             key.startsWith("tab_") || key.startsWith("grp_")
-                        }
-                        val overTrailingSlot = trailingSlotInfo != null && run {
-                            val left = trailingSlotInfo.offset.x.toFloat()
-                            val top = trailingSlotInfo.offset.y.toFloat()
-                            pointerViewport.x in left..(left + trailingSlotInfo.size.width) &&
-                                pointerViewport.y in top..(top + trailingSlotInfo.size.height)
                         }
                         val pastLastTrayCard = lastTrayInfo != null &&
                             lastTrayInfo.key == lastTrayKey &&
@@ -385,13 +375,13 @@ internal fun TabCollectionPage(
                                 val lastTop = lastTrayInfo.offset.y.toFloat()
                                 val lastBottom = lastTop + lastTrayInfo.size.height.toFloat()
                                 val lastRight = lastTrayInfo.offset.x.toFloat() + lastTrayInfo.size.width.toFloat()
-                                val belowLastRow = pointerViewport.y > lastBottom - (lastTrayInfo.size.height * 0.15f)
+                                val belowLastRow = pointerViewport.y > lastBottom - (lastTrayInfo.size.height * 0.12f)
                                 val rightOfLastOnRow = pointerViewport.y in lastTop..lastBottom &&
                                     pointerViewport.x > lastRight
                                 belowLastRow || rightOfLastOnRow
                             }
 
-                        if (overTrailingSlot || pastLastTrayCard) {
+                        if (pastLastTrayCard) {
                             cancelDwell()
                             isOverTrailingEnd = true
                             performMoveToEnd(itemKey)
@@ -522,22 +512,17 @@ internal fun TabCollectionPage(
                             else -> 0f
                         }
 
-                        val trailingSlotInfo = layoutInfo.visibleItemsInfo.firstOrNull {
-                            it.key == "trailing_drop_slot"
-                        }
                         val lastTrayKey = latestTrayItems.lastOrNull()?.key
                         val lastTrayInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
                             val key = info.key as? String ?: return@lastOrNull false
                             key.startsWith("tab_") || key.startsWith("grp_")
                         }
-                        val overTrailing = trailingSlotInfo != null &&
-                            pointerY in trailingSlotInfo.offset.toFloat()..(trailingSlotInfo.offset.toFloat() + trailingSlotInfo.size)
                         val pastLastRow = lastTrayInfo != null &&
                             lastTrayInfo.key == lastTrayKey &&
                             lastTrayInfo.key != itemKey &&
                             pointerY > (lastTrayInfo.offset.toFloat() + lastTrayInfo.size.toFloat() * 0.85f)
 
-                        if (overTrailing || pastLastRow) {
+                        if (pastLastRow) {
                             cancelDwell()
                             isOverTrailingEnd = true
                             performMoveToEnd(itemKey)
@@ -583,11 +568,6 @@ internal fun TabCollectionPage(
                 )
             }
         }
-
-        val showTrailingSlot = draggingKey != null &&
-            trayItems.isNotEmpty() &&
-            trayItems.lastOrNull()?.key != draggingKey &&
-            searchQuery.isBlank()
 
         if (isListView) {
             LazyColumn(
@@ -724,16 +704,6 @@ internal fun TabCollectionPage(
                                 }
                             }
                         }
-                    }
-                }
-
-                if (showTrailingSlot) {
-                    item(key = "trailing_drop_slot") {
-                        TrailingEndDropSlot(
-                            isList = true,
-                            isHighlighted = isOverTrailingEnd,
-                            palette = palette
-                        )
                     }
                 }
 
@@ -894,16 +864,6 @@ internal fun TabCollectionPage(
                     }
                 }
 
-                if (showTrailingSlot) {
-                    item(key = "trailing_drop_slot") {
-                        TrailingEndDropSlot(
-                            isList = false,
-                            isHighlighted = isOverTrailingEnd,
-                            palette = palette
-                        )
-                    }
-                }
-
                 if (inactiveTabs.isNotEmpty()) {
                     item(key = "inactive_section", span = { GridItemSpan(maxLineSpan) }) {
                         InactiveTabsAccordion(
@@ -919,37 +879,5 @@ internal fun TabCollectionPage(
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun TrailingEndDropSlot(
-    isList: Boolean,
-    isHighlighted: Boolean,
-    palette: TabsTrayPalette
-) {
-    val shape = RoundedCornerShape(if (isList) 16.dp else 20.dp)
-    val bg = if (isHighlighted) palette.accent.copy(alpha = 0.16f) else palette.cardBg.copy(alpha = 0.42f)
-    val borderColor = if (isHighlighted) palette.accent else palette.subtleBorder
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(if (isList) 54.dp else 136.dp)
-            .clip(shape)
-            .background(bg)
-            .border(
-                width = if (isHighlighted) 1.5.dp else 1.dp,
-                color = borderColor,
-                shape = shape
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "Move to end",
-            color = if (isHighlighted) palette.accent else palette.onSurfaceSubtle,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center
-        )
     }
 }

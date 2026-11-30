@@ -211,10 +211,25 @@
     }
 
     async function requestBatchFast(texts, fromLang, toLang, sessionId) {
+        const effFrom = fromLang || "auto";
+        const effTo = toLang || "en";
+        try {
+            const bgResp = await C.api.runtime.sendMessage({
+                type: "UH_ONLINE_TRANSLATE_FETCH",
+                fromLang: effFrom,
+                toLang: effTo,
+                texts: texts
+            });
+            if (sessionId !== activeSessionId) return null;
+            if (bgResp && bgResp.ok && Array.isArray(bgResp.translations) && bgResp.translations.length === texts.length) {
+                return bgResp;
+            }
+        } catch (_e) {}
+
         const resp = await callNativeBridge({
             type: "ONLINE_TRANSLATE_BATCH",
-            fromLang: fromLang || "auto",
-            toLang: toLang || "en",
+            fromLang: effFrom,
+            toLang: effTo,
             texts: texts
         });
         if (sessionId !== activeSessionId) return null;
@@ -291,8 +306,14 @@
                     return (originalTextMap.get(n) || "").trim();
                 });
 
-                const resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId);
+                let resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId);
                 if (sessionId !== activeSessionId) break;
+                if (!(resp && resp.ok && Array.isArray(resp.translations))) {
+                    await new Promise((r) => setTimeout(r, 160));
+                    if (sessionId !== activeSessionId) break;
+                    resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId);
+                    if (sessionId !== activeSessionId) break;
+                }
 
                 if (resp && resp.ok && Array.isArray(resp.translations)) {
                     anyOk = true;
@@ -350,13 +371,8 @@
             const slice = attrItems.slice(i, i + BATCH_SIZE).filter((item) => item.el && item.el.isConnected);
             if (!slice.length) continue;
             const texts = slice.map((item) => item.orig.trim());
-            const resp = await callNativeBridge({
-                type: "ONLINE_TRANSLATE_BATCH",
-                fromLang: fromLang || "auto",
-                toLang: toLang || "en",
-                texts: texts
-            });
-            if (sessionId !== activeSessionId) return;
+            const resp = await requestBatchFast(texts, fromLang, toLang, sessionId);
+            if (!resp || sessionId !== activeSessionId) return;
             if (resp && resp.ok && Array.isArray(resp.translations)) {
                 for (let j = 0; j < slice.length && j < resp.translations.length; j++) {
                     const item = slice[j];
@@ -644,12 +660,7 @@
 
         // Translate document title & UI attributes asynchronously
         if (originalTitle && originalTitle.trim().length > 1) {
-            callNativeBridge({
-                type: "ONLINE_TRANSLATE_BATCH",
-                fromLang: activeFromLang,
-                toLang: activeToLang,
-                texts: [originalTitle.trim()]
-            }).then((r) => {
+            requestBatchFast([originalTitle.trim()], activeFromLang, activeToLang, sessionId).then((r) => {
                 if (sessionId === activeSessionId && r && r.ok && Array.isArray(r.translations) && r.translations[0]) {
                     try { document.title = r.translations[0]; } catch (_e) {}
                 }

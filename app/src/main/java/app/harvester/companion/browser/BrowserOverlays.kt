@@ -53,6 +53,7 @@ private data class ActiveHitMenu(
 fun BrowserOverlays(
     components: Components,
     isBarBottomFlow: StateFlow<Boolean>,
+    onBeforeNavigation: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val browserState by components.store.stateFlow.collectAsState()
@@ -120,6 +121,7 @@ fun BrowserOverlays(
                     HomographWarningBanner(
                         warning = warning,
                         onGoBack = {
+                            onBeforeNavigation()
                             if (tabId.isNotBlank() && canGoBack) {
                                 components.useCases.sessionUseCases.goBack(tabId)
                             } else {

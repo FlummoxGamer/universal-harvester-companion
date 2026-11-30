@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import kotlin.math.abs
 
 /**
- * Persistence layer for Reader Mode typography, theme, voice, and per-host auto-reader settings.
+ * Persistence layer for Reader Mode typography, content filter, theme, voice, and Auto Read Aloud settings.
  */
 internal object ReaderPrefsStore {
 
@@ -16,6 +16,7 @@ internal object ReaderPrefsStore {
     private const val K_LINE_SPACING = "line_spacing"
     private const val K_MARGIN = "margin"
     private const val K_SHOW_IMAGES = "show_images"
+    private const val K_CONTENT_FILTER = "content_filter"
     private const val K_TTS_ENABLED = "tts_enabled"
     private const val K_TTS_SPEED = "tts_speed"
     private const val K_VOICE_GENDER = "voice_gender"
@@ -23,8 +24,8 @@ internal object ReaderPrefsStore {
     private const val K_PAGE_MODE = "page_mode"
     private const val K_FULLSCREEN = "fullscreen"
     private const val K_BRIGHTNESS = "brightness"
-    private const val K_AUTO_HOSTS = "auto_reader_hosts"
-    private const val K_GLOBAL_AUTO_READER = "global_auto_reader"
+    private const val K_AUTO_READ_ALOUD_HOSTS = "auto_read_aloud_hosts"
+    private const val K_AUTO_READ_ALOUD_ALL = "auto_read_aloud_all"
 
     fun open(context: Context): SharedPreferences =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -40,6 +41,7 @@ internal object ReaderPrefsStore {
         val marginPx = sp.getInt(K_MARGIN, 24)
         val margin = ReaderMargin.entries.minByOrNull { abs(it.px - marginPx) } ?: ReaderMargin.MEDIUM
         val showImages = sp.getBoolean(K_SHOW_IMAGES, true)
+        val contentFilter = sp.getBoolean(K_CONTENT_FILTER, false)
         val ttsEnabled = sp.getBoolean(K_TTS_ENABLED, true)
         val ttsSpeed = sp.getFloat(K_TTS_SPEED, 1.0f).coerceIn(0.75f, 2.0f)
         val voiceGender = ReaderVoiceGender.entries.firstOrNull { it.id == sp.getString(K_VOICE_GENDER, "male") }
@@ -48,8 +50,8 @@ internal object ReaderPrefsStore {
         val pageMode = sp.getBoolean(K_PAGE_MODE, false)
         val isFullscreen = sp.getBoolean(K_FULLSCREEN, false)
         val brightness = sp.getFloat(K_BRIGHTNESS, -1f)
-        val globalAutoReader = sp.getBoolean(K_GLOBAL_AUTO_READER, false)
-        val autoHosts = sp.getStringSet(K_AUTO_HOSTS, emptySet())?.toSet() ?: emptySet()
+        val autoReadAloudAll = sp.getBoolean(K_AUTO_READ_ALOUD_ALL, false)
+        val autoHosts = sp.getStringSet(K_AUTO_READ_ALOUD_HOSTS, emptySet())?.toSet() ?: emptySet()
 
         val prefs = ReaderPrefsState(
             theme = theme,
@@ -58,6 +60,7 @@ internal object ReaderPrefsStore {
             lineSpacing = lineSpacing,
             margin = margin,
             showImages = showImages,
+            contentFilter = contentFilter,
             ttsEnabled = ttsEnabled,
             ttsSpeed = ttsSpeed,
             voiceGender = voiceGender,
@@ -65,7 +68,7 @@ internal object ReaderPrefsStore {
             pageMode = pageMode,
             isFullscreen = isFullscreen,
             brightness = brightness,
-            globalAutoReader = globalAutoReader
+            autoReadAloudAll = autoReadAloudAll
         )
         return prefs to autoHosts
     }
@@ -78,6 +81,7 @@ internal object ReaderPrefsStore {
             ?.putFloat(K_LINE_SPACING, p.lineSpacing.value)
             ?.putInt(K_MARGIN, p.margin.px)
             ?.putBoolean(K_SHOW_IMAGES, p.showImages)
+            ?.putBoolean(K_CONTENT_FILTER, p.contentFilter)
             ?.putBoolean(K_TTS_ENABLED, p.ttsEnabled)
             ?.putFloat(K_TTS_SPEED, p.ttsSpeed)
             ?.putString(K_VOICE_GENDER, p.voiceGender.id)
@@ -85,11 +89,11 @@ internal object ReaderPrefsStore {
             ?.putBoolean(K_PAGE_MODE, p.pageMode)
             ?.putBoolean(K_FULLSCREEN, p.isFullscreen)
             ?.putFloat(K_BRIGHTNESS, p.brightness)
-            ?.putBoolean(K_GLOBAL_AUTO_READER, p.globalAutoReader)
+            ?.putBoolean(K_AUTO_READ_ALOUD_ALL, p.autoReadAloudAll)
             ?.apply()
     }
 
     fun saveAutoHosts(sp: SharedPreferences?, hosts: Set<String>) {
-        sp?.edit()?.putStringSet(K_AUTO_HOSTS, hosts)?.apply()
+        sp?.edit()?.putStringSet(K_AUTO_READ_ALOUD_HOSTS, hosts)?.apply()
     }
 }

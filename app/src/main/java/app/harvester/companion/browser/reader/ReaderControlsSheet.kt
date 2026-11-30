@@ -823,11 +823,23 @@ fun ReaderControlsSheet(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
                     )
                     ReaderToggleRow(
-                        title = "Show Images",
-                        subtitle = "Turn off for pure distraction-free text",
+                        title = "Show Images & Media",
+                        subtitle = "Display article photos and embedded videos",
                         checked = prefs.showImages,
                         onCheckedChange = { show ->
                             ReaderModeManager.updatePrefs { it.copy(showImages = show) }
+                        }
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 14.dp),
+                        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
+                    )
+                    ReaderToggleRow(
+                        title = "Content Filter",
+                        subtitle = "Hide reference sections, footnotes, and sidebar clutter",
+                        checked = prefs.contentFilter,
+                        onCheckedChange = { filter ->
+                            ReaderModeManager.updatePrefs { it.copy(contentFilter = filter) }
                         }
                     )
                     HorizontalDivider(
@@ -847,11 +859,11 @@ fun ReaderControlsSheet(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
                     )
                     ReaderToggleRow(
-                        title = "Auto-Reader (All Articles)",
-                        subtitle = "Automatically open Reader Mode on every eligible article",
-                        checked = prefs.globalAutoReader,
+                        title = "Auto Read Aloud (All Articles)",
+                        subtitle = "Start Read Aloud automatically when opening Reader Mode",
+                        checked = prefs.autoReadAloudAll,
                         onCheckedChange = { enabled ->
-                            ReaderModeManager.setGlobalAutoReader(enabled)
+                            ReaderModeManager.setAutoReadAloudAll(enabled)
                         }
                     )
 
@@ -861,11 +873,11 @@ fun ReaderControlsSheet(
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
                         )
                         ReaderToggleRow(
-                            title = "Auto-Reader for ${state.currentHost}",
-                            subtitle = "Automatically open Reader Mode on this site",
-                            checked = state.isAutoReaderForCurrentHost,
+                            title = "Auto Read Aloud for ${state.currentHost}",
+                            subtitle = "Start Read Aloud automatically when opening this site in Reader Mode",
+                            checked = state.isAutoReadAloudForCurrentHost,
                             onCheckedChange = { enabled ->
-                                ReaderModeManager.toggleAutoReaderForCurrentHost(enabled)
+                                ReaderModeManager.toggleAutoReadAloudForCurrentHost(enabled)
                             }
                         )
                     }

@@ -85,9 +85,8 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /**
- * Group Detail Window with Grid/List toggle, instant magnetic drag-to-reorder,
- * trailing last-position drop slot, hold-to-split into new group, and dual
- * bottom drag dock (Drop to ungroup | Move to group).
+ * Group Detail Window with Grid/List toggle, calm reorder, coordinate-only
+ * last-position drop, easy center-hold split into new group, and dual bottom drag dock.
  */
 @Composable
 internal fun GroupDetailSheet(
@@ -143,11 +142,11 @@ internal fun GroupDetailSheet(
     var isOverMoveGroupZone by remember { mutableStateOf(false) }
     var dwellJob by remember { mutableStateOf<Job?>(null) }
 
-    val minReorderDistancePx = with(density) { 10.dp.toPx() }
-    val mergeEdgeRatio = 0.22f
-    val mergeHoldDelayMs = 210L
-    val reorderCooldownMs = 110L
-    val fastDragSpeedPx = 11f
+    val minReorderDistancePx = with(density) { 12.dp.toPx() }
+    val mergeEdgeRatio = 0.15f
+    val mergeHoldDelayMs = 165L
+    val reorderCooldownMs = 390L
+    val fastDragSpeedPx = 22f
 
     fun cancelDwell() {
         dwellJob?.cancel()
@@ -427,10 +426,6 @@ internal fun GroupDetailSheet(
                         )
                     }
 
-                    val showTrailingSlot = draggingTabId != null &&
-                        members.size > 1 &&
-                        members.lastOrNull()?.id != draggingTabId
-
                     if (isGroupListView) {
                         LazyColumn(
                             state = listState,
@@ -539,22 +534,16 @@ internal fun GroupDetailSheet(
 
                                                     val layoutInfo = listState.layoutInfo
                                                     val pointerY = dragPointerViewport.y
-                                                    val trailingInfo = layoutInfo.visibleItemsInfo.firstOrNull {
-                                                        it.key == "trailing_drop_slot"
-                                                    }
                                                     val lastMemberId = latestMembers.lastOrNull()?.id
                                                     val lastMemberInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
-                                                        val key = info.key as? String ?: return@lastOrNull false
-                                                        key != "trailing_drop_slot"
+                                                        info.key is String
                                                     }
-                                                    val overTrailing = trailingInfo != null &&
-                                                        pointerY in trailingInfo.offset.toFloat()..(trailingInfo.offset.toFloat() + trailingInfo.size)
                                                     val pastLast = lastMemberInfo != null &&
                                                         lastMemberInfo.key == lastMemberId &&
                                                         lastMemberInfo.key != tab.id &&
                                                         pointerY > (lastMemberInfo.offset.toFloat() + lastMemberInfo.size.toFloat() * 0.85f)
 
-                                                    if (overTrailing || pastLast) {
+                                                    if (pastLast) {
                                                         cancelDwell()
                                                         isOverTrailingEnd = true
                                                         performMemberMoveToEnd(tab.id)
@@ -564,7 +553,7 @@ internal fun GroupDetailSheet(
 
                                                     val target = layoutInfo.visibleItemsInfo.firstOrNull { item ->
                                                         val key = item.key as? String ?: return@firstOrNull false
-                                                        if (key == tab.id || key == "trailing_drop_slot") return@firstOrNull false
+                                                        if (key == tab.id) return@firstOrNull false
                                                         val top = item.offset.toFloat()
                                                         pointerY in top..(top + item.size)
                                                     }
@@ -625,16 +614,6 @@ internal fun GroupDetailSheet(
                                             showGroupAccent = false
                                         )
                                     }
-                                }
-                            }
-
-                            if (showTrailingSlot) {
-                                item(key = "trailing_drop_slot") {
-                                    TrailingEndDropSlot(
-                                        isList = true,
-                                        isHighlighted = isOverTrailingEnd,
-                                        palette = sheetPalette
-                                    )
                                 }
                             }
                         }
@@ -751,19 +730,9 @@ internal fun GroupDetailSheet(
                                                     }
 
                                                     val layoutInfo = gridState.layoutInfo
-                                                    val trailingInfo = layoutInfo.visibleItemsInfo.firstOrNull {
-                                                        it.key == "trailing_drop_slot"
-                                                    }
                                                     val lastMemberId = latestMembers.lastOrNull()?.id
                                                     val lastMemberInfo = layoutInfo.visibleItemsInfo.lastOrNull { info ->
-                                                        val key = info.key as? String ?: return@lastOrNull false
-                                                        key != "trailing_drop_slot"
-                                                    }
-                                                    val overTrailing = trailingInfo != null && run {
-                                                        val left = trailingInfo.offset.x.toFloat()
-                                                        val top = trailingInfo.offset.y.toFloat()
-                                                        dragPointerViewport.x in left..(left + trailingInfo.size.width) &&
-                                                            dragPointerViewport.y in top..(top + trailingInfo.size.height)
+                                                        info.key is String
                                                     }
                                                     val pastLastCard = lastMemberInfo != null &&
                                                         lastMemberInfo.key == lastMemberId &&
@@ -772,13 +741,13 @@ internal fun GroupDetailSheet(
                                                             val lastTop = lastMemberInfo.offset.y.toFloat()
                                                             val lastBottom = lastTop + lastMemberInfo.size.height.toFloat()
                                                             val lastRight = lastMemberInfo.offset.x.toFloat() + lastMemberInfo.size.width.toFloat()
-                                                            val belowLast = dragPointerViewport.y > lastBottom - (lastMemberInfo.size.height * 0.15f)
+                                                            val belowLast = dragPointerViewport.y > lastBottom - (lastMemberInfo.size.height * 0.12f)
                                                             val rightOfLast = dragPointerViewport.y in lastTop..lastBottom &&
                                                                 dragPointerViewport.x > lastRight
                                                             belowLast || rightOfLast
                                                         }
 
-                                                    if (overTrailing || pastLastCard) {
+                                                    if (pastLastCard) {
                                                         cancelDwell()
                                                         isOverTrailingEnd = true
                                                         performMemberMoveToEnd(tab.id)
@@ -788,7 +757,7 @@ internal fun GroupDetailSheet(
 
                                                     val target = layoutInfo.visibleItemsInfo.firstOrNull { item ->
                                                         val key = item.key as? String ?: return@firstOrNull false
-                                                        if (key == tab.id || key == "trailing_drop_slot") return@firstOrNull false
+                                                        if (key == tab.id) return@firstOrNull false
                                                         val left = item.offset.x.toFloat()
                                                         val top = item.offset.y.toFloat()
                                                         dragPointerViewport.x in left..(left + item.size.width) &&
@@ -855,16 +824,6 @@ internal fun GroupDetailSheet(
                                             showGroupAccent = false
                                         )
                                     }
-                                }
-                            }
-
-                            if (showTrailingSlot) {
-                                item(key = "trailing_drop_slot") {
-                                    TrailingEndDropSlot(
-                                        isList = false,
-                                        isHighlighted = isOverTrailingEnd,
-                                        palette = sheetPalette
-                                    )
                                 }
                             }
                         }

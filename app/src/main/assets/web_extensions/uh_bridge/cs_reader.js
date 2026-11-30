@@ -36,6 +36,7 @@
         lineHeight: 1.78,
         marginPx: 24,
         showImages: true,
+        contentFilter: false,
         ttsEnabled: true,
         pageMode: false,
         isFullscreen: false
@@ -205,9 +206,11 @@
             .replace(/"/g, "&quot;");
     }
 
-    // Multi-language auto-detection (script analysis + document lang tag)
+    // Multi-language auto-detection (script analysis with Latin-ratio guard + document lang tag)
     function detectLanguage(sampleText) {
         const txt = String(sampleText || "").slice(0, 4000);
+        const latinM = txt.match(/[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u00FF]/g);
+        const latinCount = latinM ? latinM.length : 0;
         const scriptRules = [
             { lang: "hi", re: /[\u0900-\u097F]/g },
             { lang: "bn", re: /[\u0980-\u09FF]/g },
@@ -232,7 +235,7 @@
                 bestScript = scriptRules[i].lang;
             }
         }
-        if (bestScript && bestCount >= 12) {
+        if (bestScript && bestCount >= 20 && bestCount > latinCount * 0.45) {
             return bestScript;
         }
         const docLang = (document.documentElement.getAttribute("lang") ||
@@ -428,7 +431,24 @@
         return txtLen >= 30;
     }
 
+    const VIDEO_HOST_RE = /(?:^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be|vimeo\.com|player\.vimeo\.com|dailymotion\.com|streamable\.com|loom\.com|player\.twitch\.tv|twitch\.tv|fast\.wistia\.net|wistia\.com|ted\.com|odysee\.com|bitchute\.com)$/i;
+
+    function resolveVideoEmbedSrc(iframeEl) {
+        if (!iframeEl) return "";
+        const raw = (iframeEl.getAttribute("src") || iframeEl.getAttribute("data-src") || iframeEl.getAttribute("data-lazy-src") || "").trim();
+        if (!raw || raw.startsWith("javascript:") || raw === "about:blank") return "";
+        try {
+            const parsed = new URL(raw, location.href);
+            if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+            if (VIDEO_HOST_RE.test(parsed.hostname) || /\.(mp4|webm|m3u8)(\?|$)/i.test(parsed.pathname)) {
+                return parsed.href;
+            }
+        } catch (_e) {}
+        return "";
+    }
+
     function sanitizeAndBuildArticle() {
+        const filterClutter = currentPrefs.contentFilter === true;
         const root = findBestRoot();
         const clone = root ? root.cloneNode(true) : document.body.cloneNode(true);
         const insideOverlay = clone.querySelector("#" + ROOT_ID);
@@ -448,22 +468,89 @@
             } catch (_e) {}
         });
 
-        const stripSel = [
-            "script", "style", "noscript", "iframe", "form", "button", "input", "select",
-            "textarea", "nav", "footer", "aside", "svg", "canvas", "audio", "video", "dialog",
-            "[role='navigation']", "[role='banner']", "[role='complementary']", "[role='contentinfo']",
-            "[role='search']", "[role='dialog']", "[aria-modal='true']",
-            "sup.reference", ".reference", ".mw-editsection", ".infobox", ".navbox", ".vertical-navbox",
-            ".sidebar", ".reflist", ".references", ".hatnote", ".shortdescription", ".ambox",
-            ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
-            ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
-        ].join(",");
-        clone.querySelectorAll(stripSel).forEach((n) => n.remove());
+        // Keep allowlisted embedded video players (YouTube, Vimeo, MP4, etc.) and strip non-video iframes
+        clone.querySelectorAll("iframe").forEach((iframe) => {
+            if (!iframe.isConnected) return;
+            const videoUrl = resolveVideoEmbedSrc(iframe);
+            if (!videoUrl) {
+                iframe.remove();
+                return;
+            }
+            const wrap = document.createElement("div");
+            wrap.className = "uh-r-video-wrap";
+            iframe.setAttribute("src", videoUrl);
+            iframe.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media");
+            iframe.setAttribute("allowfullscreen", "true");
+            iframe.setAttribute("loading", "lazy");
+            iframe.removeAttribute("width");
+            iframe.removeAttribute("height");
+            iframe.removeAttribute("style");
+            iframe.removeAttribute("class");
+            if (iframe.parentNode) {
+                iframe.parentNode.insertBefore(wrap, iframe);
+                wrap.appendChild(iframe);
+            }
+        });
 
-        // Preserve aria-hidden wrappers that contain editorial <figure>, <picture>, or <img>
+        // Preserve <video> media elements with resolved sources & native playback controls
+        clone.querySelectorAll("video").forEach((vid) => {
+            if (!vid.isConnected) return;
+            let hasSource = false;
+            const directSrc = (vid.getAttribute("src") || vid.getAttribute("data-src") || "").trim();
+            if (directSrc && !directSrc.startsWith("blob:") && !directSrc.startsWith("javascript:")) {
+                try {
+                    vid.setAttribute("src", new URL(directSrc, location.href).href);
+                    hasSource = true;
+                } catch (_e) {}
+            }
+            vid.querySelectorAll("source").forEach((srcEl) => {
+                const sUrl = (srcEl.getAttribute("src") || srcEl.getAttribute("data-src") || "").trim();
+                if (sUrl && !sUrl.startsWith("javascript:")) {
+                    try {
+                        srcEl.setAttribute("src", new URL(sUrl, location.href).href);
+                        hasSource = true;
+                    } catch (_e) {}
+                } else {
+                    srcEl.remove();
+                }
+            });
+            const poster = (vid.getAttribute("poster") || "").trim();
+            if (poster) {
+                try { vid.setAttribute("poster", new URL(poster, location.href).href); } catch (_e) {}
+            }
+            if (!hasSource) {
+                vid.remove();
+                return;
+            }
+            vid.setAttribute("controls", "true");
+            vid.setAttribute("playsinline", "true");
+            vid.setAttribute("preload", "metadata");
+            vid.removeAttribute("width");
+            vid.removeAttribute("height");
+            vid.removeAttribute("style");
+            vid.removeAttribute("class");
+        });
+
+        const baseStripSel = [
+            "script", "style", "noscript", "form", "button", "input", "select",
+            "textarea", "nav", "footer", "aside", "svg", "canvas", "audio", "dialog",
+            "[role='navigation']", "[role='banner']", "[role='complementary']", "[role='contentinfo']",
+            "[role='search']", "[role='dialog']", "[aria-modal='true']"
+        ];
+        if (filterClutter) {
+            baseStripSel.push(
+                "sup.reference", ".reference", ".mw-editsection", ".infobox", ".navbox", ".vertical-navbox",
+                ".sidebar", ".reflist", ".references", ".hatnote", ".shortdescription", ".ambox",
+                ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
+                ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
+            );
+        }
+        clone.querySelectorAll(baseStripSel.join(",")).forEach((n) => n.remove());
+
+        // Preserve aria-hidden wrappers that contain editorial <figure>, <picture>, <img>, <video>, or video embeds
         clone.querySelectorAll("[aria-hidden='true']").forEach((n) => {
             if (!n.isConnected) return;
-            if (n.querySelector("img, picture, figure")) {
+            if (n.querySelector("img, picture, figure, video, iframe, .uh-r-video-wrap")) {
                 n.removeAttribute("aria-hidden");
             } else {
                 n.remove();
@@ -473,7 +560,9 @@
         // Keep real data tables wrapped in a scrollable container; remove layout/junk tables
         clone.querySelectorAll("table").forEach((tbl) => {
             if (!tbl.isConnected) return;
-            if (!isLikelyDataTable(tbl)) {
+            if (filterClutter && !isLikelyDataTable(tbl)) {
+                tbl.remove();
+            } else if (!filterClutter && tbl.querySelectorAll("th, td").length === 0) {
                 tbl.remove();
             } else {
                 const wrap = document.createElement("div");
@@ -485,43 +574,44 @@
             }
         });
 
-        // Remove trailing Reference / External Links / Further Reading / See Also sections
-        clone.querySelectorAll("h2, h3").forEach((heading) => {
-            if (!heading.isConnected) return;
-            const hTxt = (heading.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
-            if (/^(references|external links|further reading|see also|bibliography|notes and references|citations|footnotes)$/i.test(hTxt)) {
-                let cur = heading.nextElementSibling;
-                while (cur && !/^H[12]$/.test(cur.tagName)) {
-                    const next = cur.nextElementSibling;
-                    cur.remove();
-                    cur = next;
+        if (filterClutter) {
+            // Remove trailing Reference / External Links / Further Reading / See Also sections
+            clone.querySelectorAll("h2, h3").forEach((heading) => {
+                if (!heading.isConnected) return;
+                const hTxt = (heading.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+                if (/^(references|external links|further reading|see also|bibliography|notes and references|citations|footnotes)$/i.test(hTxt)) {
+                    let cur = heading.nextElementSibling;
+                    while (cur && !/^H[12]$/.test(cur.tagName)) {
+                        const next = cur.nextElementSibling;
+                        cur.remove();
+                        cur = next;
+                    }
+                    heading.remove();
                 }
-                heading.remove();
-            }
-        });
+            });
 
-        // Prune genuine clutter containers while protecting editorial copy and hero media
-        const cloneTotalLen = Math.max(1, getTextLen(clone));
-        clone.querySelectorAll("div, section, ul, ol, header").forEach((n) => {
-            if (!n.isConnected) return;
-            // Never delete containers holding substantial article media or headings
-            if (n.querySelector("h1, figure img, picture img")) return;
-            const clsId = (typeof n.className === "string" ? n.className : "") + " " + (n.id || "");
-            const nLen = getTextLen(n);
-            const links = n.querySelectorAll("a");
-            let linkChars = 0;
-            for (let i = 0; i < links.length; i++) linkChars += getTextLen(links[i]);
-            const linkDensity = nLen > 0 ? (linkChars / nLen) : 0;
+            // Prune genuine clutter containers while protecting editorial copy and hero media
+            const cloneTotalLen = Math.max(1, getTextLen(clone));
+            clone.querySelectorAll("div, section, ul, ol, header").forEach((n) => {
+                if (!n.isConnected) return;
+                if (n.querySelector("h1, figure img, picture img, video, .uh-r-video-wrap")) return;
+                const clsId = (typeof n.className === "string" ? n.className : "") + " " + (n.id || "");
+                const nLen = getTextLen(n);
+                const links = n.querySelectorAll("a");
+                let linkChars = 0;
+                for (let i = 0; i < links.length; i++) linkChars += getTextLen(links[i]);
+                const linkDensity = nLen > 0 ? (linkChars / nLen) : 0;
 
-            const isUnlikely = UNLIKELY_RE.test(clsId) && !POSITIVE_RE.test(clsId);
-            const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.55 && n.querySelectorAll("p").length === 0;
-            const isLinkList = (n.tagName === "UL" || n.tagName === "OL") && linkDensity > 0.78 && nLen < cloneTotalLen * 0.45 && n.querySelectorAll("li").length >= 3;
-            const isLargeBoilerplate = isUnlikely && (nLen < cloneTotalLen * 0.45 || linkDensity > 0.50);
+                const isUnlikely = UNLIKELY_RE.test(clsId) && !POSITIVE_RE.test(clsId);
+                const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.55 && n.querySelectorAll("p").length === 0;
+                const isLinkList = (n.tagName === "UL" || n.tagName === "OL") && linkDensity > 0.78 && nLen < cloneTotalLen * 0.45 && n.querySelectorAll("li").length >= 3;
+                const isLargeBoilerplate = isUnlikely && (nLen < cloneTotalLen * 0.45 || linkDensity > 0.50);
 
-            if (isHeaderNoise || isLinkList || isLargeBoilerplate) {
-                n.remove();
-            }
-        });
+                if (isHeaderNoise || isLinkList || isLargeBoilerplate) {
+                    n.remove();
+                }
+            });
+        }
 
         // Resolve lazy-loaded & responsive images cleanly before stripping attributes
         clone.querySelectorAll("img").forEach((el) => {
@@ -554,7 +644,7 @@
 
         // Promote editorial background-image hero cards that contain no <img> element
         clone.querySelectorAll("figure, [style*='background-image'], [data-src]").forEach((holder) => {
-            if (!holder.isConnected || holder.querySelector("img")) return;
+            if (!holder.isConnected || holder.querySelector("img, video, iframe")) return;
             const bgAttr = expandImageTemplate(holder.getAttribute("data-src") || "");
             let candidate = (!bgAttr || isPlaceholderImageUrl(bgAttr)) ? "" : bgAttr;
             if (!candidate) {
@@ -585,7 +675,7 @@
 
         clone.querySelectorAll("*").forEach((el) => {
             const tag = el.tagName;
-            if (tag === "IMG") return;
+            if (tag === "IMG" || tag === "VIDEO" || tag === "SOURCE" || tag === "IFRAME") return;
             if (tag === "A") {
                 const href = el.getAttribute("href");
                 if (href) {
@@ -593,7 +683,7 @@
                 }
                 el.removeAttribute("style");
                 el.removeAttribute("class");
-            } else if (el.className === "uh-r-table-wrap") {
+            } else if (el.className === "uh-r-table-wrap" || el.className === "uh-r-video-wrap") {
                 el.removeAttribute("style");
                 el.removeAttribute("id");
             } else {
@@ -1161,6 +1251,31 @@
                 margin: 0 0 1.25em 0 !important;
                 padding: 0 !important;
             }
+            #${ROOT_ID} .uh-r-body .uh-r-video-wrap {
+                position: relative !important;
+                width: 100% !important;
+                aspect-ratio: 16 / 9 !important;
+                margin: 1.25em 0 !important;
+                border-radius: 12px !important;
+                overflow: hidden !important;
+                background: var(--uh-r-surface) !important;
+                break-inside: avoid !important;
+            }
+            #${ROOT_ID} .uh-r-body .uh-r-video-wrap iframe {
+                width: 100% !important;
+                height: 100% !important;
+                border: 0 !important;
+                display: block !important;
+            }
+            #${ROOT_ID} .uh-r-body video {
+                display: block !important;
+                width: 100% !important;
+                max-height: 58vh !important;
+                border-radius: 12px !important;
+                margin: 1.25em 0 !important;
+                background: #000000 !important;
+                break-inside: avoid !important;
+            }
             #${ROOT_ID} .uh-r-body .uh-r-table-wrap {
                 overflow-x: auto !important;
                 margin: 1.15em 0 !important;
@@ -1189,6 +1304,9 @@
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figure,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figcaption,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track picture,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track video,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track .uh-r-video-wrap,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track iframe,
             #${ROOT_ID}.uh-reader-no-images .uh-r-hero-figure {
                 display: none !important;
             }
@@ -1432,11 +1550,20 @@
         const vp = root.querySelector("#uh-r-viewport");
         const track = root.querySelector("#uh-r-book-track");
 
-        // Scroll progress in Scroll mode
+        // Scroll progress + live offline-translation re-sync in Scroll mode
         if (vp) {
             vp.addEventListener("scroll", () => {
                 if (!currentPrefs.pageMode) updateProgressLabel();
                 hideSelectionBar();
+                if (offlineTranslatedLang && readerActive) {
+                    if (offlineScrollSyncTimer) clearTimeout(offlineScrollSyncTimer);
+                    offlineScrollSyncTimer = setTimeout(() => {
+                        offlineScrollSyncTimer = null;
+                        if (readerActive && offlineTranslatedLang) {
+                            syncReaderLiveTranslationInPlace(offlineTranslatedLang);
+                        }
+                    }, 550);
+                }
             }, { passive: true });
         }
 
@@ -1712,6 +1839,9 @@
     }
 
     function enterReader(prefs, isRefresh) {
+        if (prefs) {
+            currentPrefs = Object.assign({}, currentPrefs, prefs);
+        }
         if (readerActive && !isRefresh) {
             applyReaderStyle(prefs);
             return;
@@ -1855,14 +1985,16 @@
             sentences: article.sentences.slice(0, 1200)
         });
 
-        // If the webpage is already translated online, ensure 100% of Reader blocks are translated too
+        // If the webpage is already translated online, ensure 100% of Reader blocks + sentences/TTS are synced immediately
         try {
             const uhCs = globalThis.__uhCs;
             if (uhCs && uhCs.isOnlinePageTranslated && uhCs.isOnlinePageTranslated() && uhCs.ensureReaderContentTranslated) {
                 const target = uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : "en";
                 const src = uhCs.getActiveTranslateSource ? uhCs.getActiveTranslateSource() : "auto";
                 if (target) {
-                    uhCs.ensureReaderContentTranslated(src, target).catch(() => {});
+                    uhCs.ensureReaderContentTranslated(src, target).then(() => {
+                        if (readerActive) syncReaderLiveTranslationInPlace(target);
+                    }).catch(() => {});
                 }
             }
         } catch (_e) {}
@@ -1870,6 +2002,11 @@
 
     function exitReader() {
         scheduleProgressReport(true);
+        offlineTranslatedLang = "";
+        if (offlineScrollSyncTimer) {
+            clearTimeout(offlineScrollSyncTimer);
+            offlineScrollSyncTimer = null;
+        }
         const root = document.getElementById(ROOT_ID);
         if (root) root.remove();
         if (resizeHandler) {
@@ -2045,10 +2182,12 @@
 
     let offlineSyncObserver = null;
     let offlineSyncTimer = null;
+    let offlineTranslatedLang = "";
+    let offlineScrollSyncTimer = null;
 
     /**
      * Keeps Reader Mode open while GeckoView's on-device translator translates #uh-r-book-track
-     * in-place, gently touching offscreen paragraphs so GeckoView's viewport intersection observer
+     * in-place, gently touching offscreen paragraphs/pages so GeckoView's viewport intersection observer
      * queues the entire article rather than only the visible top fold.
      */
     function runOfflineReaderTranslateSweep(targetLang) {
@@ -2056,6 +2195,8 @@
         const root = document.getElementById(ROOT_ID);
         const track = root ? root.querySelector("#uh-r-book-track") : null;
         if (!root || !track) return;
+
+        offlineTranslatedLang = targetLang || offlineTranslatedLang || "";
 
         if (offlineSyncObserver) {
             try { offlineSyncObserver.disconnect(); } catch (_e) {}
@@ -2071,9 +2212,9 @@
             offlineSyncTimer = setTimeout(() => {
                 offlineSyncTimer = null;
                 if (readerActive) {
-                    syncReaderLiveTranslationInPlace(targetLang || "");
+                    syncReaderLiveTranslationInPlace(offlineTranslatedLang);
                 }
-            }, 650);
+            }, 480);
         };
 
         try {
@@ -2094,29 +2235,47 @@
                     try { offlineSyncObserver.disconnect(); } catch (_e) {}
                     offlineSyncObserver = null;
                 }
-            }, 14000);
+            }, 18000);
         } catch (_e) {}
 
         // Nudge offscreen Reader blocks through GeckoView's lazy translation queue without losing scroll position
         const vp = root.querySelector("#uh-r-viewport");
+        if (currentPrefs.pageMode && totalPages > 1) {
+            const origPage = currentPage;
+            let p = 0;
+            const maxStep = Math.min(totalPages - 1, 24);
+            const stepPage = () => {
+                if (!readerActive || !currentPrefs.pageMode) return;
+                if (p <= maxStep) {
+                    goToPage(p, false);
+                    p++;
+                    setTimeout(stepPage, 185);
+                } else {
+                    goToPage(origPage, false);
+                    scheduleSync();
+                }
+            };
+            setTimeout(stepPage, 220);
+            return;
+        }
         if (vp && !currentPrefs.pageMode) {
             const origScroll = vp.scrollTop;
             const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
             if (maxScroll > 120) {
-                const steps = Math.min(12, Math.max(2, Math.ceil(maxScroll / Math.max(320, vp.clientHeight * 0.9))));
+                const steps = Math.min(20, Math.max(3, Math.ceil(maxScroll / Math.max(260, vp.clientHeight * 0.72))));
                 let step = 1;
                 const tick = () => {
                     if (!readerActive || currentPrefs.pageMode) return;
                     if (step <= steps) {
                         vp.scrollTop = Math.round((maxScroll * step) / steps);
                         step++;
-                        setTimeout(tick, 55);
+                        setTimeout(tick, 185);
                     } else {
                         vp.scrollTop = origScroll;
                         scheduleSync();
                     }
                 };
-                setTimeout(tick, 180);
+                setTimeout(tick, 220);
                 return;
             }
         }
@@ -2245,10 +2404,11 @@
     setTimeout(() => notifyEligibility(false), 900);
     setTimeout(() => notifyEligibility(false), 2200);
 
-    let prevHref = location.href;
+    let prevHref = normalizeEligibilityHref(location.href);
     setInterval(() => {
-        if (location.href !== prevHref) {
-            prevHref = location.href;
+        const curNorm = normalizeEligibilityHref(location.href);
+        if (curNorm !== prevHref) {
+            prevHref = curNorm;
             if (readerActive) exitReader();
             setTimeout(() => notifyEligibility(true), 550);
         }

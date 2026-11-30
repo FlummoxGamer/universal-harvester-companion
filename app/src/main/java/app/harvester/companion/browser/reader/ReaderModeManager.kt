@@ -66,8 +66,6 @@ object ReaderModeManager {
     @Volatile
     private var ttsReady = false
     @Volatile
-    private var autoEnteredUrl: String = ""
-    @Volatile
     private var lastAppliedLocalVoiceKey: String = ""
     @Volatile
     private var localQueuedUpToIndex: Int = -1
@@ -84,7 +82,7 @@ object ReaderModeManager {
         val (prefs, autoHosts) = ReaderPrefsStore.load(sp)
         _state.update {
             it.copy(
-                autoReaderHosts = autoHosts,
+                autoReadAloudHosts = autoHosts,
                 prefs = prefs
             )
         }
@@ -164,8 +162,6 @@ object ReaderModeManager {
 
     fun onEligibilityFromPage(url: String, host: String, eligible: Boolean, active: Boolean) {
         val cleanHost = host.lowercase().removePrefix("www.")
-        val current = _state.value
-        val normUrl = normalizeUrlWithoutFragment(url)
         _state.update {
             it.copy(
                 currentUrl = url.ifBlank { it.currentUrl },
@@ -173,12 +169,6 @@ object ReaderModeManager {
                 isEligible = eligible,
                 isActive = active
             )
-        }
-        val shouldAutoEnter = current.prefs.globalAutoReader ||
-            (cleanHost.isNotBlank() && cleanHost in current.autoReaderHosts)
-        if (eligible && !active && shouldAutoEnter && normUrl.isNotBlank() && normUrl != autoEnteredUrl) {
-            autoEnteredUrl = normUrl
-            mainHandler.post { enterReader() }
         }
     }
 
@@ -194,12 +184,13 @@ object ReaderModeManager {
         val sentences = parseSentences(sentencesArray)
         val initialLang = NeuralTtsClient.normalizeBaseLang(lang.trim().ifBlank { "en" })
         val resolvedUrl = url.ifBlank { _state.value.currentUrl }
+        val cleanHost = host.lowercase().removePrefix("www.").ifBlank { _state.value.currentHost }
         val restoredIdx = savedSentenceByUrl[resolvedUrl]?.takeIf { it in sentences.indices } ?: -1
 
         _state.update {
             it.copy(
                 currentUrl = resolvedUrl,
-                currentHost = host.lowercase().removePrefix("www.").ifBlank { it.currentHost },
+                currentHost = cleanHost,
                 isEligible = true,
                 isActive = true,
                 title = title,
@@ -211,9 +202,26 @@ object ReaderModeManager {
                 ttsPlaying = false
             )
         }
+        val activeOfflineLang = app.harvester.companion.browser.translate.UhTranslationManager.activeOfflineTargetLanguage()
+        if (!activeOfflineLang.isNullOrBlank()) {
+            GeckoWebExtensionBridge.sendReaderOfflineTranslateSweep(activeOfflineLang)
+        }
         appContext?.let { ctx ->
             ensureTtsReadyAndCatalogVoices(ctx, initialLang)
             identifyArticleLanguageAsync(ctx, title, sentences)
+            val cur = _state.value
+            val shouldAutoSpeak = cur.prefs.ttsEnabled &&
+                sentences.isNotEmpty() &&
+                (cur.prefs.autoReadAloudAll || (cleanHost.isNotBlank() && cleanHost in cur.autoReadAloudHosts))
+            if (shouldAutoSpeak) {
+                val startIdx = restoredIdx.coerceAtLeast(0)
+                mainHandler.post {
+                    val latest = _state.value
+                    if (latest.isActive && !latest.ttsPlaying && latest.prefs.ttsEnabled) {
+                        speakFromIndex(ctx, startIdx)
+                    }
+                }
+            }
         }
     }
 
@@ -379,33 +387,41 @@ object ReaderModeManager {
     }
 
     fun updatePrefs(transform: (ReaderPrefsState) -> ReaderPrefsState) {
-        val updated = transform(_state.value.prefs)
+        val prev = _state.value.prefs
+        val updated = transform(prev)
         _state.update { it.copy(prefs = updated) }
         persistPrefs(updated)
         if (_state.value.isActive) {
             GeckoWebExtensionBridge.sendReaderCommand("READER_UPDATE_STYLE", updated.toJson())
+            if (updated.contentFilter != prev.contentFilter) {
+                GeckoWebExtensionBridge.sendReaderCommand("READER_REFRESH_CONTENT")
+            }
         }
     }
 
-    fun toggleAutoReaderForCurrentHost(enabled: Boolean) {
+    fun toggleAutoReadAloudForCurrentHost(enabled: Boolean) {
         val host = _state.value.currentHost
         if (host.isBlank()) return
-        val next = if (enabled) _state.value.autoReaderHosts + host else _state.value.autoReaderHosts - host
-        _state.update { it.copy(autoReaderHosts = next) }
+        val next = if (enabled) _state.value.autoReadAloudHosts + host else _state.value.autoReadAloudHosts - host
+        _state.update { it.copy(autoReadAloudHosts = next) }
         ReaderPrefsStore.saveAutoHosts(sharedPrefs, next)
-        if (enabled && _state.value.isEligible && !_state.value.isActive) {
-            val normUrl = normalizeUrlWithoutFragment(_state.value.currentUrl)
-            if (normUrl.isNotBlank()) autoEnteredUrl = normUrl
-            enterReader()
+        if (enabled && _state.value.isActive && _state.value.prefs.ttsEnabled && !_state.value.ttsPlaying) {
+            appContext?.let { ctx ->
+                if (_state.value.sentences.isNotEmpty()) {
+                    speakFromIndex(ctx, _state.value.ttsIndex.coerceAtLeast(0))
+                }
+            }
         }
     }
 
-    fun setGlobalAutoReader(enabled: Boolean) {
-        updatePrefs { it.copy(globalAutoReader = enabled) }
-        if (enabled && _state.value.isEligible && !_state.value.isActive) {
-            val normUrl = normalizeUrlWithoutFragment(_state.value.currentUrl)
-            if (normUrl.isNotBlank()) autoEnteredUrl = normUrl
-            enterReader()
+    fun setAutoReadAloudAll(enabled: Boolean) {
+        updatePrefs { it.copy(autoReadAloudAll = enabled) }
+        if (enabled && _state.value.isActive && _state.value.prefs.ttsEnabled && !_state.value.ttsPlaying) {
+            appContext?.let { ctx ->
+                if (_state.value.sentences.isNotEmpty()) {
+                    speakFromIndex(ctx, _state.value.ttsIndex.coerceAtLeast(0))
+                }
+            }
         }
     }
 

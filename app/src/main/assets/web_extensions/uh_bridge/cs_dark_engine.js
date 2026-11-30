@@ -4,7 +4,7 @@
 // + CSS custom-property remapping + Shadow DOM & light-island harmonization.
 // -----------------------------------------------------------------------------
 (function (C) {
-    if (!C || !C.isTopFrame) return;
+    if (!C) return;
 
     const api = C.api;
     const BASE_STYLE_ID = "uh-dyn-dark-base";
@@ -80,17 +80,17 @@
         if (enhanceDark) {
             return {
                 bgHex: "#000000",
-                bgAltHex: "#090a0d",
-                cardHex: "#101216",
-                inputHex: "#14161b",
+                bgAltHex: "#050608",
+                cardHex: "#0c0d10",
+                inputHex: "#101216",
                 fgHex: "#ebeef3",
                 fgMutedHex: "#a7b0be",
-                borderHex: "#262a33",
+                borderHex: "#242830",
                 linkHex: "#7db7ff",
                 linkVisitedHex: "#b79cff",
-                baseL: 0.015,
-                cardL: 0.075,
-                maxBgL: 0.16
+                baseL: 0,
+                cardL: 0.055,
+                maxBgL: 0.14
             };
         }
         return {
@@ -264,14 +264,18 @@
         if (role === "bg") {
             // Saturated brand hero/button colors: preserve brand identity, lightly tame neon glare
             if (s > 0.56 && l >= 0.24 && l <= 0.64) {
+                if (siteMode === "native" && enhanceDark) return null;
                 const newL = Math.min(l, 0.44);
                 const newS = Math.min(s, 0.80);
                 const out = hslToRgb(h, newS, newL);
                 return formatRgba(out[0], out[1], out[2], a);
             }
+            // Pure/near-white in AMOLED mode -> exact pitch-black #000000
+            if (enhanceDark && l >= 0.90 && lum >= 0.88 && s < 0.18) {
+                return formatRgba(0, 0, 0, a);
+            }
             // Light or white backgrounds -> invert perceptually into dark charcoal / AMOLED hierarchy
             if (l >= 0.42 || lum >= 0.40) {
-                // Pure white (l ~ 1.0) -> lowest base dark; soft light gray -> slightly elevated dark card
                 const invertOffset = clamp01(1 - l);
                 const targetL = clamp01(pal.baseL + invertOffset * (pal.maxBgL - pal.baseL));
                 const targetS = s > 0.14 ? Math.min(s * 0.65, 0.36) : s * 0.4;
@@ -280,13 +284,18 @@
             }
             // Mid-dark colors (0.22..0.42)
             if (l > pal.maxBgL) {
+                if (siteMode === "native" && enhanceDark && s >= 0.24) return null;
                 const targetL = pal.baseL + (l - 0.18) * 0.38;
                 const out = hslToRgb(h, Math.min(s, 0.48), clamp01(targetL));
                 return formatRgba(out[0], out[1], out[2], a);
             }
-            // Already very dark
-            if (enhanceDark && l > 0.04 && s < 0.25) {
-                const out = hslToRgb(h, s * 0.5, l * 0.45);
+            // Already dark / native dark surfaces: crush neutral dark-gray down to pitch-black #000000 in AMOLED
+            if (enhanceDark && l > 0.005 && l <= 0.22 && s < 0.24) {
+                if (l <= 0.11) {
+                    return formatRgba(0, 0, 0, a);
+                }
+                const targetL = clamp01((l - 0.09) * 0.42);
+                const out = hslToRgb(h, s * 0.35, targetL);
                 return formatRgba(out[0], out[1], out[2], a);
             }
             return null;
@@ -411,7 +420,7 @@
 
         const pal = getThemePalette();
         const isNative = siteMode === "native";
-        const rootCss = `
+        const rootCss = C.isTopFrame ? `
             html.${ACTIVE_CLASS} {
                 color-scheme: dark !important;
                 background-color: ${pal.bgHex} !important;
@@ -419,26 +428,56 @@
             html.${ACTIVE_CLASS}.uh-reader-active {
                 background-color: transparent !important;
             }
+        ` : `
+            html.${ACTIVE_CLASS} {
+                color-scheme: dark !important;
+            }
         `;
 
         if (isNative && !forcePrepaint) {
-            // Native dark sites stay 100% authentic; only ensure dark scrollbars & reader safety
-            style.textContent = `
-                ${rootCss}
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) {
-                    scrollbar-color: #3f4654 ${pal.bgHex};
-                }
-            `;
+            if (enhanceDark) {
+                // AMOLED globally overrides even native dark canvases with pitch-black #000000
+                style.textContent = `
+                    ${rootCss}
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                        scrollbar-color: #3f4654 #000000;
+                    }
+                    ${C.isTopFrame ? `
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) body,
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) main,
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) [role='main'],
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) #app,
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) #root,
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) #__next {
+                        background-color: #000000 !important;
+                    }` : ""}
+                `;
+            } else {
+                // Native dark sites stay authentic; ensure dark scrollbars & reader safety
+                style.textContent = `
+                    ${rootCss}
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                        scrollbar-color: #3f4654 ${pal.bgHex};
+                    }
+                `;
+            }
             return;
         }
 
-        style.textContent = `
-            ${rootCss}
+        const topBodyRule = C.isTopFrame ? `
             html.${ACTIVE_CLASS}:not(.uh-reader-active) body {
                 background-color: ${pal.bgHex} !important;
                 color: ${pal.fgHex};
                 scrollbar-color: #3f4654 ${pal.bgHex};
-            }
+            }` : `
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) body {
+                color: ${pal.fgHex};
+                scrollbar-color: #3f4654 ${pal.bgHex};
+            }`;
+
+        style.textContent = `
+            ${rootCss}
+            ${topBodyRule}
             html.${ACTIVE_CLASS}:not(.uh-reader-active) a {
                 color: ${pal.linkHex};
             }
@@ -488,17 +527,17 @@
         if (rulesUpdateTimer) return;
         rulesUpdateTimer = setTimeout(() => {
             rulesUpdateTimer = null;
-            if (!enabled || darkBypassed || siteMode === "native") return;
+            if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
             const el = ensureRulesStyleElement();
             if (!el) return;
             const joined = dynamicCssChunks.join("\n");
             if (el.textContent !== joined) {
                 el.textContent = joined;
             }
-        }, 16);
+        }, 8);
     }
 
-    // Apply zero-race synchronous pre-paint dark backdrop BEFORE first frame paints!
+    // Apply zero-race synchronous pre-paint dark backdrop & observers BEFORE first frame paints!
     try {
         const bootCfg = readBootDarkConfig();
         if (bootCfg && bootCfg.forceDarkWeb === true && bootCfg.darkBypassed !== true) {
@@ -509,6 +548,7 @@
             if (document.documentElement) {
                 document.documentElement.classList.add(ACTIVE_CLASS);
                 ensureBaseStyle(true);
+                startObservers();
             }
         }
     } catch (_e) {}
@@ -553,7 +593,26 @@
                 }
             }
 
-            // Scan CSS stylesheets directly for dark body / html / :root rules
+            // Inspect computed backgrounds of layered middle containers without removing ACTIVE_CLASS (zero flash)
+            const middleContainers = document.querySelectorAll(
+                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, body > div, body > section"
+            );
+            const maxMid = Math.min(middleContainers.length, 16);
+            for (let i = 0; i < maxMid; i++) {
+                const mid = middleContainers[i];
+                if (!mid || mid.id === "uh-reader-overlay-root" || mid.hasAttribute(ISLAND_BG_ATTR)) continue;
+                try {
+                    const mRect = mid.getBoundingClientRect();
+                    if (mRect.width < 140 || mRect.height < 100) continue;
+                    const mBg = parseColorToken(getComputedStyle(mid).backgroundColor);
+                    if (mBg && mBg[3] >= 0.35 && perceivedLum(mBg) >= 0.48) {
+                        nativeLightBgScore += 3;
+                        break;
+                    }
+                } catch (_e) {}
+            }
+
+            // Scan CSS stylesheets directly for dark html/body/:root OR light middle content selectors
             if (document.styleSheets) {
                 const maxSheets = Math.min(document.styleSheets.length, 24);
                 for (let sIdx = 0; sIdx < maxSheets; sIdx++) {
@@ -567,21 +626,27 @@
                         const maxR = Math.min(rules.length, 300);
                         for (let rIdx = 0; rIdx < maxR; rIdx++) {
                             const r = rules[rIdx];
-                            if (r.type === 1 && r.selectorText && /^(html|body|:root)(\s*,\s*(html|body|:root))*$/i.test(r.selectorText.trim())) {
-                                const bgc = r.style && (r.style.backgroundColor || r.style.background);
-                                const p = parseColorToken(bgc);
-                                if (p && p[3] >= 0.35) {
-                                    const lum = perceivedLum(p);
-                                    if (lum < 0.24) nativeDarkBgScore += 2;
-                                    else if (lum > 0.55) nativeLightBgScore += 2;
-                                }
-                                const col = r.style && r.style.color;
-                                const pc = parseColorToken(col);
-                                if (pc && pc[3] >= 0.4 && perceivedLum(pc) > 0.65) {
-                                    nativeLightText = true;
+                            if (r.type === 1 && r.selectorText) {
+                                const sel = r.selectorText.trim();
+                                const isRootSel = /^(html|body|:root)(\s*,\s*(html|body|:root))*$/i.test(sel);
+                                const isMidSel = /^(main|article|#main|#content|\.content|\.main-content|\.page|#page|#app|#root|#__next)$/i.test(sel);
+                                if (isRootSel || isMidSel) {
+                                    const bgc = r.style && (r.style.backgroundColor || r.style.background);
+                                    const p = parseColorToken(bgc);
+                                    if (p && p[3] >= 0.35) {
+                                        const lum = perceivedLum(p);
+                                        if (isRootSel && lum < 0.24) nativeDarkBgScore += 2;
+                                        else if (lum > 0.52) nativeLightBgScore += (isMidSel ? 3 : 2);
+                                    }
+                                    if (isRootSel) {
+                                        const col = r.style && r.style.color;
+                                        const pc = parseColorToken(col);
+                                        if (pc && pc[3] >= 0.4 && perceivedLum(pc) > 0.65) {
+                                            nativeLightText = true;
+                                        }
+                                    }
                                 }
                             } else if (r.type === 4 && r.conditionText && /prefers-color-scheme\s*:\s*dark/i.test(r.conditionText)) {
-                                // Site explicitly authors dark media queries -> check nested html/body/:root
                                 const inner = r.cssRules;
                                 if (inner) {
                                     for (let j = 0; j < Math.min(inner.length, 40); j++) {
@@ -606,10 +671,10 @@
                 }
             }
 
-            if (nativeLightBgScore > nativeDarkBgScore && !hasExplicitDarkOnlyMeta) {
+            if (nativeLightBgScore > 0) {
                 return false;
             }
-            if (hasExplicitDarkOnlyMeta && nativeLightBgScore === 0) {
+            if (hasExplicitDarkOnlyMeta) {
                 return true;
             }
             if (nativeDarkBgScore >= 2 && (nativeLightBgScore === 0 || nativeLightText)) {
@@ -966,7 +1031,7 @@
             }
             const transformed = transformRawCssText(resp.css);
             fetchedCssCache.set(href, transformed);
-            if (enabled && !darkBypassed && siteMode !== "native") {
+            if (enabled && !darkBypassed && (siteMode !== "native" || enhanceDark)) {
                 setChunkOutput(chunkKey, transformed);
             }
         }).catch(() => {
@@ -976,7 +1041,7 @@
     }
 
     function analyzeAllStylesheets() {
-        if (!enabled || darkBypassed || siteMode === "native") return;
+        if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
         const sheets = document.styleSheets;
         if (!sheets) return;
 
@@ -1089,14 +1154,20 @@
 
             if (!el.hasAttribute(ISLAND_BG_ATTR)) {
                 const bg = parseColorToken(cs.backgroundColor);
-                if (bg && bg[3] >= 0.25 && perceivedLum(bg) >= 0.44) {
-                    // Preserve small true-color swatches/avatars unless text container
-                    const rect = el.getBoundingClientRect();
-                    if (rect.width >= 20 && rect.height >= 16) {
-                        const remappedBg = remapRgba(bg, "bg");
-                        if (remappedBg) {
-                            el.setAttribute(ISLAND_BG_ATTR, "1");
-                            el.style.setProperty("background-color", remappedBg, "important");
+                if (bg && bg[3] >= 0.25) {
+                    const lum = perceivedLum(bg);
+                    const hsl = rgbToHsl(bg[0], bg[1], bg[2]);
+                    const isLightIsland = lum >= 0.40;
+                    const isAmoledGraySurface = enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24;
+                    if (isLightIsland || isAmoledGraySurface) {
+                        const rect = el.getBoundingClientRect();
+                        if ((isLightIsland && rect.width >= 16 && rect.height >= 14) ||
+                            (isAmoledGraySurface && rect.width >= 96 && rect.height >= 36)) {
+                            const remappedBg = remapRgba(bg, "bg");
+                            if (remappedBg) {
+                                el.setAttribute(ISLAND_BG_ATTR, "1");
+                                el.style.setProperty("background-color", remappedBg, "important");
+                            }
                         }
                     }
                 }
@@ -1148,11 +1219,14 @@
         const root = rootNode && rootNode.querySelectorAll ? rootNode : document.body;
         if (!root) return;
 
-        // If native dark site, still sweep for stubborn light islands (cards/banners/inputs)!
+        // Sweep both stray light islands and AMOLED dark-gray containers immediately
         try {
-            if (root === document.body) patchElementInlineAndComputed(document.body);
+            if (root === document.body) {
+                patchElementInlineAndComputed(document.documentElement);
+                patchElementInlineAndComputed(document.body);
+            }
             const els = root.querySelectorAll("div, section, article, main, aside, header, footer, nav, ul, ol, li, table, tr, td, th, form, input, textarea, select, button, a, p, span, h1, h2, h3, h4, svg, path");
-            const limit = Math.min(els.length, 650);
+            const limit = Math.min(els.length, 1400);
             for (let i = 0; i < limit; i++) {
                 patchElementInlineAndComputed(els[i]);
             }
@@ -1160,12 +1234,12 @@
     }
 
     function scheduleStylesheetScan() {
-        if (!enabled || darkBypassed || siteMode === "native") return;
+        if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
         if (stylesheetScanTimer) return;
         stylesheetScanTimer = setTimeout(() => {
             stylesheetScanTimer = null;
             analyzeAllStylesheets();
-        }, 60);
+        }, 12);
     }
 
     function scheduleDomSweep(target) {
@@ -1174,7 +1248,7 @@
         domSweepTimer = setTimeout(() => {
             domSweepTimer = null;
             sweepDomLightIslands(target || document.body);
-        }, 120);
+        }, 16);
     }
 
     function clearAllDarkArtifacts() {
@@ -1269,18 +1343,33 @@
         saveOriginHint(isNative);
         ensureBaseStyle(false);
 
-        if (isNative) {
+        if (isNative && !enhanceDark) {
             const rulesEl = document.getElementById(RULES_STYLE_ID);
             if (rulesEl) rulesEl.textContent = "";
             // Still harmonize any stray light widgets on dark sites cleanly
             scheduleDomSweep(document.body);
         } else {
             analyzeAllStylesheets();
-            scheduleDomSweep(document.body);
+            sweepDomLightIslands(document.body);
         }
     }
 
+    function resetElementDarkCacheAttributes() {
+        try {
+            const patched = document.querySelectorAll(`[${ISLAND_BG_ATTR}], [${ISLAND_FG_ATTR}], [${ISLAND_BD_ATTR}], [data-uh-dk-grad], [${SVG_ATTR}]`);
+            for (let i = 0; i < patched.length; i++) {
+                const el = patched[i];
+                el.removeAttribute(ISLAND_BG_ATTR);
+                el.removeAttribute(ISLAND_FG_ATTR);
+                el.removeAttribute(ISLAND_BD_ATTR);
+                el.removeAttribute("data-uh-dk-grad");
+                el.removeAttribute(SVG_ATTR);
+            }
+        } catch (_e) {}
+    }
+
     function applySmartDarkMode(isEnabled, isEnhanceDark, isBypassed) {
+        const amoledChanged = enhanceDark !== (isEnhanceDark === true);
         enabled = isEnabled === true;
         enhanceDark = isEnhanceDark === true;
         darkBypassed = isBypassed === true;
@@ -1298,7 +1387,11 @@
             return;
         }
 
-        // Reset sheet cache if AMOLED toggle changed
+        if (amoledChanged) {
+            resetElementDarkCacheAttributes();
+        }
+
+        // Reset sheet cache if AMOLED toggle changed or re-evaluated
         try {
             if (document.styleSheets) {
                 for (let i = 0; i < document.styleSheets.length; i++) {
@@ -1314,20 +1407,27 @@
 
         for (let i = 0; i < verifyTimers.length; i++) clearTimeout(verifyTimers[i]);
         verifyTimers = [
-            setTimeout(evaluateAndApply, 120),
+            setTimeout(evaluateAndApply, 24),
             setTimeout(() => {
                 evaluateAndApply();
-                if (enabled && !darkBypassed && siteMode !== "native") {
-                    analyzeAllStylesheets();
+                if (enabled && !darkBypassed) {
+                    if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
                     sweepDomLightIslands(document.body);
                 }
-            }, 600),
+            }, 140),
             setTimeout(() => {
                 if (enabled && !darkBypassed) {
-                    if (siteMode !== "native") analyzeAllStylesheets();
+                    evaluateAndApply();
+                    if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
                     sweepDomLightIslands(document.body);
                 }
-            }, 1600)
+            }, 520),
+            setTimeout(() => {
+                if (enabled && !darkBypassed) {
+                    if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
+                    sweepDomLightIslands(document.body);
+                }
+            }, 1350)
         ];
     }
 
@@ -1335,15 +1435,28 @@
         if (enabled && !darkBypassed) {
             evaluateAndApply();
         }
-    }, { once: true });
+    });
 
     window.addEventListener("load", () => {
         if (enabled && !darkBypassed) {
             evaluateAndApply();
-            if (siteMode !== "native") analyzeAllStylesheets();
+            if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
             sweepDomLightIslands(document.body);
         }
-    }, { once: true });
+    });
+
+    // Zero-flash bfcache restore on Back/Forward navigation
+    window.addEventListener("pageshow", (ev) => {
+        if (enabled && !darkBypassed) {
+            if (ev && ev.persisted) {
+                resetElementDarkCacheAttributes();
+                startObservers();
+            }
+            evaluateAndApply();
+            if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
+            sweepDomLightIslands(document.body);
+        }
+    });
 
     C.applySmartDarkMode = applySmartDarkMode;
 })(globalThis.__uhCs);

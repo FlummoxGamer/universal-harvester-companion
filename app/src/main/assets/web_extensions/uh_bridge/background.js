@@ -164,6 +164,13 @@
         if (message.type === "UH_FETCH_CSS" && message.url) {
             return fetchStylesheetText(String(message.url));
         }
+        if (message.type === "UH_ONLINE_TRANSLATE_FETCH") {
+            return translateBatchViaGeckoFetch(
+                Array.isArray(message.texts) ? message.texts : [],
+                message.fromLang || "auto",
+                message.toLang || "en"
+            ).catch((err) => ({ ok: false, error: (err && err.message) ? err.message : "Network error" }));
+        }
         if (message.type === "UH_NATIVE_CALL") {
             const payload = Object.assign({}, message.payload || {}, {
                 pageUrl: message.pageUrl || ""
@@ -172,6 +179,217 @@
         }
         return undefined;
     });
+
+    const GECKO_SINGLE_ENDPOINTS = [
+        "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t",
+        "https://clients5.google.com/translate_a/single?client=gtx&dt=t",
+        "https://translate.google.com/translate_a/single?client=webapp&dt=t",
+        "https://translate.googleapis.com/translate_a/single?client=at&dt=t"
+    ];
+
+    function normTranslateLang(code, isTarget) {
+        const c = String(code || "").trim().toLowerCase();
+        if (!c || c === "auto") return isTarget ? "en" : "auto";
+        if (c === "zh-hans" || c === "zh-cn" || c === "zh") return "zh-CN";
+        if (c === "zh-hant" || c === "zh-tw" || c === "zh-hk") return "zh-TW";
+        if (c === "he" || c === "iw") return "iw";
+        if (c === "fil" || c === "tl") return "tl";
+        if (c === "nb" || c === "no") return "no";
+        if (c === "in" || c === "id") return "id";
+        return c.split("_")[0];
+    }
+
+    function decodeHtmlEntities(str) {
+        return String(str || "")
+            .replace(/&amp;/g, "&")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&quot;/g, "\"")
+            .replace(/&#39;|&apos;/g, "'")
+            .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(parseInt(dec, 10) || 32));
+    }
+
+    function raceFirstSuccess(promises) {
+        return new Promise((resolve) => {
+            if (!promises || !promises.length) {
+                resolve(null);
+                return;
+            }
+            let remaining = promises.length;
+            let settled = false;
+            promises.forEach((p) => {
+                Promise.resolve(p).then((val) => {
+                    if (!settled && val && val.ok) {
+                        settled = true;
+                        resolve(val);
+                        return;
+                    }
+                    remaining--;
+                    if (!settled && remaining <= 0) resolve(null);
+                }).catch(() => {
+                    remaining--;
+                    if (!settled && remaining <= 0) resolve(null);
+                });
+            });
+        });
+    }
+
+    async function fetchGoogleSinglePostGecko(endpoint, text, sl, tl, timeoutMs) {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3400) : null;
+        try {
+            const url = `${endpoint}&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}`;
+            const resp = await fetch(url, {
+                method: "POST",
+                credentials: "omit",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "Accept": "application/json, text/plain, */*"
+                },
+                body: "q=" + encodeURIComponent(String(text || "").slice(0, 3900)),
+                signal: controller ? controller.signal : undefined
+            });
+            if (!resp || !resp.ok) return { ok: false };
+            const raw = await resp.text();
+            if (!raw || raw[0] !== "[") return { ok: false };
+            const root = JSON.parse(raw);
+            if (!Array.isArray(root) || !Array.isArray(root[0])) return { ok: false };
+            let joined = "";
+            for (let i = 0; i < root[0].length; i++) {
+                const pair = root[0][i];
+                if (Array.isArray(pair) && typeof pair[0] === "string") {
+                    joined += pair[0];
+                }
+            }
+            if (!joined.trim()) return { ok: false };
+            const det = (typeof root[2] === "string" && root[2]) ? root[2] : null;
+            return { ok: true, text: joined, detectedLang: det };
+        } catch (_e) {
+            return { ok: false };
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async function fetchGoogleMobileHtmlGecko(text, sl, tl, timeoutMs) {
+        const q = String(text || "").slice(0, 1200);
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3600) : null;
+        try {
+            const url = `https://translate.google.com/m?sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`;
+            const resp = await fetch(url, {
+                method: "GET",
+                credentials: "omit",
+                signal: controller ? controller.signal : undefined
+            });
+            if (!resp || !resp.ok) return { ok: false };
+            const html = await resp.text();
+            const m = html.match(/<div[^>]*class=["'][^"']*result-container[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+            if (!m || !m[1]) return { ok: false };
+            const clean = decodeHtmlEntities(m[1].replace(/<[^>]+>/g, "")).trim();
+            if (!clean) return { ok: false };
+            return { ok: true, text: clean, detectedLang: null };
+        } catch (_e) {
+            return { ok: false };
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async function raceSingleSegmentGecko(text, sl, tl) {
+        const firstRace = await raceFirstSuccess([
+            fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], text, sl, tl, 3300),
+            fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], text, sl, tl, 3300)
+        ]);
+        if (firstRace && firstRace.ok) return firstRace;
+        const secondRace = await raceFirstSuccess([
+            fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], text, sl, tl, 3500),
+            fetchGoogleMobileHtmlGecko(text, sl, tl, 3600)
+        ]);
+        return secondRace || { ok: false };
+    }
+
+    async function translateBatchViaGeckoFetch(texts, fromLang, toLang) {
+        if (!texts || !texts.length) return { ok: true, translations: [] };
+        const sl = normTranslateLang(fromLang, false);
+        const tl = normTranslateLang(toLang, true);
+
+        if (texts.length === 1) {
+            const r = await raceSingleSegmentGecko(texts[0], sl, tl);
+            if (r && r.ok) {
+                return { ok: true, translations: [r.text], detectedLang: r.detectedLang || null };
+            }
+            return { ok: false, error: "Gecko translation endpoints timed out" };
+        }
+
+        // Pack anchored batch across raced endpoints
+        const payload = texts
+            .map((t, idx) => `[[UH${idx}]] ${String(t || "").replace(/[\r\n]+/g, " ").replace(/\[\[UH/g, "[UH")}`)
+            .join("\n");
+
+        if (payload.length <= 3600) {
+            const batchRace = await raceFirstSuccess([
+                fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], payload, sl, tl, 3600),
+                fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], payload, sl, tl, 3600),
+                fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], payload, sl, tl, 3600)
+            ]);
+            if (batchRace && batchRace.ok && batchRace.text) {
+                const re = /\[\[UH(\d+)\]\]|⟦UH(\d+)⟧/g;
+                const matches = [];
+                let m;
+                while ((m = re.exec(batchRace.text)) !== null) {
+                    const segIdx = parseInt(m[1] || m[2], 10);
+                    if (!isNaN(segIdx) && segIdx >= 0 && segIdx < texts.length) {
+                        matches.push({ idx: segIdx, end: re.lastIndex, start: m.index });
+                    }
+                }
+                if (matches.length > 0) {
+                    const out = texts.slice();
+                    const seen = new Set();
+                    for (let i = 0; i < matches.length; i++) {
+                        const cur = matches[i];
+                        const nextStart = (i + 1 < matches.length) ? matches[i + 1].start : batchRace.text.length;
+                        const piece = batchRace.text.slice(cur.end, nextStart).trim();
+                        if (piece) {
+                            out[cur.idx] = piece;
+                            seen.add(cur.idx);
+                        }
+                    }
+                    if (seen.size === texts.length) {
+                        return { ok: true, translations: out, detectedLang: batchRace.detectedLang || null };
+                    }
+                    if (seen.size >= Math.ceil(texts.length * 0.5)) {
+                        const missing = [];
+                        for (let k = 0; k < texts.length; k++) {
+                            if (!seen.has(k)) missing.push(k);
+                        }
+                        await Promise.all(missing.map(async (k) => {
+                            const sr = await raceSingleSegmentGecko(texts[k], sl, tl);
+                            if (sr && sr.ok && sr.text) out[k] = sr.text;
+                        }));
+                        return { ok: true, translations: out, detectedLang: batchRace.detectedLang || null };
+                    }
+                }
+            }
+        }
+
+        // Fallback parallel single-segment race if anchor batch didn't hold
+        const out = texts.slice();
+        let det = null;
+        let okCount = 0;
+        await Promise.all(texts.map(async (seg, idx) => {
+            const sr = await raceSingleSegmentGecko(seg, sl, tl);
+            if (sr && sr.ok && sr.text) {
+                out[idx] = sr.text;
+                okCount++;
+                if (!det && sr.detectedLang) det = sr.detectedLang;
+            }
+        }));
+        if (okCount > 0) {
+            return { ok: true, translations: out, detectedLang: det };
+        }
+        return { ok: false, error: "Translation timed out" };
+    }
 
     const CSS_CACHE_MAX = 80;
     const CSS_MAX_BYTES = 650000;

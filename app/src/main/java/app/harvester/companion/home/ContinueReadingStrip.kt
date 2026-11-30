@@ -25,9 +25,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +114,25 @@ fun ContinueReadingStrip(
         Spacer(modifier = Modifier.height(8.dp))
 
         LazyRow(
-            contentPadding = PaddingValues(horizontal = if (compact) 2.dp else 20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                .drawWithContent {
+                    drawContent()
+                    val fadeStartX = size.width * if (compact) 0.84f else 0.86f
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0.0f to Color.Black,
+                            (fadeStartX / size.width.coerceAtLeast(1f)) to Color.Black,
+                            1.0f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                },
+            contentPadding = PaddingValues(
+                start = if (compact) 2.dp else 20.dp,
+                end = if (compact) 28.dp else 38.dp,
+            ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(items, key = { it.url }) { item ->

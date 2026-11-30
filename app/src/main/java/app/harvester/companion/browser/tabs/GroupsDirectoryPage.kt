@@ -65,7 +65,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Tab Groups Directory following the user's Grid/List view setting,
- * featuring instant magnetic reorder, trailing end drop, and hold-to-merge groups.
+ * featuring calm reorder, coordinate-only last-position drop, and easy center-hold merging.
  */
 @Composable
 internal fun GroupsDirectoryPage(
@@ -119,11 +119,11 @@ internal fun GroupsDirectoryPage(
     var isOverTrailingEnd by remember { mutableStateOf(false) }
     var dwellJob by remember { mutableStateOf<Job?>(null) }
 
-    val minReorderDistPx = with(density) { 10.dp.toPx() }
-    val reorderCooldownMs = 110L
-    val mergeHoldDelayMs = 210L
-    val fastDragSpeedPx = 11f
-    val mergeEdgeRatio = 0.22f
+    val minReorderDistPx = with(density) { 12.dp.toPx() }
+    val reorderCooldownMs = 390L
+    val mergeHoldDelayMs = 155L
+    val fastDragSpeedPx = 22f
+    val mergeEdgeRatio = 0.15f
 
     fun cancelDwell() {
         dwellJob?.cancel()
@@ -362,18 +362,6 @@ internal fun GroupsDirectoryPage(
             )
     }
 
-    val showNormalTrailingSlot = draggingGroupId != null &&
-        !draggingIsPrivate &&
-        normalGroups.size > 1 &&
-        normalGroups.lastOrNull()?.id != draggingGroupId &&
-        searchQuery.isBlank()
-
-    val showPrivateTrailingSlot = draggingGroupId != null &&
-        draggingIsPrivate &&
-        privateGroups.size > 1 &&
-        privateGroups.lastOrNull()?.id != draggingGroupId &&
-        searchQuery.isBlank()
-
     if (isListView) {
         LazyColumn(
             userScrollEnabled = draggingGroupId == null,
@@ -430,11 +418,6 @@ internal fun GroupsDirectoryPage(
                             .then(groupDragModifier(group))
                     )
                 }
-                if (showNormalTrailingSlot) {
-                    item(key = "dir_trailing_norm") {
-                        TrailingEndDropSlot(isList = true, isHighlighted = isOverTrailingEnd, palette = palette)
-                    }
-                }
             }
 
             if (privateGroups.isNotEmpty()) {
@@ -486,11 +469,6 @@ internal fun GroupsDirectoryPage(
                             .graphicsLayer { scaleX = scale; scaleY = scale }
                             .then(groupDragModifier(group))
                     )
-                }
-                if (showPrivateTrailingSlot) {
-                    item(key = "dir_trailing_priv") {
-                        TrailingEndDropSlot(isList = true, isHighlighted = isOverTrailingEnd, palette = palette)
-                    }
                 }
             }
         }
@@ -552,11 +530,6 @@ internal fun GroupsDirectoryPage(
                             .then(groupDragModifier(group))
                     )
                 }
-                if (showNormalTrailingSlot) {
-                    item(key = "dir_trailing_norm_g") {
-                        TrailingEndDropSlot(isList = false, isHighlighted = isOverTrailingEnd, palette = palette)
-                    }
-                }
             }
 
             if (privateGroups.isNotEmpty()) {
@@ -609,11 +582,6 @@ internal fun GroupsDirectoryPage(
                             .graphicsLayer { scaleX = scale; scaleY = scale }
                             .then(groupDragModifier(group))
                     )
-                }
-                if (showPrivateTrailingSlot) {
-                    item(key = "dir_trailing_priv_g") {
-                        TrailingEndDropSlot(isList = false, isHighlighted = isOverTrailingEnd, palette = palette)
-                    }
                 }
             }
         }

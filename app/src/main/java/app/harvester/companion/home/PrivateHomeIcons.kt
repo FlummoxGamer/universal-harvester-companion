@@ -14,108 +14,102 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 
 /**
- * Minimal violet-glow flame & sweep emblem for one-tap private session clear,
- * blending cohesively with the obsidian (#090712) and soft-violet (#B794F4) Private Home UI.
+ * Minimal lavender-white geometric sweep broom glyph (icon-only, no backdrop circle)
+ * designed to harmonize with the obsidian (#090712) and violet (#B794F4) Private Home UI.
  */
 @Composable
-fun PrivateSweepFlameIcon(
-    primaryTint: Color = Color(0xFFE9D5FF),
-    glowTint: Color = Color(0xFFA78BFA),
-    modifier: Modifier = Modifier.size(21.dp),
+fun PrivateSweepBroomIcon(
+    primaryTint: Color = Color(0xFFF3EEFF),
+    glowTint: Color = Color(0xFFB794F4),
+    modifier: Modifier = Modifier.size(22.dp),
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = (size.minDimension * 0.095f).coerceAtLeast(1.6f)
+        val stroke = (size.minDimension * 0.088f).coerceAtLeast(1.65f)
         val strokeStyle = Stroke(
             width = stroke,
             cap = StrokeCap.Round,
             join = StrokeJoin.Round,
         )
 
-        // Subtle inner flame core
-        val outerFlame = Path().apply {
-            moveTo(w * 0.50f, h * 0.14f)
-            cubicTo(
-                w * 0.68f, h * 0.32f,
-                w * 0.78f, h * 0.48f,
-                w * 0.74f, h * 0.66f
-            )
-            cubicTo(
-                w * 0.71f, h * 0.79f,
-                w * 0.61f, h * 0.86f,
-                w * 0.50f, h * 0.86f
-            )
-            cubicTo(
-                w * 0.34f, h * 0.86f,
-                w * 0.24f, h * 0.72f,
-                w * 0.27f, h * 0.56f
-            )
-            cubicTo(
-                w * 0.29f, h * 0.44f,
-                w * 0.37f, h * 0.36f,
-                w * 0.40f, h * 0.31f
-            )
-            cubicTo(
-                w * 0.42f, h * 0.39f,
-                w * 0.46f, h * 0.43f,
-                w * 0.48f, h * 0.44f
-            )
-            cubicTo(
-                w * 0.46f, h * 0.31f,
-                w * 0.47f, h * 0.21f,
-                w * 0.50f, h * 0.14f
-            )
+        // Geometric diagonal broom handle from top-right to mid-collar
+        drawLine(
+            brush = Brush.linearGradient(
+                colors = listOf(primaryTint, glowTint),
+                start = Offset(w * 0.80f, h * 0.16f),
+                end = Offset(w * 0.50f, h * 0.46f),
+            ),
+            start = Offset(w * 0.80f, h * 0.16f),
+            end = Offset(w * 0.50f, h * 0.46f),
+            strokeWidth = stroke * 1.15f,
+            cap = StrokeCap.Round,
+        )
+
+        // Sleek geometric ferrule / collar bar separating handle and sweep head
+        drawLine(
+            color = primaryTint,
+            start = Offset(w * 0.42f, h * 0.38f),
+            end = Offset(w * 0.58f, h * 0.54f),
+            strokeWidth = stroke * 1.05f,
+            cap = StrokeCap.Round,
+        )
+
+        // Flared geometric trapezoidal broom head sweeping toward bottom-left
+        val sweepHead = Path().apply {
+            moveTo(w * 0.42f, h * 0.41f)
+            lineTo(w * 0.55f, h * 0.54f)
+            lineTo(w * 0.40f, h * 0.82f)
+            lineTo(w * 0.16f, h * 0.62f)
             close()
         }
 
         drawPath(
-            path = outerFlame,
-            brush = Brush.verticalGradient(
+            path = sweepHead,
+            brush = Brush.linearGradient(
                 colors = listOf(
-                    glowTint.copy(alpha = 0.24f),
-                    glowTint.copy(alpha = 0.08f)
-                )
-            )
+                    primaryTint.copy(alpha = 0.24f),
+                    glowTint.copy(alpha = 0.12f),
+                ),
+                start = Offset(w * 0.48f, h * 0.47f),
+                end = Offset(w * 0.20f, h * 0.78f),
+            ),
         )
         drawPath(
-            path = outerFlame,
-            brush = Brush.verticalGradient(
-                colors = listOf(primaryTint, glowTint)
+            path = sweepHead,
+            brush = Brush.linearGradient(
+                colors = listOf(primaryTint, glowTint),
+                start = Offset(w * 0.52f, h * 0.44f),
+                end = Offset(w * 0.18f, h * 0.80f),
             ),
-            style = strokeStyle
+            style = strokeStyle,
         )
 
-        // Delicate inner ember arc
-        val innerArc = Path().apply {
-            moveTo(w * 0.43f, h * 0.69f)
-            cubicTo(
-                w * 0.44f, h * 0.59f,
-                w * 0.50f, h * 0.54f,
-                w * 0.54f, h * 0.49f
-            )
-            cubicTo(
-                w * 0.58f, h * 0.58f,
-                w * 0.60f, h * 0.67f,
-                w * 0.54f, h * 0.74f
-            )
+        // Geometric bristle separation strokes
+        drawLine(
+            color = glowTint.copy(alpha = 0.90f),
+            start = Offset(w * 0.36f, h * 0.58f),
+            end = Offset(w * 0.24f, h * 0.70f),
+            strokeWidth = stroke * 0.78f,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = primaryTint.copy(alpha = 0.85f),
+            start = Offset(w * 0.44f, h * 0.63f),
+            end = Offset(w * 0.32f, h * 0.76f),
+            strokeWidth = stroke * 0.78f,
+            cap = StrokeCap.Round,
+        )
+
+        // Subtle lavender-white motion trail along lower sweep arc
+        val motionArc = Path().apply {
+            moveTo(w * 0.49f, h * 0.83f)
+            quadraticTo(w * 0.64f, h * 0.84f, w * 0.77f, h * 0.76f)
         }
         drawPath(
-            path = innerArc,
-            color = primaryTint.copy(alpha = 0.86f),
-            style = Stroke(
-                width = stroke * 0.82f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-
-        // Tiny ascending spark dot above the tip
-        drawCircle(
-            color = glowTint.copy(alpha = 0.78f),
-            radius = stroke * 0.55f,
-            center = Offset(w * 0.68f, h * 0.21f)
+            path = motionArc,
+            color = glowTint.copy(alpha = 0.82f),
+            style = Stroke(width = stroke * 0.78f, cap = StrokeCap.Round),
         )
     }
 }
-

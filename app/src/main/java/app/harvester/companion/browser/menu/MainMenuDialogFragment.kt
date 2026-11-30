@@ -212,6 +212,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                                         isReaderActive = readerState.isActive,
                                         zoomPercent = zoomPercent,
                                         onBack = {
+                                            browserViewModel.triggerDarkTransitionScrim(400L)
                                             dismissAllowingStateLoss()
                                             selectedTab?.let { components.useCases.sessionUseCases.goBack(it.id) }
                                         },
@@ -580,7 +581,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                         CompactGridTile(
                             iconRes = R.drawable.uh_ic_plus_24,
                             label = "Add to Home",
-                            isActive = isPwaInstallable,
+                            isActive = false,
                             modifier = Modifier.weight(1f),
                             onClick = onAddToHome
                         )

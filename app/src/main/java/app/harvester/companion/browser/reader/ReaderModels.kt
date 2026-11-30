@@ -55,6 +55,7 @@ data class ReaderPrefsState(
     val lineSpacing: ReaderLineSpacing = ReaderLineSpacing.COMFORTABLE,
     val margin: ReaderMargin = ReaderMargin.MEDIUM,
     val showImages: Boolean = true,
+    val contentFilter: Boolean = false,
     val ttsEnabled: Boolean = true,
     val ttsSpeed: Float = 1.0f,
     val voiceGender: ReaderVoiceGender = ReaderVoiceGender.MALE,
@@ -62,7 +63,7 @@ data class ReaderPrefsState(
     val pageMode: Boolean = false,
     val isFullscreen: Boolean = false,
     val brightness: Float = -1f,
-    val globalAutoReader: Boolean = false
+    val autoReadAloudAll: Boolean = false
 ) {
     fun toJson(savedProgress: ReaderProgressStore.ArticleProgress? = null): JSONObject = JSONObject().apply {
         put("theme", theme.id)
@@ -71,6 +72,7 @@ data class ReaderPrefsState(
         put("lineHeight", lineSpacing.value.toDouble())
         put("marginPx", margin.px)
         put("showImages", showImages)
+        put("contentFilter", contentFilter)
         put("ttsEnabled", ttsEnabled)
         put("pageMode", pageMode)
         put("isFullscreen", isFullscreen)
@@ -95,13 +97,13 @@ data class ReaderUiState(
     val hasOfflineVoicesForLang: Boolean = false,
     val previewingVoiceName: String? = null,
     val controlsSheetVisible: Boolean = false,
-    val autoReaderHosts: Set<String> = emptySet(),
+    val autoReadAloudHosts: Set<String> = emptySet(),
     val prefs: ReaderPrefsState = ReaderPrefsState(),
     val ttsPlaying: Boolean = false,
     val ttsIndex: Int = -1
 ) {
-    val isAutoReaderForCurrentHost: Boolean
-        get() = currentHost.isNotBlank() && currentHost in autoReaderHosts
+    val isAutoReadAloudForCurrentHost: Boolean
+        get() = currentHost.isNotBlank() && currentHost in autoReadAloudHosts
 
     val dimmerOverlayAlpha: Float
         get() = ReaderModeManager.computeDimmerAlpha(prefs.brightness)

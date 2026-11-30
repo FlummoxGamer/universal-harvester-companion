@@ -285,6 +285,7 @@ class BrowserFragment : Fragment() {
                     BrowserOverlays(
                         components = components,
                         isBarBottomFlow = viewModel.isBarBottom,
+                        onBeforeNavigation = { triggerDarkNavigationCurtain(380L) },
                     )
                 }
             }
@@ -315,7 +316,10 @@ class BrowserFragment : Fragment() {
             binding.root.setBackgroundColor(bg)
             binding.browserLayout.setBackgroundColor(bg)
             binding.swipeRefresh.setBackgroundColor(bg)
-            engineViewRef?.asView()?.setBackgroundColor(bg)
+            engineViewRef?.asView()?.let { ev ->
+                ev.setBackgroundColor(bg)
+                applyGeckoCoverColor(ev, bg)
+            }
             darkLoadScrim?.setBackgroundColor(bg)
         }
         syncRootBackground()
@@ -411,6 +415,11 @@ class BrowserFragment : Fragment() {
                 launch {
                     viewModel.capturePreviewSignal.collect { onDone ->
                         captureCurrentTabPreview { onDone?.invoke() }
+                    }
+                }
+                launch {
+                    viewModel.darkTransitionSignal.collect { durationMs ->
+                        triggerDarkNavigationCurtain(durationMs)
                     }
                 }
                 launch {
@@ -736,6 +745,18 @@ class BrowserFragment : Fragment() {
         }
     }
 
+    private fun triggerDarkNavigationCurtain(durationMs: Long = 380L) {
+        val ctx = context ?: return
+        if (!app.harvester.companion.ThemePrefs.isDark(ctx) ||
+            app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive
+        ) {
+            return
+        }
+        val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
+        applyGeckoCoverColor(engineViewRef?.asView(), bg)
+        showDarkLoadScrim(bg, durationMs)
+    }
+
     fun onBackPressed(): Boolean {
         if (!isAdded || isDetached || context == null) return false
         if (app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive) {
@@ -744,11 +765,15 @@ class BrowserFragment : Fragment() {
             return true
         }
         val components = (requireContext().applicationContext as UHApp).components
+        val state = components.store.state.selectedTab
+        if (state != null && state.content.canGoBack) {
+            triggerDarkNavigationCurtain(400L)
+        }
         if (sessionFeature.onBackPressed()) {
             return true
         }
-        val state = components.store.state.selectedTab
         if (state != null && state.content.canGoBack) {
+            triggerDarkNavigationCurtain(400L)
             components.useCases.sessionUseCases.goBack.invoke(state.id)
             return true
         }

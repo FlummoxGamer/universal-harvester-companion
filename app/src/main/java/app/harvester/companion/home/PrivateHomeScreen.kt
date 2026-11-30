@@ -85,16 +85,6 @@ fun PrivateHomeScreen(
                         end = 16.dp,
                     )
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                violetGlow.copy(alpha = 0.26f),
-                                cardSurface.copy(alpha = 0.92f),
-                            )
-                        )
-                    )
-                    .border(1.dp, violetSoft.copy(alpha = 0.34f), CircleShape)
                     .semantics { contentDescription = "Clear private session" }
                     .clickable(
                         role = Role.Button,
@@ -102,10 +92,10 @@ fun PrivateHomeScreen(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                PrivateSweepFlameIcon(
-                    primaryTint = Color(0xFFEDE9FE),
+                PrivateSweepBroomIcon(
+                    primaryTint = Color(0xFFF3EEFF),
                     glowTint = violetSoft,
-                    modifier = Modifier.size(21.dp),
+                    modifier = Modifier.size(23.dp),
                 )
             }
         }

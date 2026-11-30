@@ -159,6 +159,14 @@ object UhTranslationManager {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
+    fun activeOfflineTargetLanguage(): String? {
+        val tab = storeRef?.state?.selectedTab ?: return null
+        if (!tab.translationsState.isTranslated) return null
+        return tab.translationsState.translationEngineState?.requestedTranslationPair?.toLanguage
+            ?.ifBlank { null }
+            ?: lastRequestedTo.ifBlank { null }
+    }
+
     fun init(context: Context, engine: Engine, store: BrowserStore) {
         if (!initialized.compareAndSet(false, true)) return
         appContext = context.applicationContext
@@ -1053,7 +1061,7 @@ object UhTranslationManager {
                 }
             }
         }
-        ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = false)
+        ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = wasOnline)
     }
 
     fun setLanguageRule(languageCode: String, setting: LanguageSetting) {

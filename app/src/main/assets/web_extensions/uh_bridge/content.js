@@ -168,7 +168,7 @@
             return Promise.resolve({ ok: true });
         } else if (msg.action === "START_ELEMENT_PICKER" && isTopFrame) {
             if (C.startElementPicker) C.startElementPicker();
-        } else if (msg.action === "APPLY_LIVE_PAGE_CONFIG" && isTopFrame) {
+        } else if (msg.action === "APPLY_LIVE_PAGE_CONFIG") {
             const host = C.currentNormalizedHost();
             const paused = Array.isArray(msg.pausedHosts) && msg.pausedHosts.includes(host);
             const darkBypassed = Array.isArray(msg.darkBypassHosts) && msg.darkBypassHosts.includes(host);
