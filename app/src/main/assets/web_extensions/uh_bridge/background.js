@@ -209,16 +209,21 @@
             .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(parseInt(dec, 10) || 32));
     }
 
-    function raceFirstSuccess(promises) {
+    function hedgePromises(primaryFn, backupFn, delayMs) {
         return new Promise((resolve) => {
-            if (!promises || !promises.length) {
-                resolve(null);
-                return;
-            }
-            let remaining = promises.length;
             let settled = false;
-            promises.forEach((p) => {
-                Promise.resolve(p).then((val) => {
+            let remaining = 2;
+            let backupLaunched = false;
+            let timer = null;
+
+            const launchBackup = () => {
+                if (settled || backupLaunched) return;
+                backupLaunched = true;
+                if (timer) {
+                    clearTimeout(timer);
+                    timer = null;
+                }
+                Promise.resolve().then(backupFn).then((val) => {
                     if (!settled && val && val.ok) {
                         settled = true;
                         resolve(val);
@@ -230,13 +235,36 @@
                     remaining--;
                     if (!settled && remaining <= 0) resolve(null);
                 });
+            };
+
+            timer = setTimeout(launchBackup, delayMs || 280);
+            Promise.resolve().then(primaryFn).then((val) => {
+                if (!settled && val && val.ok) {
+                    settled = true;
+                    if (timer) clearTimeout(timer);
+                    resolve(val);
+                    return;
+                }
+                remaining--;
+                if (!backupLaunched) {
+                    launchBackup();
+                } else if (!settled && remaining <= 0) {
+                    resolve(null);
+                }
+            }).catch(() => {
+                remaining--;
+                if (!backupLaunched) {
+                    launchBackup();
+                } else if (!settled && remaining <= 0) {
+                    resolve(null);
+                }
             });
         });
     }
 
     async function fetchGoogleSinglePostGecko(endpoint, text, sl, tl, timeoutMs) {
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3400) : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3600) : null;
         try {
             const url = `${endpoint}&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}`;
             const resp = await fetch(url, {
@@ -297,16 +325,18 @@
     }
 
     async function raceSingleSegmentGecko(text, sl, tl) {
-        const firstRace = await raceFirstSuccess([
-            fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], text, sl, tl, 3300),
-            fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], text, sl, tl, 3300)
-        ]);
-        if (firstRace && firstRace.ok) return firstRace;
-        const secondRace = await raceFirstSuccess([
-            fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], text, sl, tl, 3500),
-            fetchGoogleMobileHtmlGecko(text, sl, tl, 3600)
-        ]);
-        return secondRace || { ok: false };
+        const firstHedge = await hedgePromises(
+            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], text, sl, tl, 3500),
+            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], text, sl, tl, 3500),
+            280
+        );
+        if (firstHedge && firstHedge.ok) return firstHedge;
+        const secondHedge = await hedgePromises(
+            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], text, sl, tl, 3600),
+            () => fetchGoogleMobileHtmlGecko(text, sl, tl, 3600),
+            280
+        );
+        return secondHedge || { ok: false };
     }
 
     async function translateBatchViaGeckoFetch(texts, fromLang, toLang) {
@@ -322,17 +352,19 @@
             return { ok: false, error: "Gecko translation endpoints timed out" };
         }
 
-        // Pack anchored batch across raced endpoints
+        // Pack anchored batch across hedged endpoints (280ms stagger)
         const payload = texts
             .map((t, idx) => `[[UH${idx}]] ${String(t || "").replace(/[\r\n]+/g, " ").replace(/\[\[UH/g, "[UH")}`)
             .join("\n");
 
         if (payload.length <= 3600) {
-            const batchRace = await raceFirstSuccess([
-                fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], payload, sl, tl, 3600),
-                fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], payload, sl, tl, 3600),
-                fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], payload, sl, tl, 3600)
-            ]);
+            const batchHedge = await hedgePromises(
+                () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], payload, sl, tl, 3800),
+                () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], payload, sl, tl, 3800),
+                280
+            );
+            const batchRace = (batchHedge && batchHedge.ok) ? batchHedge :
+                await fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], payload, sl, tl, 3800);
             if (batchRace && batchRace.ok && batchRace.text) {
                 const re = /\[\[UH(\d+)\]\]|⟦UH(\d+)⟧/g;
                 const matches = [];

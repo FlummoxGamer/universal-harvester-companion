@@ -157,7 +157,7 @@
             window.postMessage({ type: "UH_APPLY_GLOBAL_ZOOM", percent: msg.percent || 100 }, "*");
         } else if (msg.action === "ONLINE_TRANSLATE_PAGE" && isTopFrame) {
             if (C.runOnlinePageTranslation) {
-                C.runOnlinePageTranslation(msg.fromLang || "auto", msg.toLang || "en");
+                C.runOnlinePageTranslation(msg.fromLang || "auto", msg.toLang || "en", msg.provider || "auto");
                 return Promise.resolve({ ok: true });
             }
             return Promise.resolve({ ok: false });

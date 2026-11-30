@@ -11,7 +11,7 @@
 
     const TRANSLATABLE_ATTRS = ["placeholder", "title", "alt", "aria-label"];
     const FIRST_BATCH_SIZE = 8;
-    const BATCH_SIZE = 12;
+    const BATCH_SIZE = 18;
     const PARALLEL_WORKERS = 3;
     const MAX_PAGE_NODES = 12000;
     const MAX_ATTR_ITEMS = 600;
@@ -29,6 +29,7 @@
     let isPageTranslated = false;
     let activeFromLang = "auto";
     let activeToLang = "en";
+    let activeProvider = "auto";
     let mutationObserver = null;
     let mutationTimer = null;
     let scrollSweepTimer = null;
@@ -38,20 +39,20 @@
     // Instant zero-lag Restore Original storage + shared live translation cache (Webpage <-> Reader)
     const originalTextMap = new Map();
     const originalAttrMap = new Map(); // Map<Element, Map<attrName, originalValue>>
-    const translationMemory = new Map(); // Map<`${from}|${to}|${origTrim}`, string>
+    const translationMemory = new Map(); // Map<`${provider}|${from}|${to}|${origTrim}`, string>
     let originalTitle = null;
 
-    function memKey(fromLang, toLang, origTrim) {
-        return `${fromLang || "auto"}|${toLang || "en"}|${origTrim}`;
+    function memKey(fromLang, toLang, origTrim, provider) {
+        return `${provider || "auto"}|${fromLang || "auto"}|${toLang || "en"}|${origTrim}`;
     }
 
-    function getSharedTranslation(fromLang, toLang, origTrim) {
-        return translationMemory.get(memKey(fromLang, toLang, origTrim));
+    function getSharedTranslation(fromLang, toLang, origTrim, provider) {
+        return translationMemory.get(memKey(fromLang, toLang, origTrim, provider));
     }
 
-    function setSharedTranslation(fromLang, toLang, origTrim, translated) {
+    function setSharedTranslation(fromLang, toLang, origTrim, translated, provider) {
         if (!origTrim || typeof translated !== "string" || !translated.trim()) return;
-        const k = memKey(fromLang, toLang, origTrim);
+        const k = memKey(fromLang, toLang, origTrim, provider);
         translationMemory.set(k, translated);
         if (translationMemory.size > MAX_SHARED_MEM) {
             const firstKey = translationMemory.keys().next().value;
@@ -210,29 +211,39 @@
         }, 420);
     }
 
-    async function requestBatchFast(texts, fromLang, toLang, sessionId) {
+    async function requestBatchFast(texts, fromLang, toLang, sessionId, provider) {
         const effFrom = fromLang || "auto";
         const effTo = toLang || "en";
-        try {
-            const bgResp = await C.api.runtime.sendMessage({
-                type: "UH_ONLINE_TRANSLATE_FETCH",
-                fromLang: effFrom,
-                toLang: effTo,
-                texts: texts
-            });
-            if (sessionId !== activeSessionId) return null;
-            if (bgResp && bgResp.ok && Array.isArray(bgResp.translations) && bgResp.translations.length === texts.length) {
-                return bgResp;
-            }
-        } catch (_e) {}
+        const effProvider = provider || activeProvider || "auto";
 
         const resp = await callNativeBridge({
             type: "ONLINE_TRANSLATE_BATCH",
             fromLang: effFrom,
             toLang: effTo,
+            provider: effProvider,
             texts: texts
         });
         if (sessionId !== activeSessionId) return null;
+        if (resp && resp.ok && Array.isArray(resp.translations) && resp.translations.length === texts.length) {
+            return resp;
+        }
+
+        // Last-resort Gecko browser network stack backup when Auto or Google is active
+        if (effProvider === "auto" || effProvider === "google") {
+            try {
+                const bgResp = await C.api.runtime.sendMessage({
+                    type: "UH_ONLINE_TRANSLATE_FETCH",
+                    fromLang: effFrom,
+                    toLang: effTo,
+                    texts: texts
+                });
+                if (sessionId !== activeSessionId) return null;
+                if (bgResp && bgResp.ok && Array.isArray(bgResp.translations) && bgResp.translations.length === texts.length) {
+                    return bgResp;
+                }
+            } catch (_e) {}
+        }
+
         return resp;
     }
 
@@ -243,6 +254,7 @@
 
         const effectiveFrom = fromLang || "auto";
         const effectiveTo = toLang || "en";
+        const effProvider = activeProvider || "auto";
 
         // Apply instant hits from shared translationMemory immediately (0ms between Page <-> Reader)
         const uncachedNodes = [];
@@ -256,7 +268,7 @@
             const origRaw = originalTextMap.get(node) || "";
             const origTrim = origRaw.trim();
             if (!origTrim) continue;
-            const hit = getSharedTranslation(effectiveFrom, effectiveTo, origTrim);
+            const hit = getSharedTranslation(effectiveFrom, effectiveTo, origTrim, effProvider);
             if (hit) {
                 node.nodeValue = preserveWhitespace(origRaw, hit);
                 cachedApplied++;
@@ -266,6 +278,7 @@
         }
 
         if (!uncachedNodes.length) {
+            if (onProgress) onProgress(0.98);
             return { ok: true, count: cachedApplied, detectedLang: null };
         }
 
@@ -279,8 +292,13 @@
             batches.push(uncachedNodes.slice(i, i + BATCH_SIZE));
         }
 
+        const totalWork = Math.max(1, cachedApplied + uncachedNodes.length);
+        let completedWork = cachedApplied;
+        if (onProgress && cachedApplied > 0) {
+            onProgress(Math.min(0.95, Math.max(0.08, completedWork / totalWork)));
+        }
+
         let nextBatchIdx = 0;
-        let completedBatches = 0;
         let translatedCount = cachedApplied;
         let detectedLang = null;
         let anyOk = cachedApplied > 0;
@@ -293,9 +311,13 @@
                 const idx = nextBatchIdx++;
                 if (idx >= batches.length) break;
 
-                const slice = batches[idx].filter((n) => n && n.isConnected);
+                const rawBatch = batches[idx];
+                const slice = rawBatch.filter((n) => n && n.isConnected);
                 if (!slice.length) {
-                    completedBatches++;
+                    completedWork += rawBatch.length;
+                    if (onProgress) {
+                        onProgress(Math.min(0.98, Math.max(0.08, completedWork / totalWork)));
+                    }
                     continue;
                 }
 
@@ -306,12 +328,12 @@
                     return (originalTextMap.get(n) || "").trim();
                 });
 
-                let resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId);
+                let resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId, effProvider);
                 if (sessionId !== activeSessionId) break;
                 if (!(resp && resp.ok && Array.isArray(resp.translations))) {
-                    await new Promise((r) => setTimeout(r, 160));
+                    await new Promise((r) => setTimeout(r, 150));
                     if (sessionId !== activeSessionId) break;
-                    resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId);
+                    resp = await requestBatchFast(texts, effectiveFrom, effectiveTo, sessionId, effProvider);
                     if (sessionId !== activeSessionId) break;
                 }
 
@@ -326,7 +348,7 @@
                         const orig = originalTextMap.get(node) || "";
                         const tr = resp.translations[j];
                         if (node.isConnected && typeof tr === "string" && tr.trim()) {
-                            setSharedTranslation(effectiveFrom, effectiveTo, orig.trim(), tr);
+                            setSharedTranslation(effectiveFrom, effectiveTo, orig.trim(), tr, effProvider);
                             node.nodeValue = preserveWhitespace(orig, tr);
                             translatedCount++;
                         }
@@ -342,9 +364,9 @@
                     }
                 }
 
-                completedBatches++;
-                if (onProgress && batches.length > 1) {
-                    onProgress(Math.min(0.98, completedBatches / batches.length));
+                completedWork += rawBatch.length;
+                if (onProgress) {
+                    onProgress(Math.min(0.98, Math.max(0.08, completedWork / totalWork)));
                 }
             }
         }
@@ -371,7 +393,7 @@
             const slice = attrItems.slice(i, i + BATCH_SIZE).filter((item) => item.el && item.el.isConnected);
             if (!slice.length) continue;
             const texts = slice.map((item) => item.orig.trim());
-            const resp = await requestBatchFast(texts, fromLang, toLang, sessionId);
+            const resp = await requestBatchFast(texts, fromLang, toLang, sessionId, activeProvider);
             if (!resp || sessionId !== activeSessionId) return;
             if (resp && resp.ok && Array.isArray(resp.translations)) {
                 for (let j = 0; j < slice.length && j < resp.translations.length; j++) {
@@ -536,13 +558,16 @@
         return !!(res && res.ok);
     }
 
-    async function runOnlinePageTranslation(fromLang, toLang) {
+    async function runOnlinePageTranslation(fromLang, toLang, provider) {
         if (isPageTranslated) {
             restoreOnlinePageTranslation(true);
         }
         const sessionId = ++activeSessionId;
         activeFromLang = fromLang || "auto";
         activeToLang = toLang || "en";
+        if (provider) {
+            activeProvider = provider;
+        }
 
         // Immediately confirm receipt to native manager so watchdog knows delivery succeeded
         callNativeBridge({ type: "ONLINE_TRANSLATE_ACK" });
@@ -568,7 +593,7 @@
         let lastProgressSent = 0;
         const emitProgress = (frac) => {
             const now = Date.now();
-            if (now - lastProgressSent < 140) return;
+            if (now - lastProgressSent < 70 && frac < 0.95) return;
             lastProgressSent = now;
             callNativeBridge({
                 type: "ONLINE_TRANSLATE_PROGRESS",
@@ -660,7 +685,7 @@
 
         // Translate document title & UI attributes asynchronously
         if (originalTitle && originalTitle.trim().length > 1) {
-            requestBatchFast([originalTitle.trim()], activeFromLang, activeToLang, sessionId).then((r) => {
+            requestBatchFast([originalTitle.trim()], activeFromLang, activeToLang, sessionId, activeProvider).then((r) => {
                 if (sessionId === activeSessionId && r && r.ok && Array.isArray(r.translations) && r.translations[0]) {
                     try { document.title = r.translations[0]; } catch (_e) {}
                 }

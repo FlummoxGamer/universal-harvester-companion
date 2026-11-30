@@ -170,18 +170,24 @@ class RenameAndChangeLocationDialogFragment : DialogFragment(), OnEnterAnimation
                                 val finalName = dialogState.fileName
                                 val finalDir = dialogState.directoryPath
                                 val rememberDefault = dialogState.rememberAsDefault
-                                onConfirmSave(finalName, finalDir, rememberDefault)
+                                try {
+                                    dialog?.hide()
+                                } catch (_: Exception) {}
                                 try {
                                     dismissAllowingStateLoss()
                                 } catch (_: Exception) {}
+                                onConfirmSave(finalName, finalDir, rememberDefault)
                             },
                             onCancel = {
                                 if (isActionHandled) return@RenameAndChangeLocationDialogContent
                                 isActionHandled = true
-                                onCancel()
+                                try {
+                                    dialog?.hide()
+                                } catch (_: Exception) {}
                                 try {
                                     dismissAllowingStateLoss()
                                 } catch (_: Exception) {}
+                                onCancel()
                             },
                         )
                     }

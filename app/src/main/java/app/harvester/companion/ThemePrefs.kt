@@ -61,10 +61,15 @@ object ThemePrefs {
     }
 
     fun applyCurrent(ctx: Context) {
+        val mode = applyNightModeOnly(ctx)
+        syncEngineColorScheme(ctx, mode)
+    }
+
+    fun applyNightModeOnly(ctx: Context): Int {
         val mode = getMode(ctx)
         _modeFlow.value = mode
         syncAppCompatNightMode(mode)
-        syncEngineColorScheme(ctx, mode)
+        return mode
     }
 
     private fun syncAppCompatNightMode(mode: Int) {
@@ -78,7 +83,7 @@ object ThemePrefs {
         }
     }
 
-    private fun syncEngineColorScheme(ctx: Context, mode: Int) {
+    fun syncEngineColorScheme(ctx: Context, mode: Int = getMode(ctx)) {
         try {
             val app = ctx.applicationContext as? UHApp ?: return
             app.components.engine.settings.preferredColorScheme = if (isDark(ctx, mode)) {

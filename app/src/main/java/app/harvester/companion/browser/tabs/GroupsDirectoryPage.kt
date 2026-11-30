@@ -38,12 +38,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -80,7 +78,6 @@ internal fun GroupsDirectoryPage(
     onOpenGroupDetail: (TabGroup) -> Unit,
     onEditGroup: (TabGroup) -> Unit,
 ) {
-    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -116,23 +113,37 @@ internal fun GroupsDirectoryPage(
 
     var pendingMergeGroupId by remember { mutableStateOf<String?>(null) }
     var armedMergeGroupId by remember { mutableStateOf<String?>(null) }
+    var pendingReorderGroupId by remember { mutableStateOf<String?>(null) }
     var isOverTrailingEnd by remember { mutableStateOf(false) }
     var dwellJob by remember { mutableStateOf<Job?>(null) }
+    var reorderDwellJob by remember { mutableStateOf<Job?>(null) }
 
     val minReorderDistPx = with(density) { 12.dp.toPx() }
-    val reorderCooldownMs = 390L
-    val mergeHoldDelayMs = 155L
-    val fastDragSpeedPx = 22f
-    val mergeEdgeRatio = 0.15f
+    val reorderCooldownMs = 580L
+    val reorderDwellDelayMs = 320L
+    val mergeHoldDelayMs = 95L
+    val mergeEdgeRatio = 0.125f
 
-    fun cancelDwell() {
+    fun cancelMergeDwell() {
         dwellJob?.cancel()
         dwellJob = null
         pendingMergeGroupId = null
         armedMergeGroupId = null
     }
 
+    fun cancelReorderDwell() {
+        reorderDwellJob?.cancel()
+        reorderDwellJob = null
+        pendingReorderGroupId = null
+    }
+
+    fun cancelDwell() {
+        cancelMergeDwell()
+        cancelReorderDwell()
+    }
+
     fun armDwellFor(targetId: String) {
+        cancelReorderDwell()
         if (armedMergeGroupId == targetId) return
         if (pendingMergeGroupId == targetId && dwellJob?.isActive == true) return
         dwellJob?.cancel()
@@ -142,7 +153,6 @@ internal fun GroupsDirectoryPage(
             delay(mergeHoldDelayMs)
             if (draggingGroupId != null && pendingMergeGroupId == targetId) {
                 armedMergeGroupId = targetId
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
         }
     }
@@ -204,7 +214,6 @@ internal fun GroupsDirectoryPage(
             actions.onReorderGroupsDirectory(list, isPrivate)
             lastReorderAtMs = now
             didLiveReorder = true
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
 
@@ -220,7 +229,40 @@ internal fun GroupsDirectoryPage(
             actions.onReorderGroupsDirectory(list, isPrivate)
             lastReorderAtMs = now
             didLiveReorder = true
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    fun armGroupReorderDwellFor(dragId: String, targetId: String, isPrivate: Boolean) {
+        cancelMergeDwell()
+        if (dragMovedDistance < minReorderDistPx) return
+        if (pendingReorderGroupId == targetId && reorderDwellJob?.isActive == true) return
+        reorderDwellJob?.cancel()
+        pendingReorderGroupId = targetId
+        reorderDwellJob = scope.launch {
+            val elapsed = System.currentTimeMillis() - lastReorderAtMs
+            val waitMs = maxOf(reorderDwellDelayMs, (reorderCooldownMs - elapsed).coerceAtLeast(0L))
+            delay(waitMs)
+            if (draggingGroupId == dragId && pendingReorderGroupId == targetId) {
+                pendingReorderGroupId = null
+                performGroupReorder(dragId, targetId, isPrivate)
+            }
+        }
+    }
+
+    fun armGroupTrailingEnd(dragId: String, isPrivate: Boolean) {
+        cancelMergeDwell()
+        if (dragMovedDistance < minReorderDistPx) return
+        if (pendingReorderGroupId == "__end__" && reorderDwellJob?.isActive == true) return
+        reorderDwellJob?.cancel()
+        pendingReorderGroupId = "__end__"
+        reorderDwellJob = scope.launch {
+            val elapsed = System.currentTimeMillis() - lastReorderAtMs
+            val waitMs = maxOf(reorderDwellDelayMs, (reorderCooldownMs - elapsed).coerceAtLeast(0L))
+            delay(waitMs)
+            if (draggingGroupId == dragId && pendingReorderGroupId == "__end__") {
+                pendingReorderGroupId = null
+                performGroupMoveToEnd(dragId, isPrivate)
+            }
         }
     }
 
@@ -247,7 +289,6 @@ internal fun GroupsDirectoryPage(
                     Modifier.pointerInput(group.id, group.isPrivate) {
                         detectDragGesturesAfterLongPress(
                             onDragStart = {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 cancelDwell()
                                 draggingGroupId = group.id
                                 draggingIsPrivate = group.isPrivate
@@ -280,9 +321,8 @@ internal fun GroupsDirectoryPage(
                                     }
 
                                 if (pastLast) {
-                                    cancelDwell()
                                     isOverTrailingEnd = true
-                                    performGroupMoveToEnd(group.id, group.isPrivate)
+                                    armGroupTrailingEnd(group.id, group.isPrivate)
                                     return@detectDragGesturesAfterLongPress
                                 }
                                 isOverTrailingEnd = false
@@ -309,16 +349,10 @@ internal fun GroupsDirectoryPage(
                                 val inCenter = liveCenter.x in (matchedRect.left + padX)..(matchedRect.right - padX) &&
                                     liveCenter.y in (matchedRect.top + padY)..(matchedRect.bottom - padY)
 
-                                if (inCenter && stepDist < fastDragSpeedPx) {
+                                if (inCenter) {
                                     armDwellFor(matchedId)
                                 } else {
-                                    if (!inCenter) {
-                                        cancelDwell()
-                                        performGroupReorder(group.id, matchedId, group.isPrivate)
-                                    } else if (armedMergeGroupId != matchedId && stepDist >= fastDragSpeedPx) {
-                                        cancelDwell()
-                                        performGroupReorder(group.id, matchedId, group.isPrivate)
-                                    }
+                                    armGroupReorderDwellFor(group.id, matchedId, group.isPrivate)
                                 }
                             },
                             onDragEnd = {
@@ -384,6 +418,7 @@ internal fun GroupsDirectoryPage(
                     val members = group.tabIds.mapNotNull { tabsById[it] }
                     val isDraggingThis = draggingGroupId == group.id
                     val isDropTarget = armedMergeGroupId == group.id
+                    val isReorderTarget = pendingReorderGroupId == group.id
                     val scale by animateFloatAsState(
                         targetValue = if (isDropTarget) 1.025f else 1f,
                         animationSpec = spring(
@@ -398,6 +433,7 @@ internal fun GroupsDirectoryPage(
                         selectedTabId = selectedTabId,
                         palette = palette,
                         isDropTarget = isDropTarget,
+                        isReorderTarget = isReorderTarget,
                         isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
@@ -436,6 +472,7 @@ internal fun GroupsDirectoryPage(
                     val members = group.tabIds.mapNotNull { tabsById[it] }
                     val isDraggingThis = draggingGroupId == group.id
                     val isDropTarget = armedMergeGroupId == group.id
+                    val isReorderTarget = pendingReorderGroupId == group.id
                     val scale by animateFloatAsState(
                         targetValue = if (isDropTarget) 1.025f else 1f,
                         animationSpec = spring(
@@ -450,6 +487,7 @@ internal fun GroupsDirectoryPage(
                         selectedTabId = selectedTabId,
                         palette = palette,
                         isDropTarget = isDropTarget,
+                        isReorderTarget = isReorderTarget,
                         isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
@@ -496,6 +534,7 @@ internal fun GroupsDirectoryPage(
                     val members = group.tabIds.mapNotNull { tabsById[it] }
                     val isDraggingThis = draggingGroupId == group.id
                     val isDropTarget = armedMergeGroupId == group.id
+                    val isReorderTarget = pendingReorderGroupId == group.id
                     val scale by animateFloatAsState(
                         targetValue = if (isDropTarget) 1.035f else 1f,
                         animationSpec = spring(
@@ -510,6 +549,7 @@ internal fun GroupsDirectoryPage(
                         selectedTabId = selectedTabId,
                         palette = palette,
                         isDropTarget = isDropTarget,
+                        isReorderTarget = isReorderTarget,
                         isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },
@@ -549,6 +589,7 @@ internal fun GroupsDirectoryPage(
                     val members = group.tabIds.mapNotNull { tabsById[it] }
                     val isDraggingThis = draggingGroupId == group.id
                     val isDropTarget = armedMergeGroupId == group.id
+                    val isReorderTarget = pendingReorderGroupId == group.id
                     val scale by animateFloatAsState(
                         targetValue = if (isDropTarget) 1.035f else 1f,
                         animationSpec = spring(
@@ -563,6 +604,7 @@ internal fun GroupsDirectoryPage(
                         selectedTabId = selectedTabId,
                         palette = palette,
                         isDropTarget = isDropTarget,
+                        isReorderTarget = isReorderTarget,
                         isBeingDragged = isDraggingThis,
                         showContextMenu = contextMenuGroupId == group.id,
                         onDismissContextMenu = { contextMenuGroupId = null },

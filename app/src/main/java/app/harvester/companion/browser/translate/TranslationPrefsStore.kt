@@ -3,9 +3,26 @@ package app.harvester.companion.browser.translate
 import android.content.Context
 import java.util.Locale
 
+enum class OnlineTranslateProvider(
+    val id: String,
+    val label: String,
+    val subtitle: String,
+) {
+    AUTO("auto", "Auto (Smart Failover)", "Fastest automatic routing with rate-limit protection"),
+    GOOGLE("google", "Google Translate", "High-speed batched web translator"),
+    MICROSOFT("microsoft", "Microsoft Edge", "Native JSON batch translator"),
+    LINGVA("lingva", "Lingva", "Privacy-friendly open proxy"),
+    MYMEMORY("mymemory", "MyMemory", "Community translation memory");
+
+    companion object {
+        fun fromId(id: String?): OnlineTranslateProvider =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
+    }
+}
+
 /**
  * Persistence helpers for UH Translation preferences (preferred target language,
- * auto-offer banner toggle, and offline engine toggle).
+ * auto-offer banner toggle, offline engine toggle, and online provider).
  */
 internal object TranslationPrefsStore {
 
@@ -13,11 +30,13 @@ internal object TranslationPrefsStore {
     private const val KEY_PREFERRED_TARGET_LANG = "preferred_target_lang"
     private const val KEY_AUTO_OFFER_PILL = "auto_offer_translate_pill_v2"
     private const val KEY_USE_OFFLINE_ENGINE = "use_offline_translate_engine"
+    private const val KEY_ONLINE_PROVIDER = "preferred_online_provider"
 
     data class Snapshot(
         val preferredTargetLang: String,
         val autoOfferEnabled: Boolean,
         val useOfflineEngine: Boolean,
+        val preferredOnlineProvider: OnlineTranslateProvider,
     )
 
     fun load(context: Context): Snapshot {
@@ -29,6 +48,9 @@ internal object TranslationPrefsStore {
             preferredTargetLang = savedTarget,
             autoOfferEnabled = prefs.getBoolean(KEY_AUTO_OFFER_PILL, false),
             useOfflineEngine = prefs.getBoolean(KEY_USE_OFFLINE_ENGINE, false),
+            preferredOnlineProvider = OnlineTranslateProvider.fromId(
+                prefs.getString(KEY_ONLINE_PROVIDER, OnlineTranslateProvider.AUTO.id)
+            ),
         )
     }
 
@@ -48,5 +70,11 @@ internal object TranslationPrefsStore {
         context?.applicationContext
             ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             ?.edit()?.putString(KEY_PREFERRED_TARGET_LANG, langCode)?.apply()
+    }
+
+    fun setPreferredOnlineProvider(context: Context?, provider: OnlineTranslateProvider) {
+        context?.applicationContext
+            ?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            ?.edit()?.putString(KEY_ONLINE_PROVIDER, provider.id)?.apply()
     }
 }

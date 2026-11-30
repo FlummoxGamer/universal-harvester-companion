@@ -21,6 +21,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,9 +42,12 @@ import app.harvester.companion.browser.BrowserFragment
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.toolbar.UhGlobalToolbar
 import app.harvester.companion.media.UhMediaController
+import app.harvester.companion.safemode.SafeModeActivity
+import app.harvester.companion.splash.ComposeSplashScreen
 import app.harvester.companion.theme.UHTheme
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
+import java.io.File
 
 class HomeActivity : AppCompatActivity() {
 
@@ -57,8 +61,13 @@ class HomeActivity : AppCompatActivity() {
 
     private val browserViewModel: BrowserViewModel by viewModels()
     private var navControllerState by mutableStateOf<NavController?>(null)
+    private var isFirstFrameRendered by mutableStateOf(false)
+    private var isCoreReady by mutableStateOf(false)
+    private var showComposeSplash by mutableStateOf(true)
     private var isInPipMode by mutableStateOf(false)
     private var pipReceiverRegistered = false
+    private var coreInitDispatched = false
+    private var privacyObserverStarted = false
     private var autoHideStartX = 0f
     private var autoHideLastY = 0f
     private var autoHideAccumDy = 0f
@@ -75,8 +84,16 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splashScreen = installSplashScreen()
+        splashScreen.setKeepOnScreenCondition { !isFirstFrameRendered }
         super.onCreate(savedInstanceState)
+
+        if (File(filesDir, "safe_mode.flag").exists()) {
+            startActivity(Intent(this, SafeModeActivity::class.java))
+            finish()
+            return
+        }
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
@@ -84,10 +101,15 @@ class HomeActivity : AppCompatActivity() {
 
         registerPipActionReceiver()
         observeMediaStateForPip()
-        observeActiveTabPrivacyAndAccess()
         observeImmersiveFullscreen()
 
         setContent {
+            SideEffect {
+                if (!isFirstFrameRendered) {
+                    isFirstFrameRendered = true
+                }
+            }
+
             val controller = navControllerState
             val backStackEntry = controller?.currentBackStackEntryAsState()?.value
             val currentDestId = backStackEntry?.destination?.id
@@ -112,55 +134,60 @@ class HomeActivity : AppCompatActivity() {
                 lightNavigationBarOverride = lightNavOverride
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    AndroidView(
-                        factory = { context ->
-                            FragmentContainerView(context).apply {
-                                id = R.id.nav_host_fragment
-                            }
-                        },
-                        modifier = Modifier.fillMaxSize(),
-                        update = {
-                            try {
-                                val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
-                                val host = if (existing == null) {
-                                    val created = NavHostFragment.create(R.navigation.nav_graph)
-                                    supportFragmentManager.beginTransaction()
-                                        .replace(R.id.nav_host_fragment, created)
-                                        .setPrimaryNavigationFragment(created)
-                                        .commitNow()
-                                    created
-                                } else {
-                                    existing
+                    if (isCoreReady) {
+                        AndroidView(
+                            factory = { context ->
+                                FragmentContainerView(context).apply {
+                                    id = R.id.nav_host_fragment
                                 }
-                                val navCtrl = host.navController
-                                if (navControllerState !== navCtrl) {
-                                    navControllerState = navCtrl
-                                    handleIntent(intent, navCtrl)
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            update = {
+                                try {
+                                    val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                                    val host = if (existing == null) {
+                                        val created = NavHostFragment.create(R.navigation.nav_graph)
+                                        supportFragmentManager.beginTransaction()
+                                            .replace(R.id.nav_host_fragment, created)
+                                            .setPrimaryNavigationFragment(created)
+                                            .commitNow()
+                                        created
+                                    } else {
+                                        existing
+                                    }
+                                    val navCtrl = host.navController
+                                    if (navControllerState !== navCtrl) {
+                                        navControllerState = navCtrl
+                                        handleIntent(intent, navCtrl)
+                                    }
+                                } catch (e: Exception) {
+                                    UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
                                 }
-                            } catch (e: Exception) {
-                                UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
                             }
-                        }
-                    )
+                        )
 
-                    if (controller != null && !isInPipMode) {
-                        UhGlobalToolbar(
-                            viewModel = browserViewModel,
-                            navController = controller,
-                            onDismiss = { browserViewModel.exitEditMode() },
-                            modifier = Modifier.fillMaxSize()
+                        if (controller != null && !isInPipMode) {
+                            UhGlobalToolbar(
+                                viewModel = browserViewModel,
+                                navController = controller,
+                                onDismiss = { browserViewModel.exitEditMode() },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+
+                    if (showComposeSplash) {
+                        ComposeSplashScreen(
+                            isReadyToDismiss = isCoreReady && controller != null,
+                            onSplashFinished = { showComposeSplash = false }
                         )
                     }
                 }
             }
         }
 
-        android.os.Looper.myQueue().addIdleHandler {
-            try {
-                (application as? UHApp)?.components?.engine
-            } catch (_: Exception) {}
-            false
-        }
+        window?.decorView?.post { initializeCoreAfterFirstFrame() }
+        window?.decorView?.postDelayed({ initializeCoreAfterFirstFrame() }, 90L)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -354,8 +381,22 @@ class HomeActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun initializeCoreAfterFirstFrame() {
+        if (coreInitDispatched || isFinishing || isDestroyed) return
+        coreInitDispatched = true
+        val app = application as? UHApp
+        app?.ensureCoreInitialized(startedActivityCount = 1)
+        isCoreReady = true
+        observeActiveTabPrivacyAndAccess()
+        try {
+            app?.components?.engine
+        } catch (_: Exception) {}
+    }
+
     private fun observeActiveTabPrivacyAndAccess() {
+        if (privacyObserverStarted) return
         val store = (application as? UHApp)?.components?.store ?: return
+        privacyObserverStarted = true
         lifecycleScope.launch {
             store.stateFlow.collect { state ->
                 val tab = state.selectedTab
@@ -474,9 +515,11 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val components = (application as? UHApp)?.components
-        components?.resumePendingNetworkDownloads()
-        applyActiveTabSecureFlag(components?.store?.state?.selectedTab?.content?.private == true)
+        val app = application as? UHApp ?: return
+        if (!app.isCoreInitialized() && !isCoreReady) return
+        val components = app.components
+        components.resumePendingNetworkDownloads()
+        applyActiveTabSecureFlag(components.store.state.selectedTab?.content?.private == true)
     }
 
     override fun onUserLeaveHint() {
@@ -518,6 +561,9 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!isCoreReady) {
+            initializeCoreAfterFirstFrame()
+        }
         handleIntent(intent)
     }
 }

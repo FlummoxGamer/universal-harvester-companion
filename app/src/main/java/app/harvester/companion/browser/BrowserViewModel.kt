@@ -91,8 +91,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _capturePreviewSignal = MutableSharedFlow<(() -> Unit)?>(extraBufferCapacity = 4)
     val capturePreviewSignal: SharedFlow<(() -> Unit)?> = _capturePreviewSignal.asSharedFlow()
 
-    private val _darkTransitionSignal = MutableSharedFlow<Long>(extraBufferCapacity = 4)
-    val darkTransitionSignal: SharedFlow<Long> = _darkTransitionSignal.asSharedFlow()
+    private val _geckoCoverSignal = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val geckoCoverSignal: SharedFlow<Unit> = _geckoCoverSignal.asSharedFlow()
 
     fun setToolbarAutoHidden(hidden: Boolean) {
         val next = hidden && isAutoHideBarEnabled.value && !_isEditing.value && !_showFindInPage.value && !_showZoomBar.value && !_isImmersiveFullscreen.value
@@ -120,8 +120,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _capturePreviewSignal.tryEmit(null)
     }
 
-    fun triggerDarkTransitionScrim(durationMs: Long = 380L) {
-        _darkTransitionSignal.tryEmit(durationMs.coerceIn(180L, 900L))
+    fun requestNativeGeckoCover() {
+        _geckoCoverSignal.tryEmit(Unit)
     }
 
     /**

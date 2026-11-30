@@ -1,6 +1,9 @@
 package app.harvester.companion.browser.translate
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -24,22 +27,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import kotlin.math.roundToInt
 
 /**
  * Compact floating UH Translate status pill.
  *
- * Shows live progress while translating (or downloading an offline pack) and brief completion/error
+ * Shows live animated progress while translating (or downloading an offline pack) and brief completion/error
  * feedback, then automatically disappears once translation finishes so the webpage stays clean.
- * Uses the unified Settings surface palette (`background` container + `surface` action pills).
  */
 @Composable
 fun UhTranslateStatusPill(
@@ -58,6 +63,19 @@ fun UhTranslateStatusPill(
     val isBriefDone = mgrState.pillPhase == TranslatePillPhase.COMPLETED && mgrState.pillMessage.isNotBlank()
 
     val visible = isWorking || isError || isBriefDone
+    val targetProgress = when {
+        isBriefDone -> 1f
+        isWorking -> mgrState.pillProgress.coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val animatedProgress by animateFloatAsState(
+        targetValue = targetProgress,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "translatePillProgress"
+    )
+    val pctText = if (isWorking && animatedProgress >= 0.06f && animatedProgress <= 0.99f) {
+        "${(animatedProgress * 100f).roundToInt()}%"
+    } else null
 
     AnimatedVisibility(
         visible = visible,
@@ -74,12 +92,12 @@ fun UhTranslateStatusPill(
 
         Surface(
             shape = RoundedCornerShape(24.dp),
-            color = cs.background,
+            color = cs.background.copy(alpha = 0.96f),
             tonalElevation = 0.dp,
             shadowElevation = 8.dp,
             border = BorderStroke(
                 1.dp,
-                if (isError) cs.error.copy(alpha = 0.45f) else cs.outline.copy(alpha = 0.55f)
+                if (isError) cs.error.copy(alpha = 0.45f) else cs.outline.copy(alpha = 0.50f)
             ),
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 6.dp)
@@ -94,18 +112,18 @@ fun UhTranslateStatusPill(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 if (isWorking) {
-                    if (mgrState.pillProgress > 0.05f && mgrState.pillProgress < 0.99f) {
+                    if (animatedProgress > 0.04f) {
                         CircularProgressIndicator(
-                            progress = { mgrState.pillProgress },
+                            progress = { animatedProgress },
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.2.dp,
+                            strokeWidth = 2.3.dp,
                             color = cs.primary,
                             trackColor = cs.surface,
                         )
                     } else {
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.2.dp,
+                            strokeWidth = 2.3.dp,
                             color = cs.primary,
                         )
                     }
@@ -127,6 +145,22 @@ fun UhTranslateStatusPill(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+
+                if (pctText != null) {
+                    Text(
+                        text = pctText,
+                        color = cs.primary,
+                        style = TextStyle(
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(cs.surface)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
 
                 if (isError && mgrState.pillCanRetry) {
                     Text(

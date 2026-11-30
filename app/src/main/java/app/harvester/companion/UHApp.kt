@@ -20,6 +20,10 @@ import xcrash.XCrash
 
 class UHApp : Application(), coil.ImageLoaderFactory {
 
+    private val coreInitStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var coreInitialized = false
+
     val components by lazy { Components(this) }
     val applicationScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
@@ -32,18 +36,39 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         initXCrash(base)
     }
 
+    fun isCoreInitialized(): Boolean = coreInitialized
+
+    fun ensureCoreInitialized(startedActivityCount: Int = 1) {
+        if (coreInitialized) return
+        if (!coreInitStarted.compareAndSet(false, true)) return
+        val initStart = System.currentTimeMillis()
+        try {
+            ThemePrefs.syncEngineColorScheme(this)
+            components.store.dispatch(mozilla.components.browser.state.action.DownloadAction.RestoreDownloadsStateAction)
+            app.harvester.companion.core.lifecycle.AppSleepManager.init(
+                application = this,
+                appComponents = components,
+                initialStartedActivities = startedActivityCount
+            )
+            coreInitialized = true
+            UHLog.d("perf", "Core initialized lazily: ${System.currentTimeMillis() - initStart}ms")
+        } catch (t: Throwable) {
+            coreInitStarted.set(false)
+            UHLog.throwable("perf", "Lazy core initialization failed", t)
+        }
+    }
+
     override fun onCreate() {
         val start = System.currentTimeMillis()
         super.onCreate()
-    
+
         if (File(filesDir, "safe_mode.flag").exists() || applicationContext.packageName != Application.getProcessName()) {
             return
         }
 
         UHLog.init(this)
         SessionRecorder.init(this)
-        ThemePrefs.applyCurrent(this)
-        components.store.dispatch(mozilla.components.browser.state.action.DownloadAction.RestoreDownloadsStateAction)
+        ThemePrefs.applyNightModeOnly(this)
         movePendingCrashFile()
 
         applicationScope.launch {
@@ -61,8 +86,6 @@ class UHApp : Application(), coil.ImageLoaderFactory {
             StrictModeManager.enableStrictMode(true)
             LeakCanarySetup.setup(this)
         }
-
-        app.harvester.companion.core.lifecycle.AppSleepManager.init(this, components)
 
         UHLog.d("perf", "App onCreate: ${System.currentTimeMillis() - start}ms")
     }

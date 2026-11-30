@@ -49,11 +49,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +82,7 @@ internal fun TabGridCard(
     isChecked: Boolean,
     isDropTarget: Boolean,
     isBeingDragged: Boolean,
+    isReorderTarget: Boolean = false,
     showContextMenu: Boolean,
     onDismissContextMenu: () -> Unit,
     onClick: () -> Unit,
@@ -101,12 +100,13 @@ internal fun TabGridCard(
     val groupColor = if (showGroupAccent) group?.colorArgb?.let { Color(it) } else null
     val borderColor = when {
         isDropTarget -> palette.accent
+        isReorderTarget -> palette.accent.copy(alpha = 0.72f)
         isChecked -> palette.accent
         isSelected -> palette.accent
         groupColor != null -> groupColor.copy(alpha = 0.55f)
         else -> palette.subtleBorder
     }
-    val borderWidth = if (isDropTarget || isSelected || isChecked) 2.dp else 0.9.dp
+    val borderWidth = if (isDropTarget || isReorderTarget || isSelected || isChecked) 2.dp else 0.9.dp
 
     val host = remember(tab.content.url) { extractHostLabel(tab.content.url) }
     val isBlankTab = tab.content.url.isBlank() || tab.content.url == "about:blank"
@@ -702,7 +702,6 @@ internal fun SwipeToCloseTabBox(
     content: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val dismissThresholdPx = with(density) { 108.dp.toPx() }
     val offsetX = remember { Animatable(0f) }
@@ -721,7 +720,6 @@ internal fun SwipeToCloseTabBox(
                             onDragEnd = {
                                 scope.launch {
                                     if (abs(offsetX.value) >= dismissThresholdPx) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         val target = if (offsetX.value > 0f) dismissThresholdPx * 2.5f else -dismissThresholdPx * 2.5f
                                         offsetX.animateTo(target, spring(stiffness = Spring.StiffnessMediumLow))
                                         onClose()
@@ -770,6 +768,7 @@ internal fun TabListRow(
     isChecked: Boolean,
     isDropTarget: Boolean,
     isBeingDragged: Boolean,
+    isReorderTarget: Boolean = false,
     showContextMenu: Boolean,
     onDismissContextMenu: () -> Unit,
     onClick: () -> Unit,
@@ -794,6 +793,7 @@ internal fun TabListRow(
     val groupColor = if (showGroupAccent) group?.colorArgb?.let { Color(it) } else null
     val borderColor = when {
         isDropTarget -> palette.accent
+        isReorderTarget -> palette.accent.copy(alpha = 0.72f)
         isChecked || isSelected -> palette.accent
         groupColor != null -> groupColor.copy(alpha = 0.55f)
         else -> palette.subtleBorder
@@ -806,7 +806,7 @@ internal fun TabListRow(
             shadowElevation = if (isBeingDragged) 12.dp else if (isSelected) 3.dp else 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .border(if (isSelected || isChecked || isDropTarget) 1.8.dp else 0.9.dp, borderColor, RoundedCornerShape(18.dp))
+                .border(if (isSelected || isChecked || isDropTarget || isReorderTarget) 1.8.dp else 0.9.dp, borderColor, RoundedCornerShape(18.dp))
                 .clip(RoundedCornerShape(18.dp))
                 .clickable(onClick = onClick)
         ) {

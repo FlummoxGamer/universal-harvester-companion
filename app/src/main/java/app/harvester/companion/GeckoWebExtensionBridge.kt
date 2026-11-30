@@ -14,6 +14,7 @@ import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
 import app.harvester.companion.browser.translate.OnlineTranslateClient
+import app.harvester.companion.browser.translate.TranslationPrefsStore
 import app.harvester.companion.browser.translate.UhTranslationManager
 import app.harvester.companion.components.Components
 import app.harvester.companion.core.network.UhHttpClient
@@ -153,7 +154,7 @@ object GeckoWebExtensionBridge {
         }
     }
 
-    fun triggerOnlinePageTranslation(fromLang: String, toLang: String): Boolean {
+    fun triggerOnlinePageTranslation(fromLang: String, toLang: String, provider: String = "auto"): Boolean {
         val port = activeBridgePort ?: return false
         mainHandler.post {
             try {
@@ -161,6 +162,7 @@ object GeckoWebExtensionBridge {
                     put("action", "ONLINE_TRANSLATE_PAGE")
                     put("fromLang", fromLang.ifBlank { "auto" })
                     put("toLang", toLang.ifBlank { "en" })
+                    put("provider", provider.ifBlank { "auto" })
                 })
             } catch (e: Exception) {
                 UHLog.w("translate_online", "Failed sending ONLINE_TRANSLATE_PAGE: ${e.message}")
@@ -603,6 +605,9 @@ object GeckoWebExtensionBridge {
                         try {
                             val fromLang = json.optString("fromLang", "auto")
                             val toLang = json.optString("toLang", "en")
+                            val provider = json.optString("provider", "").ifBlank {
+                                TranslationPrefsStore.load(ctx).preferredOnlineProvider.id
+                            }
                             val textsArr = json.optJSONArray("texts")
                             val inputs = ArrayList<String>(textsArr?.length() ?: 0)
                             if (textsArr != null) {
@@ -610,7 +615,7 @@ object GeckoWebExtensionBridge {
                                     inputs.add(textsArr.optString(i, ""))
                                 }
                             }
-                            val batch = OnlineTranslateClient.translateBatch(inputs, fromLang, toLang)
+                            val batch = OnlineTranslateClient.translateBatch(inputs, fromLang, toLang, provider)
                             val outArr = JSONArray()
                             batch.translations.forEach { outArr.put(it) }
                             val resp = JSONObject().apply {

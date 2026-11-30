@@ -58,12 +58,12 @@ class BrowserFragment : Fragment() {
     private var hasLoadedInitialUrl = false
     private var engineViewRef: mozilla.components.concept.engine.EngineView? = null
     private var loadCaptureJob: kotlinx.coroutines.Job? = null
-    private var darkLoadScrim: View? = null
-    private var darkScrimDismissJob: kotlinx.coroutines.Job? = null
 
     private val downloadsFeature = ViewBoundFeatureWrapper<mozilla.components.feature.downloads.DownloadsFeature>()
     private var downloadDialog: androidx.appcompat.app.AlertDialog? = null
     private var pendingStoragePermissionAction: ((Boolean) -> Unit)? = null
+    private var lastDownloadPromptUrl: String = ""
+    private var lastDownloadPromptAtMs: Long = 0L
 
     private val storagePermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -164,7 +164,12 @@ class BrowserFragment : Fragment() {
                 val resolvedDirectory = DownloadLocationResolver.resolveTargetDirectory(context.applicationContext)
                 val normalizedState = currentDownloadState.value.copy(directoryPath = resolvedDirectory)
                 val proceedWithDialogOrStart = {
-                    if (canShowDownloadDialog()) {
+                    val promptUrl = normalizedState.url
+                    val nowMs = android.os.SystemClock.elapsedRealtime()
+                    val isDuplicatePrompt = promptUrl.isNotBlank() &&
+                        promptUrl == lastDownloadPromptUrl &&
+                        (nowMs - lastDownloadPromptAtMs) < 1500L
+                    if (!isDuplicatePrompt && canShowDownloadDialog()) {
                         if (fileNameIfAlreadyDownloaded.value != null) {
                             downloadDialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
                                 .setTitle(R.string.mozac_feature_downloads_again_dialog_title_with_unknown_size)
@@ -177,6 +182,8 @@ class BrowserFragment : Fragment() {
                                 .setNegativeButton(R.string.mozac_feature_downloads_dialog_download_again) { dialog, _ ->
                                     dialog.dismiss()
                                     downloadDialog = null
+                                    lastDownloadPromptUrl = promptUrl
+                                    lastDownloadPromptAtMs = android.os.SystemClock.elapsedRealtime()
                                     positiveAction.value.invoke(normalizedState)
                                 }
                                 .setNeutralButton(R.string.mozac_feature_downloads_dialog_cancel) { dialog, _ ->
@@ -189,6 +196,8 @@ class BrowserFragment : Fragment() {
                         } else if (!SettingsPrefs.getBool(context, SettingsPrefs.K_ASK_DL, true)) {
                             dismissRenameDialog()
                             dismissDownloadDialogs()
+                            lastDownloadPromptUrl = promptUrl
+                            lastDownloadPromptAtMs = nowMs
                             positiveAction.value.invoke(normalizedState)
                         } else {
                             showRenameDownloadDialog(
@@ -249,29 +258,8 @@ class BrowserFragment : Fragment() {
         val initialBg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(context)
         binding.swipeRefresh.setBackgroundColor(initialBg)
         engineAndroidView.setBackgroundColor(initialBg)
+        applyGeckoClearColor(components.store.state.selectedTab, initialBg)
         applyGeckoCoverColor(engineAndroidView, initialBg)
-
-        // Pre-paint dark transition curtain behind overlays prevents Gecko surface white flash on dark load
-        val scrim = View(context).apply {
-            setBackgroundColor(initialBg)
-            visibility = if (app.harvester.companion.ThemePrefs.isDark(context)) View.VISIBLE else View.GONE
-            alpha = 1f
-            isClickable = false
-            isFocusable = false
-        }
-        val swipeIdx = binding.browserLayout.indexOfChild(binding.swipeRefresh)
-        binding.browserLayout.addView(
-            scrim,
-            if (swipeIdx >= 0) swipeIdx + 1 else 0,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-        )
-        darkLoadScrim = scrim
-        if (scrim.visibility == View.VISIBLE) {
-            scheduleDarkScrimAutoDismiss(420L)
-        }
 
         // Mount modular Compose overlay for Long-Press Context Menu, Smart JS & HTTPS Fallback banners
         val overlayComposeView = ComposeView(context).apply {
@@ -285,7 +273,7 @@ class BrowserFragment : Fragment() {
                     BrowserOverlays(
                         components = components,
                         isBarBottomFlow = viewModel.isBarBottom,
-                        onBeforeNavigation = { triggerDarkNavigationCurtain(380L) },
+                        onBeforeNavigation = { applyNativeGeckoCover(forceCoverUntilPaint = true) },
                     )
                 }
             }
@@ -305,7 +293,7 @@ class BrowserFragment : Fragment() {
             }
         }
 
-        // Keep root XML container, SwipeRefresh, and GeckoView cover synchronized with active theme
+        // Keep root XML container, SwipeRefresh, and GeckoView compositor synchronized with active theme
         val syncRootBackground = {
             val readerSt = app.harvester.companion.browser.reader.ReaderModeManager.state.value
             val bg = if (readerSt.isActive) {
@@ -316,11 +304,11 @@ class BrowserFragment : Fragment() {
             binding.root.setBackgroundColor(bg)
             binding.browserLayout.setBackgroundColor(bg)
             binding.swipeRefresh.setBackgroundColor(bg)
+            applyGeckoClearColor(components.store.state.selectedTab, bg)
             engineViewRef?.asView()?.let { ev ->
                 ev.setBackgroundColor(bg)
                 applyGeckoCoverColor(ev, bg)
             }
-            darkLoadScrim?.setBackgroundColor(bg)
         }
         syncRootBackground()
 
@@ -418,8 +406,8 @@ class BrowserFragment : Fragment() {
                     }
                 }
                 launch {
-                    viewModel.darkTransitionSignal.collect { durationMs ->
-                        triggerDarkNavigationCurtain(durationMs)
+                    viewModel.geckoCoverSignal.collect {
+                        applyNativeGeckoCover(forceCoverUntilPaint = true)
                     }
                 }
                 launch {
@@ -681,13 +669,12 @@ class BrowserFragment : Fragment() {
                                 url = content.url,
                                 isPrivate = tab.content.private,
                             )
-                            if (app.harvester.companion.ThemePrefs.isDark(ctx) &&
-                                !app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive &&
-                                (tabChanged || (hostChanged && content.loading))
-                            ) {
+                            if (!app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive) {
                                 val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
-                                applyGeckoCoverColor(engineViewRef?.asView(), bg)
-                                showDarkLoadScrim(bg, 380L)
+                                applyGeckoClearColor(tab, bg)
+                                if (tabChanged || (hostChanged && content.loading)) {
+                                    applyGeckoCoverColor(engineViewRef?.asView(), bg)
+                                }
                             }
                         }
                         if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
@@ -695,21 +682,9 @@ class BrowserFragment : Fragment() {
                         }
                     }
 
-                    // Show brief dark cover only when transitioning into a fresh top-level load in dark mode
-                    context?.let { ctx ->
-                        if (app.harvester.companion.ThemePrefs.isDark(ctx) &&
-                            !app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive
-                        ) {
-                            if (!lastTabLoading && content.loading && content.progress < 25) {
-                                val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
-                                applyGeckoCoverColor(engineViewRef?.asView(), bg)
-                                showDarkLoadScrim(bg, 360L)
-                            } else if (!content.loading || content.progress >= 40) {
-                                dismissDarkLoadScrim(smooth = true)
-                            }
-                        } else {
-                            dismissDarkLoadScrim(smooth = false)
-                        }
+                    // Keep native Gecko compositor cover active only at top-level navigation start
+                    if (!lastTabLoading && content.loading && content.progress < 25) {
+                        applyNativeGeckoCover(forceCoverUntilPaint = true)
                     }
 
                     // Capture a fresh live thumbnail shortly after page load completes
@@ -745,16 +720,22 @@ class BrowserFragment : Fragment() {
         }
     }
 
-    private fun triggerDarkNavigationCurtain(durationMs: Long = 380L) {
+    private fun applyNativeGeckoCover(forceCoverUntilPaint: Boolean) {
         val ctx = context ?: return
-        if (!app.harvester.companion.ThemePrefs.isDark(ctx) ||
-            app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive
-        ) {
-            return
+        val readerSt = app.harvester.companion.browser.reader.ReaderModeManager.state.value
+        val bg = if (readerSt.isActive) {
+            readerSt.prefs.theme.bgColorInt
+        } else {
+            app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
         }
-        val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
-        applyGeckoCoverColor(engineViewRef?.asView(), bg)
-        showDarkLoadScrim(bg, durationMs)
+        val selected = (ctx.applicationContext as? UHApp)?.components?.store?.state?.selectedTab
+        applyGeckoClearColor(selected, bg)
+        engineViewRef?.asView()?.let { ev ->
+            ev.setBackgroundColor(bg)
+            if (forceCoverUntilPaint) {
+                applyGeckoCoverColor(ev, bg)
+            }
+        }
     }
 
     fun onBackPressed(): Boolean {
@@ -767,13 +748,13 @@ class BrowserFragment : Fragment() {
         val components = (requireContext().applicationContext as UHApp).components
         val state = components.store.state.selectedTab
         if (state != null && state.content.canGoBack) {
-            triggerDarkNavigationCurtain(400L)
+            applyNativeGeckoCover(forceCoverUntilPaint = true)
         }
         if (sessionFeature.onBackPressed()) {
             return true
         }
         if (state != null && state.content.canGoBack) {
-            triggerDarkNavigationCurtain(400L)
+            applyNativeGeckoCover(forceCoverUntilPaint = true)
             components.useCases.sessionUseCases.goBack.invoke(state.id)
             return true
         }
@@ -1009,21 +990,53 @@ class BrowserFragment : Fragment() {
                 contentSize = currentDownloadState.value.contentLength ?: 0,
             )
             renameDialog.onConfirmSave = { newFileName, directoryPath, rememberAsDefault ->
+                lastDownloadPromptUrl = currentDownloadState.value.url
+                lastDownloadPromptAtMs = android.os.SystemClock.elapsedRealtime()
                 dismissRenameDialog()
                 dismissDownloadDialogs()
+                val appComp = (appCtx as? UHApp)?.components
+                appComp?.appStore?.dispatch(
+                    app.harvester.companion.components.appstate.AppAction.SnackbarAction.ShowSnackbar("Starting download…")
+                )
                 val finalDir = directoryPath.ifBlank { DownloadLocationResolver.resolveTargetDirectory(appCtx) }
                 if (rememberAsDefault && finalDir.isNotBlank()) {
                     SettingsPrefs.setString(appCtx, "custom_download_uri", finalDir)
                 }
                 val downloadState = currentDownloadState.value.copy(fileName = newFileName, directoryPath = finalDir)
-                positiveAction.value.invoke(downloadState)
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try {
+                        positiveAction.value.invoke(downloadState)
+                    } catch (e: Exception) {
+                        UHLog.throwable("download_error", "Failed starting confirmed download", e)
+                    }
+                }
             }
             renameDialog.onCancel = {
+                lastDownloadPromptUrl = currentDownloadState.value.url
+                lastDownloadPromptAtMs = android.os.SystemClock.elapsedRealtime()
                 dismissRenameDialog()
+                dismissDownloadDialogs()
                 negativeAction.value.invoke()
             }
             renameDialog.show(childFragmentManager, app.harvester.companion.downloads.RenameAndChangeLocationDialogFragment.RENAME_AND_CHANGE_LOCATION_DIALOG_TAG)
         }
+    }
+
+    private fun applyGeckoClearColor(
+        tab: mozilla.components.browser.state.state.TabSessionState?,
+        colorInt: Int,
+    ) {
+        val geckoWrapper = tab?.engineState?.engineSession as? mozilla.components.browser.engine.gecko.GeckoEngineSession ?: return
+        try {
+            val field = mozilla.components.browser.engine.gecko.GeckoEngineSession::class.java.getDeclaredField("geckoSession")
+            field.isAccessible = true
+            val session = field.get(geckoWrapper) as? org.mozilla.geckoview.GeckoSession ?: return
+            val cc = session.compositorController ?: return
+            val m = cc.javaClass.methods.firstOrNull {
+                it.name == "setClearColor" && it.parameterTypes.size == 1
+            }
+            m?.invoke(cc, colorInt)
+        } catch (_: Throwable) {}
     }
 
     private fun applyGeckoCoverColor(rootView: View?, colorInt: Int) {
@@ -1044,50 +1057,9 @@ class BrowserFragment : Fragment() {
         }
     }
 
-    private fun showDarkLoadScrim(colorInt: Int, timeoutMs: Long) {
-        val scrim = darkLoadScrim ?: return
-        scrim.animate().cancel()
-        scrim.setBackgroundColor(colorInt)
-        scrim.alpha = 1f
-        scrim.visibility = View.VISIBLE
-        scheduleDarkScrimAutoDismiss(timeoutMs)
-    }
-
-    private fun scheduleDarkScrimAutoDismiss(timeoutMs: Long) {
-        darkScrimDismissJob?.cancel()
-        darkScrimDismissJob = viewLifecycleOwner.lifecycleScope.launch {
-            kotlinx.coroutines.delay(timeoutMs)
-            dismissDarkLoadScrim(smooth = true)
-        }
-    }
-
-    private fun dismissDarkLoadScrim(smooth: Boolean) {
-        darkScrimDismissJob?.cancel()
-        darkScrimDismissJob = null
-        val scrim = darkLoadScrim ?: return
-        if (scrim.visibility != View.VISIBLE) return
-        scrim.animate().cancel()
-        if (!smooth) {
-            scrim.visibility = View.GONE
-            scrim.alpha = 1f
-            return
-        }
-        scrim.animate()
-            .alpha(0f)
-            .setDuration(90L)
-            .withEndAction {
-                scrim.visibility = View.GONE
-                scrim.alpha = 1f
-            }
-            .start()
-    }
-
     override fun onDestroyView() {
         loadCaptureJob?.cancel()
         loadCaptureJob = null
-        darkScrimDismissJob?.cancel()
-        darkScrimDismissJob = null
-        darkLoadScrim = null
         engineViewRef = null
         _binding = null
         super.onDestroyView()

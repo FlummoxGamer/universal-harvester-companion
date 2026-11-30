@@ -31,7 +31,7 @@
         <activity
             android:name=".launcher.LauncherActivity"
             android:exported="true"
-            android:theme="@style/Theme.UHCompanion.Launch"
+            android:theme="@style/Theme.UHCompanion.LauncherGate"
             android:noHistory="true"
             android:launchMode="singleTask">
             <intent-filter>

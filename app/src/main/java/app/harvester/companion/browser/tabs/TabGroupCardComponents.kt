@@ -48,9 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -76,7 +74,6 @@ internal fun PinnedTabsStrip(
     modifier: Modifier = Modifier
 ) {
     if (pinnedTabs.isEmpty()) return
-    val haptic = LocalHapticFeedback.current
 
     Column(
         modifier = modifier
@@ -135,7 +132,6 @@ internal fun PinnedTabsStrip(
                             .combinedClickable(
                                 onClick = { onSelectTab(tab.id) },
                                 onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     showMenu = true
                                 }
                             )
@@ -281,6 +277,7 @@ internal fun TabGroupGridCard(
     onUngroup: () -> Unit,
     onCloseGroup: () -> Unit,
     isBeingDragged: Boolean = false,
+    isReorderTarget: Boolean = false,
     showContextMenu: Boolean = false,
     onDismissContextMenu: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -292,6 +289,7 @@ internal fun TabGroupGridCard(
 
     val borderColor = when {
         isDropTarget -> groupColor
+        isReorderTarget -> palette.accent.copy(alpha = 0.72f)
         containsSelected -> groupColor
         else -> groupColor.copy(alpha = 0.48f)
     }
@@ -305,7 +303,7 @@ internal fun TabGroupGridCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.78f)
-                .border(if (isDropTarget || containsSelected) 2.dp else 1.dp, borderColor, cardShape)
+                .border(if (isDropTarget || isReorderTarget || containsSelected) 2.dp else 1.dp, borderColor, cardShape)
                 .clip(cardShape)
                 .clickable(onClick = onOpenGroup)
         ) {
@@ -562,6 +560,7 @@ internal fun TabGroupListCard(
     onUngroup: () -> Unit,
     onCloseGroup: () -> Unit,
     isBeingDragged: Boolean = false,
+    isReorderTarget: Boolean = false,
     showContextMenu: Boolean = false,
     onDismissContextMenu: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -578,8 +577,12 @@ internal fun TabGroupListCard(
         modifier = modifier
             .fillMaxWidth()
             .border(
-                width = if (isDropTarget || containsSelected) 1.8.dp else 1.dp,
-                color = if (isDropTarget || containsSelected) groupColor else groupColor.copy(alpha = 0.45f),
+                width = if (isDropTarget || isReorderTarget || containsSelected) 1.8.dp else 1.dp,
+                color = when {
+                    isDropTarget || containsSelected -> groupColor
+                    isReorderTarget -> palette.accent.copy(alpha = 0.72f)
+                    else -> groupColor.copy(alpha = 0.45f)
+                },
                 shape = RoundedCornerShape(18.dp)
             )
             .clip(RoundedCornerShape(18.dp))

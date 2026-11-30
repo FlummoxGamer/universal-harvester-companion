@@ -212,7 +212,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                                         isReaderActive = readerState.isActive,
                                         zoomPercent = zoomPercent,
                                         onBack = {
-                                            browserViewModel.triggerDarkTransitionScrim(400L)
+                                            browserViewModel.requestNativeGeckoCover()
                                             dismissAllowingStateLoss()
                                             selectedTab?.let { components.useCases.sessionUseCases.goBack(it.id) }
                                         },

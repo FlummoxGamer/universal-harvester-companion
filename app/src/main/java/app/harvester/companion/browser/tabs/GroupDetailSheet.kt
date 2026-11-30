@@ -60,13 +60,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,7 +101,6 @@ internal fun GroupDetailSheet(
     onRequestMergeCreateGroup: (List<String>, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val screenHeightDp = LocalConfiguration.current.screenHeightDp.dp
@@ -137,25 +134,39 @@ internal fun GroupDetailSheet(
 
     var pendingMergeTabId by remember { mutableStateOf<String?>(null) }
     var armedMergeTargetId by remember { mutableStateOf<String?>(null) }
+    var pendingReorderTabId by remember { mutableStateOf<String?>(null) }
     var isOverTrailingEnd by remember { mutableStateOf(false) }
     var isOverUngroupZone by remember { mutableStateOf(false) }
     var isOverMoveGroupZone by remember { mutableStateOf(false) }
     var dwellJob by remember { mutableStateOf<Job?>(null) }
+    var reorderDwellJob by remember { mutableStateOf<Job?>(null) }
 
     val minReorderDistancePx = with(density) { 12.dp.toPx() }
-    val mergeEdgeRatio = 0.15f
-    val mergeHoldDelayMs = 165L
-    val reorderCooldownMs = 390L
-    val fastDragSpeedPx = 22f
+    val mergeEdgeRatio = 0.125f
+    val mergeHoldDelayMs = 95L
+    val reorderDwellDelayMs = 320L
+    val reorderCooldownMs = 580L
 
-    fun cancelDwell() {
+    fun cancelMergeDwell() {
         dwellJob?.cancel()
         dwellJob = null
         pendingMergeTabId = null
         armedMergeTargetId = null
     }
 
+    fun cancelReorderDwell() {
+        reorderDwellJob?.cancel()
+        reorderDwellJob = null
+        pendingReorderTabId = null
+    }
+
+    fun cancelDwell() {
+        cancelMergeDwell()
+        cancelReorderDwell()
+    }
+
     fun armDwellFor(targetId: String) {
+        cancelReorderDwell()
         if (armedMergeTargetId == targetId) return
         if (pendingMergeTabId == targetId && dwellJob?.isActive == true) return
         dwellJob?.cancel()
@@ -165,7 +176,6 @@ internal fun GroupDetailSheet(
             delay(mergeHoldDelayMs)
             if (draggingTabId != null && pendingMergeTabId == targetId) {
                 armedMergeTargetId = targetId
-                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             }
         }
     }
@@ -183,7 +193,6 @@ internal fun GroupDetailSheet(
             actions.onReorderGroupMembers(group.id, ids)
             lastReorderAtMs = now
             didLiveReorder = true
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
 
@@ -199,7 +208,40 @@ internal fun GroupDetailSheet(
             actions.onReorderGroupMembers(group.id, ids)
             lastReorderAtMs = now
             didLiveReorder = true
-            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    fun armMemberReorderDwellFor(dragId: String, targetId: String) {
+        cancelMergeDwell()
+        if (dragMovedDistance < minReorderDistancePx) return
+        if (pendingReorderTabId == targetId && reorderDwellJob?.isActive == true) return
+        reorderDwellJob?.cancel()
+        pendingReorderTabId = targetId
+        reorderDwellJob = scope.launch {
+            val elapsed = System.currentTimeMillis() - lastReorderAtMs
+            val waitMs = maxOf(reorderDwellDelayMs, (reorderCooldownMs - elapsed).coerceAtLeast(0L))
+            delay(waitMs)
+            if (draggingTabId == dragId && pendingReorderTabId == targetId) {
+                pendingReorderTabId = null
+                performMemberReorder(dragId, targetId)
+            }
+        }
+    }
+
+    fun armMemberTrailingEnd(dragId: String) {
+        cancelMergeDwell()
+        if (dragMovedDistance < minReorderDistancePx) return
+        if (pendingReorderTabId == "__end__" && reorderDwellJob?.isActive == true) return
+        reorderDwellJob?.cancel()
+        pendingReorderTabId = "__end__"
+        reorderDwellJob = scope.launch {
+            val elapsed = System.currentTimeMillis() - lastReorderAtMs
+            val waitMs = maxOf(reorderDwellDelayMs, (reorderCooldownMs - elapsed).coerceAtLeast(0L))
+            delay(waitMs)
+            if (draggingTabId == dragId && pendingReorderTabId == "__end__") {
+                pendingReorderTabId = null
+                performMemberMoveToEnd(dragId)
+            }
         }
     }
 
@@ -207,9 +249,6 @@ internal fun GroupDetailSheet(
         val pointerWindow = containerTopLeftWindow + pointerViewport
         val hitUngroup = ungroupDockRect?.contains(pointerWindow) == true
         val hitMove = !hitUngroup && moveGroupDockRect?.contains(pointerWindow) == true
-        if ((hitUngroup && !isOverUngroupZone) || (hitMove && !isOverMoveGroupZone)) {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        }
         isOverUngroupZone = hitUngroup
         isOverMoveGroupZone = hitMove
         return hitUngroup || hitMove
@@ -338,7 +377,7 @@ internal fun GroupDetailSheet(
                                         isOverUngroupZone -> "Release to remove from group"
                                         isOverMoveGroupZone -> "Release to move to another group"
                                         armedMergeTargetId != null -> "Release to split into a new group"
-                                        draggingTabId != null -> "Drag to reorder • Hold on tab to split"
+                                        draggingTabId != null -> "Hold edge to reorder · Center to split"
                                         else -> "${members.size} ${if (members.size == 1) "tab" else "tabs"} • Drag to reorder or group"
                                     },
                                     color = when {
@@ -442,6 +481,7 @@ internal fun GroupDetailSheet(
                             items(members, key = { it.id }) { tab ->
                                 val isDraggingThis = draggingTabId == tab.id
                                 val isArmedDropTarget = armedMergeTargetId == tab.id
+                                val isReorderTarget = pendingReorderTabId == tab.id
                                 val rowScale by animateFloatAsState(
                                     targetValue = when {
                                         isDraggingThis -> 0.96f
@@ -488,7 +528,6 @@ internal fun GroupDetailSheet(
                                                     isOverUngroupZone = false
                                                     isOverMoveGroupZone = false
                                                     cancelDwell()
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 },
                                                 onDragCancel = { clearDragState() },
                                                 onDragEnd = {
@@ -501,12 +540,10 @@ internal fun GroupDetailSheet(
                                                     clearDragState()
                                                     when {
                                                         shouldUngroup -> {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             actions.onRemoveTabFromGroup(tab.id)
                                                             if (latestMembers.size <= 1) onDismiss()
                                                         }
                                                         shouldMoveGroup -> {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             onMoveTabToGroup(tab)
                                                         }
                                                         armedTarget != null -> {
@@ -544,9 +581,8 @@ internal fun GroupDetailSheet(
                                                         pointerY > (lastMemberInfo.offset.toFloat() + lastMemberInfo.size.toFloat() * 0.85f)
 
                                                     if (pastLast) {
-                                                        cancelDwell()
                                                         isOverTrailingEnd = true
-                                                        performMemberMoveToEnd(tab.id)
+                                                        armMemberTrailingEnd(tab.id)
                                                         return@detectDragGesturesAfterLongPress
                                                     }
                                                     isOverTrailingEnd = false
@@ -566,16 +602,10 @@ internal fun GroupDetailSheet(
                                                     val height = target.size.toFloat().coerceAtLeast(1f)
                                                     val padY = height * mergeEdgeRatio
                                                     val inCenter = pointerY in (top + padY)..(top + height - padY)
-                                                    if (inCenter && stepDist < fastDragSpeedPx) {
+                                                    if (inCenter) {
                                                         armDwellFor(targetId)
                                                     } else {
-                                                        if (!inCenter) {
-                                                            cancelDwell()
-                                                            performMemberReorder(tab.id, targetId)
-                                                        } else if (armedMergeTargetId != targetId && stepDist >= fastDragSpeedPx) {
-                                                            cancelDwell()
-                                                            performMemberReorder(tab.id, targetId)
-                                                        }
+                                                        armMemberReorderDwellFor(tab.id, targetId)
                                                     }
                                                 }
                                             )
@@ -597,6 +627,7 @@ internal fun GroupDetailSheet(
                                             isChecked = false,
                                             isDropTarget = isArmedDropTarget,
                                             isBeingDragged = isDraggingThis,
+                                            isReorderTarget = isReorderTarget,
                                             showContextMenu = contextMenuTabId == tab.id,
                                             onDismissContextMenu = { contextMenuTabId = null },
                                             onClick = {
@@ -635,6 +666,7 @@ internal fun GroupDetailSheet(
                             items(members, key = { it.id }) { tab ->
                                 val isDraggingThis = draggingTabId == tab.id
                                 val isArmedDropTarget = armedMergeTargetId == tab.id
+                                val isReorderTarget = pendingReorderTabId == tab.id
                                 val dragScale by animateFloatAsState(
                                     targetValue = when {
                                         isDraggingThis -> 0.90f
@@ -685,7 +717,6 @@ internal fun GroupDetailSheet(
                                                     isOverUngroupZone = false
                                                     isOverMoveGroupZone = false
                                                     cancelDwell()
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                 },
                                                 onDragCancel = { clearDragState() },
                                                 onDragEnd = {
@@ -698,12 +729,10 @@ internal fun GroupDetailSheet(
                                                     clearDragState()
                                                     when {
                                                         shouldUngroup -> {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             actions.onRemoveTabFromGroup(tab.id)
                                                             if (latestMembers.size <= 1) onDismiss()
                                                         }
                                                         shouldMoveGroup -> {
-                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                                             onMoveTabToGroup(tab)
                                                         }
                                                         armedTarget != null -> {
@@ -748,9 +777,8 @@ internal fun GroupDetailSheet(
                                                         }
 
                                                     if (pastLastCard) {
-                                                        cancelDwell()
                                                         isOverTrailingEnd = true
-                                                        performMemberMoveToEnd(tab.id)
+                                                        armMemberTrailingEnd(tab.id)
                                                         return@detectDragGesturesAfterLongPress
                                                     }
                                                     isOverTrailingEnd = false
@@ -776,16 +804,10 @@ internal fun GroupDetailSheet(
                                                     val padY = height * mergeEdgeRatio
                                                     val inCenter = dragPointerViewport.x in (left + padX)..(left + width - padX) &&
                                                         dragPointerViewport.y in (top + padY)..(top + height - padY)
-                                                    if (inCenter && stepDist < fastDragSpeedPx) {
+                                                    if (inCenter) {
                                                         armDwellFor(targetId)
                                                     } else {
-                                                        if (!inCenter) {
-                                                            cancelDwell()
-                                                            performMemberReorder(tab.id, targetId)
-                                                        } else if (armedMergeTargetId != targetId && stepDist >= fastDragSpeedPx) {
-                                                            cancelDwell()
-                                                            performMemberReorder(tab.id, targetId)
-                                                        }
+                                                        armMemberReorderDwellFor(tab.id, targetId)
                                                     }
                                                 }
                                             )
@@ -807,6 +829,7 @@ internal fun GroupDetailSheet(
                                             isChecked = false,
                                             isDropTarget = isArmedDropTarget,
                                             isBeingDragged = isDraggingThis,
+                                            isReorderTarget = isReorderTarget,
                                             showContextMenu = contextMenuTabId == tab.id,
                                             onDismissContextMenu = { contextMenuTabId = null },
                                             onClick = {

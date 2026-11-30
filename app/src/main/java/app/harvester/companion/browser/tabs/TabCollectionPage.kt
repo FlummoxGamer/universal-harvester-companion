@@ -56,11 +56,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -143,7 +141,6 @@ internal fun TabCollectionPage(
             return@Box
         }
 
-        val haptic = LocalHapticFeedback.current
         val scope = rememberCoroutineScope()
         val density = LocalDensity.current
         val screenWidthDp = LocalConfiguration.current.screenWidthDp
@@ -164,7 +161,7 @@ internal fun TabCollectionPage(
         val latestTrayItems by rememberUpdatedState(trayItems)
         val latestSortMode by rememberUpdatedState(sortMode)
 
-        // Viewport-local drag-to-reorder & drop-to-group engine (instant magnetic swap + trailing last-slot + hold-to-merge)
+        // Calm drag-to-reorder (320ms edge dwell + 580ms cooldown) & wide center-75% merge magnet, zero haptics
         var draggingKey by remember { mutableStateOf<String?>(null) }
         var dragPointerViewport by remember { mutableStateOf(Offset.Zero) }
         var dragTouchOffsetInCard by remember { mutableStateOf(Offset.Zero) }
@@ -174,16 +171,18 @@ internal fun TabCollectionPage(
 
         var pendingMergeKey by remember { mutableStateOf<String?>(null) }
         var armedMergeTargetKey by remember { mutableStateOf<String?>(null) }
+        var pendingReorderKey by remember { mutableStateOf<String?>(null) }
         var isOverTrailingEnd by remember { mutableStateOf(false) }
         var dwellJob by remember { mutableStateOf<Job?>(null) }
+        var reorderDwellJob by remember { mutableStateOf<Job?>(null) }
         var autoScrollSpeed by remember { mutableFloatStateOf(0f) }
 
         val edgeThresholdPx = with(density) { 74.dp.toPx() }
         val minReorderDistancePx = with(density) { 12.dp.toPx() }
-        val mergeEdgeRatio = 0.15f // Wide inner 70% center merge magnet; outer 15% edge reorders calmly
-        val mergeHoldDelayMs = 165L
-        val reorderCooldownMs = 390L
-        val fastDragSpeedPx = 22f
+        val mergeEdgeRatio = 0.125f // Wide center 75% merge glow; outer 12.5% edges trigger calm dwell reorder
+        val mergeHoldDelayMs = 95L
+        val reorderDwellDelayMs = 320L
+        val reorderCooldownMs = 580L
 
         // Smooth edge auto-scroll while dragging near top or bottom of Grid or List
         LaunchedEffect(draggingKey, autoScrollSpeed, isListView) {
@@ -197,25 +196,36 @@ internal fun TabCollectionPage(
             }
         }
 
-        fun cancelDwell() {
+        fun cancelMergeDwell() {
             dwellJob?.cancel()
             dwellJob = null
             pendingMergeKey = null
             armedMergeTargetKey = null
         }
 
+        fun cancelReorderDwell() {
+            reorderDwellJob?.cancel()
+            reorderDwellJob = null
+            pendingReorderKey = null
+        }
+
+        fun cancelDwell() {
+            cancelMergeDwell()
+            cancelReorderDwell()
+        }
+
         fun armDwellFor(targetKey: String, isGroupTarget: Boolean) {
+            cancelReorderDwell()
             if (armedMergeTargetKey == targetKey) return
             if (pendingMergeKey == targetKey && dwellJob?.isActive == true) return
             dwellJob?.cancel()
             pendingMergeKey = targetKey
             armedMergeTargetKey = null
-            val dwellMs = if (isGroupTarget) 145L else mergeHoldDelayMs
+            val dwellMs = if (isGroupTarget) 85L else mergeHoldDelayMs
             dwellJob = scope.launch {
                 delay(dwellMs)
                 if (draggingKey != null && pendingMergeKey == targetKey) {
                     armedMergeTargetKey = targetKey
-                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 }
             }
         }
@@ -236,7 +246,6 @@ internal fun TabCollectionPage(
                 TabGroupStore.setExactTrayOrder(keys, isPrivate)
                 lastReorderAtMs = now
                 didLiveReorder = true
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             }
         }
 
@@ -255,7 +264,40 @@ internal fun TabCollectionPage(
                 TabGroupStore.setExactTrayOrder(keys, isPrivate)
                 lastReorderAtMs = now
                 didLiveReorder = true
-                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            }
+        }
+
+        fun armReorderDwellFor(fromKey: String, toKey: String) {
+            cancelMergeDwell()
+            if (dragMovedDistance < minReorderDistancePx) return
+            if (pendingReorderKey == toKey && reorderDwellJob?.isActive == true) return
+            reorderDwellJob?.cancel()
+            pendingReorderKey = toKey
+            reorderDwellJob = scope.launch {
+                val elapsed = System.currentTimeMillis() - lastReorderAtMs
+                val waitMs = maxOf(reorderDwellDelayMs, (reorderCooldownMs - elapsed).coerceAtLeast(0L))
+                delay(waitMs)
+                if (draggingKey == fromKey && pendingReorderKey == toKey) {
+                    pendingReorderKey = null
+                    performLiveReorder(fromKey, toKey)
+                }
+            }
+        }
+
+        fun armTrailingEndReorder(fromKey: String) {
+            cancelMergeDwell()
+            if (dragMovedDistance < minReorderDistancePx) return
+            if (pendingReorderKey == "__end__" && reorderDwellJob?.isActive == true) return
+            reorderDwellJob?.cancel()
+            pendingReorderKey = "__end__"
+            reorderDwellJob = scope.launch {
+                val elapsed = System.currentTimeMillis() - lastReorderAtMs
+                val waitMs = maxOf(reorderDwellDelayMs, (reorderCooldownMs - elapsed).coerceAtLeast(0L))
+                delay(waitMs)
+                if (draggingKey == fromKey && pendingReorderKey == "__end__") {
+                    pendingReorderKey = null
+                    performMoveToEnd(fromKey)
+                }
             }
         }
 
@@ -305,7 +347,6 @@ internal fun TabCollectionPage(
                         isOverTrailingEnd = false
                         autoScrollSpeed = 0f
                         cancelDwell()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onDragCancel = {
                         draggingKey = null
@@ -382,9 +423,8 @@ internal fun TabCollectionPage(
                             }
 
                         if (pastLastTrayCard) {
-                            cancelDwell()
                             isOverTrailingEnd = true
-                            performMoveToEnd(itemKey)
+                            armTrailingEndReorder(itemKey)
                             return@detectDragGesturesAfterLongPress
                         }
                         isOverTrailingEnd = false
@@ -416,19 +456,13 @@ internal fun TabCollectionPage(
                             val padY = height * mergeEdgeRatio
                             val inCenterMagnet = pointerViewport.x in (left + padX)..(left + width - padX) &&
                                 pointerViewport.y in (top + padY)..(top + height - padY)
-                            if (inCenterMagnet && stepDist < fastDragSpeedPx) {
+                            if (inCenterMagnet) {
                                 armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                if (!inCenterMagnet) {
-                                    cancelDwell()
-                                    performLiveReorder(itemKey, targetKey)
-                                } else if (armedMergeTargetKey != targetKey && stepDist >= fastDragSpeedPx) {
-                                    cancelDwell()
-                                    performLiveReorder(itemKey, targetKey)
-                                }
+                                armReorderDwellFor(itemKey, targetKey)
                             }
                         } else {
-                            performLiveReorder(itemKey, targetKey)
+                            armReorderDwellFor(itemKey, targetKey)
                         }
                     }
                 )
@@ -456,7 +490,6 @@ internal fun TabCollectionPage(
                         isOverTrailingEnd = false
                         autoScrollSpeed = 0f
                         cancelDwell()
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onDragCancel = {
                         draggingKey = null
@@ -523,9 +556,8 @@ internal fun TabCollectionPage(
                             pointerY > (lastTrayInfo.offset.toFloat() + lastTrayInfo.size.toFloat() * 0.85f)
 
                         if (pastLastRow) {
-                            cancelDwell()
                             isOverTrailingEnd = true
-                            performMoveToEnd(itemKey)
+                            armTrailingEndReorder(itemKey)
                             return@detectDragGesturesAfterLongPress
                         }
                         isOverTrailingEnd = false
@@ -550,19 +582,13 @@ internal fun TabCollectionPage(
                         if (canMergeIntoOthers) {
                             val padY = height * mergeEdgeRatio
                             val inCenter = pointerY in (top + padY)..(top + height - padY)
-                            if (inCenter && stepDist < fastDragSpeedPx) {
+                            if (inCenter) {
                                 armDwellFor(targetKey, isGroupTarget = targetKey.startsWith("grp_"))
                             } else {
-                                if (!inCenter) {
-                                    cancelDwell()
-                                    performLiveReorder(itemKey, targetKey)
-                                } else if (armedMergeTargetKey != targetKey && stepDist >= fastDragSpeedPx) {
-                                    cancelDwell()
-                                    performLiveReorder(itemKey, targetKey)
-                                }
+                                armReorderDwellFor(itemKey, targetKey)
                             }
                         } else {
-                            performLiveReorder(itemKey, targetKey)
+                            armReorderDwellFor(itemKey, targetKey)
                         }
                     }
                 )
@@ -594,6 +620,7 @@ internal fun TabCollectionPage(
                 items(trayItems, key = { it.key }) { item ->
                     val isDraggingThis = draggingKey == item.key
                     val isArmedDropTarget = armedMergeTargetKey == item.key
+                    val isReorderTarget = pendingReorderKey == item.key
                     val rowScale by animateFloatAsState(
                         targetValue = when {
                             isDraggingThis -> 0.96f
@@ -634,6 +661,7 @@ internal fun TabCollectionPage(
                                     selectedTabId = selectedTabId,
                                     palette = palette,
                                     isDropTarget = isArmedDropTarget,
+                                    isReorderTarget = isReorderTarget,
                                     onOpenGroup = { onOpenGroupDetail(item.group) },
                                     onAddNewTabInGroup = { actions.onNewTabInGroup(item.group.id, item.group.isPrivate) },
                                     onEditGroup = { onEditGroup(item.group) },
@@ -686,6 +714,7 @@ internal fun TabCollectionPage(
                                         isChecked = tab.id in selectedIds,
                                         isDropTarget = isArmedDropTarget,
                                         isBeingDragged = isDraggingThis,
+                                        isReorderTarget = isReorderTarget,
                                         showContextMenu = contextMenuTabId == tab.id,
                                         onDismissContextMenu = { contextMenuTabId = null },
                                         onClick = {
@@ -748,6 +777,7 @@ internal fun TabCollectionPage(
                 items(trayItems, key = { it.key }) { item ->
                     val isDraggingThis = draggingKey == item.key
                     val isArmedDropTarget = armedMergeTargetKey == item.key
+                    val isReorderTarget = pendingReorderKey == item.key
                     val dragScale by animateFloatAsState(
                         targetValue = when {
                             isDraggingThis -> 0.88f
@@ -789,6 +819,7 @@ internal fun TabCollectionPage(
                                     selectedTabId = selectedTabId,
                                     palette = palette,
                                     isDropTarget = isArmedDropTarget,
+                                    isReorderTarget = isReorderTarget,
                                     onOpenGroup = { onOpenGroupDetail(item.group) },
                                     onAddNewTabInGroup = { actions.onNewTabInGroup(item.group.id, item.group.isPrivate) },
                                     onEditGroup = { onEditGroup(item.group) },
@@ -843,6 +874,7 @@ internal fun TabCollectionPage(
                                         isChecked = tab.id in selectedIds,
                                         isDropTarget = isArmedDropTarget,
                                         isBeingDragged = isDraggingThis,
+                                        isReorderTarget = isReorderTarget,
                                         showContextMenu = contextMenuTabId == tab.id,
                                         onDismissContextMenu = { contextMenuTabId = null },
                                         onClick = {

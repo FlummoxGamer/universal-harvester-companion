@@ -62,6 +62,7 @@ object UhTranslationManager {
         val detectedDocLang: String? = null,
         val preferredTargetLang: String = Locale.getDefault().language.ifBlank { "en" },
         val autoOfferEnabled: Boolean = false,
+        val preferredOnlineProvider: OnlineTranslateProvider = OnlineTranslateProvider.AUTO,
         val barVisible: Boolean = false,
         val onlineTranslatedTabId: String? = null,
         val onlineTranslatedUrl: String? = null,
@@ -179,6 +180,7 @@ object UhTranslationManager {
                 preferredTargetLang = prefsSnapshot.preferredTargetLang,
                 autoOfferEnabled = prefsSnapshot.autoOfferEnabled,
                 useOfflineEngine = prefsSnapshot.useOfflineEngine,
+                preferredOnlineProvider = prefsSnapshot.preferredOnlineProvider,
             )
         }
 
@@ -257,6 +259,11 @@ object UhTranslationManager {
         if (offline) {
             refreshEngineCapabilities()
         }
+    }
+
+    fun setPreferredOnlineProvider(provider: OnlineTranslateProvider) {
+        TranslationPrefsStore.setPreferredOnlineProvider(appContext, provider)
+        _state.update { it.copy(preferredOnlineProvider = provider, errorMessage = null) }
     }
 
     fun setAutoOfferEnabled(enabled: Boolean) {
@@ -795,7 +802,11 @@ object UhTranslationManager {
         scheduleTranslateWatchdog(14000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
-        val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(fromLang, toLang)
+        val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(
+            fromLang = fromLang,
+            toLang = toLang,
+            provider = _state.value.preferredOnlineProvider.id
+        )
         if (!dispatched) {
             pendingOnlineTabId = null
             cancelTranslateWatchdog()
@@ -820,7 +831,7 @@ object UhTranslationManager {
         _state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
-                pillProgress = it.pillProgress.coerceAtLeast(0.12f),
+                pillProgress = it.pillProgress.coerceAtLeast(0.10f),
             )
         }
     }
@@ -828,12 +839,13 @@ object UhTranslationManager {
     fun onOnlinePageTranslationProgress(progress: Float) {
         val cur = _state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        val clamped = progress.coerceIn(0.12f, 0.96f)
-        // Extend watchdog while background full-page translation is actively making progress
+        val clamped = progress.coerceIn(0.08f, 0.98f)
         scheduleTranslateWatchdog(24000L)
+        val toLabel = languageDisplayName(lastRequestedTo)
         _state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
+                pillMessage = "Translating to $toLabel…",
                 pillProgress = clamped,
             )
         }

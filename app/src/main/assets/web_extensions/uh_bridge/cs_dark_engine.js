@@ -595,17 +595,17 @@
 
             // Inspect computed backgrounds of layered middle containers without removing ACTIVE_CLASS (zero flash)
             const middleContainers = document.querySelectorAll(
-                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, body > div, body > section"
+                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, [class*='container'], [class*='wrapper'], [class*='content'], body > div, body > section"
             );
-            const maxMid = Math.min(middleContainers.length, 16);
+            const maxMid = Math.min(middleContainers.length, 24);
             for (let i = 0; i < maxMid; i++) {
                 const mid = middleContainers[i];
                 if (!mid || mid.id === "uh-reader-overlay-root" || mid.hasAttribute(ISLAND_BG_ATTR)) continue;
                 try {
                     const mRect = mid.getBoundingClientRect();
-                    if (mRect.width < 140 || mRect.height < 100) continue;
+                    if (mRect.width < 100 || mRect.height < 40) continue;
                     const mBg = parseColorToken(getComputedStyle(mid).backgroundColor);
-                    if (mBg && mBg[3] >= 0.35 && perceivedLum(mBg) >= 0.48) {
+                    if (mBg && mBg[3] >= 0.35 && perceivedLum(mBg) >= 0.45) {
                         nativeLightBgScore += 3;
                         break;
                     }
@@ -1126,6 +1126,7 @@
                 const remapped = remapRgba(p, "bg");
                 if (remapped) {
                     el.setAttribute(ISLAND_BG_ATTR, "1");
+                    el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
                     st.setProperty("background-color", remapped, "important");
                 }
             }
@@ -1134,6 +1135,7 @@
                 const remapped = remapRgba(p, "text");
                 if (remapped) {
                     el.setAttribute(ISLAND_FG_ATTR, "1");
+                    el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
                     st.setProperty("color", remapped, "important");
                 }
             }
@@ -1142,6 +1144,7 @@
                 const remapped = remapRgba(p, "border");
                 if (remapped) {
                     el.setAttribute(ISLAND_BD_ATTR, "1");
+                    el.setAttribute("data-uh-orig-inline-bd", el.style.getPropertyValue("border-color") || "");
                     st.setProperty("border-color", remapped, "important");
                 }
             }
@@ -1162,10 +1165,11 @@
                     if (isLightIsland || isAmoledGraySurface) {
                         const rect = el.getBoundingClientRect();
                         if ((isLightIsland && rect.width >= 16 && rect.height >= 14) ||
-                            (isAmoledGraySurface && rect.width >= 96 && rect.height >= 36)) {
+                            (isAmoledGraySurface && rect.width >= 64 && rect.height >= 28)) {
                             const remappedBg = remapRgba(bg, "bg");
                             if (remappedBg) {
                                 el.setAttribute(ISLAND_BG_ATTR, "1");
+                                el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
                                 el.style.setProperty("background-color", remappedBg, "important");
                             }
                         }
@@ -1178,6 +1182,7 @@
                 const remappedGrad = rewriteColorsInValue(cs.backgroundImage, "bg");
                 if (remappedGrad) {
                     el.setAttribute("data-uh-dk-grad", "1");
+                    el.setAttribute("data-uh-orig-inline-bgi", el.style.getPropertyValue("background-image") || "");
                     el.style.setProperty("background-image", remappedGrad, "important");
                 }
             }
@@ -1188,6 +1193,7 @@
                     const remappedFg = remapRgba(fg, "text");
                     if (remappedFg) {
                         el.setAttribute(ISLAND_FG_ATTR, "1");
+                        el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
                         el.style.setProperty("color", remappedFg, "important");
                     }
                 }
@@ -1253,6 +1259,7 @@
 
     function clearAllDarkArtifacts() {
         stopObservers();
+        resetElementDarkCacheAttributes();
         const html = document.documentElement;
         if (html) html.classList.remove(ACTIVE_CLASS);
         const s1 = document.getElementById(BASE_STYLE_ID);
@@ -1359,6 +1366,30 @@
             const patched = document.querySelectorAll(`[${ISLAND_BG_ATTR}], [${ISLAND_FG_ATTR}], [${ISLAND_BD_ATTR}], [data-uh-dk-grad], [${SVG_ATTR}]`);
             for (let i = 0; i < patched.length; i++) {
                 const el = patched[i];
+                if (el.hasAttribute(ISLAND_BG_ATTR)) {
+                    const origBg = el.getAttribute("data-uh-orig-inline-bg");
+                    if (origBg) el.style.setProperty("background-color", origBg);
+                    else el.style.removeProperty("background-color");
+                    el.removeAttribute("data-uh-orig-inline-bg");
+                }
+                if (el.hasAttribute(ISLAND_FG_ATTR)) {
+                    const origFg = el.getAttribute("data-uh-orig-inline-fg");
+                    if (origFg) el.style.setProperty("color", origFg);
+                    else el.style.removeProperty("color");
+                    el.removeAttribute("data-uh-orig-inline-fg");
+                }
+                if (el.hasAttribute(ISLAND_BD_ATTR)) {
+                    const origBd = el.getAttribute("data-uh-orig-inline-bd");
+                    if (origBd) el.style.setProperty("border-color", origBd);
+                    else el.style.removeProperty("border-color");
+                    el.removeAttribute("data-uh-orig-inline-bd");
+                }
+                if (el.hasAttribute("data-uh-dk-grad")) {
+                    const origBgi = el.getAttribute("data-uh-orig-inline-bgi");
+                    if (origBgi) el.style.setProperty("background-image", origBgi);
+                    else el.style.removeProperty("background-image");
+                    el.removeAttribute("data-uh-orig-inline-bgi");
+                }
                 el.removeAttribute(ISLAND_BG_ATTR);
                 el.removeAttribute(ISLAND_FG_ATTR);
                 el.removeAttribute(ISLAND_BD_ATTR);

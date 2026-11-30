@@ -53,10 +53,11 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
     @Volatile
     private var didRestore = false
 
-    fun init(application: Application, appComponents: Components) {
+    fun init(application: Application, appComponents: Components, initialStartedActivities: Int = 0) {
         if (!initialized.compareAndSet(false, true)) return
         app = application
         components = appComponents
+        startedActivities = initialStartedActivities.coerceAtLeast(0)
         sessionStorage = SessionStorage(application, appComponents.engine)
         TabPreviewCache.init(application)
         TabGroupStore.init(application)
@@ -67,6 +68,9 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         restoreIfNeeded()
         startAutoGroupChildTabObserver()
         startAutoSaveLoop()
+        if (startedActivities > 0) {
+            wakeFromSleepMode()
+        }
     }
 
     private var groupChildObserverJob: Job? = null

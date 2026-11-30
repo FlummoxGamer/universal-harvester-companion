@@ -163,7 +163,10 @@
                 strictFingerprint: cfg.strictFingerprint === true,
                 dnt: cfg.dnt === true,
                 annoyances: cfg.annoyances !== false,
-                fpSessionSalt: cfg.fpSessionSalt || ""
+                fpSessionSalt: cfg.fpSessionSalt || "",
+                forceDarkWeb: cfg.forceDarkWeb === true,
+                enhanceDark: cfg.enhanceDark === true,
+                darkBypassed: cfg.darkBypassed === true
             }));
         } catch (_e) {}
         try {
