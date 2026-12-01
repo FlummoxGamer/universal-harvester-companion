@@ -43,6 +43,9 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         if (!coreInitStarted.compareAndSet(false, true)) return
         val initStart = System.currentTimeMillis()
         try {
+            applicationScope.launch {
+                try { components.initPlacesStorageAsync() } catch (_: Throwable) {}
+            }
             ThemePrefs.syncEngineColorScheme(this)
             components.store.dispatch(mozilla.components.browser.state.action.DownloadAction.RestoreDownloadsStateAction)
             app.harvester.companion.core.lifecycle.AppSleepManager.init(

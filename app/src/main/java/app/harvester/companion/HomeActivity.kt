@@ -21,7 +21,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +41,7 @@ import androidx.navigation.fragment.NavHostFragment
 import app.harvester.companion.browser.BrowserFragment
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.toolbar.UhGlobalToolbar
+import app.harvester.companion.core.startup.UhStartupCoordinator
 import app.harvester.companion.media.UhMediaController
 import app.harvester.companion.safemode.SafeModeActivity
 import app.harvester.companion.splash.ComposeSplashScreen
@@ -61,12 +62,9 @@ class HomeActivity : AppCompatActivity() {
 
     private val browserViewModel: BrowserViewModel by viewModels()
     private var navControllerState by mutableStateOf<NavController?>(null)
-    private var isFirstFrameRendered by mutableStateOf(false)
-    private var isCoreReady by mutableStateOf(false)
     private var showComposeSplash by mutableStateOf(true)
     private var isInPipMode by mutableStateOf(false)
     private var pipReceiverRegistered = false
-    private var coreInitDispatched = false
     private var privacyObserverStarted = false
     private var autoHideStartX = 0f
     private var autoHideLastY = 0f
@@ -85,11 +83,23 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { !isFirstFrameRendered }
+        splashScreen.setKeepOnScreenCondition { false }
+        splashScreen.setOnExitAnimationListener { it.remove() }
         super.onCreate(savedInstanceState)
 
+        // Crash detection & Safe Mode gate ALWAYS runs first before any UI or engine work
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                app.harvester.companion.utils.CrashChecker.checkNativeCrashes(this)
+            }
+        } catch (_: Throwable) {}
+
         if (File(filesDir, "safe_mode.flag").exists()) {
-            startActivity(Intent(this, SafeModeActivity::class.java))
+            startActivity(
+                Intent(this, SafeModeActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                }
+            )
             finish()
             return
         }
@@ -104,18 +114,20 @@ class HomeActivity : AppCompatActivity() {
         observeImmersiveFullscreen()
 
         setContent {
-            SideEffect {
-                if (!isFirstFrameRendered) {
-                    isFirstFrameRendered = true
-                }
-            }
-
             val controller = navControllerState
             val backStackEntry = controller?.currentBackStackEntryAsState()?.value
             val currentDestId = backStackEntry?.destination?.id
             val isEditing by browserViewModel.isEditing.collectAsState()
             val wallpaperState by WallpaperStore.wallpaperFlow(this).collectAsState()
             val readerState by app.harvester.companion.browser.reader.ReaderModeManager.state.collectAsState()
+            val isEngineReady by UhStartupCoordinator.isEngineReady.collectAsState()
+
+            LaunchedEffect(isEngineReady) {
+                if (isEngineReady) {
+                    observeActiveTabPrivacyAndAccess()
+                }
+            }
+
             val isOnHome = (currentDestId == R.id.homeFragment || currentDestId == null) && !isEditing
             val isInReader = currentDestId == R.id.browserFragment && readerState.isActive && !isEditing
             val lightStatusOverride = when {
@@ -134,51 +146,49 @@ class HomeActivity : AppCompatActivity() {
                 lightNavigationBarOverride = lightNavOverride
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (isCoreReady) {
-                        AndroidView(
-                            factory = { context ->
-                                FragmentContainerView(context).apply {
-                                    id = R.id.nav_host_fragment
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = {
-                                try {
-                                    val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
-                                    val host = if (existing == null) {
-                                        val created = NavHostFragment.create(R.navigation.nav_graph)
-                                        supportFragmentManager.beginTransaction()
-                                            .replace(R.id.nav_host_fragment, created)
-                                            .setPrimaryNavigationFragment(created)
-                                            .commitNow()
-                                        created
-                                    } else {
-                                        existing
-                                    }
-                                    val navCtrl = host.navController
-                                    if (navControllerState !== navCtrl) {
-                                        navControllerState = navCtrl
-                                        handleIntent(intent, navCtrl)
-                                    }
-                                } catch (e: Exception) {
-                                    UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
-                                }
+                    AndroidView(
+                        factory = { context ->
+                            FragmentContainerView(context).apply {
+                                id = R.id.nav_host_fragment
                             }
-                        )
-
-                        if (controller != null && !isInPipMode) {
-                            UhGlobalToolbar(
-                                viewModel = browserViewModel,
-                                navController = controller,
-                                onDismiss = { browserViewModel.exitEditMode() },
-                                modifier = Modifier.fillMaxSize()
-                            )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        update = {
+                            try {
+                                val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                                val host = if (existing == null) {
+                                    val created = NavHostFragment.create(R.navigation.nav_graph)
+                                    supportFragmentManager.beginTransaction()
+                                        .replace(R.id.nav_host_fragment, created)
+                                        .setPrimaryNavigationFragment(created)
+                                        .commitNow()
+                                    created
+                                } else {
+                                    existing
+                                }
+                                val navCtrl = host.navController
+                                if (navControllerState !== navCtrl) {
+                                    navControllerState = navCtrl
+                                    handleIntent(intent, navCtrl)
+                                }
+                            } catch (e: Exception) {
+                                UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
+                            }
                         }
+                    )
+
+                    if (controller != null && !isInPipMode) {
+                        UhGlobalToolbar(
+                            viewModel = browserViewModel,
+                            navController = controller,
+                            onDismiss = { browserViewModel.exitEditMode() },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
 
                     if (showComposeSplash) {
                         ComposeSplashScreen(
-                            isReadyToDismiss = isCoreReady && controller != null,
+                            isReadyToDismiss = controller != null,
                             onSplashFinished = { showComposeSplash = false }
                         )
                     }
@@ -186,8 +196,10 @@ class HomeActivity : AppCompatActivity() {
             }
         }
 
-        window?.decorView?.post { initializeCoreAfterFirstFrame() }
-        window?.decorView?.postDelayed({ initializeCoreAfterFirstFrame() }, 90L)
+        window?.decorView?.post {
+            val app = application as? UHApp ?: return@post
+            UhStartupCoordinator.warmEngineAsync(app)
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -381,20 +393,8 @@ class HomeActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
-    private fun initializeCoreAfterFirstFrame() {
-        if (coreInitDispatched || isFinishing || isDestroyed) return
-        coreInitDispatched = true
-        val app = application as? UHApp
-        app?.ensureCoreInitialized(startedActivityCount = 1)
-        isCoreReady = true
-        observeActiveTabPrivacyAndAccess()
-        try {
-            app?.components?.engine
-        } catch (_: Exception) {}
-    }
-
     private fun observeActiveTabPrivacyAndAccess() {
-        if (privacyObserverStarted) return
+        if (privacyObserverStarted || !UhStartupCoordinator.isReady()) return
         val store = (application as? UHApp)?.components?.store ?: return
         privacyObserverStarted = true
         lifecycleScope.launch {
@@ -471,19 +471,18 @@ class HomeActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: Intent?, controller: NavController? = navControllerState) {
         if (intent == null) return
+        val app = application as? UHApp ?: return
 
         // Direct tap from rich media notification -> select & focus the playing tab
         val targetTabId = intent.getStringExtra(EXTRA_SELECT_TAB_ID)
         if (!targetTabId.isNullOrBlank()) {
             intent.removeExtra(EXTRA_SELECT_TAB_ID)
-            val components = (application as? UHApp)?.components
-            if (components != null) {
-                components.useCases.tabsUseCases.selectTab(targetTabId)
-                if (controller != null && controller.currentDestination?.id != R.id.browserFragment) {
-                    try {
-                        controller.navigate(R.id.action_homeFragment_to_browserFragment)
-                    } catch (_: Exception) {}
-                }
+            UhStartupCoordinator.ensureEngineReadySync(app)
+            app.components.useCases.tabsUseCases.selectTab(targetTabId)
+            if (controller != null && controller.currentDestination?.id != R.id.browserFragment) {
+                try {
+                    controller.navigate(R.id.action_homeFragment_to_browserFragment)
+                } catch (_: Exception) {}
             }
             return
         }
@@ -501,12 +500,13 @@ class HomeActivity : AppCompatActivity() {
             return
         }
         try {
+            UhStartupCoordinator.ensureEngineReadySync(app)
             browserViewModel.setPendingUrl(url)
             if (controller.currentDestination?.id == R.id.homeFragment) {
                 val bundle = Bundle().apply { putString("url", url) }
                 controller.navigate(R.id.action_homeFragment_to_browserFragment, bundle)
             } else {
-                (application as? UHApp)?.components?.useCases?.sessionUseCases?.loadUrl(url)
+                app.components.useCases.sessionUseCases.loadUrl(url)
             }
         } catch (e: Exception) {
             UHLog.throwable("ui_error", "Failed to navigate for intent URL: $url", e)
@@ -516,7 +516,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val app = application as? UHApp ?: return
-        if (!app.isCoreInitialized() && !isCoreReady) return
+        if (!UhStartupCoordinator.isReady()) return
         val components = app.components
         components.resumePendingNetworkDownloads()
         applyActiveTabSecureFlag(components.store.state.selectedTab?.content?.private == true)
@@ -525,6 +525,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (!SettingsPrefs.getBool(this, SettingsPrefs.K_PIP_ENABLED, true)) return
+        if (!UhStartupCoordinator.isReady()) return
         val controller = navControllerState
         if (controller?.currentDestination?.id != R.id.browserFragment) return
         val tab = (application as? UHApp)?.components?.store?.state?.selectedTab ?: return
@@ -561,9 +562,6 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (!isCoreReady) {
-            initializeCoreAfterFirstFrame()
-        }
         handleIntent(intent)
     }
 }

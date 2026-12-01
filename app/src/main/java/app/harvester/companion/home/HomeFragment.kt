@@ -32,12 +32,14 @@ import app.harvester.companion.WallpaperStore
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.tabs.PrivateSessionNotificationManager
 import app.harvester.companion.browser.tabs.TabPreviewCache
+import app.harvester.companion.core.startup.UhStartupCoordinator
 import app.harvester.companion.search.PrivateSearchHistoryStore
 import app.harvester.companion.theme.UHTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.browser.state.state.BrowserState
 
 class HomeFragment : Fragment() {
     private val browserViewModel: BrowserViewModel by activityViewModels()
@@ -50,8 +52,13 @@ class HomeFragment : Fragment() {
     ): View = ComposeView(requireContext()).apply {
         setContent {
             val app = requireActivity().application as UHApp
-            val components = app.components
-            val browserState by components.store.stateFlow.collectAsState()
+            val isEngineReady by UhStartupCoordinator.isEngineReady.collectAsState()
+            val emptyBrowserState = remember { BrowserState() }
+            val browserState = if (isEngineReady) {
+                app.components.store.stateFlow.collectAsState().value
+            } else {
+                emptyBrowserState
+            }
             val selectedTab = browserState.selectedTab
             val isPrivateHome = selectedTab?.content?.private == true
             val privateTabCount = remember(browserState.tabs) {
@@ -128,7 +135,8 @@ class HomeFragment : Fragment() {
                         privateTabCount = privateTabCount,
                         hasTempSearches = tempPrivateQueries.isNotEmpty(),
                         onClearPrivateSession = {
-                            PrivateSessionNotificationManager.closeAllPrivateTabs(requireContext(), components)
+                            UhStartupCoordinator.ensureEngineReadySync(app)
+                            PrivateSessionNotificationManager.closeAllPrivateTabs(requireContext(), app.components)
                             Toast.makeText(requireContext(), "Private session cleared", Toast.LENGTH_SHORT).show()
                         }
                     )
@@ -140,6 +148,7 @@ class HomeFragment : Fragment() {
                         isWallpaperPlaybackActive = isHomeDestination && !isEditing,
                         onShortcutOpen = { url ->
                             try {
+                                UhStartupCoordinator.ensureEngineReadySync(app)
                                 val bundle = Bundle().apply { putString("url", url) }
                                 findNavController().navigate(R.id.action_homeFragment_to_browserFragment, bundle)
                             } catch (e: Exception) {

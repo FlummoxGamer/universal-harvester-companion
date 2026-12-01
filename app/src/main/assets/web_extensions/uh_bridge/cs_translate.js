@@ -10,8 +10,8 @@
     ]);
 
     const TRANSLATABLE_ATTRS = ["placeholder", "title", "alt", "aria-label"];
-    const FIRST_BATCH_SIZE = 8;
-    const BATCH_SIZE = 18;
+    const FIRST_BATCH_SIZE = 4;
+    const BATCH_SIZE = 12;
     const PARALLEL_WORKERS = 3;
     const MAX_PAGE_NODES = 12000;
     const MAX_ATTR_ITEMS = 600;
@@ -211,6 +211,14 @@
         }, 420);
     }
 
+    function getDocLangHint() {
+        try {
+            return String((document.documentElement && document.documentElement.lang) || "").trim();
+        } catch (_e) {
+            return "";
+        }
+    }
+
     async function requestBatchFast(texts, fromLang, toLang, sessionId, provider) {
         const effFrom = fromLang || "auto";
         const effTo = toLang || "en";
@@ -220,6 +228,7 @@
             type: "ONLINE_TRANSLATE_BATCH",
             fromLang: effFrom,
             toLang: effTo,
+            docLang: getDocLangHint(),
             provider: effProvider,
             texts: texts
         });
@@ -228,8 +237,8 @@
             return resp;
         }
 
-        // Last-resort Gecko browser network stack backup when Auto or Google is active
-        if (effProvider === "auto" || effProvider === "google") {
+        // Last-resort extension network backup only in Auto failover mode
+        if (effProvider === "auto") {
             try {
                 const bgResp = await C.api.runtime.sendMessage({
                     type: "UH_ONLINE_TRANSLATE_FETCH",
@@ -534,16 +543,17 @@
 
     /**
      * Translates any remaining untranslated nodes inside an active Reader overlay
-     * (used immediately when entering Reader Mode while a page is already translated).
+     * (used on Reader entry, live scroll, and DOM mutation auto-sync).
      * Instantaneous for any string already present in shared translationMemory.
      */
-    async function ensureReaderContentTranslated(fromLang, toLang) {
-        const readerArticle = document.getElementById("uh-r-book-track");
-        if (!readerArticle) return false;
+    async function ensureReaderContentTranslated(fromLang, toLang, scopeRoot) {
+        const targetRoot = scopeRoot || document.getElementById("uh-r-book-track");
+        if (!targetRoot) return false;
         const sessionId = activeSessionId || ++activeSessionId;
-        const freshReaderNodes = collectTextNodes(readerArticle, true, true).slice(0, MAX_PAGE_NODES);
+        const freshReaderNodes = collectTextNodes(targetRoot, true, true).slice(0, MAX_PAGE_NODES);
         if (!freshReaderNodes.length) return true;
-        setReaderTranslatingIndicator(true);
+        const showSpinner = !scopeRoot;
+        if (showSpinner) setReaderTranslatingIndicator(true);
         const res = await translateNodesParallel(
             freshReaderNodes,
             fromLang || activeFromLang || "auto",
@@ -551,7 +561,7 @@
             sessionId,
             null
         );
-        setReaderTranslatingIndicator(false);
+        if (showSpinner) setReaderTranslatingIndicator(false);
         if (sessionId === activeSessionId && res.ok && C.onReaderLiveTranslationUpdated) {
             try { C.onReaderLiveTranslationUpdated(toLang || activeToLang || "en"); } catch (_e) {}
         }

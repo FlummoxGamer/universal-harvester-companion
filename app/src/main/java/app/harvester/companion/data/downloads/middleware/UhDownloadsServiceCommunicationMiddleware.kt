@@ -1,14 +1,10 @@
 package app.harvester.companion.data.downloads.middleware
 
-import android.app.DownloadManager
 import android.content.Context
-import android.content.Intent
-import androidx.core.content.ContextCompat
 import app.harvester.companion.UHApp
 import app.harvester.companion.core.downloads.UhDownloadService
 import app.harvester.companion.data.downloads.UhDownloadUIAction
 import app.harvester.companion.data.downloads.UhDownloadUIState
-import mozilla.components.feature.downloads.AbstractFetchDownloadService
 import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.Store
 
@@ -24,45 +20,41 @@ class UhDownloadsServiceCommunicationMiddleware(private val context: Context) : 
         when (action) {
             is UhDownloadUIAction.PauseDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_PAUSE)
+                UhDownloadService.dispatchAction(context, UhDownloadService.ACTION_UH_PAUSE, action.downloadId)
             }
             is UhDownloadUIAction.ResumeDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_RESUME)
-                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_RESUME)
+                UhDownloadService.dispatchAction(
+                    context,
+                    UhDownloadService.ACTION_UH_RESUME,
+                    action.downloadId,
+                    useForeground = true,
+                )
             }
             is UhDownloadUIAction.CancelDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_CANCEL)
+                UhDownloadService.dispatchAction(context, UhDownloadService.ACTION_UH_CANCEL, action.downloadId)
             }
             is UhDownloadUIAction.RetryDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_TRY_AGAIN)
-                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_TRY_AGAIN)
+                UhDownloadService.dispatchAction(
+                    context,
+                    UhDownloadService.ACTION_UH_RETRY,
+                    action.downloadId,
+                    useForeground = true,
+                )
+            }
+            is UhDownloadUIAction.PauseAllDownloads -> {
+                UhDownloadService.dispatchAction(context, UhDownloadService.ACTION_UH_PAUSE_ALL)
+            }
+            is UhDownloadUIAction.ResumeAllDownloads -> {
+                UhDownloadService.dispatchAction(
+                    context,
+                    UhDownloadService.ACTION_UH_RESUME_ALL,
+                    useForeground = true,
+                )
             }
             else -> {}
         }
-    }
-
-    private fun sendBroadcast(downloadId: String, action: String) {
-        val intent = Intent(action).apply {
-            setPackage(context.packageName)
-            putExtra("downloadId", downloadId)
-            putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, downloadId)
-            putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadId)
-        }
-        context.sendBroadcast(intent)
-    }
-
-    private fun startServiceAction(downloadId: String, action: String) {
-        val intent = Intent(context, UhDownloadService::class.java).apply {
-            this.action = action
-            putExtra("downloadId", downloadId)
-            putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, downloadId)
-            putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadId)
-        }
-        try {
-            ContextCompat.startForegroundService(context, intent)
-        } catch (_: Exception) {}
     }
 }

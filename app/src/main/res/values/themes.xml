@@ -13,9 +13,9 @@
 
     <style name="Theme.UHCompanion.Launch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_transparent_icon</item>
         <item name="postSplashScreenTheme">@style/Theme.UHCompanion</item>
-        <item name="android:windowBackground">@drawable/splash_bg</item>
+        <item name="android:windowBackground">@color/bg</item>
     </style>
 
     <style name="Theme.UHCompanion.LauncherGate" parent="Theme.UHCompanion">

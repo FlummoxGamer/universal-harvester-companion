@@ -75,6 +75,13 @@
     let dynamicCssChunks = [];
     let dynamicChunkIndex = new Map();
     let rulesUpdateTimer = null;
+    let shadowObservers = new WeakMap();
+    let trackedShadowRoots = new Set();
+    let viewportObserver = null;
+    let idleSweepQueue = [];
+    let idleSweepHandle = null;
+    let queuedDomNodes = new WeakSet();
+    let shadowAttachListenerBound = false;
 
     function getThemePalette() {
         if (enhanceDark) {
@@ -162,6 +169,152 @@
         ];
     }
 
+    function linearToSrgb(c) {
+        if (c <= 0.0031308) return 12.92 * Math.max(0, c);
+        return 1.055 * Math.pow(Math.max(0, c), 1 / 2.4) - 0.055;
+    }
+
+    function parseAngleDeg(raw) {
+        if (!raw) return 0;
+        const s = String(raw).trim().toLowerCase();
+        const v = parseFloat(s);
+        if (isNaN(v)) return 0;
+        if (s.endsWith("rad")) return v * (180 / Math.PI);
+        if (s.endsWith("grad")) return v * 0.9;
+        if (s.endsWith("turn")) return v * 360;
+        return v;
+    }
+
+    function parseAlphaToken(raw) {
+        if (raw === undefined || raw === null || raw === "") return 1;
+        const s = String(raw).trim();
+        const v = s.endsWith("%") ? parseFloat(s) / 100 : parseFloat(s);
+        return isNaN(v) ? 1 : clamp01(v);
+    }
+
+    function oklabToRgb(L, a, b) {
+        const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+        const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+        const s_ = L - 0.0894841775 * a - 1.2914855480 * b;
+        const l = l_ * l_ * l_;
+        const m = m_ * m_ * m_;
+        const s = s_ * s_ * s_;
+        const r = +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+        const g = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+        const bOut = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+        return [
+            clamp255(linearToSrgb(r) * 255),
+            clamp255(linearToSrgb(g) * 255),
+            clamp255(linearToSrgb(bOut) * 255)
+        ];
+    }
+
+    function labToRgb(L, a, b) {
+        const fy = (L + 16) / 116;
+        const fx = a / 500 + fy;
+        const fz = fy - b / 200;
+        const eps = 216 / 24389;
+        const k = 24389 / 27;
+        const xr = (fx * fx * fx > eps) ? fx * fx * fx : (116 * fx - 16) / k;
+        const yr = (L > k * eps) ? Math.pow((L + 16) / 116, 3) : L / k;
+        const zr = (fz * fz * fz > eps) ? fz * fz * fz : (116 * fz - 16) / k;
+        // D50 reference white
+        const X50 = xr * 0.96422;
+        const Y50 = yr * 1.00000;
+        const Z50 = zr * 0.82521;
+        // Bradford D50 -> D65
+        const X65 = 0.9555766 * X50 - 0.0230393 * Y50 + 0.0631636 * Z50;
+        const Y65 = -0.0282895 * X50 + 1.0099416 * Y50 + 0.0210077 * Z50;
+        const Z65 = 0.0122982 * X50 - 0.0204830 * Y50 + 1.3299098 * Z50;
+        // XYZ D65 -> linear sRGB
+        const r = 3.2404542 * X65 - 1.5371385 * Y65 - 0.4985314 * Z65;
+        const g = -0.9692660 * X65 + 1.8760108 * Y65 + 0.0415560 * Z65;
+        const bOut = 0.0556434 * X65 - 0.2040259 * Y65 + 1.0572252 * Z65;
+        return [
+            clamp255(linearToSrgb(r) * 255),
+            clamp255(linearToSrgb(g) * 255),
+            clamp255(linearToSrgb(bOut) * 255)
+        ];
+    }
+
+    function splitTopLevelCommas(str) {
+        const out = [];
+        let depth = 0;
+        let cur = "";
+        for (let i = 0; i < str.length; i++) {
+            const ch = str[i];
+            if (ch === "(") depth++;
+            else if (ch === ")") depth = Math.max(0, depth - 1);
+            if (ch === "," && depth === 0) {
+                out.push(cur.trim());
+                cur = "";
+            } else {
+                cur += ch;
+            }
+        }
+        if (cur.trim()) out.push(cur.trim());
+        return out;
+    }
+
+    function parseColorMix(s) {
+        const inner = s.slice(s.indexOf("(") + 1, s.lastIndexOf(")")).trim();
+        const parts = splitTopLevelCommas(inner);
+        if (parts.length < 3) return null;
+
+        function extractMixOperand(part) {
+            let p = part.trim();
+            let pct = null;
+            const trail = p.match(/\s+([\d.]+)%\s*$/);
+            if (trail) {
+                pct = parseFloat(trail[1]) / 100;
+                p = p.slice(0, p.length - trail[0].length).trim();
+            } else {
+                const lead = p.match(/^([\d.]+)%\s+/);
+                if (lead) {
+                    pct = parseFloat(lead[1]) / 100;
+                    p = p.slice(lead[0].length).trim();
+                }
+            }
+            const rgba = p === "transparent" ? [0, 0, 0, 0] : parseColorToken(p);
+            return { rgba, pct };
+        }
+
+        const c1 = extractMixOperand(parts[1]);
+        const c2 = extractMixOperand(parts[2]);
+        if (!c1.rgba || !c2.rgba) return null;
+
+        let p1 = c1.pct;
+        let p2 = c2.pct;
+        if (p1 === null && p2 === null) {
+            p1 = 0.5;
+            p2 = 0.5;
+        } else if (p1 === null) {
+            p1 = Math.max(0, 1 - p2);
+        } else if (p2 === null) {
+            p2 = Math.max(0, 1 - p1);
+        }
+        const sum = p1 + p2;
+        if (sum <= 0) return null;
+        let alphaMult = 1;
+        if (sum < 1) {
+            alphaMult = sum;
+            p1 /= sum;
+            p2 /= sum;
+        } else if (sum > 1) {
+            p1 /= sum;
+            p2 /= sum;
+        }
+        const a1 = c1.rgba[3] * p1;
+        const a2 = c2.rgba[3] * p2;
+        const outA = clamp01((a1 + a2) * alphaMult);
+        if (outA <= 0.001) return [0, 0, 0, 0];
+        const denom = a1 + a2;
+        const r = clamp255((c1.rgba[0] * a1 + c2.rgba[0] * a2) / denom);
+        const g = clamp255((c1.rgba[1] * a1 + c2.rgba[1] * a2) / denom);
+        const b = clamp255((c1.rgba[2] * a1 + c2.rgba[2] * a2) / denom);
+        return [r, g, b, outA];
+    }
+
     function formatRgba(r, g, b, a) {
         if (a === undefined || a >= 0.995) {
             return "rgb(" + r + ", " + g + ", " + b + ")";
@@ -215,30 +368,75 @@
             }
             return null;
         }
+        if (s.startsWith("color-mix(") && s.endsWith(")")) {
+            return parseColorMix(s);
+        }
         const rgbMatch = s.match(/^rgba?\(\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)\s*[,\s]\s*([\d.]+%?)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
         if (rgbMatch) {
             const comp = (v) => v.endsWith("%") ? clamp255(parseFloat(v) * 2.55) : clamp255(parseFloat(v));
             const r = comp(rgbMatch[1]);
             const g = comp(rgbMatch[2]);
             const b = comp(rgbMatch[3]);
-            let a = 1;
-            if (rgbMatch[4] !== undefined) {
-                a = rgbMatch[4].endsWith("%") ? parseFloat(rgbMatch[4]) / 100 : parseFloat(rgbMatch[4]);
-            }
+            const a = parseAlphaToken(rgbMatch[4]);
             if (isNaN(r) || isNaN(g) || isNaN(b) || isNaN(a)) return null;
-            return [r, g, b, clamp01(a)];
+            return [r, g, b, a];
         }
-        const hslMatch = s.match(/^hsla?\(\s*([\d.-]+)(?:deg)?\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
+        const hslMatch = s.match(/^hsla?\(\s*([\d.-]+(?:deg|rad|grad|turn)?)\s*[,\s]\s*([\d.]+)%\s*[,\s]\s*([\d.]+)%(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/);
         if (hslMatch) {
-            const h = (((parseFloat(hslMatch[1]) % 360) + 360) % 360) / 360;
+            const h = (((parseAngleDeg(hslMatch[1]) % 360) + 360) % 360) / 360;
             const sat = clamp01(parseFloat(hslMatch[2]) / 100);
             const lit = clamp01(parseFloat(hslMatch[3]) / 100);
-            let a = 1;
-            if (hslMatch[4] !== undefined) {
-                a = hslMatch[4].endsWith("%") ? parseFloat(hslMatch[4]) / 100 : parseFloat(hslMatch[4]);
-            }
+            const a = parseAlphaToken(hslMatch[4]);
             const rgb = hslToRgb(h, sat, lit);
-            return [rgb[0], rgb[1], rgb[2], clamp01(a)];
+            return [rgb[0], rgb[1], rgb[2], a];
+        }
+        const oklchMatch = s.match(/^oklch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.-]+(?:deg|rad|grad|turn)?|none)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+        if (oklchMatch) {
+            const L = oklchMatch[1].endsWith("%") ? parseFloat(oklchMatch[1]) / 100 : parseFloat(oklchMatch[1]);
+            const C = oklchMatch[2].endsWith("%") ? (parseFloat(oklchMatch[2]) / 100) * 0.4 : parseFloat(oklchMatch[2]);
+            const H = oklchMatch[3] === "none" ? 0 : parseAngleDeg(oklchMatch[3]);
+            const rad = H * (Math.PI / 180);
+            const rgb = oklabToRgb(L, C * Math.cos(rad), C * Math.sin(rad));
+            return [rgb[0], rgb[1], rgb[2], parseAlphaToken(oklchMatch[4])];
+        }
+        const oklabMatch = s.match(/^oklab\(\s*([\d.]+%?)\s+([\d.-]+%?)\s+([\d.-]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+        if (oklabMatch) {
+            const L = oklabMatch[1].endsWith("%") ? parseFloat(oklabMatch[1]) / 100 : parseFloat(oklabMatch[1]);
+            const aComp = oklabMatch[2].endsWith("%") ? (parseFloat(oklabMatch[2]) / 100) * 0.4 : parseFloat(oklabMatch[2]);
+            const bComp = oklabMatch[3].endsWith("%") ? (parseFloat(oklabMatch[3]) / 100) * 0.4 : parseFloat(oklabMatch[3]);
+            const rgb = oklabToRgb(L, aComp, bComp);
+            return [rgb[0], rgb[1], rgb[2], parseAlphaToken(oklabMatch[4])];
+        }
+        const labMatch = s.match(/^lab\(\s*([\d.]+%?)\s+([\d.-]+%?)\s+([\d.-]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+        if (labMatch) {
+            const L = parseFloat(labMatch[1]);
+            const aComp = labMatch[2].endsWith("%") ? (parseFloat(labMatch[2]) / 100) * 125 : parseFloat(labMatch[2]);
+            const bComp = labMatch[3].endsWith("%") ? (parseFloat(labMatch[3]) / 100) * 125 : parseFloat(labMatch[3]);
+            const rgb = labToRgb(L, aComp, bComp);
+            return [rgb[0], rgb[1], rgb[2], parseAlphaToken(labMatch[4])];
+        }
+        const lchMatch = s.match(/^lch\(\s*([\d.]+%?)\s+([\d.]+%?)\s+([\d.-]+(?:deg|rad|grad|turn)?|none)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+        if (lchMatch) {
+            const L = parseFloat(lchMatch[1]);
+            const C = lchMatch[2].endsWith("%") ? (parseFloat(lchMatch[2]) / 100) * 150 : parseFloat(lchMatch[2]);
+            const H = lchMatch[3] === "none" ? 0 : parseAngleDeg(lchMatch[3]);
+            const rad = H * (Math.PI / 180);
+            const rgb = labToRgb(L, C * Math.cos(rad), C * Math.sin(rad));
+            return [rgb[0], rgb[1], rgb[2], parseAlphaToken(lchMatch[4])];
+        }
+        const colorFnMatch = s.match(/^color\(\s*(srgb|srgb-linear|display-p3)\s+([\d.-]+%?)\s+([\d.-]+%?)\s+([\d.-]+%?)(?:\s*\/\s*([\d.]+%?))?\s*\)$/);
+        if (colorFnMatch) {
+            const space = colorFnMatch[1];
+            const toUnit = (v) => v.endsWith("%") ? parseFloat(v) / 100 : parseFloat(v);
+            let r = toUnit(colorFnMatch[2]);
+            let g = toUnit(colorFnMatch[3]);
+            let b = toUnit(colorFnMatch[4]);
+            if (space === "srgb-linear") {
+                r = linearToSrgb(r);
+                g = linearToSrgb(g);
+                b = linearToSrgb(b);
+            }
+            return [clamp255(r * 255), clamp255(g * 255), clamp255(b * 255), parseAlphaToken(colorFnMatch[5])];
         }
         return null;
     }
@@ -359,7 +557,7 @@
         }
 
         let changed = false;
-        const COLOR_TOKEN_RE = /(rgba?\([^)]*\)|hsla?\([^)]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:white|snow|honeydew|mintcream|azure|aliceblue|ghostwhite|whitesmoke|seashell|beige|oldlace|floralwhite|ivory|antiquewhite|linen|lavenderblush|mistyrose|gainsboro|lightgrey|lightgray|silver|darkgray|darkgrey|gray|grey|dimgray|dimgrey|black|navy|darkblue|midnightblue|lightyellow|cornsilk|lemonchiffon|lavender|papayawhip)\b)/gi;
+        const COLOR_TOKEN_RE = /(color-mix\((?:[^()]+|\([^()]*\))*\)|(?:rgba?|hsla?|oklch|oklab|lch|lab|color)\([^)]*\)|#[0-9a-fA-F]{3,8}\b|\b(?:white|snow|honeydew|mintcream|azure|aliceblue|ghostwhite|whitesmoke|seashell|beige|oldlace|floralwhite|ivory|antiquewhite|linen|lavenderblush|mistyrose|gainsboro|lightgrey|lightgray|silver|darkgray|darkgrey|gray|grey|dimgray|dimgrey|black|navy|darkblue|midnightblue|lightyellow|cornsilk|lemonchiffon|lavender|papayawhip)\b)/gi;
 
         const replaced = valueStr.replace(COLOR_TOKEN_RE, (token) => {
             const parsed = parseColorToken(token);
@@ -593,17 +791,17 @@
                 }
             }
 
-            // Inspect computed backgrounds of layered middle containers without removing ACTIVE_CLASS (zero flash)
+            // Inspect computed backgrounds of layered containers and cards without removing ACTIVE_CLASS
             const middleContainers = document.querySelectorAll(
-                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, [class*='container'], [class*='wrapper'], [class*='content'], body > div, body > section"
+                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, [class*='container'], [class*='wrapper'], [class*='content'], [class*='card'], [class*='panel'], [class*='modal'], [role='dialog'], body > div, body > section"
             );
-            const maxMid = Math.min(middleContainers.length, 24);
+            const maxMid = Math.min(middleContainers.length, 40);
             for (let i = 0; i < maxMid; i++) {
                 const mid = middleContainers[i];
                 if (!mid || mid.id === "uh-reader-overlay-root" || mid.hasAttribute(ISLAND_BG_ATTR)) continue;
                 try {
                     const mRect = mid.getBoundingClientRect();
-                    if (mRect.width < 100 || mRect.height < 40) continue;
+                    if (mRect.width < 80 || mRect.height < 32) continue;
                     const mBg = parseColorToken(getComputedStyle(mid).backgroundColor);
                     if (mBg && mBg[3] >= 0.35 && perceivedLum(mBg) >= 0.45) {
                         nativeLightBgScore += 3;
@@ -663,7 +861,7 @@
                 }
             }
 
-            // Check HTML dark class conventions common on dark-mode sites (GitHub, X, Discord, Reddit, YouTube, etc.)
+            // Check standard dark-theme attributes/classes on the root document element
             if (html) {
                 const dataTheme = (html.getAttribute("data-theme") || html.getAttribute("data-color-mode") || html.getAttribute("data-bs-theme") || "").toLowerCase();
                 if (dataTheme === "dark" || html.hasAttribute("dark") || /\bdark\b/i.test(html.className || "")) {
@@ -1074,29 +1272,156 @@
     }
 
     // -------------------------------------------------------------------------
-    // Inline Style, Light-Island Sweep & Shadow DOM Analyzer
+    // Inline Style, Light-Island Sweep & Full Shadow DOM Engine
     // -------------------------------------------------------------------------
-    function processShadowRoot(shadowRoot) {
+    const SKIP_SWEEP_TAGS = new Set([
+        "script", "style", "meta", "link", "title", "head", "noscript",
+        "br", "wbr", "source", "track", "param", "base"
+    ]);
+
+    function rewriteShadowStylesheets(shadowRoot) {
         if (!shadowRoot) return;
-        const pal = getThemePalette();
-        let shStyle = shadowRoot.getElementById ? shadowRoot.getElementById("uh-shadow-dark") : shadowRoot.querySelector("#uh-shadow-dark");
-        if (!shStyle) {
-            shStyle = document.createElement("style");
-            shStyle.id = "uh-shadow-dark";
-            shStyle.textContent = `
-                :host { color-scheme: dark !important; }
-                * { scrollbar-color: #3f4654 ${pal.bgHex}; }
-                input, textarea, select {
-                    background-color: ${pal.inputHex} !important;
-                    color: ${pal.fgHex} !important;
-                    border-color: ${pal.borderHex} !important;
+        const parts = [];
+        try {
+            const styleTags = shadowRoot.querySelectorAll ? shadowRoot.querySelectorAll("style") : [];
+            for (let i = 0; i < styleTags.length; i++) {
+                const st = styleTags[i];
+                if (!st || st.id === "uh-shadow-dark" || st.id === "uh-shadow-dark-rules") continue;
+                let handled = false;
+                if (st.sheet) {
+                    try {
+                        const rules = st.sheet.cssRules;
+                        if (rules && rules.length > 0) {
+                            processCssRuleList(rules, parts);
+                            handled = true;
+                        }
+                    } catch (_e) {}
                 }
-            `;
-            try { shadowRoot.appendChild(shStyle); } catch (_e) {}
+                if (!handled && st.textContent) {
+                    const rewritten = rewriteRawCssText(st.textContent);
+                    if (rewritten) parts.push(rewritten);
+                }
+            }
+        } catch (_e) {}
+
+        try {
+            const adopted = shadowRoot.adoptedStyleSheets;
+            if (adopted && adopted.length > 0) {
+                for (let i = 0; i < adopted.length; i++) {
+                    const sheet = adopted[i];
+                    if (!sheet) continue;
+                    try {
+                        const rules = sheet.cssRules;
+                        if (rules && rules.length > 0) {
+                            processCssRuleList(rules, parts);
+                        }
+                    } catch (_e) {}
+                }
+            }
+        } catch (_e) {}
+
+        let rulesStyle = shadowRoot.getElementById
+            ? shadowRoot.getElementById("uh-shadow-dark-rules")
+            : (shadowRoot.querySelector ? shadowRoot.querySelector("#uh-shadow-dark-rules") : null);
+        if (parts.length > 0) {
+            if (!rulesStyle) {
+                rulesStyle = document.createElement("style");
+                rulesStyle.id = "uh-shadow-dark-rules";
+                try { shadowRoot.appendChild(rulesStyle); } catch (_e) {}
+            }
+            if (rulesStyle) {
+                const cssText = parts.join("\n");
+                if (rulesStyle.textContent !== cssText) {
+                    rulesStyle.textContent = cssText;
+                }
+            }
+        } else if (rulesStyle) {
+            rulesStyle.textContent = "";
         }
     }
 
-    function patchElementInlineAndComputed(el) {
+    function processShadowRoot(shadowRoot) {
+        if (!shadowRoot || !enabled || darkBypassed) return;
+        trackedShadowRoots.add(shadowRoot);
+
+        const pal = getThemePalette();
+        const baseCss = `
+            :host { color-scheme: dark !important; }
+            * { scrollbar-color: #3f4654 ${pal.bgHex}; }
+            input, textarea, select {
+                background-color: ${pal.inputHex} !important;
+                color: ${pal.fgHex} !important;
+                border-color: ${pal.borderHex} !important;
+            }
+        `;
+        let shStyle = shadowRoot.getElementById
+            ? shadowRoot.getElementById("uh-shadow-dark")
+            : (shadowRoot.querySelector ? shadowRoot.querySelector("#uh-shadow-dark") : null);
+        if (!shStyle) {
+            shStyle = document.createElement("style");
+            shStyle.id = "uh-shadow-dark";
+            shStyle.textContent = baseCss;
+            try { shadowRoot.appendChild(shStyle); } catch (_e) {}
+        } else if (shStyle.textContent !== baseCss) {
+            shStyle.textContent = baseCss;
+        }
+
+        rewriteShadowStylesheets(shadowRoot);
+
+        if (!shadowObservers.has(shadowRoot)) {
+            try {
+                let shTimer = null;
+                const obs = new MutationObserver((mutations) => {
+                    if (!enabled || darkBypassed) return;
+                    let hasStyleChange = false;
+                    for (let i = 0; i < mutations.length; i++) {
+                        const m = mutations[i];
+                        if (m.addedNodes) {
+                            for (let j = 0; j < m.addedNodes.length; j++) {
+                                const n = m.addedNodes[j];
+                                if (n.nodeType !== 1) continue;
+                                if (n.id === "uh-shadow-dark" || n.id === "uh-shadow-dark-rules") continue;
+                                const tn = n.tagName ? n.tagName.toLowerCase() : "";
+                                if (tn === "style" || tn === "link") hasStyleChange = true;
+                            }
+                        }
+                    }
+                    if (shTimer) return;
+                    shTimer = setTimeout(() => {
+                        shTimer = null;
+                        if (!enabled || darkBypassed) return;
+                        if (hasStyleChange) rewriteShadowStylesheets(shadowRoot);
+                        sweepDomLightIslands(shadowRoot);
+                    }, 24);
+                });
+                obs.observe(shadowRoot, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["style", "class"]
+                });
+                shadowObservers.set(shadowRoot, obs);
+            } catch (_e) {}
+        }
+
+        sweepDomLightIslands(shadowRoot);
+    }
+
+    function ensureShadowAttachListener() {
+        if (shadowAttachListenerBound) return;
+        shadowAttachListenerBound = true;
+        try {
+            document.addEventListener("__uh_shadow_attached", (ev) => {
+                if (!enabled || darkBypassed) return;
+                const host = (ev && ev.composedPath && ev.composedPath()[0]) || (ev && ev.target);
+                if (host && host.shadowRoot) {
+                    processShadowRoot(host.shadowRoot);
+                }
+            }, true);
+        } catch (_e) {}
+    }
+
+    function patchElementInlineAndComputed(el, forceRecheck) {
         if (!el || el.nodeType !== 1) return;
         if (el.id === "uh-reader-overlay-root" || (el.closest && el.closest("#uh-reader-overlay-root"))) return;
 
@@ -1105,6 +1430,7 @@
         }
 
         const tag = el.tagName ? el.tagName.toLowerCase() : "";
+        if (SKIP_SWEEP_TAGS.has(tag)) return;
         if (tag === "img" || tag === "video" || tag === "picture" || tag === "canvas" || tag === "iframe") {
             el.setAttribute(PRESERVE_ATTR, "1");
             return;
@@ -1118,58 +1444,75 @@
             }
         }
 
+        const nativeGuardOnly = siteMode === "native" && !enhanceDark;
+
         // Handle explicit inline styles (style="background:#fff; color:#111")
         if (el.style && el.getAttribute("style")) {
             const st = el.style;
-            if (st.backgroundColor && !el.hasAttribute(ISLAND_BG_ATTR)) {
+            if (st.backgroundColor && (forceRecheck || !el.hasAttribute(ISLAND_BG_ATTR))) {
                 const p = parseColorToken(st.backgroundColor);
-                const remapped = remapRgba(p, "bg");
-                if (remapped) {
-                    el.setAttribute(ISLAND_BG_ATTR, "1");
-                    el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
-                    st.setProperty("background-color", remapped, "important");
+                if (p && (!nativeGuardOnly || perceivedLum(p) >= 0.56)) {
+                    const remapped = remapRgba(p, "bg");
+                    if (remapped) {
+                        if (!el.hasAttribute(ISLAND_BG_ATTR)) {
+                            el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
+                        }
+                        el.setAttribute(ISLAND_BG_ATTR, "1");
+                        st.setProperty("background-color", remapped, "important");
+                    }
                 }
             }
-            if (st.color && !el.hasAttribute(ISLAND_FG_ATTR)) {
+            if (st.color && (forceRecheck || !el.hasAttribute(ISLAND_FG_ATTR))) {
                 const p = parseColorToken(st.color);
-                const remapped = remapRgba(p, "text");
-                if (remapped) {
-                    el.setAttribute(ISLAND_FG_ATTR, "1");
-                    el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
-                    st.setProperty("color", remapped, "important");
+                if (p && (!nativeGuardOnly || perceivedLum(p) < 0.25)) {
+                    const remapped = remapRgba(p, "text");
+                    if (remapped) {
+                        if (!el.hasAttribute(ISLAND_FG_ATTR)) {
+                            el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
+                        }
+                        el.setAttribute(ISLAND_FG_ATTR, "1");
+                        st.setProperty("color", remapped, "important");
+                    }
                 }
             }
-            if (st.borderColor && !el.hasAttribute(ISLAND_BD_ATTR)) {
+            if (!nativeGuardOnly && st.borderColor && (forceRecheck || !el.hasAttribute(ISLAND_BD_ATTR))) {
                 const p = parseColorToken(st.borderColor);
                 const remapped = remapRgba(p, "border");
                 if (remapped) {
+                    if (!el.hasAttribute(ISLAND_BD_ATTR)) {
+                        el.setAttribute("data-uh-orig-inline-bd", el.style.getPropertyValue("border-color") || "");
+                    }
                     el.setAttribute(ISLAND_BD_ATTR, "1");
-                    el.setAttribute("data-uh-orig-inline-bd", el.style.getPropertyValue("border-color") || "");
                     st.setProperty("border-color", remapped, "important");
                 }
             }
         }
 
-        // Computed safety net: catch light islands left behind by dynamic JS classes / utility styles
+        // Computed safety net: catch light islands left behind by CSS vars, dynamic classes, Shadow DOM, or hybrid dark pages
         try {
             const cs = getComputedStyle(el);
             if (!cs) return;
 
-            if (!el.hasAttribute(ISLAND_BG_ATTR)) {
+            if (forceRecheck || !el.hasAttribute(ISLAND_BG_ATTR)) {
                 const bg = parseColorToken(cs.backgroundColor);
                 if (bg && bg[3] >= 0.25) {
                     const lum = perceivedLum(bg);
                     const hsl = rgbToHsl(bg[0], bg[1], bg[2]);
-                    const isLightIsland = lum >= 0.40;
+                    const lightThreshold = nativeGuardOnly ? 0.60 : 0.40;
+                    const isLightIsland = lum >= lightThreshold;
                     const isAmoledGraySurface = enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24;
                     if (isLightIsland || isAmoledGraySurface) {
                         const rect = el.getBoundingClientRect();
-                        if ((isLightIsland && rect.width >= 16 && rect.height >= 14) ||
+                        const minW = nativeGuardOnly ? 36 : 14;
+                        const minH = nativeGuardOnly ? 20 : 12;
+                        if ((isLightIsland && rect.width >= minW && rect.height >= minH) ||
                             (isAmoledGraySurface && rect.width >= 64 && rect.height >= 28)) {
                             const remappedBg = remapRgba(bg, "bg");
                             if (remappedBg) {
+                                if (!el.hasAttribute(ISLAND_BG_ATTR)) {
+                                    el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
+                                }
                                 el.setAttribute(ISLAND_BG_ATTR, "1");
-                                el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
                                 el.style.setProperty("background-color", remappedBg, "important");
                             }
                         }
@@ -1177,23 +1520,37 @@
                 }
             }
 
-            // Catch CSS linear-gradient white fade-outs!
-            if (cs.backgroundImage && cs.backgroundImage.indexOf("gradient") !== -1 && !el.hasAttribute("data-uh-dk-grad")) {
+            // Catch CSS linear/radial-gradient white fade-outs!
+            if (cs.backgroundImage && cs.backgroundImage.indexOf("gradient") !== -1 && (forceRecheck || !el.hasAttribute("data-uh-dk-grad"))) {
                 const remappedGrad = rewriteColorsInValue(cs.backgroundImage, "bg");
                 if (remappedGrad) {
+                    if (!el.hasAttribute("data-uh-dk-grad")) {
+                        el.setAttribute("data-uh-orig-inline-bgi", el.style.getPropertyValue("background-image") || "");
+                    }
                     el.setAttribute("data-uh-dk-grad", "1");
-                    el.setAttribute("data-uh-orig-inline-bgi", el.style.getPropertyValue("background-image") || "");
                     el.style.setProperty("background-image", remappedGrad, "important");
                 }
             }
 
-            if (!el.hasAttribute(ISLAND_FG_ATTR) && tag !== "svg" && tag !== "path") {
+            // Catch inset white box-shadow fill tricks (autofill / card highlight overlays)
+            if (cs.boxShadow && cs.boxShadow.indexOf("inset") !== -1 && !el.hasAttribute("data-uh-dk-sh")) {
+                const remappedSh = rewriteColorsInValue(cs.boxShadow, "shadow");
+                if (remappedSh) {
+                    el.setAttribute("data-uh-dk-sh", "1");
+                    el.setAttribute("data-uh-orig-inline-sh", el.style.getPropertyValue("box-shadow") || "");
+                    el.style.setProperty("box-shadow", remappedSh, "important");
+                }
+            }
+
+            if ((forceRecheck || !el.hasAttribute(ISLAND_FG_ATTR)) && tag !== "svg" && tag !== "path") {
                 const fg = parseColorToken(cs.color);
-                if (fg && fg[3] >= 0.35 && perceivedLum(fg) < 0.32) {
+                if (fg && fg[3] >= 0.35 && perceivedLum(fg) < (nativeGuardOnly ? 0.22 : 0.32)) {
                     const remappedFg = remapRgba(fg, "text");
                     if (remappedFg) {
+                        if (!el.hasAttribute(ISLAND_FG_ATTR)) {
+                            el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
+                        }
                         el.setAttribute(ISLAND_FG_ATTR, "1");
-                        el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
                         el.style.setProperty("color", remappedFg, "important");
                     }
                 }
@@ -1220,21 +1577,99 @@
         } catch (_e) {}
     }
 
+    function ensureViewportObserver() {
+        if (viewportObserver || typeof IntersectionObserver !== "function") return;
+        try {
+            viewportObserver = new IntersectionObserver((entries) => {
+                if (!enabled || darkBypassed) return;
+                for (let i = 0; i < entries.length; i++) {
+                    const entry = entries[i];
+                    if (entry.isIntersecting && entry.target) {
+                        try { viewportObserver.unobserve(entry.target); } catch (_e) {}
+                        patchElementInlineAndComputed(entry.target, false);
+                    }
+                }
+            }, { rootMargin: "420px 0px" });
+        } catch (_e) {}
+    }
+
+    function flushIdleSweepQueue() {
+        idleSweepHandle = null;
+        if (!enabled || darkBypassed || idleSweepQueue.length === 0) {
+            idleSweepQueue = [];
+            return;
+        }
+        const batch = idleSweepQueue.splice(0, 140);
+        for (let i = 0; i < batch.length; i++) {
+            const el = batch[i];
+            if (el && el.isConnected) {
+                patchElementInlineAndComputed(el, false);
+            }
+        }
+        if (idleSweepQueue.length > 0) {
+            scheduleIdleDrain();
+        }
+    }
+
+    function scheduleIdleDrain() {
+        if (idleSweepHandle !== null) return;
+        if (typeof requestIdleCallback === "function") {
+            idleSweepHandle = requestIdleCallback(flushIdleSweepQueue, { timeout: 120 });
+        } else {
+            idleSweepHandle = setTimeout(flushIdleSweepQueue, 24);
+        }
+    }
+
     function sweepDomLightIslands(rootNode) {
         if (!enabled || darkBypassed) return;
-        const root = rootNode && rootNode.querySelectorAll ? rootNode : document.body;
+        const root = rootNode || document.body;
         if (!root) return;
 
-        // Sweep both stray light islands and AMOLED dark-gray containers immediately
+        ensureViewportObserver();
+
         try {
             if (root === document.body) {
-                patchElementInlineAndComputed(document.documentElement);
-                patchElementInlineAndComputed(document.body);
+                patchElementInlineAndComputed(document.documentElement, false);
+                patchElementInlineAndComputed(document.body, false);
+            } else if (root.nodeType === 1) {
+                patchElementInlineAndComputed(root, false);
             }
-            const els = root.querySelectorAll("div, section, article, main, aside, header, footer, nav, ul, ol, li, table, tr, td, th, form, input, textarea, select, button, a, p, span, h1, h2, h3, h4, svg, path");
-            const limit = Math.min(els.length, 1400);
-            for (let i = 0; i < limit; i++) {
-                patchElementInlineAndComputed(els[i]);
+
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+            const vh = window.innerHeight || 900;
+            let syncPatched = 0;
+            let node = walker.nextNode();
+            while (node) {
+                const tag = node.tagName ? node.tagName.toLowerCase() : "";
+                if (!SKIP_SWEEP_TAGS.has(tag) && node.id !== "uh-reader-overlay-root") {
+                    if (node.shadowRoot) {
+                        processShadowRoot(node.shadowRoot);
+                    }
+                    if (syncPatched < 280) {
+                        const rect = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+                        if (!rect || (rect.bottom >= -420 && rect.top <= vh + 420)) {
+                            patchElementInlineAndComputed(node, false);
+                            syncPatched++;
+                        } else if (!queuedDomNodes.has(node)) {
+                            queuedDomNodes.add(node);
+                            if (viewportObserver) {
+                                try { viewportObserver.observe(node); } catch (_e) {}
+                            }
+                            idleSweepQueue.push(node);
+                        }
+                    } else if (!queuedDomNodes.has(node)) {
+                        queuedDomNodes.add(node);
+                        if (viewportObserver) {
+                            try { viewportObserver.observe(node); } catch (_e) {}
+                        }
+                        idleSweepQueue.push(node);
+                    }
+                }
+                node = walker.nextNode();
+            }
+
+            if (idleSweepQueue.length > 0) {
+                scheduleIdleDrain();
             }
         } catch (_e) {}
     }
@@ -1259,7 +1694,21 @@
 
     function clearAllDarkArtifacts() {
         stopObservers();
-        resetElementDarkCacheAttributes();
+        resetElementDarkCacheAttributes(document);
+        trackedShadowRoots.forEach((sr) => {
+            try {
+                const obs = shadowObservers.get(sr);
+                if (obs) obs.disconnect();
+                shadowObservers.delete(sr);
+                const sBase = sr.getElementById ? sr.getElementById("uh-shadow-dark") : (sr.querySelector ? sr.querySelector("#uh-shadow-dark") : null);
+                if (sBase) sBase.remove();
+                const sRules = sr.getElementById ? sr.getElementById("uh-shadow-dark-rules") : (sr.querySelector ? sr.querySelector("#uh-shadow-dark-rules") : null);
+                if (sRules) sRules.remove();
+                resetElementDarkCacheAttributes(sr);
+            } catch (_e) {}
+        });
+        trackedShadowRoots.clear();
+
         const html = document.documentElement;
         if (html) html.classList.remove(ACTIVE_CLASS);
         const s1 = document.getElementById(BASE_STYLE_ID);
@@ -1275,6 +1724,19 @@
             try { mutationObserver.disconnect(); } catch (_e) {}
             mutationObserver = null;
         }
+        if (viewportObserver) {
+            try { viewportObserver.disconnect(); } catch (_e) {}
+            viewportObserver = null;
+        }
+        if (idleSweepHandle !== null) {
+            try {
+                if (typeof cancelIdleCallback === "function") cancelIdleCallback(idleSweepHandle);
+                else clearTimeout(idleSweepHandle);
+            } catch (_e) {}
+            idleSweepHandle = null;
+        }
+        idleSweepQueue = [];
+        queuedDomNodes = new WeakSet();
         if (stylesheetScanTimer) {
             clearTimeout(stylesheetScanTimer);
             stylesheetScanTimer = null;
@@ -1295,12 +1757,14 @@
 
     function startObservers() {
         stopObservers();
+        ensureShadowAttachListener();
         if (!enabled || darkBypassed || !document.documentElement) return;
         try {
             mutationObserver = new MutationObserver((mutations) => {
                 if (!enabled || darkBypassed) return;
                 let addedStyles = false;
-                let addedDom = false;
+                const dirtySubtrees = [];
+                const dirtyAttrTargets = [];
                 for (let i = 0; i < mutations.length; i++) {
                     const m = mutations[i];
                     if (m.addedNodes && m.addedNodes.length > 0) {
@@ -1310,14 +1774,27 @@
                             if (n.id === BASE_STYLE_ID || n.id === RULES_STYLE_ID || n.id === "uh-reader-overlay-root") continue;
                             const t = n.tagName ? n.tagName.toLowerCase() : "";
                             if (t === "style" || t === "link") addedStyles = true;
-                            else addedDom = true;
+                            else dirtySubtrees.push(n);
                         }
-                    } else if (m.type === "attributes") {
-                        addedDom = true;
+                    } else if (m.type === "attributes" && m.target && m.target.nodeType === 1) {
+                        if (m.target.id !== BASE_STYLE_ID && m.target.id !== RULES_STYLE_ID && m.target.id !== "uh-reader-overlay-root") {
+                            dirtyAttrTargets.push(m.target);
+                        }
                     }
                 }
                 if (addedStyles) scheduleStylesheetScan();
-                if (addedDom) scheduleDomSweep(document.body);
+                for (let i = 0; i < Math.min(dirtyAttrTargets.length, 40); i++) {
+                    patchElementInlineAndComputed(dirtyAttrTargets[i], true);
+                }
+                if (dirtySubtrees.length > 0) {
+                    if (dirtySubtrees.length <= 6) {
+                        for (let i = 0; i < dirtySubtrees.length; i++) {
+                            sweepDomLightIslands(dirtySubtrees[i]);
+                        }
+                    } else {
+                        scheduleDomSweep(document.body);
+                    }
+                }
             });
             mutationObserver.observe(document.documentElement, {
                 childList: true,
@@ -1353,7 +1830,7 @@
         if (isNative && !enhanceDark) {
             const rulesEl = document.getElementById(RULES_STYLE_ID);
             if (rulesEl) rulesEl.textContent = "";
-            // Still harmonize any stray light widgets on dark sites cleanly
+            // Still harmonize stray light cards/widgets & Shadow DOM on hybrid dark sites
             scheduleDomSweep(document.body);
         } else {
             analyzeAllStylesheets();
@@ -1361,9 +1838,10 @@
         }
     }
 
-    function resetElementDarkCacheAttributes() {
+    function resetElementDarkCacheAttributes(scopeRoot) {
+        const root = scopeRoot || document;
         try {
-            const patched = document.querySelectorAll(`[${ISLAND_BG_ATTR}], [${ISLAND_FG_ATTR}], [${ISLAND_BD_ATTR}], [data-uh-dk-grad], [${SVG_ATTR}]`);
+            const patched = root.querySelectorAll(`[${ISLAND_BG_ATTR}], [${ISLAND_FG_ATTR}], [${ISLAND_BD_ATTR}], [data-uh-dk-grad], [data-uh-dk-sh], [${SVG_ATTR}]`);
             for (let i = 0; i < patched.length; i++) {
                 const el = patched[i];
                 if (el.hasAttribute(ISLAND_BG_ATTR)) {
@@ -1390,10 +1868,17 @@
                     else el.style.removeProperty("background-image");
                     el.removeAttribute("data-uh-orig-inline-bgi");
                 }
+                if (el.hasAttribute("data-uh-dk-sh")) {
+                    const origSh = el.getAttribute("data-uh-orig-inline-sh");
+                    if (origSh) el.style.setProperty("box-shadow", origSh);
+                    else el.style.removeProperty("box-shadow");
+                    el.removeAttribute("data-uh-orig-inline-sh");
+                }
                 el.removeAttribute(ISLAND_BG_ATTR);
                 el.removeAttribute(ISLAND_FG_ATTR);
                 el.removeAttribute(ISLAND_BD_ATTR);
                 el.removeAttribute("data-uh-dk-grad");
+                el.removeAttribute("data-uh-dk-sh");
                 el.removeAttribute(SVG_ATTR);
             }
         } catch (_e) {}
@@ -1418,8 +1903,13 @@
             return;
         }
 
+        try {
+            window.postMessage({ type: "UH_ENABLE_SHADOW_HOOK" }, "*");
+        } catch (_e) {}
+
         if (amoledChanged) {
-            resetElementDarkCacheAttributes();
+            resetElementDarkCacheAttributes(document);
+            trackedShadowRoots.forEach((sr) => resetElementDarkCacheAttributes(sr));
         }
 
         // Reset sheet cache if AMOLED toggle changed or re-evaluated
@@ -1432,6 +1922,7 @@
         } catch (_e) {}
         dynamicCssChunks = [];
         dynamicChunkIndex.clear();
+        queuedDomNodes = new WeakSet();
 
         evaluateAndApply();
         startObservers();

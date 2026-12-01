@@ -73,6 +73,8 @@ private fun downloadStateReducer(
         is UhDownloadUIAction.PauseDownload -> state
         is UhDownloadUIAction.ResumeDownload -> state
         is UhDownloadUIAction.RetryDownload -> state
+        is UhDownloadUIAction.PauseAllDownloads -> state
+        is UhDownloadUIAction.ResumeAllDownloads -> state
         is UhDownloadUIAction.CancelDownload ->
             state.copy(
                 unconfirmedDeletionIds = state.unconfirmedDeletionIds - action.downloadId,

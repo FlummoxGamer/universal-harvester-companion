@@ -605,6 +605,7 @@ object GeckoWebExtensionBridge {
                         try {
                             val fromLang = json.optString("fromLang", "auto")
                             val toLang = json.optString("toLang", "en")
+                            val docLang = json.optString("docLang", "").ifBlank { null }
                             val provider = json.optString("provider", "").ifBlank {
                                 TranslationPrefsStore.load(ctx).preferredOnlineProvider.id
                             }
@@ -615,7 +616,13 @@ object GeckoWebExtensionBridge {
                                     inputs.add(textsArr.optString(i, ""))
                                 }
                             }
-                            val batch = OnlineTranslateClient.translateBatch(inputs, fromLang, toLang, provider)
+                            val batch = OnlineTranslateClient.translateBatch(
+                                segments = inputs,
+                                fromLang = fromLang,
+                                toLang = toLang,
+                                providerId = provider,
+                                docLangHint = docLang,
+                            )
                             val outArr = JSONArray()
                             batch.translations.forEach { outArr.put(it) }
                             val resp = JSONObject().apply {

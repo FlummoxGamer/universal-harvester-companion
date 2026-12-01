@@ -31,6 +31,8 @@ sealed interface UhDownloadUIAction : Action {
     data class PauseDownload(val downloadId: String) : UhDownloadUIAction
     data class ResumeDownload(val downloadId: String) : UhDownloadUIAction
     data class RetryDownload(val downloadId: String) : UhDownloadUIAction
+    data object PauseAllDownloads : UhDownloadUIAction
+    data object ResumeAllDownloads : UhDownloadUIAction
     object SettingsIconClicked : UhDownloadUIAction
     object NavigationIconClicked : UhDownloadUIAction
     data class RequestDeleteMultiple(val items: Set<UhFileItem>) : UhDownloadUIAction

@@ -60,7 +60,8 @@ data class BrowserChromeExtraDp(
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
     val context: Context = application.applicationContext
-    val components = (application as UHApp).components
+    val components: app.harvester.companion.components.Components
+        get() = (getApplication<Application>() as UHApp).components
     private val suggestionClient = SearchSuggestionClient()
 
     val browsingModeManager = app.harvester.companion.browser.browsingmode.UhBrowsingModeManager()
@@ -222,6 +223,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     init {
         viewModelScope.launch {
             GeckoWebExtensionBridge.devToolsVisible.collect { visible ->
+                if (!app.harvester.companion.core.startup.UhStartupCoordinator.isReady()) return@collect
                 val tabId = components.store.state.selectedTab?.id ?: return@collect
                 _devToolsActiveTabIds.update { set ->
                     if (visible) set + tabId else set - tabId
@@ -257,7 +259,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         suggestJob?.cancel()
         suggestJob = viewModelScope.launch {
             val isPrivate = browsingModeManager.mode == BrowsingMode.Private ||
-                components.store.state.selectedTab?.content?.private == true
+                (app.harvester.companion.core.startup.UhStartupCoordinator.isReady() &&
+                    components.store.state.selectedTab?.content?.private == true)
             if (isPrivate) {
                 // Strict zero-leak private search: no history lookup and no remote keystroke transmission
                 _suggestions.value = emptyList()

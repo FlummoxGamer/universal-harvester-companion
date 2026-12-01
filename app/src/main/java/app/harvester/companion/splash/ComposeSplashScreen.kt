@@ -90,22 +90,22 @@ fun ComposeSplashScreen(
 
     val screenAlpha by animateFloatAsState(
         targetValue = if (isExiting) 0f else 1f,
-        animationSpec = tween(230, easing = FastOutSlowInEasing),
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
         label = "screen_alpha"
     )
 
     LaunchedEffect(Unit) {
         entered = true
-        delay(420L)
+        delay(340L)
         minBeatElapsed = true
-        delay(780L) // 420 + 780 = 1200ms hard cap
+        delay(560L) // 340 + 560 = 900ms hard cap
         hardCapElapsed = true
     }
 
     LaunchedEffect(isReadyToDismiss, minBeatElapsed, hardCapElapsed) {
         if (!isExiting && ((isReadyToDismiss && minBeatElapsed) || hardCapElapsed)) {
             isExiting = true
-            delay(240L)
+            delay(205L)
             if (!dismissedSent) {
                 dismissedSent = true
                 currentOnFinished()

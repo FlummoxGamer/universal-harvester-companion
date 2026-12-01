@@ -68,7 +68,11 @@ object UhSearchDataProvider {
                 }
             }
 
-            val selectedTab = components.store.state.selectedTab
+            val selectedTab = if (app.harvester.companion.core.startup.UhStartupCoordinator.isReady()) {
+                components.store.state.selectedTab
+            } else {
+                null
+            }
             val isPrivate = selectedTab?.content?.private == true
             val currentTabItem = if (
                 includeCurrentTab &&

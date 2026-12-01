@@ -259,7 +259,6 @@ class BrowserFragment : Fragment() {
         binding.swipeRefresh.setBackgroundColor(initialBg)
         engineAndroidView.setBackgroundColor(initialBg)
         applyGeckoClearColor(components.store.state.selectedTab, initialBg)
-        applyGeckoCoverColor(engineAndroidView, initialBg)
 
         // Mount modular Compose overlay for Long-Press Context Menu, Smart JS & HTTPS Fallback banners
         val overlayComposeView = ComposeView(context).apply {
@@ -273,7 +272,7 @@ class BrowserFragment : Fragment() {
                     BrowserOverlays(
                         components = components,
                         isBarBottomFlow = viewModel.isBarBottom,
-                        onBeforeNavigation = { applyNativeGeckoCover(forceCoverUntilPaint = true) },
+                        onBeforeNavigation = { syncNativeGeckoSurface() },
                     )
                 }
             }
@@ -305,10 +304,7 @@ class BrowserFragment : Fragment() {
             binding.browserLayout.setBackgroundColor(bg)
             binding.swipeRefresh.setBackgroundColor(bg)
             applyGeckoClearColor(components.store.state.selectedTab, bg)
-            engineViewRef?.asView()?.let { ev ->
-                ev.setBackgroundColor(bg)
-                applyGeckoCoverColor(ev, bg)
-            }
+            engineViewRef?.asView()?.setBackgroundColor(bg)
         }
         syncRootBackground()
 
@@ -407,7 +403,7 @@ class BrowserFragment : Fragment() {
                 }
                 launch {
                     viewModel.geckoCoverSignal.collect {
-                        applyNativeGeckoCover(forceCoverUntilPaint = true)
+                        syncNativeGeckoSurface()
                     }
                 }
                 launch {
@@ -672,9 +668,7 @@ class BrowserFragment : Fragment() {
                             if (!app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive) {
                                 val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
                                 applyGeckoClearColor(tab, bg)
-                                if (tabChanged || (hostChanged && content.loading)) {
-                                    applyGeckoCoverColor(engineViewRef?.asView(), bg)
-                                }
+                                engineViewRef?.asView()?.setBackgroundColor(bg)
                             }
                         }
                         if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
@@ -682,9 +676,9 @@ class BrowserFragment : Fragment() {
                         }
                     }
 
-                    // Keep native Gecko compositor cover active only at top-level navigation start
+                    // Keep compositor clear color synced on top-level navigation without freezing paint
                     if (!lastTabLoading && content.loading && content.progress < 25) {
-                        applyNativeGeckoCover(forceCoverUntilPaint = true)
+                        syncNativeGeckoSurface()
                     }
 
                     // Capture a fresh live thumbnail shortly after page load completes
@@ -720,7 +714,7 @@ class BrowserFragment : Fragment() {
         }
     }
 
-    private fun applyNativeGeckoCover(forceCoverUntilPaint: Boolean) {
+    private fun syncNativeGeckoSurface() {
         val ctx = context ?: return
         val readerSt = app.harvester.companion.browser.reader.ReaderModeManager.state.value
         val bg = if (readerSt.isActive) {
@@ -730,12 +724,7 @@ class BrowserFragment : Fragment() {
         }
         val selected = (ctx.applicationContext as? UHApp)?.components?.store?.state?.selectedTab
         applyGeckoClearColor(selected, bg)
-        engineViewRef?.asView()?.let { ev ->
-            ev.setBackgroundColor(bg)
-            if (forceCoverUntilPaint) {
-                applyGeckoCoverColor(ev, bg)
-            }
-        }
+        engineViewRef?.asView()?.setBackgroundColor(bg)
     }
 
     fun onBackPressed(): Boolean {
@@ -748,13 +737,13 @@ class BrowserFragment : Fragment() {
         val components = (requireContext().applicationContext as UHApp).components
         val state = components.store.state.selectedTab
         if (state != null && state.content.canGoBack) {
-            applyNativeGeckoCover(forceCoverUntilPaint = true)
+            syncNativeGeckoSurface()
         }
         if (sessionFeature.onBackPressed()) {
             return true
         }
         if (state != null && state.content.canGoBack) {
-            applyNativeGeckoCover(forceCoverUntilPaint = true)
+            syncNativeGeckoSurface()
             components.useCases.sessionUseCases.goBack.invoke(state.id)
             return true
         }
@@ -1037,24 +1026,6 @@ class BrowserFragment : Fragment() {
             }
             m?.invoke(cc, colorInt)
         } catch (_: Throwable) {}
-    }
-
-    private fun applyGeckoCoverColor(rootView: View?, colorInt: Int) {
-        if (rootView == null) return
-        try {
-            val m = rootView.javaClass.methods.firstOrNull {
-                it.name == "coverUntilFirstPaint" && it.parameterTypes.size == 1
-            }
-            if (m != null) {
-                m.invoke(rootView, colorInt)
-                return
-            }
-        } catch (_: Throwable) {}
-        if (rootView is ViewGroup) {
-            for (i in 0 until rootView.childCount) {
-                applyGeckoCoverColor(rootView.getChildAt(i), colorInt)
-            }
-        }
     }
 
     override fun onDestroyView() {

@@ -233,6 +233,36 @@
     }
 
     // -------------------------------------------------------------------------
+    // 2b. Opt-In Shadow DOM Attach Notifier (only enabled when dark mode active)
+    // -------------------------------------------------------------------------
+    function installShadowDomHook() {
+        if (window.__uhShadowHooked) return;
+        if (typeof Element === "undefined" || !Element.prototype || typeof Element.prototype.attachShadow !== "function") return;
+        window.__uhShadowHooked = true;
+        const origAttachShadow = Element.prototype.attachShadow;
+        Element.prototype.attachShadow = function (init) {
+            const root = origAttachShadow.apply(this, arguments);
+            try {
+                const host = this;
+                if (host && typeof host.dispatchEvent === "function") {
+                    host.dispatchEvent(new Event("__uh_shadow_attached", { bubbles: true, composed: true }));
+                }
+            } catch (_e) {}
+            return root;
+        };
+    }
+
+    try {
+        const rawDark = localStorage.getItem("__uh_dk_global_v2");
+        if (rawDark) {
+            const parsed = JSON.parse(rawDark);
+            if (parsed && parsed.forceDarkWeb === true && !parsed.darkBypassed) {
+                installShadowDomHook();
+            }
+        }
+    } catch (_e) {}
+
+    // -------------------------------------------------------------------------
     // 3. Message Router
     // -------------------------------------------------------------------------
     window.addEventListener("message", (event) => {
@@ -255,6 +285,8 @@
             }
         } else if (d.type === "UH_APPLY_GLOBAL_ZOOM") {
             applyGlobalZoom(d.percent);
+        } else if (d.type === "UH_ENABLE_SHADOW_HOOK") {
+            installShadowDomHook();
         }
     });
 

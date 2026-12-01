@@ -2,10 +2,11 @@ package app.harvester.companion.data.downloads.middleware
 
 import android.content.Context
 import app.harvester.companion.R
-import kotlin.time.Duration.Companion.seconds
-import mozilla.components.browser.state.state.content.DownloadState
+import app.harvester.companion.core.downloads.TransferStage
 import app.harvester.companion.core.downloads.UhDownloadEstimator
+import app.harvester.companion.core.downloads.UhDownloadTransferState
 import app.harvester.companion.core.downloads.UhFileSizeFormatter
+import mozilla.components.browser.state.state.content.DownloadState
 
 interface UhFileItemDescriptionProvider {
     suspend fun getDescription(downloadState: DownloadState): String
@@ -19,7 +20,10 @@ class UhDefaultFileItemDescriptionProvider(
 ) : UhFileItemDescriptionProvider {
 
     override suspend fun getDescription(downloadState: DownloadState): String {
-        if (isWaitingForNetwork(downloadState.id) &&
+        val metrics = UhDownloadTransferState.get(downloadState.id)
+        val waiting = metrics?.stage == TransferStage.WAITING_FOR_NETWORK || isWaitingForNetwork(downloadState.id)
+
+        if (waiting &&
             (downloadState.status == DownloadState.Status.PAUSED ||
                 downloadState.status == DownloadState.Status.FAILED ||
                 downloadState.status == DownloadState.Status.INITIATED)
@@ -43,7 +47,11 @@ class UhDefaultFileItemDescriptionProvider(
                 val shortenedUrl = try { android.net.Uri.parse(downloadState.url).host ?: "" } catch (_: Exception) { "" }
                 listOf(formattedContentLength, shortenedUrl).filter { it.isNotEmpty() }.joinToString(" • ")
             }
-            DownloadState.Status.FAILED -> context.getString(R.string.download_item_status_failed)
+            DownloadState.Status.FAILED -> {
+                val base = context.getString(R.string.download_item_status_failed)
+                val reason = metrics?.errorReason
+                if (!reason.isNullOrBlank()) "$base • $reason" else base
+            }
             DownloadState.Status.CANCELLED -> ""
             DownloadState.Status.PAUSED -> {
                 val contentLength = downloadState.contentLength?.takeIf { it > 0 }
@@ -60,23 +68,33 @@ class UhDefaultFileItemDescriptionProvider(
             }
             DownloadState.Status.INITIATED -> context.getString(R.string.download_item_in_progress_description_preparing)
             DownloadState.Status.DOWNLOADING -> {
+                if (metrics?.stage == TransferStage.RETRYING || metrics?.stage == TransferStage.MERGING || metrics?.stage == TransferStage.CONNECTING) {
+                    return metrics.statusDetail ?: context.getString(R.string.download_item_in_progress_description_preparing)
+                }
                 val contentLength = downloadState.contentLength?.takeIf { it > 0 }
                 val copied = fileSizeFormatter.formatSizeInBytes(downloadState.currentBytesCopied)
+                val parts = ArrayList<String>(4)
                 if (contentLength == null) {
-                    copied
+                    parts.add(copied)
                 } else {
-                    val total = fileSizeFormatter.formatSizeInBytes(contentLength)
-                    val estimatedSecsRemaining = downloadEstimator.estimatedRemainingTime(
-                        startTime = downloadState.createdTime,
-                        bytesDownloaded = downloadState.currentBytesCopied,
-                        totalBytes = contentLength,
-                    )
-                    if (estimatedSecsRemaining == null) {
-                        "$copied / $total • pending"
-                    } else {
-                        "$copied / $total • ${estimatedSecsRemaining.seconds} left"
-                    }
+                    parts.add("$copied / ${fileSizeFormatter.formatSizeInBytes(contentLength)}")
                 }
+                val speedStr = UhDownloadTransferState.formatSpeed(metrics?.speedBytesPerSec ?: 0L)
+                if (speedStr.isNotBlank()) parts.add(speedStr)
+                val etaStr = UhDownloadTransferState.formatEta(
+                    metrics?.etaSeconds ?: contentLength?.let {
+                        downloadEstimator.estimatedRemainingTime(
+                            startTime = downloadState.createdTime,
+                            bytesDownloaded = downloadState.currentBytesCopied,
+                            totalBytes = it,
+                        )
+                    }
+                )
+                if (etaStr.isNotBlank()) parts.add(etaStr)
+                if ((metrics?.activeParts ?: 1) > 1) {
+                    parts.add("${metrics!!.activeParts} parts")
+                }
+                parts.joinToString(" • ")
             }
         }
     }

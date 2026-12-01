@@ -49,7 +49,8 @@ class UhDownloadUIMapperMiddleware(
             combine(
                 browserStore.flow().map { it.downloads }.distinctUntilChanged(),
                 waitingForNetworkIdsFlow,
-            ) { downloads, waitingIds ->
+                app.harvester.companion.core.downloads.UhDownloadTransferState.metricsFlow,
+            ) { downloads, waitingIds, _ ->
                 downloads.toFileItemsList(waitingIds)
             }.collect { store.dispatch(UhDownloadUIAction.UpdateFileItems(it)) }
         }
@@ -59,8 +60,11 @@ class UhDownloadUIMapperMiddleware(
         values
             .filter { isDisplayableItem(it.status) }
             .sortedByDescending { it.createdTime }
-            .distinctBy { Triple(it.fileName, it.status, it.directoryPath) }
-            .map { it.toFileItem(it.id in waitingIds) }
+            .distinctBy { it.id }
+            .map {
+                val waiting = it.id in waitingIds || app.harvester.companion.core.downloads.UhDownloadTransferState.isWaitingForNetwork(it.id)
+                it.toFileItem(waiting)
+            }
 
     private fun isDisplayableItem(status: DownloadState.Status) = status != DownloadState.Status.CANCELLED
 

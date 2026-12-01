@@ -90,7 +90,10 @@ class Components(val context: Context) {
         )
     }
 
-    init {
+    private val placesInitStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun initPlacesStorageAsync() {
+        if (!placesInitStarted.compareAndSet(false, true)) return
         GlobalPlacesDependencyProvider.initialize(placesHistoryStorage)
         placesHistoryStorage.registerStorageMaintenanceWorker()
     }
@@ -252,18 +255,13 @@ class Components(val context: Context) {
                             it.status == DownloadState.Status.INITIATED
                     }
                     if (activeDownloads.isNotEmpty()) {
-                        activeDownloads.forEach { dl ->
-                            markWaitingForNetwork(dl.id)
-                            val pauseIntent = Intent(mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_PAUSE).apply {
-                                setPackage(context.packageName)
-                                putExtra("downloadId", dl.id)
-                                putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, dl.id)
-                                putExtra("INTENT_EXTRA_DOWNLOAD_ID", dl.id)
-                            }
-                            context.sendBroadcast(pauseIntent)
-                            browserStore.dispatch(DownloadAction.UpdateDownloadAction(dl.copy(status = DownloadState.Status.PAUSED)))
-                        }
-                        UHLog.w("download_warn", "Network lost; paused ${activeDownloads.size} download(s) in Waiting for Network state.")
+                        activeDownloads.forEach { dl -> markWaitingForNetwork(dl.id) }
+                        UhDownloadService.dispatchAction(
+                            context = context.applicationContext,
+                            action = UhDownloadService.ACTION_UH_NETWORK_LOST,
+                            foreground = false,
+                        )
+                        UHLog.w("download_warn", "Network lost; moved ${activeDownloads.size} download(s) to Waiting for network.")
                     }
                 }
 
@@ -279,7 +277,7 @@ class Components(val context: Context) {
                             dl.status != DownloadState.Status.CANCELLED
                     }
                     if (candidates.isNotEmpty()) {
-                        attemptResumeDownloads(browserStore, candidates)
+                        attemptResumeDownloads(candidates)
                     }
                 }
             })
@@ -297,47 +295,30 @@ class Components(val context: Context) {
             combined
         }
         val candidates = store.state.downloads.values.filter {
-            it.id in ids && (it.status == DownloadState.Status.PAUSED || it.status == DownloadState.Status.FAILED || it.status == DownloadState.Status.INITIATED)
+            it.id in ids && (
+                it.status == DownloadState.Status.PAUSED ||
+                    it.status == DownloadState.Status.FAILED ||
+                    it.status == DownloadState.Status.INITIATED
+                )
         }
         if (candidates.isNotEmpty()) {
-            attemptResumeDownloads(store, candidates)
+            attemptResumeDownloads(candidates)
         }
     }
 
-    private fun attemptResumeDownloads(browserStore: BrowserStore, downloads: List<DownloadState>) {
-        downloads.forEach { download ->
-            try {
-                val resumeAction = if (download.status == DownloadState.Status.FAILED && download.currentBytesCopied == 0L) {
-                    mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_TRY_AGAIN
-                } else {
-                    mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_RESUME
-                }
-
-                val broadcast = Intent(resumeAction).apply {
-                    setPackage(context.packageName)
-                    putExtra("downloadId", download.id)
-                    putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, download.id)
-                    putExtra("INTENT_EXTRA_DOWNLOAD_ID", download.id)
-                }
-                context.sendBroadcast(broadcast)
-
-                val resumedState = download.copy(status = DownloadState.Status.DOWNLOADING)
-                browserStore.dispatch(DownloadAction.UpdateDownloadAction(resumedState))
-
-                val serviceIntent = Intent(context, UhDownloadService::class.java).apply {
-                    action = resumeAction
-                    putExtra("downloadId", download.id)
-                    putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, download.id)
-                    putExtra("INTENT_EXTRA_DOWNLOAD_ID", download.id)
-                }
-                ContextCompat.startForegroundService(context, serviceIntent)
-                clearWaitingForNetwork(download.id)
-            } catch (e: Exception) {
-                synchronized(networkResumeLock) {
-                    deferredNetworkResumeIds.add(download.id)
-                }
-                UHLog.w("download_warn", "Deferred network resume for download ${download.id} until app is foregrounded: ${e.message}")
+    private fun attemptResumeDownloads(downloads: List<DownloadState>) {
+        try {
+            UhDownloadService.dispatchAction(
+                context = context.applicationContext,
+                action = UhDownloadService.ACTION_UH_NETWORK_AVAILABLE,
+                foreground = true,
+            )
+            downloads.forEach { clearWaitingForNetwork(it.id) }
+        } catch (e: Exception) {
+            synchronized(networkResumeLock) {
+                downloads.forEach { deferredNetworkResumeIds.add(it.id) }
             }
+            UHLog.w("download_warn", "Deferred network resume until app is foregrounded: ${e.message}")
         }
     }
 

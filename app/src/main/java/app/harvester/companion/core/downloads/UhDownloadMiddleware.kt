@@ -105,11 +105,15 @@ class UhDownloadMiddleware(
     private fun removeDownload(downloadId: String, removeFromDisk: Boolean?, store: Store<BrowserState, BrowserAction>) {
         val downloadToDelete = store.state.downloads[downloadId] ?: return
         val shouldDeleteFromDisk = removeFromDisk ?: deleteFileFromStorage()
+        UhDownloadService.dispatchAction(applicationContext, UhDownloadService.ACTION_UH_CANCEL, downloadId)
         removeDownload(downloadToDelete, shouldDeleteFromDisk)
     }
 
     private fun removeDownload(downloadToDelete: DownloadState, removeFromDisk: Boolean) {
         scope.launch {
+            UhDownloadFileWriter(applicationContext).deleteStagingFiles(downloadToDelete.id)
+            UhDownloadTransferState.clearMeta(applicationContext, downloadToDelete.id)
+            UhDownloadTransferState.remove(downloadToDelete.id)
             if (removeFromDisk) {
                 removeFileFromStorage(downloadToDelete)
             }
@@ -167,7 +171,8 @@ class UhDownloadMiddleware(
         downloadStorage.getDownloadsList().forEach { download ->
             val canBeMissingPartial = download.status == DownloadState.Status.DOWNLOADING ||
                 download.status == DownloadState.Status.PAUSED ||
-                download.status == DownloadState.Status.INITIATED
+                download.status == DownloadState.Status.INITIATED ||
+                download.status == DownloadState.Status.FAILED
             if (!downloadExists(download) && !canBeMissingPartial) {
                 downloadStorage.remove(download)
             } else if (!store.state.downloads.containsKey(download.id) && !download.private) {
@@ -206,6 +211,7 @@ class UhDownloadMiddleware(
             )
         ) {
             val intent = Intent(applicationContext, downloadServiceClass).apply {
+                action = UhDownloadService.ACTION_UH_START
                 putExtra("downloadId", download.id)
                 putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, download.id)
                 putExtra("INTENT_EXTRA_DOWNLOAD_ID", download.id)
@@ -223,7 +229,7 @@ class UhDownloadMiddleware(
             val intent = Intent(applicationContext, downloadServiceClass)
             intent.action = ACTION_REMOVE_PRIVATE_DOWNLOAD
             intent.putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, download.id)
-            applicationContext.startService(intent)
+            try { applicationContext.startService(intent) } catch (_: Exception) {}
             store.dispatch(DownloadAction.DismissDownloadNotificationAction(download.id))
         }
     }

@@ -114,6 +114,7 @@ import app.harvester.companion.browser.translate.TranslateSheet
 import app.harvester.companion.browser.translate.UhTranslateStatusPill
 import app.harvester.companion.browser.translate.UhTranslationManager
 import app.harvester.companion.browser.webapp.InstallWebAppDialog
+import app.harvester.companion.core.startup.UhStartupCoordinator
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.ui.UhSearchScreen
 import app.harvester.companion.settings.addons.UhExtensionManager
@@ -121,6 +122,7 @@ import app.harvester.companion.settings.addons.ui.ExtensionPermissionPromptSheet
 import app.harvester.companion.settings.trustpanel.TrustPanelFragment
 import mozilla.components.browser.state.action.TabListAction
 import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.browser.state.state.BrowserState
 import java.net.URI
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -134,7 +136,8 @@ fun UhGlobalToolbar(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val components = (context.applicationContext as UHApp).components
+    val app = context.applicationContext as UHApp
+    val components = app.components
     val isEditing by viewModel.isEditing.collectAsState()
     val isBarBottom by viewModel.isBarBottom.collectAsState()
     val searchEngine by viewModel.searchEngine.collectAsState()
@@ -169,7 +172,13 @@ fun UhGlobalToolbar(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val browserState by components.store.stateFlow.collectAsState()
+    val isEngineReady by UhStartupCoordinator.isEngineReady.collectAsState()
+    val emptyBrowserState = remember { BrowserState() }
+    val browserState = if (isEngineReady) {
+        components.store.stateFlow.collectAsState().value
+    } else {
+        emptyBrowserState
+    }
     val selectedTab = browserState.selectedTab
     val allGroups by TabGroupStore.groupsFlow.collectAsState()
     val pinnedTabIds by TabMetaStore.pinnedIdsFlow.collectAsState()
@@ -338,6 +347,7 @@ fun UhGlobalToolbar(
         val activity = context as? AppCompatActivity
         if (activity != null) {
             try {
+                UhStartupCoordinator.ensureEngineReadySync(app)
                 app.harvester.companion.browser.tabs.TabsTrayDialogFragment.newInstance().show(
                     activity.supportFragmentManager,
                     app.harvester.companion.browser.tabs.TabsTrayDialogFragment.TAG
@@ -355,6 +365,7 @@ fun UhGlobalToolbar(
                 app.harvester.companion.search.PrivateSearchHistoryStore.record(query)
             }
             try {
+                UhStartupCoordinator.ensureEngineReadySync(app)
                 viewModel.setPendingUrl(target)
                 if (isBrowser) {
                     components.useCases.sessionUseCases.loadUrl(target)
@@ -404,6 +415,7 @@ fun UhGlobalToolbar(
         viewModel.setToolbarAutoHidden(false)
         viewModel.exitEditMode()
         val runOpen = {
+            UhStartupCoordinator.ensureEngineReadySync(app)
             val anchorId = if (SettingsPrefs.getBool(context, SettingsPrefs.K_TAB_OPEN_NEXT_TO_CURRENT, true)) {
                 selectedTab?.takeIf { it.content.private == priv }?.id
             } else null

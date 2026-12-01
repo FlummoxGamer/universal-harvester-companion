@@ -8,11 +8,11 @@ enum class OnlineTranslateProvider(
     val label: String,
     val subtitle: String,
 ) {
-    AUTO("auto", "Auto (Smart Failover)", "Fastest automatic routing with rate-limit protection"),
-    GOOGLE("google", "Google Translate", "High-speed batched web translator"),
-    MICROSOFT("microsoft", "Microsoft Edge", "Native JSON batch translator"),
-    LINGVA("lingva", "Lingva", "Privacy-friendly open proxy"),
-    MYMEMORY("mymemory", "MyMemory", "Community translation memory");
+    AUTO("auto", "Auto (Smart Failover)", "Fastest automatic routing with live failover"),
+    GOOGLE("google", "Cloud Engine 1 (Fast Batch)", "High-speed multi-segment web translator"),
+    MICROSOFT("microsoft", "Cloud Engine 2 (Neural JSON)", "Structured JSON batch neural translator"),
+    LINGVA("lingva", "Cloud Engine 3 (Open Proxy)", "Privacy-focused open translation proxy"),
+    MYMEMORY("mymemory", "Cloud Engine 4 (Community MT)", "Distributed community translation memory");
 
     companion object {
         fun fromId(id: String?): OnlineTranslateProvider =

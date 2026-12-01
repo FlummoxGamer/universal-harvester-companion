@@ -392,9 +392,12 @@ object ReaderModeManager {
         _state.update { it.copy(prefs = updated) }
         persistPrefs(updated)
         if (_state.value.isActive) {
-            GeckoWebExtensionBridge.sendReaderCommand("READER_UPDATE_STYLE", updated.toJson())
+            val prefsJson = updated.toJson()
             if (updated.contentFilter != prev.contentFilter) {
-                GeckoWebExtensionBridge.sendReaderCommand("READER_REFRESH_CONTENT")
+                // Send a single atomic refresh carrying the updated prefs so contentFilter + style never race
+                GeckoWebExtensionBridge.sendReaderCommand("READER_REFRESH_CONTENT", prefsJson)
+            } else {
+                GeckoWebExtensionBridge.sendReaderCommand("READER_UPDATE_STYLE", prefsJson)
             }
         }
     }

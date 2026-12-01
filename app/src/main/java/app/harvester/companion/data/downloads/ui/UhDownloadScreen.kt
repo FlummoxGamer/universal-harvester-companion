@@ -180,11 +180,37 @@ fun UhDownloadScreen(
                         )
                     }
                     else -> {
+                        val hasActiveDownloads = uiState.items.any {
+                            it.status is UhFileItem.Status.Downloading || it.status is UhFileItem.Status.Initiated
+                        }
+                        val hasResumableDownloads = uiState.items.any {
+                            it.status is UhFileItem.Status.Paused ||
+                                it.status is UhFileItem.Status.WaitingForNetwork ||
+                                it.status is UhFileItem.Status.Failed
+                        }
                         UhWindowHeader(
                             title = stringResource(R.string.library_downloads),
                             onBack = onBackClick,
                             backContentDescription = stringResource(R.string.download_navigate_back_description),
                             actions = {
+                                if (hasActiveDownloads) {
+                                    IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.PauseAllDownloads) }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.fx_ic_pause_24),
+                                            contentDescription = "Pause All",
+                                            tint = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                                if (hasResumableDownloads) {
+                                    IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.ResumeAllDownloads) }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.fx_ic_play_24),
+                                            contentDescription = "Resume All",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                                 if (uiState.isSearchIconVisible) {
                                     IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.SearchBarVisibilityRequest) }) {
                                         Icon(

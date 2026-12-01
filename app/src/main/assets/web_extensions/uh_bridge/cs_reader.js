@@ -42,7 +42,7 @@
         isFullscreen: false
     };
 
-    const UNLIKELY_RE = /\b(ad-break|ad-slot|ad-box|ad-container|advert|advertisement|agegate|author-bio|breadcrumbs?|combx|comment-list|comments-area|cookie-banner|cookie-notice|disqus|gdpr|most-read|newsletter|outbrain|pager|pagination|popup|promo-box|read-next|recirc|recommend|related-posts|related-articles|remark|replies|rss|share-bar|share-buttons|shoutbox|sidebar|skyscraper|social-share|sponsor|sponsored|subscribe-box|supplemental|taboola|tag-list|trending-posts|yom-remote)\b/i;
+    const UNLIKELY_RE = /\b(ad-break|ad-slot|ad-box|ad-container|advert|advertisement|affiliate|agegate|about-author|author-bio|author-box|author-card|bio-box|breadcrumbs?|combx|comment-list|comments-area|comments-section|cookie-banner|cookie-notice|disqus|follow-us|footnote|footnotes|gdpr|keep-reading|membership|more-from|more-stories|most-popular|most-read|newsletter|outbrain|pager|pagination|paywall|popup|promo|promo-box|read-more|read-next|recirc|recommend|recommended|related|related-articles|related-posts|remark|replies|rss|share-bar|share-box|share-buttons|share-tools|shoutbox|sidebar|sign-up|signup|skyscraper|social-bar|social-links|social-share|sponsor|sponsored|subscribe|subscribe-box|supplemental|taboola|table-of-contents|tag-cloud|tag-list|toc|trending|trending-posts|up-next|yom-remote)\b/i;
     const POSITIVE_RE = /article|body|content|entry|hentry|h-entry|main|post|text|blog|story|markdown|prose|wiki|chapter|figure|hero|lead|summary|richtext|editorial/i;
 
     const EXCLUDED_HOSTS = new Set([
@@ -542,10 +542,32 @@
                 "sup.reference", ".reference", ".mw-editsection", ".infobox", ".navbox", ".vertical-navbox",
                 ".sidebar", ".reflist", ".references", ".hatnote", ".shortdescription", ".ambox",
                 ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
-                ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
+                ".portal", ".sistersitebox", ".IPA", ".rt-commentedText",
+                ".footnotes", ".footnote", ".footnote-ref", ".endnotes",
+                ".breadcrumbs", ".breadcrumb", ".tag-list", ".tag-cloud", ".post-tags", ".article-tags",
+                ".share-bar", ".share-buttons", ".social-share", ".social-links",
+                ".newsletter", ".newsletter-box", ".subscribe-box", ".signup-box",
+                ".related-posts", ".related-articles", ".recommended-articles", ".more-stories", ".read-more", ".read-next",
+                ".author-bio", ".author-box", ".author-card", ".about-author",
+                ".comments", ".comment-list", ".comments-area", "#comments", "#disqus_thread",
+                ".table-of-contents", "#toc", ".toc", ".sponsored", ".ad-container", ".ad-slot",
+                "[data-testid*='related' i]", "[data-testid*='newsletter' i]", "[data-testid*='share' i]",
+                "[data-testid*='comment' i]", "[data-testid*='recirc' i]", "[data-ad]", "[aria-label*='share' i]",
+                "[aria-label*='breadcrumb' i]"
             );
         }
         clone.querySelectorAll(baseStripSel.join(",")).forEach((n) => n.remove());
+
+        if (filterClutter) {
+            // Strip inline citation superscripts like [1], [2] across all sites
+            clone.querySelectorAll("sup").forEach((sup) => {
+                if (!sup.isConnected) return;
+                const txt = (sup.textContent || "").trim();
+                if (/^\[?\d+\]?$/.test(txt) || sup.querySelector("a[href^='#cite'], a[href^='#fn'], a[href^='#note']")) {
+                    sup.remove();
+                }
+            });
+        }
 
         // Preserve aria-hidden wrappers that contain editorial <figure>, <picture>, <img>, <video>, or video embeds
         clone.querySelectorAll("[aria-hidden='true']").forEach((n) => {
@@ -575,11 +597,11 @@
         });
 
         if (filterClutter) {
-            // Remove trailing Reference / External Links / Further Reading / See Also sections
-            clone.querySelectorAll("h2, h3").forEach((heading) => {
+            // Remove trailing clutter/reference/related/comment sections universally across sites
+            clone.querySelectorAll("h2, h3, h4").forEach((heading) => {
                 if (!heading.isConnected) return;
                 const hTxt = (heading.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
-                if (/^(references|external links|further reading|see also|bibliography|notes and references|citations|footnotes)$/i.test(hTxt)) {
+                if (/^(references|external links|further reading|see also|bibliography|notes and references|citations|footnotes|sources|related articles|related posts|related stories|recommended|read more|read next|more stories|more from|up next|most popular|trending|comments|discussion|leave a reply|about the author|newsletter|subscribe|share this|tags|topics)$/i.test(hTxt)) {
                     let cur = heading.nextElementSibling;
                     while (cur && !/^H[12]$/.test(cur.tagName)) {
                         const next = cur.nextElementSibling;
@@ -590,24 +612,30 @@
                 }
             });
 
-            // Prune genuine clutter containers while protecting editorial copy and hero media
+            // Prune genuine clutter containers while protecting editorial copy
             const cloneTotalLen = Math.max(1, getTextLen(clone));
-            clone.querySelectorAll("div, section, ul, ol, header").forEach((n) => {
+            const cloneParaCount = Math.max(1, clone.querySelectorAll("p").length);
+            clone.querySelectorAll("div, section, ul, ol, header, figure").forEach((n) => {
                 if (!n.isConnected) return;
-                if (n.querySelector("h1, figure img, picture img, video, .uh-r-video-wrap")) return;
+                if (n.querySelector("h1")) return;
                 const clsId = (typeof n.className === "string" ? n.className : "") + " " + (n.id || "");
                 const nLen = getTextLen(n);
+                const nParas = n.querySelectorAll("p").length;
+                if (nParas > cloneParaCount * 0.45 && nLen > cloneTotalLen * 0.45) return;
+
                 const links = n.querySelectorAll("a");
                 let linkChars = 0;
                 for (let i = 0; i < links.length; i++) linkChars += getTextLen(links[i]);
                 const linkDensity = nLen > 0 ? (linkChars / nLen) : 0;
 
-                const isUnlikely = UNLIKELY_RE.test(clsId) && !POSITIVE_RE.test(clsId);
-                const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.55 && n.querySelectorAll("p").length === 0;
-                const isLinkList = (n.tagName === "UL" || n.tagName === "OL") && linkDensity > 0.78 && nLen < cloneTotalLen * 0.45 && n.querySelectorAll("li").length >= 3;
-                const isLargeBoilerplate = isUnlikely && (nLen < cloneTotalLen * 0.45 || linkDensity > 0.50);
+                const isUnlikely = UNLIKELY_RE.test(clsId);
+                const isStrictlyEditorial = POSITIVE_RE.test(clsId) && !/\b(related|recommend|newsletter|subscribe|promo|sponsor|comment|share|social|author-bio|sidebar|toc)\b/i.test(clsId);
+                const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.50 && nParas === 0;
+                const isLinkList = (n.tagName === "UL" || n.tagName === "OL") && linkDensity > 0.72 && nLen < cloneTotalLen * 0.45 && n.querySelectorAll("li").length >= 3;
+                const isClutterBox = isUnlikely && !isStrictlyEditorial && nLen < cloneTotalLen * 0.45;
+                const isCtaTextBox = nParas <= 2 && nLen > 0 && nLen < 280 && /\b(subscribe to our newsletter|sign up for our newsletter|follow us on|share this article|advertisement|sponsored content)\b/i.test(n.textContent || "");
 
-                if (isHeaderNoise || isLinkList || isLargeBoilerplate) {
+                if (isHeaderNoise || isLinkList || isClutterBox || isCtaTextBox) {
                     n.remove();
                 }
             });
@@ -1300,15 +1328,30 @@
                 font-weight: 700 !important;
             }
             #${ROOT_ID} .uh-r-img-hidden,
+            #${ROOT_ID}[data-uh-hide-media="true"] img,
+            #${ROOT_ID}[data-uh-hide-media="true"] figure,
+            #${ROOT_ID}[data-uh-hide-media="true"] figcaption,
+            #${ROOT_ID}[data-uh-hide-media="true"] picture,
+            #${ROOT_ID}[data-uh-hide-media="true"] video,
+            #${ROOT_ID}[data-uh-hide-media="true"] audio,
+            #${ROOT_ID}[data-uh-hide-media="true"] iframe,
+            #${ROOT_ID}[data-uh-hide-media="true"] .uh-r-video-wrap,
+            #${ROOT_ID}[data-uh-hide-media="true"] .uh-r-hero-figure,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track img,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figure,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figcaption,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track picture,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track video,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-book-track audio,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track .uh-r-video-wrap,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track iframe,
             #${ROOT_ID}.uh-reader-no-images .uh-r-hero-figure {
                 display: none !important;
+                visibility: hidden !important;
+                height: 0 !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
             }
 
             /* Sentence-level TTS highlight & user reading highlights */
@@ -1364,13 +1407,37 @@
         (document.head || document.documentElement).appendChild(style);
     }
 
+    function applyMediaVisibility(root, hideMedia) {
+        if (!root) return;
+        root.classList.toggle("uh-reader-no-images", hideMedia);
+        root.setAttribute("data-uh-hide-media", hideMedia ? "true" : "false");
+        const track = root.querySelector("#uh-r-book-track");
+        if (!track) return;
+        const mediaEls = track.querySelectorAll("img, picture, figure, figcaption, video, audio, iframe, .uh-r-video-wrap, .uh-r-hero-figure");
+        for (let i = 0; i < mediaEls.length; i++) {
+            const el = mediaEls[i];
+            if (hideMedia) {
+                if (el.tagName === "VIDEO" || el.tagName === "AUDIO") {
+                    try { el.pause(); } catch (_e) {}
+                }
+                el.setAttribute("data-uh-media-hidden", "1");
+                el.style.setProperty("display", "none", "important");
+            } else {
+                if (el.hasAttribute("data-uh-media-hidden")) {
+                    el.removeAttribute("data-uh-media-hidden");
+                    el.style.removeProperty("display");
+                }
+            }
+        }
+    }
+
     function updateChromeClasses() {
         const root = document.getElementById(ROOT_ID);
         if (!root) return;
         root.classList.toggle("uh-r-chrome-hidden", !chromeVisible);
         root.classList.toggle("uh-r-fullscreen", currentPrefs.isFullscreen === true);
         root.classList.toggle("uh-r-paged", currentPrefs.pageMode === true);
-        root.classList.toggle("uh-reader-no-images", currentPrefs.showImages === false);
+        applyMediaVisibility(root, currentPrefs.showImages === false);
 
         const ttsBtn = root.querySelector("#uh-r-tts-btn");
         if (ttsBtn) {
@@ -1852,12 +1919,18 @@
         if (isRefresh && readerActive) {
             const existingRoot = document.getElementById(ROOT_ID);
             if (existingRoot) {
+                const vp = existingRoot.querySelector("#uh-r-viewport");
+                const savedScroll = vp ? vp.scrollTop : 0;
                 renderArticleIntoDom(existingRoot, article);
+                applyReaderStyle(currentPrefs);
+                attachLiveReaderTranslationSync(existingRoot);
                 if (currentPrefs.pageMode) {
                     requestAnimationFrame(() => recalcPages(true));
                 } else {
+                    if (vp) vp.scrollTop = Math.min(savedScroll, Math.max(0, vp.scrollHeight - vp.clientHeight));
                     updateProgressLabel();
                 }
+                triggerActiveReaderTranslationSync();
                 let host = "";
                 try { host = new URL(location.href).hostname.toLowerCase(); } catch (_e) {}
                 sendNative({
@@ -1985,24 +2058,15 @@
             sentences: article.sentences.slice(0, 1200)
         });
 
-        // If the webpage is already translated online, ensure 100% of Reader blocks + sentences/TTS are synced immediately
-        try {
-            const uhCs = globalThis.__uhCs;
-            if (uhCs && uhCs.isOnlinePageTranslated && uhCs.isOnlinePageTranslated() && uhCs.ensureReaderContentTranslated) {
-                const target = uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : "en";
-                const src = uhCs.getActiveTranslateSource ? uhCs.getActiveTranslateSource() : "auto";
-                if (target) {
-                    uhCs.ensureReaderContentTranslated(src, target).then(() => {
-                        if (readerActive) syncReaderLiveTranslationInPlace(target);
-                    }).catch(() => {});
-                }
-            }
-        } catch (_e) {}
+        // Attach persistent scroll/viewport/mutation live auto-sync so translated articles never stay half-translated
+        attachLiveReaderTranslationSync(root);
+        triggerActiveReaderTranslationSync();
     }
 
     function exitReader() {
         scheduleProgressReport(true);
         offlineTranslatedLang = "";
+        detachLiveReaderTranslationSync();
         if (offlineScrollSyncTimer) {
             clearTimeout(offlineScrollSyncTimer);
             offlineScrollSyncTimer = null;
@@ -2143,7 +2207,7 @@
             return Promise.resolve({ active: false });
         }
         if (msg.action === "READER_REFRESH_CONTENT") {
-            if (readerActive) enterReader(currentPrefs, true);
+            if (readerActive) enterReader(msg.prefs || currentPrefs, true);
             return Promise.resolve(true);
         }
         if (msg.action === "READER_UPDATE_STYLE") {
@@ -2184,11 +2248,140 @@
     let offlineSyncTimer = null;
     let offlineTranslatedLang = "";
     let offlineScrollSyncTimer = null;
+    let readerVisibleObserver = null;
+    let readerLiveTranslateQueue = new Set();
+    let readerLiveTranslateTimer = null;
+
+    function detachLiveReaderTranslationSync() {
+        if (offlineSyncObserver) {
+            try { offlineSyncObserver.disconnect(); } catch (_e) {}
+            offlineSyncObserver = null;
+        }
+        if (readerVisibleObserver) {
+            try { readerVisibleObserver.disconnect(); } catch (_e) {}
+            readerVisibleObserver = null;
+        }
+        if (offlineSyncTimer) {
+            clearTimeout(offlineSyncTimer);
+            offlineSyncTimer = null;
+        }
+        if (readerLiveTranslateTimer) {
+            clearTimeout(readerLiveTranslateTimer);
+            readerLiveTranslateTimer = null;
+        }
+        readerLiveTranslateQueue.clear();
+    }
+
+    function scheduleOnlineReaderBlockSync(blockEl) {
+        if (!readerActive || !blockEl) return;
+        const uhCs = globalThis.__uhCs;
+        if (!uhCs || !uhCs.isOnlinePageTranslated || !uhCs.isOnlinePageTranslated() || !uhCs.ensureReaderContentTranslated) {
+            return;
+        }
+        readerLiveTranslateQueue.add(blockEl);
+        if (readerLiveTranslateTimer) return;
+        readerLiveTranslateTimer = setTimeout(async () => {
+            readerLiveTranslateTimer = null;
+            if (!readerActive) {
+                readerLiveTranslateQueue.clear();
+                return;
+            }
+            const blocks = Array.from(readerLiveTranslateQueue).filter((b) => b && b.isConnected);
+            readerLiveTranslateQueue.clear();
+            const target = uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : null;
+            const src = uhCs.getActiveTranslateSource ? uhCs.getActiveTranslateSource() : "auto";
+            if (!target || !blocks.length) return;
+            for (let i = 0; i < blocks.length; i++) {
+                if (!readerActive) break;
+                try {
+                    await uhCs.ensureReaderContentTranslated(src, target, blocks[i]);
+                } catch (_e) {}
+            }
+        }, 120);
+    }
+
+    function attachLiveReaderTranslationSync(root) {
+        detachLiveReaderTranslationSync();
+        if (!root) return;
+        const track = root.querySelector("#uh-r-book-track");
+        const vp = root.querySelector("#uh-r-viewport");
+        if (!track) return;
+
+        // Persistent DOM observer catches lazy offline or online text mutations for the entire Reader session
+        const scheduleMutationSync = () => {
+            if (offlineSyncTimer) clearTimeout(offlineSyncTimer);
+            offlineSyncTimer = setTimeout(() => {
+                offlineSyncTimer = null;
+                if (!readerActive) return;
+                const uhCs = globalThis.__uhCs;
+                const activeTarget = offlineTranslatedLang ||
+                    (uhCs && uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : "") || "";
+                if (activeTarget) {
+                    syncReaderLiveTranslationInPlace(activeTarget);
+                }
+            }, 420);
+        };
+
+        try {
+            offlineSyncObserver = new MutationObserver(() => {
+                if (!readerActive) return;
+                if (offlineTranslatedLang) {
+                    scheduleMutationSync();
+                }
+            });
+            offlineSyncObserver.observe(track, {
+                characterData: true,
+                childList: true,
+                subtree: true
+            });
+        } catch (_e) {}
+
+        // Viewport + 1-screen lookahead IntersectionObserver keeps online-translated articles 100% synced on scroll
+        if (typeof IntersectionObserver !== "undefined") {
+            try {
+                readerVisibleObserver = new IntersectionObserver((entries) => {
+                    if (!readerActive) return;
+                    const uhCs = globalThis.__uhCs;
+                    const onlineOn = !!(uhCs && uhCs.isOnlinePageTranslated && uhCs.isOnlinePageTranslated());
+                    for (let i = 0; i < entries.length; i++) {
+                        if (!entries[i].isIntersecting) continue;
+                        if (onlineOn) {
+                            scheduleOnlineReaderBlockSync(entries[i].target);
+                        }
+                    }
+                }, {
+                    root: currentPrefs.pageMode ? null : (vp || null),
+                    rootMargin: "480px 0px"
+                });
+                const blocks = track.querySelectorAll("h1, h2, h3, h4, p, li, blockquote, figcaption, td, th");
+                for (let i = 0; i < blocks.length; i++) {
+                    readerVisibleObserver.observe(blocks[i]);
+                }
+            } catch (_e) {}
+        }
+    }
+
+    function triggerActiveReaderTranslationSync() {
+        try {
+            const uhCs = globalThis.__uhCs;
+            if (uhCs && uhCs.isOnlinePageTranslated && uhCs.isOnlinePageTranslated() && uhCs.ensureReaderContentTranslated) {
+                const target = uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : "en";
+                const src = uhCs.getActiveTranslateSource ? uhCs.getActiveTranslateSource() : "auto";
+                if (target) {
+                    uhCs.ensureReaderContentTranslated(src, target).then(() => {
+                        if (readerActive) syncReaderLiveTranslationInPlace(target);
+                    }).catch(() => {});
+                }
+            } else if (offlineTranslatedLang) {
+                runOfflineReaderTranslateSweep(offlineTranslatedLang);
+            }
+        } catch (_e) {}
+    }
 
     /**
-     * Keeps Reader Mode open while GeckoView's on-device translator translates #uh-r-book-track
-     * in-place, gently touching offscreen paragraphs/pages so GeckoView's viewport intersection observer
-     * queues the entire article rather than only the visible top fold.
+     * Keeps Reader Mode open while the on-device translator translates #uh-r-book-track
+     * in-place, gently touching offscreen blocks/pages so the lazy viewport queue
+     * translates the full article while preserving the user's scroll position.
      */
     function runOfflineReaderTranslateSweep(targetLang) {
         if (!readerActive) return;
@@ -2197,14 +2390,8 @@
         if (!root || !track) return;
 
         offlineTranslatedLang = targetLang || offlineTranslatedLang || "";
-
-        if (offlineSyncObserver) {
-            try { offlineSyncObserver.disconnect(); } catch (_e) {}
-            offlineSyncObserver = null;
-        }
-        if (offlineSyncTimer) {
-            clearTimeout(offlineSyncTimer);
-            offlineSyncTimer = null;
+        if (!offlineSyncObserver) {
+            attachLiveReaderTranslationSync(root);
         }
 
         const scheduleSync = () => {
@@ -2214,68 +2401,46 @@
                 if (readerActive) {
                     syncReaderLiveTranslationInPlace(offlineTranslatedLang);
                 }
-            }, 480);
+            }, 420);
         };
 
-        try {
-            offlineSyncObserver = new MutationObserver(() => {
-                if (!readerActive) {
-                    if (offlineSyncObserver) offlineSyncObserver.disconnect();
-                    return;
-                }
-                scheduleSync();
-            });
-            offlineSyncObserver.observe(track, {
-                characterData: true,
-                childList: true,
-                subtree: true
-            });
-            setTimeout(() => {
-                if (offlineSyncObserver) {
-                    try { offlineSyncObserver.disconnect(); } catch (_e) {}
-                    offlineSyncObserver = null;
-                }
-            }, 18000);
-        } catch (_e) {}
-
-        // Nudge offscreen Reader blocks through GeckoView's lazy translation queue without losing scroll position
         const vp = root.querySelector("#uh-r-viewport");
         if (currentPrefs.pageMode && totalPages > 1) {
             const origPage = currentPage;
             let p = 0;
-            const maxStep = Math.min(totalPages - 1, 24);
+            const maxStep = Math.min(totalPages - 1, 60);
             const stepPage = () => {
                 if (!readerActive || !currentPrefs.pageMode) return;
                 if (p <= maxStep) {
                     goToPage(p, false);
                     p++;
-                    setTimeout(stepPage, 185);
+                    setTimeout(stepPage, 140);
                 } else {
                     goToPage(origPage, false);
                     scheduleSync();
                 }
             };
-            setTimeout(stepPage, 220);
+            setTimeout(stepPage, 180);
             return;
         }
         if (vp && !currentPrefs.pageMode) {
             const origScroll = vp.scrollTop;
             const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
             if (maxScroll > 120) {
-                const steps = Math.min(20, Math.max(3, Math.ceil(maxScroll / Math.max(260, vp.clientHeight * 0.72))));
+                const steps = Math.min(48, Math.max(4, Math.ceil(maxScroll / Math.max(260, vp.clientHeight * 0.72))));
                 let step = 1;
                 const tick = () => {
                     if (!readerActive || currentPrefs.pageMode) return;
                     if (step <= steps) {
                         vp.scrollTop = Math.round((maxScroll * step) / steps);
                         step++;
-                        setTimeout(tick, 185);
+                        setTimeout(tick, 140);
                     } else {
                         vp.scrollTop = origScroll;
                         scheduleSync();
                     }
                 };
-                setTimeout(tick, 220);
+                setTimeout(tick, 180);
                 return;
             }
         }

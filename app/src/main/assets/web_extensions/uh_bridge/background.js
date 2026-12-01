@@ -180,11 +180,14 @@
         return undefined;
     });
 
-    const GECKO_SINGLE_ENDPOINTS = [
+    const BACKUP_ARRAY_ENDPOINTS = [
+        "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex",
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex"
+    ];
+
+    const BACKUP_SINGLE_ENDPOINTS = [
         "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t",
-        "https://clients5.google.com/translate_a/single?client=gtx&dt=t",
-        "https://translate.google.com/translate_a/single?client=webapp&dt=t",
-        "https://translate.googleapis.com/translate_a/single?client=at&dt=t"
+        "https://clients5.google.com/translate_a/single?client=gtx&dt=t"
     ];
 
     function normTranslateLang(code, isTarget) {
@@ -199,72 +202,64 @@
         return c.split("_")[0];
     }
 
-    function decodeHtmlEntities(str) {
-        return String(str || "")
-            .replace(/&amp;/g, "&")
-            .replace(/&lt;/g, "<")
-            .replace(/&gt;/g, ">")
-            .replace(/&quot;/g, "\"")
-            .replace(/&#39;|&apos;/g, "'")
-            .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(parseInt(dec, 10) || 32));
-    }
-
-    function hedgePromises(primaryFn, backupFn, delayMs) {
-        return new Promise((resolve) => {
-            let settled = false;
-            let remaining = 2;
-            let backupLaunched = false;
-            let timer = null;
-
-            const launchBackup = () => {
-                if (settled || backupLaunched) return;
-                backupLaunched = true;
-                if (timer) {
-                    clearTimeout(timer);
-                    timer = null;
-                }
-                Promise.resolve().then(backupFn).then((val) => {
-                    if (!settled && val && val.ok) {
-                        settled = true;
-                        resolve(val);
-                        return;
-                    }
-                    remaining--;
-                    if (!settled && remaining <= 0) resolve(null);
-                }).catch(() => {
-                    remaining--;
-                    if (!settled && remaining <= 0) resolve(null);
-                });
-            };
-
-            timer = setTimeout(launchBackup, delayMs || 280);
-            Promise.resolve().then(primaryFn).then((val) => {
-                if (!settled && val && val.ok) {
-                    settled = true;
-                    if (timer) clearTimeout(timer);
-                    resolve(val);
-                    return;
-                }
-                remaining--;
-                if (!backupLaunched) {
-                    launchBackup();
-                } else if (!settled && remaining <= 0) {
-                    resolve(null);
-                }
-            }).catch(() => {
-                remaining--;
-                if (!backupLaunched) {
-                    launchBackup();
-                } else if (!settled && remaining <= 0) {
-                    resolve(null);
-                }
-            });
-        });
-    }
-
-    async function fetchGoogleSinglePostGecko(endpoint, text, sl, tl, timeoutMs) {
+    async function fetchArrayBatchBackup(endpoint, texts, sl, tl, timeoutMs) {
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3600) : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3400) : null;
+        try {
+            const url = `${endpoint}&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}`;
+            const body = texts.map((t) => "q=" + encodeURIComponent(String(t || "").slice(0, 2000))).join("&");
+            const resp = await fetch(url, {
+                method: "POST",
+                credentials: "omit",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "Accept": "application/json, text/plain, */*"
+                },
+                body,
+                signal: controller ? controller.signal : undefined
+            });
+            if (!resp || !resp.ok) return { ok: false };
+            const raw = (await resp.text()).trim();
+            if (!raw || raw[0] !== "[") return { ok: false };
+            const root = JSON.parse(raw);
+            if (!Array.isArray(root)) return { ok: false };
+
+            const out = texts.slice();
+            let det = null;
+            if (texts.length === 1) {
+                const first = root[0];
+                if (Array.isArray(first) && typeof first[0] === "string" && first[0].trim()) {
+                    out[0] = first[0].trim();
+                    if (typeof first[1] === "string" && first[1]) det = first[1];
+                    return { ok: true, translations: out, detectedLang: det };
+                }
+                if (typeof first === "string" && first.trim()) {
+                    out[0] = first.trim();
+                    return { ok: true, translations: out, detectedLang: null };
+                }
+                return { ok: false };
+            }
+            if (root.length !== texts.length) return { ok: false };
+            for (let i = 0; i < root.length; i++) {
+                const item = root[i];
+                if (Array.isArray(item) && typeof item[0] === "string" && item[0].trim()) {
+                    out[i] = item[0].trim();
+                    if (!det && typeof item[1] === "string" && item[1]) det = item[1];
+                } else if (typeof item === "string" && item.trim()) {
+                    out[i] = item.trim();
+                }
+            }
+            return { ok: true, translations: out, detectedLang: det };
+        } catch (_e) {
+            return { ok: false };
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+    }
+
+    async function fetchSingleBackup(endpoint, text, sl, tl, timeoutMs) {
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3400) : null;
         try {
             const url = `${endpoint}&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}`;
             const resp = await fetch(url, {
@@ -274,69 +269,27 @@
                     "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
                     "Accept": "application/json, text/plain, */*"
                 },
-                body: "q=" + encodeURIComponent(String(text || "").slice(0, 3900)),
+                body: "q=" + encodeURIComponent(String(text || "").slice(0, 3500)),
                 signal: controller ? controller.signal : undefined
             });
             if (!resp || !resp.ok) return { ok: false };
-            const raw = await resp.text();
+            const raw = (await resp.text()).trim();
             if (!raw || raw[0] !== "[") return { ok: false };
             const root = JSON.parse(raw);
             if (!Array.isArray(root) || !Array.isArray(root[0])) return { ok: false };
             let joined = "";
             for (let i = 0; i < root[0].length; i++) {
                 const pair = root[0][i];
-                if (Array.isArray(pair) && typeof pair[0] === "string") {
-                    joined += pair[0];
-                }
+                if (Array.isArray(pair) && typeof pair[0] === "string") joined += pair[0];
             }
             if (!joined.trim()) return { ok: false };
             const det = (typeof root[2] === "string" && root[2]) ? root[2] : null;
-            return { ok: true, text: joined, detectedLang: det };
+            return { ok: true, text: joined.trim(), detectedLang: det };
         } catch (_e) {
             return { ok: false };
         } finally {
             if (timer) clearTimeout(timer);
         }
-    }
-
-    async function fetchGoogleMobileHtmlGecko(text, sl, tl, timeoutMs) {
-        const q = String(text || "").slice(0, 1200);
-        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 3600) : null;
-        try {
-            const url = `https://translate.google.com/m?sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`;
-            const resp = await fetch(url, {
-                method: "GET",
-                credentials: "omit",
-                signal: controller ? controller.signal : undefined
-            });
-            if (!resp || !resp.ok) return { ok: false };
-            const html = await resp.text();
-            const m = html.match(/<div[^>]*class=["'][^"']*result-container[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-            if (!m || !m[1]) return { ok: false };
-            const clean = decodeHtmlEntities(m[1].replace(/<[^>]+>/g, "")).trim();
-            if (!clean) return { ok: false };
-            return { ok: true, text: clean, detectedLang: null };
-        } catch (_e) {
-            return { ok: false };
-        } finally {
-            if (timer) clearTimeout(timer);
-        }
-    }
-
-    async function raceSingleSegmentGecko(text, sl, tl) {
-        const firstHedge = await hedgePromises(
-            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], text, sl, tl, 3500),
-            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], text, sl, tl, 3500),
-            280
-        );
-        if (firstHedge && firstHedge.ok) return firstHedge;
-        const secondHedge = await hedgePromises(
-            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], text, sl, tl, 3600),
-            () => fetchGoogleMobileHtmlGecko(text, sl, tl, 3600),
-            280
-        );
-        return secondHedge || { ok: false };
     }
 
     async function translateBatchViaGeckoFetch(texts, fromLang, toLang) {
@@ -344,77 +297,23 @@
         const sl = normTranslateLang(fromLang, false);
         const tl = normTranslateLang(toLang, true);
 
-        if (texts.length === 1) {
-            const r = await raceSingleSegmentGecko(texts[0], sl, tl);
-            if (r && r.ok) {
-                return { ok: true, translations: [r.text], detectedLang: r.detectedLang || null };
-            }
-            return { ok: false, error: "Gecko translation endpoints timed out" };
+        for (let i = 0; i < BACKUP_ARRAY_ENDPOINTS.length; i++) {
+            const r = await fetchArrayBatchBackup(BACKUP_ARRAY_ENDPOINTS[i], texts, sl, tl, 3400);
+            if (r && r.ok) return r;
         }
 
-        // Pack anchored batch across hedged endpoints (280ms stagger)
-        const payload = texts
-            .map((t, idx) => `[[UH${idx}]] ${String(t || "").replace(/[\r\n]+/g, " ").replace(/\[\[UH/g, "[UH")}`)
-            .join("\n");
-
-        if (payload.length <= 3600) {
-            const batchHedge = await hedgePromises(
-                () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], payload, sl, tl, 3800),
-                () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], payload, sl, tl, 3800),
-                280
-            );
-            const batchRace = (batchHedge && batchHedge.ok) ? batchHedge :
-                await fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], payload, sl, tl, 3800);
-            if (batchRace && batchRace.ok && batchRace.text) {
-                const re = /\[\[UH(\d+)\]\]|⟦UH(\d+)⟧/g;
-                const matches = [];
-                let m;
-                while ((m = re.exec(batchRace.text)) !== null) {
-                    const segIdx = parseInt(m[1] || m[2], 10);
-                    if (!isNaN(segIdx) && segIdx >= 0 && segIdx < texts.length) {
-                        matches.push({ idx: segIdx, end: re.lastIndex, start: m.index });
-                    }
-                }
-                if (matches.length > 0) {
-                    const out = texts.slice();
-                    const seen = new Set();
-                    for (let i = 0; i < matches.length; i++) {
-                        const cur = matches[i];
-                        const nextStart = (i + 1 < matches.length) ? matches[i + 1].start : batchRace.text.length;
-                        const piece = batchRace.text.slice(cur.end, nextStart).trim();
-                        if (piece) {
-                            out[cur.idx] = piece;
-                            seen.add(cur.idx);
-                        }
-                    }
-                    if (seen.size === texts.length) {
-                        return { ok: true, translations: out, detectedLang: batchRace.detectedLang || null };
-                    }
-                    if (seen.size >= Math.ceil(texts.length * 0.5)) {
-                        const missing = [];
-                        for (let k = 0; k < texts.length; k++) {
-                            if (!seen.has(k)) missing.push(k);
-                        }
-                        await Promise.all(missing.map(async (k) => {
-                            const sr = await raceSingleSegmentGecko(texts[k], sl, tl);
-                            if (sr && sr.ok && sr.text) out[k] = sr.text;
-                        }));
-                        return { ok: true, translations: out, detectedLang: batchRace.detectedLang || null };
-                    }
-                }
-            }
-        }
-
-        // Fallback parallel single-segment race if anchor batch didn't hold
         const out = texts.slice();
         let det = null;
         let okCount = 0;
         await Promise.all(texts.map(async (seg, idx) => {
-            const sr = await raceSingleSegmentGecko(seg, sl, tl);
-            if (sr && sr.ok && sr.text) {
-                out[idx] = sr.text;
-                okCount++;
-                if (!det && sr.detectedLang) det = sr.detectedLang;
+            for (let e = 0; e < BACKUP_SINGLE_ENDPOINTS.length; e++) {
+                const sr = await fetchSingleBackup(BACKUP_SINGLE_ENDPOINTS[e], seg, sl, tl, 3200);
+                if (sr && sr.ok && sr.text) {
+                    out[idx] = sr.text;
+                    okCount++;
+                    if (!det && sr.detectedLang) det = sr.detectedLang;
+                    return;
+                }
             }
         }));
         if (okCount > 0) {
