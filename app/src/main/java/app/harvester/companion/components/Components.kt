@@ -259,7 +259,7 @@ class Components(val context: Context) {
                         UhDownloadService.dispatchAction(
                             context = context.applicationContext,
                             action = UhDownloadService.ACTION_UH_NETWORK_LOST,
-                            foreground = false,
+                            useForeground = false,
                         )
                         UHLog.w("download_warn", "Network lost; moved ${activeDownloads.size} download(s) to Waiting for network.")
                     }
@@ -311,7 +311,7 @@ class Components(val context: Context) {
             UhDownloadService.dispatchAction(
                 context = context.applicationContext,
                 action = UhDownloadService.ACTION_UH_NETWORK_AVAILABLE,
-                foreground = true,
+                useForeground = true,
             )
             downloads.forEach { clearWaitingForNetwork(it.id) }
         } catch (e: Exception) {

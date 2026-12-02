@@ -136,8 +136,8 @@ fun UhGlobalToolbar(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val app = context.applicationContext as UHApp
-    val components = app.components
+    val uhApp = context.applicationContext as UHApp
+    val components = uhApp.components
     val isEditing by viewModel.isEditing.collectAsState()
     val isBarBottom by viewModel.isBarBottom.collectAsState()
     val searchEngine by viewModel.searchEngine.collectAsState()
@@ -347,7 +347,7 @@ fun UhGlobalToolbar(
         val activity = context as? AppCompatActivity
         if (activity != null) {
             try {
-                UhStartupCoordinator.ensureEngineReadySync(app)
+                UhStartupCoordinator.ensureEngineReadySync(uhApp)
                 app.harvester.companion.browser.tabs.TabsTrayDialogFragment.newInstance().show(
                     activity.supportFragmentManager,
                     app.harvester.companion.browser.tabs.TabsTrayDialogFragment.TAG
@@ -365,7 +365,7 @@ fun UhGlobalToolbar(
                 app.harvester.companion.search.PrivateSearchHistoryStore.record(query)
             }
             try {
-                UhStartupCoordinator.ensureEngineReadySync(app)
+                UhStartupCoordinator.ensureEngineReadySync(uhApp)
                 viewModel.setPendingUrl(target)
                 if (isBrowser) {
                     components.useCases.sessionUseCases.loadUrl(target)
@@ -415,7 +415,7 @@ fun UhGlobalToolbar(
         viewModel.setToolbarAutoHidden(false)
         viewModel.exitEditMode()
         val runOpen = {
-            UhStartupCoordinator.ensureEngineReadySync(app)
+            UhStartupCoordinator.ensureEngineReadySync(uhApp)
             val anchorId = if (SettingsPrefs.getBool(context, SettingsPrefs.K_TAB_OPEN_NEXT_TO_CURRENT, true)) {
                 selectedTab?.takeIf { it.content.private == priv }?.id
             } else null

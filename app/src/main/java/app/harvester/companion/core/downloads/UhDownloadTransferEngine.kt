@@ -437,7 +437,7 @@ internal class UhDownloadTransferEngine(
                     while (isActive) {
                         if (downloadId in userPausedIds || downloadId in userCancelledIds) {
                             out.flush()
-                            return@coroutineScope copied
+                            break
                         }
                         if (!components.isNetworkAvailable()) {
                             out.flush()
