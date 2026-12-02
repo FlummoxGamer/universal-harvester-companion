@@ -55,6 +55,15 @@ internal object UhDownloadNotification {
             .build()
     }
 
+    internal fun notificationIdFor(download: DownloadState): Int {
+        val id = download.notificationId ?: download.id.hashCode()
+        return if (id == 0 || id == NOTIFICATION_DOWNLOAD_GROUP_ID) {
+            (download.id.hashCode() and 0x7fffffff).coerceAtLeast(1000)
+        } else {
+            id
+        }
+    }
+
     fun createOngoingDownloadNotification(
         context: Context,
         downloadState: DownloadState,
@@ -65,12 +74,16 @@ internal object UhDownloadNotification {
         val isIndeterminate = downloadState.isIndeterminate()
         val percentCopied = downloadState.getPercent() ?: -1
         val fileName = downloadState.fileName?.truncateMiddle(MAX_FILENAME_LENGTH).orEmpty()
+        val progressSummary = downloadState.getFormattedProgressWithSpeedAndEta(
+            fileSizeFormatter = fileSizeFormatter,
+            downloadEstimator = downloadEstimator,
+        )
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(fileName))
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(fileName).bigText(progressSummary))
             .setSmallIcon(R.drawable.ic_uh_download_ongoing)
             .setContentTitle(fileName)
-            .setContentText(downloadState.getProgress(fileSizeFormatter))
+            .setContentText(progressSummary)
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setProgress(PERCENTAGE_MULTIPLIER, percentCopied, isIndeterminate)
@@ -195,13 +208,30 @@ internal object UhDownloadNotification {
     }
 
     private fun getAction(context: Context, action: String, downloadStateId: String): PendingIntent {
-        val intent = Intent(action)
-        intent.setPackage(context.applicationContext.packageName)
-        intent.putExtra("downloadId", downloadStateId)
-        intent.putExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, downloadStateId)
-        intent.putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadStateId)
+        val appCtx = context.applicationContext
+        if (action == ACTION_RESUME || action == ACTION_TRY_AGAIN || action == ACTION_PAUSE || action == ACTION_CANCEL) {
+            val serviceIntent = Intent(appCtx, UhDownloadService::class.java).apply {
+                this.action = action
+                putExtra("downloadId", downloadStateId)
+                putExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, downloadStateId)
+                putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadStateId)
+            }
+            val requestCode = (downloadStateId.hashCode() xor action.hashCode()) and 0x7fffffff
+            return PendingIntent.getService(
+                appCtx,
+                requestCode,
+                serviceIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+        val intent = Intent(action).apply {
+            setPackage(appCtx.packageName)
+            putExtra("downloadId", downloadStateId)
+            putExtra(android.app.DownloadManager.EXTRA_DOWNLOAD_ID, downloadStateId)
+            putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadStateId)
+        }
         return PendingIntent.getBroadcast(
-            context.applicationContext,
+            appCtx,
             Random.nextInt(),
             intent,
             PendingIntent.FLAG_IMMUTABLE,
@@ -225,6 +255,48 @@ internal fun DownloadState.getProgress(fileSizeFormatter: UhFileSizeFormatter): 
         fileSizeFormatter.formatSizeInBytes(currentBytesCopied)
     } else {
         "${fileSizeFormatter.formatSizeInBytes(currentBytesCopied)} / ${fileSizeFormatter.formatSizeInBytes(contentLength!!)}"
+    }
+}
+
+internal fun DownloadState.getFormattedProgressWithSpeedAndEta(
+    fileSizeFormatter: UhFileSizeFormatter,
+    downloadEstimator: UhDownloadEstimator,
+): String {
+    val baseProgress = getProgress(fileSizeFormatter)
+    val speedBps = downloadEstimator.currentSpeedBytesPerSec(
+        downloadId = id,
+        startTime = createdTime,
+        bytesDownloaded = currentBytesCopied,
+    )
+    val speedPart = speedBps?.takeIf { it > 0L }?.let { "${fileSizeFormatter.formatSizeInBytes(it)}/s" }
+    val total = contentLength?.takeIf { it > 0L }
+    val etaPart = if (total != null) {
+        downloadEstimator.estimatedRemainingTime(
+            downloadId = id,
+            startTime = createdTime,
+            bytesDownloaded = currentBytesCopied,
+            totalBytes = total,
+        )?.let { secs -> formatShortEta(secs) }
+    } else {
+        null
+    }
+    return listOfNotNull(baseProgress, speedPart, etaPart).joinToString(" • ")
+}
+
+internal fun formatShortEta(seconds: Long): String {
+    val s = seconds.coerceAtLeast(1L)
+    return when {
+        s < 60L -> "${s}s left"
+        s < 3600L -> {
+            val m = s / 60L
+            val remS = s % 60L
+            if (remS == 0L) "${m}m left" else "${m}m ${remS}s left"
+        }
+        else -> {
+            val h = s / 3600L
+            val remM = (s % 3600L) / 60L
+            if (remM == 0L) "${h}h left" else "${h}h ${remM}m left"
+        }
     }
 }
 

@@ -505,6 +505,14 @@
             html.${ACTIVE_CLASS}:not(.uh-reader-active) [${PRESERVE_ATTR}="1"] {
                 filter: none !important;
             }
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) [data-uh-dk-pseudo-b="1"]::before {
+                background-color: ${pal.cardHex} !important;
+                background-image: none !important;
+            }
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) [data-uh-dk-pseudo-a="1"]::after {
+                background-color: ${pal.cardHex} !important;
+                background-image: none !important;
+            }
         `;
     }
 
@@ -538,9 +546,11 @@
     }
 
     // Apply zero-race synchronous pre-paint dark backdrop & observers BEFORE first frame paints!
+    let bootedFromLocalCache = false;
     try {
         const bootCfg = readBootDarkConfig();
         if (bootCfg && bootCfg.forceDarkWeb === true && bootCfg.darkBypassed !== true) {
+            bootedFromLocalCache = true;
             enabled = true;
             enhanceDark = bootCfg.enhanceDark === true;
             darkBypassed = false;
@@ -552,6 +562,28 @@
             }
         }
     } catch (_e) {}
+
+    // Zero-delay first-visit fallback via extension-wide browser.storage.local (~2ms, no Kotlin IPC wait)
+    if (!bootedFromLocalCache && api && api.storage && api.storage.local && api.storage.local.get) {
+        try {
+            api.storage.local.get("__uh_dk_ext_cfg").then((res) => {
+                if (enabled || darkBypassed) return;
+                const cfg = res && res.__uh_dk_ext_cfg;
+                if (!cfg || cfg.forceDarkWeb !== true) return;
+                const curHost = (location.hostname || "").toLowerCase().replace(/^www\./, "");
+                const bypassList = Array.isArray(cfg.darkBypassHosts) ? cfg.darkBypassHosts : [];
+                const isBypassed = bypassList.some((h) => {
+                    const norm = String(h || "").toLowerCase().replace(/^www\./, "");
+                    return norm && (curHost === norm || curHost.endsWith("." + norm));
+                });
+                if (isBypassed) {
+                    if (document.documentElement) document.documentElement.classList.add("uh-dark-bypass");
+                    return;
+                }
+                applySmartDarkMode(true, cfg.enhanceDark === true, false);
+            }).catch(() => {});
+        } catch (_e) {}
+    }
 
     // -------------------------------------------------------------------------
     // Native Dark Detection (NEVER flashes by temporarily removing dark style!)
@@ -595,15 +627,15 @@
 
             // Inspect computed backgrounds of layered middle containers without removing ACTIVE_CLASS (zero flash)
             const middleContainers = document.querySelectorAll(
-                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, [class*='container'], [class*='wrapper'], [class*='content'], body > div, body > section"
+                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, [class*='container'], [class*='wrapper'], [class*='content'], [class*='card'], body > *"
             );
-            const maxMid = Math.min(middleContainers.length, 24);
+            const maxMid = Math.min(middleContainers.length, 60);
             for (let i = 0; i < maxMid; i++) {
                 const mid = middleContainers[i];
                 if (!mid || mid.id === "uh-reader-overlay-root" || mid.hasAttribute(ISLAND_BG_ATTR)) continue;
                 try {
                     const mRect = mid.getBoundingClientRect();
-                    if (mRect.width < 100 || mRect.height < 40) continue;
+                    if (mRect.width < 90 || mRect.height < 36) continue;
                     const mBg = parseColorToken(getComputedStyle(mid).backgroundColor);
                     if (mBg && mBg[3] >= 0.35 && perceivedLum(mBg) >= 0.45) {
                         nativeLightBgScore += 3;
@@ -663,11 +695,11 @@
                 }
             }
 
-            // Check HTML dark class conventions common on dark-mode sites (GitHub, X, Discord, Reddit, YouTube, etc.)
+            // Require an actual dark surface signal alongside dark theme attributes to prevent false positives
             if (html) {
                 const dataTheme = (html.getAttribute("data-theme") || html.getAttribute("data-color-mode") || html.getAttribute("data-bs-theme") || "").toLowerCase();
-                if (dataTheme === "dark" || html.hasAttribute("dark") || /\bdark\b/i.test(html.className || "")) {
-                    nativeDarkBgScore += 2;
+                if (dataTheme === "dark" || html.hasAttribute("dark")) {
+                    nativeDarkBgScore += 1;
                 }
             }
 
@@ -1076,23 +1108,58 @@
     // -------------------------------------------------------------------------
     // Inline Style, Light-Island Sweep & Shadow DOM Analyzer
     // -------------------------------------------------------------------------
+    const processedShadowRoots = new WeakSet();
+
     function processShadowRoot(shadowRoot) {
         if (!shadowRoot) return;
         const pal = getThemePalette();
+        const extraParts = [];
+        try {
+            const sheets = shadowRoot.styleSheets || [];
+            for (let i = 0; i < sheets.length; i++) {
+                const sh = sheets[i];
+                if (!sh || (sh.ownerNode && sh.ownerNode.id === "uh-shadow-dark")) continue;
+                try {
+                    if (sh.cssRules) processCssRuleList(sh.cssRules, extraParts);
+                } catch (_e) {}
+            }
+        } catch (_e) {}
+        try {
+            const adopted = shadowRoot.adoptedStyleSheets || [];
+            for (let i = 0; i < adopted.length; i++) {
+                try {
+                    if (adopted[i] && adopted[i].cssRules) processCssRuleList(adopted[i].cssRules, extraParts);
+                } catch (_e) {}
+            }
+        } catch (_e) {}
+
         let shStyle = shadowRoot.getElementById ? shadowRoot.getElementById("uh-shadow-dark") : shadowRoot.querySelector("#uh-shadow-dark");
         if (!shStyle) {
             shStyle = document.createElement("style");
             shStyle.id = "uh-shadow-dark";
-            shStyle.textContent = `
-                :host { color-scheme: dark !important; }
-                * { scrollbar-color: #3f4654 ${pal.bgHex}; }
-                input, textarea, select {
-                    background-color: ${pal.inputHex} !important;
-                    color: ${pal.fgHex} !important;
-                    border-color: ${pal.borderHex} !important;
-                }
-            `;
             try { shadowRoot.appendChild(shStyle); } catch (_e) {}
+        }
+        shStyle.textContent = `
+            :host { color-scheme: dark !important; }
+            * { scrollbar-color: #3f4654 ${pal.bgHex}; }
+            input, textarea, select {
+                background-color: ${pal.inputHex} !important;
+                color: ${pal.fgHex} !important;
+                border-color: ${pal.borderHex} !important;
+            }
+            [data-uh-dk-pseudo-b="1"]::before {
+                background-color: ${pal.cardHex} !important;
+                background-image: none !important;
+            }
+            [data-uh-dk-pseudo-a="1"]::after {
+                background-color: ${pal.cardHex} !important;
+                background-image: none !important;
+            }
+            ${extraParts.join("\n")}
+        `;
+        if (!processedShadowRoots.has(shadowRoot)) {
+            processedShadowRoots.add(shadowRoot);
+            sweepDomLightIslands(shadowRoot);
         }
     }
 
@@ -1187,6 +1254,32 @@
                 }
             }
 
+            // Neutralize bright pseudo-element backdrops & white fade overlays (::before / ::after)
+            if ((tag === "div" || tag === "section" || tag === "article" || tag === "main" || tag === "aside" || tag === "header" || tag === "footer" || tag === "nav" || tag.indexOf("-") !== -1)) {
+                if (!el.hasAttribute("data-uh-dk-pseudo-b")) {
+                    const psb = getComputedStyle(el, "::before");
+                    if (psb && psb.content && psb.content !== "none") {
+                        const pb = parseColorToken(psb.backgroundColor);
+                        const lightBg = pb && pb[3] >= 0.35 && perceivedLum(pb) >= 0.45;
+                        const lightGrad = psb.backgroundImage && psb.backgroundImage.indexOf("gradient") !== -1 && !!rewriteColorsInValue(psb.backgroundImage, "bg");
+                        if (lightBg || lightGrad) {
+                            el.setAttribute("data-uh-dk-pseudo-b", "1");
+                        }
+                    }
+                }
+                if (!el.hasAttribute("data-uh-dk-pseudo-a")) {
+                    const psa = getComputedStyle(el, "::after");
+                    if (psa && psa.content && psa.content !== "none") {
+                        const pa = parseColorToken(psa.backgroundColor);
+                        const lightBg = pa && pa[3] >= 0.35 && perceivedLum(pa) >= 0.45;
+                        const lightGrad = psa.backgroundImage && psa.backgroundImage.indexOf("gradient") !== -1 && !!rewriteColorsInValue(psa.backgroundImage, "bg");
+                        if (lightBg || lightGrad) {
+                            el.setAttribute("data-uh-dk-pseudo-a", "1");
+                        }
+                    }
+                }
+            }
+
             if (!el.hasAttribute(ISLAND_FG_ATTR) && tag !== "svg" && tag !== "path") {
                 const fg = parseColorToken(cs.color);
                 if (fg && fg[3] >= 0.35 && perceivedLum(fg) < 0.32) {
@@ -1220,21 +1313,68 @@
         } catch (_e) {}
     }
 
+    const SKIP_SWEEP_TAGS = new Set(["SCRIPT", "STYLE", "LINK", "META", "NOSCRIPT", "HEAD", "TITLE", "BASE", "BR", "WBR", "PARAM", "SOURCE", "TRACK"]);
+    let chunkSweepGen = 0;
+    let scrollDarkTimer = null;
+    let scrollDarkBound = false;
+
     function sweepDomLightIslands(rootNode) {
         if (!enabled || darkBypassed) return;
-        const root = rootNode && rootNode.querySelectorAll ? rootNode : document.body;
+        const root = rootNode && (rootNode.getElementsByTagName || rootNode.querySelectorAll) ? rootNode : document.body;
         if (!root) return;
 
-        // Sweep both stray light islands and AMOLED dark-gray containers immediately
         try {
             if (root === document.body) {
                 patchElementInlineAndComputed(document.documentElement);
                 patchElementInlineAndComputed(document.body);
+            } else if (root.nodeType === 1) {
+                patchElementInlineAndComputed(root);
             }
-            const els = root.querySelectorAll("div, section, article, main, aside, header, footer, nav, ul, ol, li, table, tr, td, th, form, input, textarea, select, button, a, p, span, h1, h2, h3, h4, svg, path");
-            const limit = Math.min(els.length, 1400);
-            for (let i = 0; i < limit; i++) {
-                patchElementInlineAndComputed(els[i]);
+            // getElementsByTagName("*") covers all standard containers AND custom web components (<ytd-*>, <shreddit-*>, etc.)
+            const list = root.getElementsByTagName ? root.getElementsByTagName("*") : root.querySelectorAll("*");
+            const total = list.length;
+            if (total === 0) return;
+
+            const vh = window.innerHeight || 800;
+            const deferred = [];
+            const immediateBudget = Math.min(total, 650);
+            for (let i = 0; i < total; i++) {
+                const el = list[i];
+                if (!el || SKIP_SWEEP_TAGS.has(el.tagName)) continue;
+                if (i < immediateBudget) {
+                    patchElementInlineAndComputed(el);
+                } else {
+                    let nearViewport = false;
+                    try {
+                        const r = el.getBoundingClientRect();
+                        nearViewport = r.bottom >= -200 && r.top <= vh + 450 && r.width > 0;
+                    } catch (_e) {}
+                    if (nearViewport) {
+                        patchElementInlineAndComputed(el);
+                    } else {
+                        deferred.push(el);
+                    }
+                }
+            }
+
+            // Stream remaining offscreen elements without any 1,400-element cap
+            if (deferred.length > 0) {
+                const gen = ++chunkSweepGen;
+                let cursor = 0;
+                const CHUNK = 320;
+                const pump = () => {
+                    if (!enabled || darkBypassed || gen !== chunkSweepGen) return;
+                    const end = Math.min(cursor + CHUNK, deferred.length);
+                    for (let k = cursor; k < end; k++) {
+                        const el = deferred[k];
+                        if (el && el.isConnected) patchElementInlineAndComputed(el);
+                    }
+                    cursor = end;
+                    if (cursor < deferred.length) {
+                        setTimeout(pump, 16);
+                    }
+                };
+                setTimeout(pump, 16);
             }
         } catch (_e) {}
     }
@@ -1248,13 +1388,36 @@
         }, 12);
     }
 
+    const pendingSweepRoots = new Set();
+
     function scheduleDomSweep(target) {
         if (!enabled || darkBypassed) return;
+        if (target && target !== document.body && target.nodeType === 1) {
+            pendingSweepRoots.add(target);
+        }
         if (domSweepTimer) return;
         domSweepTimer = setTimeout(() => {
             domSweepTimer = null;
-            sweepDomLightIslands(target || document.body);
+            if (pendingSweepRoots.size > 0 && pendingSweepRoots.size <= 16) {
+                const roots = Array.from(pendingSweepRoots);
+                pendingSweepRoots.clear();
+                for (let i = 0; i < roots.length; i++) {
+                    if (roots[i] && roots[i].isConnected) sweepDomLightIslands(roots[i]);
+                }
+            } else {
+                pendingSweepRoots.clear();
+                sweepDomLightIslands(document.body);
+            }
         }, 16);
+    }
+
+    function onDarkScrollSweep() {
+        if (!enabled || darkBypassed || scrollDarkTimer) return;
+        scrollDarkTimer = setTimeout(() => {
+            scrollDarkTimer = null;
+            if (!enabled || darkBypassed || !document.body) return;
+            sweepDomLightIslands(document.body);
+        }, 240);
     }
 
     function clearAllDarkArtifacts() {
@@ -1271,6 +1434,8 @@
     }
 
     function stopObservers() {
+        chunkSweepGen++;
+        pendingSweepRoots.clear();
         if (mutationObserver) {
             try { mutationObserver.disconnect(); } catch (_e) {}
             mutationObserver = null;
@@ -1282,6 +1447,14 @@
         if (domSweepTimer) {
             clearTimeout(domSweepTimer);
             domSweepTimer = null;
+        }
+        if (scrollDarkTimer) {
+            clearTimeout(scrollDarkTimer);
+            scrollDarkTimer = null;
+        }
+        if (scrollDarkBound) {
+            try { window.removeEventListener("scroll", onDarkScrollSweep, true); } catch (_e) {}
+            scrollDarkBound = false;
         }
         if (rulesUpdateTimer) {
             clearTimeout(rulesUpdateTimer);
@@ -1310,14 +1483,18 @@
                             if (n.id === BASE_STYLE_ID || n.id === RULES_STYLE_ID || n.id === "uh-reader-overlay-root") continue;
                             const t = n.tagName ? n.tagName.toLowerCase() : "";
                             if (t === "style" || t === "link") addedStyles = true;
-                            else addedDom = true;
+                            else {
+                                addedDom = true;
+                                pendingSweepRoots.add(n);
+                            }
                         }
-                    } else if (m.type === "attributes") {
+                    } else if (m.type === "attributes" && m.target && m.target.nodeType === 1) {
                         addedDom = true;
+                        pendingSweepRoots.add(m.target);
                     }
                 }
                 if (addedStyles) scheduleStylesheetScan();
-                if (addedDom) scheduleDomSweep(document.body);
+                if (addedDom) scheduleDomSweep(null);
             });
             mutationObserver.observe(document.documentElement, {
                 childList: true,
@@ -1325,6 +1502,8 @@
                 attributes: true,
                 attributeFilter: ["style", "class"]
             });
+            window.addEventListener("scroll", onDarkScrollSweep, { passive: true, capture: true });
+            scrollDarkBound = true;
         } catch (_e) {}
     }
 
@@ -1363,7 +1542,7 @@
 
     function resetElementDarkCacheAttributes() {
         try {
-            const patched = document.querySelectorAll(`[${ISLAND_BG_ATTR}], [${ISLAND_FG_ATTR}], [${ISLAND_BD_ATTR}], [data-uh-dk-grad], [${SVG_ATTR}]`);
+            const patched = document.querySelectorAll(`[${ISLAND_BG_ATTR}], [${ISLAND_FG_ATTR}], [${ISLAND_BD_ATTR}], [data-uh-dk-grad], [${SVG_ATTR}], [data-uh-dk-pseudo-b], [data-uh-dk-pseudo-a]`);
             for (let i = 0; i < patched.length; i++) {
                 const el = patched[i];
                 if (el.hasAttribute(ISLAND_BG_ATTR)) {
@@ -1395,6 +1574,8 @@
                 el.removeAttribute(ISLAND_BD_ATTR);
                 el.removeAttribute("data-uh-dk-grad");
                 el.removeAttribute(SVG_ATTR);
+                el.removeAttribute("data-uh-dk-pseudo-b");
+                el.removeAttribute("data-uh-dk-pseudo-a");
             }
         } catch (_e) {}
     }

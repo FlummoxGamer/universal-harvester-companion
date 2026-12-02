@@ -103,6 +103,10 @@ class Components(val context: Context) {
         DownloadEstimator(DefaultDateTimeProvider())
     }
 
+    val uhDownloadEstimator: app.harvester.companion.core.downloads.UhDownloadEstimator by lazy {
+        app.harvester.companion.core.downloads.UhDownloadEstimator(DefaultDateTimeProvider())
+    }
+
     val notificationsDelegate: NotificationsDelegate by lazy {
         NotificationsDelegate(NotificationManagerCompat.from(context.applicationContext))
     }
@@ -254,13 +258,19 @@ class Components(val context: Context) {
                     if (activeDownloads.isNotEmpty()) {
                         activeDownloads.forEach { dl ->
                             markWaitingForNetwork(dl.id)
-                            val pauseIntent = Intent(mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_PAUSE).apply {
-                                setPackage(context.packageName)
+                            val pauseIntent = Intent(context, UhDownloadService::class.java).apply {
+                                action = mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_PAUSE
                                 putExtra("downloadId", dl.id)
                                 putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, dl.id)
                                 putExtra("INTENT_EXTRA_DOWNLOAD_ID", dl.id)
                             }
-                            context.sendBroadcast(pauseIntent)
+                            runCatching { ContextCompat.startForegroundService(context, pauseIntent) }
+                                .onFailure { context.sendBroadcast(Intent(mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_PAUSE).apply {
+                                    setPackage(context.packageName)
+                                    putExtra("downloadId", dl.id)
+                                    putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, dl.id)
+                                    putExtra("INTENT_EXTRA_DOWNLOAD_ID", dl.id)
+                                }) }
                             browserStore.dispatch(DownloadAction.UpdateDownloadAction(dl.copy(status = DownloadState.Status.PAUSED)))
                         }
                         UHLog.w("download_warn", "Network lost; paused ${activeDownloads.size} download(s) in Waiting for Network state.")
@@ -312,17 +322,6 @@ class Components(val context: Context) {
                 } else {
                     mozilla.components.feature.downloads.AbstractFetchDownloadService.ACTION_RESUME
                 }
-
-                val broadcast = Intent(resumeAction).apply {
-                    setPackage(context.packageName)
-                    putExtra("downloadId", download.id)
-                    putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, download.id)
-                    putExtra("INTENT_EXTRA_DOWNLOAD_ID", download.id)
-                }
-                context.sendBroadcast(broadcast)
-
-                val resumedState = download.copy(status = DownloadState.Status.DOWNLOADING)
-                browserStore.dispatch(DownloadAction.UpdateDownloadAction(resumedState))
 
                 val serviceIntent = Intent(context, UhDownloadService::class.java).apply {
                     action = resumeAction

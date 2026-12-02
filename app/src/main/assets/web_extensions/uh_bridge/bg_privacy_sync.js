@@ -196,6 +196,63 @@
         if (typeof cfg.enhanceDark === "boolean") shieldState.enhanceDark = cfg.enhanceDark;
         const darkBypass = parseArrayOrJson(cfg.darkBypassHosts, cfg.darkBypassHostsJson);
         if (darkBypass) shieldState.darkBypassHosts = new Set(darkBypass);
+        syncDarkPrepaintBoot();
+    }
+
+    let registeredDarkPrepaint = null;
+    let lastDarkPrepaintSig = "";
+
+    function syncDarkPrepaintBoot() {
+        const bypassArr = Array.from(shieldState.darkBypassHosts || []);
+        const darkPayload = {
+            forceDarkWeb: shieldState.forceDarkWeb === true,
+            enhanceDark: shieldState.enhanceDark === true,
+            darkBypassHosts: bypassArr
+        };
+        try {
+            if (api.storage && api.storage.local && api.storage.local.set) {
+                api.storage.local.set({ __uh_dk_ext_cfg: darkPayload }).catch(() => {});
+            }
+        } catch (_e) {}
+
+        if (!api.contentScripts || !api.contentScripts.register) return;
+        const sig = JSON.stringify(darkPayload);
+        if (sig === lastDarkPrepaintSig) return;
+        lastDarkPrepaintSig = sig;
+
+        if (registeredDarkPrepaint) {
+            try { registeredDarkPrepaint.unregister(); } catch (_e) {}
+            registeredDarkPrepaint = null;
+        }
+        if (!darkPayload.forceDarkWeb) return;
+
+        const bgHex = darkPayload.enhanceDark ? "#000000" : "#131519";
+        const excludeMatches = [];
+        for (let i = 0; i < bypassArr.length && excludeMatches.length < 64; i++) {
+            const h = String(bypassArr[i] || "").trim().toLowerCase();
+            if (h && /^[a-z0-9.-]+$/.test(h)) {
+                excludeMatches.push("*://" + h + "/*");
+                excludeMatches.push("*://*." + h + "/*");
+            }
+        }
+        const regOpts = {
+            matches: ["http://*/*", "https://*/*"],
+            allFrames: false,
+            runAt: "document_start",
+            css: [{
+                code: `html:not(.uh-reader-active):not(.uh-dark-bypass) { color-scheme: dark; background-color: ${bgHex}; }`
+            }]
+        };
+        if (excludeMatches.length > 0) {
+            regOpts.excludeMatches = excludeMatches;
+        }
+        api.contentScripts.register(regOpts).then((handle) => {
+            if (lastDarkPrepaintSig === sig) {
+                registeredDarkPrepaint = handle;
+            } else {
+                try { handle.unregister(); } catch (_e) {}
+            }
+        }).catch(() => {});
     }
 
     function broadcastLiveSettingsToTabs() {

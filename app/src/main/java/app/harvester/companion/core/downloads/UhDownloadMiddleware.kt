@@ -3,7 +3,9 @@ package app.harvester.companion.core.downloads
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import app.harvester.companion.R
 import app.harvester.companion.data.downloads.UhDownloadStorage
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -54,10 +56,9 @@ class UhDownloadMiddleware(
             is DownloadAction.RemoveAllDownloadsAction -> removeDownloads()
             is DownloadAction.UpdateDownloadAction -> {
                 val dl = action.download
-                val updated = if (
-                    dl.status == DownloadState.Status.FAILED &&
+                val convertedToWaiting = dl.status == DownloadState.Status.FAILED &&
                     (!isNetworkAvailableProvider() || isWaitingForNetworkProvider(dl.id))
-                ) {
+                val updated = if (convertedToWaiting) {
                     onMarkedWaitingForNetwork(dl.id)
                     dl.copy(status = DownloadState.Status.PAUSED)
                 } else {
@@ -72,6 +73,9 @@ class UhDownloadMiddleware(
                 }
                 effectiveAction = DownloadAction.UpdateDownloadAction(updated)
                 updateDownload(updated, store)
+                if (convertedToWaiting || (updated.status == DownloadState.Status.PAUSED && isWaitingForNetworkProvider(updated.id))) {
+                    postWaitingNotification(updated)
+                }
             }
             is DownloadAction.RestoreDownloadsStateAction -> restoreDownloads(store)
             is DownloadAction.RemoveDeletedDownloads -> removeDeletedDownloads(store)
@@ -226,6 +230,25 @@ class UhDownloadMiddleware(
             applicationContext.startService(intent)
             store.dispatch(DownloadAction.DismissDownloadNotificationAction(download.id))
         }
+    }
+
+    private fun postWaitingNotification(download: DownloadState) {
+        try {
+            if (!UhDownloadNotification.isChannelEnabled(applicationContext)) return
+            val nm = NotificationManagerCompat.from(applicationContext)
+            val notifId = UhDownloadNotification.notificationIdFor(download)
+            val rawId = download.notificationId
+            if (rawId != null && rawId != notifId) {
+                nm.cancel(rawId)
+            }
+            val notif = UhDownloadNotification.createPausedDownloadNotification(
+                context = applicationContext,
+                downloadState = download,
+                createdTime = download.createdTime,
+                notificationAccentColor = R.color.accent,
+            )
+            nm.notify(notifId, notif)
+        } catch (_: Exception) {}
     }
 
     private fun removePrivateNotifications(store: Store<BrowserState, BrowserAction>) {

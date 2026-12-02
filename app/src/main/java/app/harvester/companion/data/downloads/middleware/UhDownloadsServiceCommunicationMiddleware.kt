@@ -24,37 +24,25 @@ class UhDownloadsServiceCommunicationMiddleware(private val context: Context) : 
         when (action) {
             is UhDownloadUIAction.PauseDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_PAUSE)
+                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_PAUSE, foreground = false)
             }
             is UhDownloadUIAction.ResumeDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_RESUME)
-                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_RESUME)
+                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_RESUME, foreground = true)
             }
             is UhDownloadUIAction.CancelDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_CANCEL)
+                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_CANCEL, foreground = false)
             }
             is UhDownloadUIAction.RetryDownload -> {
                 components?.clearWaitingForNetwork(action.downloadId)
-                sendBroadcast(action.downloadId, AbstractFetchDownloadService.ACTION_TRY_AGAIN)
-                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_TRY_AGAIN)
+                startServiceAction(action.downloadId, AbstractFetchDownloadService.ACTION_TRY_AGAIN, foreground = true)
             }
             else -> {}
         }
     }
 
-    private fun sendBroadcast(downloadId: String, action: String) {
-        val intent = Intent(action).apply {
-            setPackage(context.packageName)
-            putExtra("downloadId", downloadId)
-            putExtra(DownloadManager.EXTRA_DOWNLOAD_ID, downloadId)
-            putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadId)
-        }
-        context.sendBroadcast(intent)
-    }
-
-    private fun startServiceAction(downloadId: String, action: String) {
+    private fun startServiceAction(downloadId: String, action: String, foreground: Boolean) {
         val intent = Intent(context, UhDownloadService::class.java).apply {
             this.action = action
             putExtra("downloadId", downloadId)
@@ -62,7 +50,15 @@ class UhDownloadsServiceCommunicationMiddleware(private val context: Context) : 
             putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadId)
         }
         try {
-            ContextCompat.startForegroundService(context, intent)
-        } catch (_: Exception) {}
+            if (foreground) {
+                ContextCompat.startForegroundService(context, intent)
+            } else {
+                context.startService(intent)
+            }
+        } catch (_: Exception) {
+            try {
+                ContextCompat.startForegroundService(context, intent)
+            } catch (_: Exception) {}
+        }
     }
 }

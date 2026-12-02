@@ -40,7 +40,7 @@ object UhDownloadUIMiddlewareProvider {
                 fileItemDescriptionProvider = UhDefaultFileItemDescriptionProvider(
                     context = applicationContext,
                     fileSizeFormatter = UhDefaultFileSizeFormatter(applicationContext),
-                    downloadEstimator = UhDownloadEstimator(DefaultDateTimeProvider()),
+                    downloadEstimator = components.uhDownloadEstimator,
                     isWaitingForNetwork = { id -> id in components.waitingForNetworkIds.value },
                 ),
                 scope = coroutineScope,

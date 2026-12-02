@@ -36,13 +36,14 @@
         lineHeight: 1.78,
         marginPx: 24,
         showImages: true,
-        contentFilter: false,
+        contentFilter: true,
         ttsEnabled: true,
         pageMode: false,
         isFullscreen: false
     };
 
-    const UNLIKELY_RE = /\b(ad-break|ad-slot|ad-box|ad-container|advert|advertisement|agegate|author-bio|breadcrumbs?|combx|comment-list|comments-area|cookie-banner|cookie-notice|disqus|gdpr|most-read|newsletter|outbrain|pager|pagination|popup|promo-box|read-next|recirc|recommend|related-posts|related-articles|remark|replies|rss|share-bar|share-buttons|shoutbox|sidebar|skyscraper|social-share|sponsor|sponsored|subscribe-box|supplemental|taboola|tag-list|trending-posts|yom-remote)\b/i;
+    const UNLIKELY_RE = /\b(ad-break|ad-slot|ad-box|ad-container|advert|advertisement|agegate|author-bio|breadcrumbs?|combx|comment-list|comments-area|cookie-banner|cookie-notice|disqus|gdpr|most-read|newsletter|outbrain|pager|pagination|popup|promo-box|read-next|recirc|recommend|related-posts|related-articles|related-stories|related-content|remark|replies|rss|share-bar|share-buttons|share-tools|shoutbox|sidebar|skyscraper|social-share|social-links|sponsor|sponsored|subscribe-box|supplemental|taboola|tag-list|trending-posts|yom-remote)\b/i;
+    const EXPLICIT_CLUTTER_RE = /\b(sidebar|related-posts|related-articles|related-stories|related-content|newsletter|promo-box|sponsored|comments-area|comment-list|share-bar|share-buttons|share-tools|social-share|social-links|author-bio|recirc|read-next|most-read|trending-posts|cookie-banner|cookie-notice|subscribe-box|footnotes|reflist|references)\b/i;
     const POSITIVE_RE = /article|body|content|entry|hentry|h-entry|main|post|text|blog|story|markdown|prose|wiki|chapter|figure|hero|lead|summary|richtext|editorial/i;
 
     const EXCLUDED_HOSTS = new Set([
@@ -540,9 +541,10 @@
         if (filterClutter) {
             baseStripSel.push(
                 "sup.reference", ".reference", ".mw-editsection", ".infobox", ".navbox", ".vertical-navbox",
-                ".sidebar", ".reflist", ".references", ".hatnote", ".shortdescription", ".ambox",
-                ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
-                ".portal", ".sistersitebox", ".IPA", ".rt-commentedText"
+                ".sidebar", ".reflist", ".references", ".mw-references-wrap", ".hatnote", ".shortdescription",
+                ".ambox", ".mbox-small", ".noprint", ".metadata", ".mw-jump-link", ".catlinks", ".printfooter",
+                ".portal", ".sistersitebox", ".IPA", ".rt-commentedText", ".footnotes", "[role='doc-endnotes']",
+                ".related-posts", ".related-articles", ".related-stories", ".newsletter-signup", ".share-buttons"
             );
         }
         clone.querySelectorAll(baseStripSel.join(",")).forEach((n) => n.remove());
@@ -575,18 +577,29 @@
         });
 
         if (filterClutter) {
-            // Remove trailing Reference / External Links / Further Reading / See Also sections
+            // Remove trailing Reference / External Links / Further Reading / See Also sections (including wrapped headings like .mw-heading)
+            const isSectionBreak = (el) => {
+                if (!el) return false;
+                if (/^H[12]$/.test(el.tagName)) return true;
+                return !!(el.querySelector && el.querySelector(":scope > h1, :scope > h2"));
+            };
             clone.querySelectorAll("h2, h3").forEach((heading) => {
                 if (!heading.isConnected) return;
-                const hTxt = (heading.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
-                if (/^(references|external links|further reading|see also|bibliography|notes and references|citations|footnotes)$/i.test(hTxt)) {
-                    let cur = heading.nextElementSibling;
-                    while (cur && !/^H[12]$/.test(cur.tagName)) {
+                const hTxt = (heading.textContent || "").replace(/\[edit\]/gi, "").replace(/\s+/g, " ").trim().toLowerCase();
+                if (/^(references|external links|further reading|see also|bibliography|notes and references|citations|footnotes|notes|sources|related articles|related stories|more from)$/i.test(hTxt)) {
+                    let anchor = heading;
+                    const parent = heading.parentElement;
+                    if (parent && parent !== clone && parent.tagName !== "BODY" &&
+                        (parent.classList.contains("mw-heading") || (parent.children.length <= 2 && getTextLen(parent) <= getTextLen(heading) + 25))) {
+                        anchor = parent;
+                    }
+                    let cur = anchor.nextElementSibling;
+                    while (cur && !isSectionBreak(cur)) {
                         const next = cur.nextElementSibling;
                         cur.remove();
                         cur = next;
                     }
-                    heading.remove();
+                    anchor.remove();
                 }
             });
 
@@ -594,13 +607,20 @@
             const cloneTotalLen = Math.max(1, getTextLen(clone));
             clone.querySelectorAll("div, section, ul, ol, header").forEach((n) => {
                 if (!n.isConnected) return;
-                if (n.querySelector("h1, figure img, picture img, video, .uh-r-video-wrap")) return;
+                if (n.querySelector("h1")) return;
                 const clsId = (typeof n.className === "string" ? n.className : "") + " " + (n.id || "");
                 const nLen = getTextLen(n);
                 const links = n.querySelectorAll("a");
                 let linkChars = 0;
                 for (let i = 0; i < links.length; i++) linkChars += getTextLen(links[i]);
                 const linkDensity = nLen > 0 ? (linkChars / nLen) : 0;
+
+                const isExplicitClutter = EXPLICIT_CLUTTER_RE.test(clsId) && nLen < cloneTotalLen * 0.55;
+                if (isExplicitClutter) {
+                    n.remove();
+                    return;
+                }
+                if (n.querySelector("figure img, picture img, video, .uh-r-video-wrap")) return;
 
                 const isUnlikely = UNLIKELY_RE.test(clsId) && !POSITIVE_RE.test(clsId);
                 const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.55 && n.querySelectorAll("p").length === 0;
@@ -764,7 +784,7 @@
                     seenTexts.add(norm);
                     const idx = sentences.length;
                     sentences.push(part);
-                    return `<span class="uh-s" data-uh-s="${idx}">${escapeHtml(part)}</span>`;
+                    return `<span class="uh-s" data-uh-s="${idx}" data-uh-orig="${escapeHtml(part)}">${escapeHtml(part)}</span>`;
                 }).join(" ");
                 node.innerHTML = spans;
             } else {
@@ -775,6 +795,7 @@
                     const idx = sentences.length;
                     node.classList.add("uh-s");
                     node.setAttribute("data-uh-s", String(idx));
+                    node.setAttribute("data-uh-orig", txt);
                     sentences.push(txt);
                 }
             }
@@ -789,7 +810,7 @@
                 const spans = parts.map((p) => {
                     const idx = sentences.length;
                     sentences.push(p);
-                    return `<span class="uh-s" data-uh-s="${idx}">${escapeHtml(p)}</span>`;
+                    return `<span class="uh-s" data-uh-s="${idx}" data-uh-orig="${escapeHtml(p)}">${escapeHtml(p)}</span>`;
                 }).join(" ");
                 return `<p>${spans}</p>`;
             }).join("");
@@ -1299,7 +1320,11 @@
                 background: var(--uh-r-surface) !important;
                 font-weight: 700 !important;
             }
+            #${ROOT_ID} .uh-r-body img.uh-r-img-hidden,
+            #${ROOT_ID} .uh-r-hero-figure img.uh-r-img-hidden,
             #${ROOT_ID} .uh-r-img-hidden,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-body img,
+            #${ROOT_ID}.uh-reader-no-images .uh-r-hero-figure img,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track img,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figure,
             #${ROOT_ID}.uh-reader-no-images .uh-r-book-track figcaption,
@@ -1786,7 +1811,7 @@
         if (headerEl) {
             headerEl.innerHTML = `
                 <div class="uh-r-meta" translate="no">${metaBits.join("")}</div>
-                <h1 class="uh-r-title">${escapeHtml(article.title)}</h1>
+                <h1 class="uh-r-title" data-uh-orig="${escapeHtml(article.title)}">${escapeHtml(article.title)}</h1>
                 ${article.byline ? `<div class="uh-r-byline">By ${escapeHtml(article.byline)}</div>` : ""}
                 <div class="uh-r-ornament" translate="no">✦</div>
                 ${article.heroImageUrl ? `<figure class="uh-r-hero-figure"><img src="${escapeHtml(article.heroImageUrl)}" loading="eager" decoding="async" alt=""></figure>` : ""}
@@ -1852,10 +1877,18 @@
         if (isRefresh && readerActive) {
             const existingRoot = document.getElementById(ROOT_ID);
             if (existingRoot) {
+                const vp = existingRoot.querySelector("#uh-r-viewport");
+                const savedTop = vp ? vp.scrollTop : 0;
+                const savedPg = currentPage;
                 renderArticleIntoDom(existingRoot, article);
+                updateChromeClasses();
                 if (currentPrefs.pageMode) {
-                    requestAnimationFrame(() => recalcPages(true));
+                    requestAnimationFrame(() => {
+                        recalcPages(false);
+                        goToPage(Math.min(savedPg, totalPages - 1), false);
+                    });
                 } else {
+                    if (vp) vp.scrollTop = savedTop;
                     updateProgressLabel();
                 }
                 let host = "";
@@ -1870,6 +1903,19 @@
                     lang: article.lang,
                     sentences: article.sentences.slice(0, 1200)
                 });
+                // Preserve active online or offline translation after Content Filter rebuild
+                try {
+                    const uhCs = globalThis.__uhCs;
+                    if (uhCs && uhCs.isOnlinePageTranslated && uhCs.isOnlinePageTranslated() && uhCs.ensureReaderContentTranslated) {
+                        const target = uhCs.getActiveTranslateTarget ? uhCs.getActiveTranslateTarget() : "en";
+                        const src = uhCs.getActiveTranslateSource ? uhCs.getActiveTranslateSource() : "auto";
+                        if (target) {
+                            uhCs.ensureReaderContentTranslated(src, target).catch(() => {});
+                        }
+                    } else if (offlineTranslatedLang) {
+                        runOfflineReaderTranslateSweep(offlineTranslatedLang);
+                    }
+                } catch (_e) {}
                 return;
             }
         }
@@ -2184,11 +2230,12 @@
     let offlineSyncTimer = null;
     let offlineTranslatedLang = "";
     let offlineScrollSyncTimer = null;
+    let offlineSweepRunId = 0;
 
     /**
-     * Keeps Reader Mode open while GeckoView's on-device translator translates #uh-r-book-track
-     * in-place, gently touching offscreen paragraphs/pages so GeckoView's viewport intersection observer
-     * queues the entire article rather than only the visible top fold.
+     * Completes 100% of Reader Mode translation during offline GeckoView translation.
+     * Steps through offscreen viewport bands waiting for DOM mutation bursts at each band
+     * instead of aborting early, and finishes any stubborn untranslated spans smoothly.
      */
     function runOfflineReaderTranslateSweep(targetLang) {
         if (!readerActive) return;
@@ -2197,6 +2244,8 @@
         if (!root || !track) return;
 
         offlineTranslatedLang = targetLang || offlineTranslatedLang || "";
+        const runId = ++offlineSweepRunId;
+        setReaderTranslatingState(true);
 
         if (offlineSyncObserver) {
             try { offlineSyncObserver.disconnect(); } catch (_e) {}
@@ -2207,6 +2256,7 @@
             offlineSyncTimer = null;
         }
 
+        let lastMutationAt = Date.now();
         const scheduleSync = () => {
             if (offlineSyncTimer) clearTimeout(offlineSyncTimer);
             offlineSyncTimer = setTimeout(() => {
@@ -2214,7 +2264,7 @@
                 if (readerActive) {
                     syncReaderLiveTranslationInPlace(offlineTranslatedLang);
                 }
-            }, 480);
+            }, 380);
         };
 
         try {
@@ -2223,6 +2273,7 @@
                     if (offlineSyncObserver) offlineSyncObserver.disconnect();
                     return;
                 }
+                lastMutationAt = Date.now();
                 scheduleSync();
             });
             offlineSyncObserver.observe(track, {
@@ -2231,55 +2282,90 @@
                 subtree: true
             });
             setTimeout(() => {
-                if (offlineSyncObserver) {
+                if (offlineSyncObserver && runId === offlineSweepRunId) {
                     try { offlineSyncObserver.disconnect(); } catch (_e) {}
                     offlineSyncObserver = null;
                 }
-            }, 18000);
+            }, 28000);
         } catch (_e) {}
 
-        // Nudge offscreen Reader blocks through GeckoView's lazy translation queue without losing scroll position
-        const vp = root.querySelector("#uh-r-viewport");
-        if (currentPrefs.pageMode && totalPages > 1) {
-            const origPage = currentPage;
-            let p = 0;
-            const maxStep = Math.min(totalPages - 1, 24);
-            const stepPage = () => {
-                if (!readerActive || !currentPrefs.pageMode) return;
-                if (p <= maxStep) {
-                    goToPage(p, false);
-                    p++;
-                    setTimeout(stepPage, 185);
+        const countUntranslatedSpans = () => {
+            let count = 0;
+            const spans = track.querySelectorAll("[data-uh-orig]");
+            for (let i = 0; i < spans.length; i++) {
+                const orig = (spans[i].getAttribute("data-uh-orig") || "").replace(/\s+/g, " ").trim();
+                const cur = (spans[i].textContent || "").replace(/\s+/g, " ").trim();
+                if (orig.length >= 12 && cur === orig) count++;
+            }
+            return count;
+        };
+
+        const waitForBandSettle = (maxWaitMs) => new Promise((resolve) => {
+            const started = Date.now();
+            const baselineMutation = lastMutationAt;
+            const check = () => {
+                if (!readerActive || runId !== offlineSweepRunId) {
+                    resolve();
+                    return;
+                }
+                const elapsed = Date.now() - started;
+                const mutatedSinceStart = lastMutationAt > baselineMutation;
+                const quietFor = Date.now() - lastMutationAt;
+                if (elapsed >= maxWaitMs || (mutatedSinceStart && quietFor >= 240)) {
+                    resolve();
                 } else {
-                    goToPage(origPage, false);
-                    scheduleSync();
+                    setTimeout(check, 85);
                 }
             };
-            setTimeout(stepPage, 220);
-            return;
-        }
-        if (vp && !currentPrefs.pageMode) {
-            const origScroll = vp.scrollTop;
-            const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
-            if (maxScroll > 120) {
-                const steps = Math.min(20, Math.max(3, Math.ceil(maxScroll / Math.max(260, vp.clientHeight * 0.72))));
-                let step = 1;
-                const tick = () => {
-                    if (!readerActive || currentPrefs.pageMode) return;
-                    if (step <= steps) {
+            setTimeout(check, 140);
+        });
+
+        const finishSweep = () => {
+            if (!readerActive || runId !== offlineSweepRunId) return;
+            setReaderTranslatingState(false);
+            syncReaderLiveTranslationInPlace(offlineTranslatedLang);
+        };
+
+        // Sweep through every page/viewport band so GeckoView's IntersectionObserver translates the full article
+        (async () => {
+            const vp = root.querySelector("#uh-r-viewport");
+            if (currentPrefs.pageMode && totalPages > 1) {
+                const origPage = currentPage;
+                const maxStep = Math.min(totalPages - 1, 40);
+                for (let p = 0; p <= maxStep; p++) {
+                    if (!readerActive || !currentPrefs.pageMode || runId !== offlineSweepRunId) return;
+                    goToPage(p, false);
+                    await waitForBandSettle(520);
+                }
+                if (readerActive && currentPrefs.pageMode && runId === offlineSweepRunId) {
+                    goToPage(origPage, false);
+                }
+            } else if (vp && !currentPrefs.pageMode) {
+                const origScroll = vp.scrollTop;
+                const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
+                if (maxScroll > 100) {
+                    const bandSize = Math.max(240, Math.round(vp.clientHeight * 0.78));
+                    const steps = Math.min(36, Math.max(2, Math.ceil(maxScroll / bandSize)));
+                    for (let step = 1; step <= steps; step++) {
+                        if (!readerActive || currentPrefs.pageMode || runId !== offlineSweepRunId) return;
                         vp.scrollTop = Math.round((maxScroll * step) / steps);
-                        step++;
-                        setTimeout(tick, 185);
-                    } else {
-                        vp.scrollTop = origScroll;
-                        scheduleSync();
+                        await waitForBandSettle(500);
                     }
-                };
-                setTimeout(tick, 220);
-                return;
+                    // Second quick pass if any spans were still queued while scrolling
+                    if (countUntranslatedSpans() > 0) {
+                        for (let step = steps; step >= 1; step--) {
+                            if (!readerActive || currentPrefs.pageMode || runId !== offlineSweepRunId) return;
+                            vp.scrollTop = Math.round((maxScroll * step) / steps);
+                            await waitForBandSettle(360);
+                        }
+                    }
+                    if (readerActive && !currentPrefs.pageMode && runId === offlineSweepRunId) {
+                        vp.scrollTop = origScroll;
+                    }
+                }
             }
-        }
-        scheduleSync();
+            finishSweep();
+        })().catch(() => finishSweep());
     }
 
     /**

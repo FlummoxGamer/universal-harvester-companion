@@ -23,6 +23,70 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         val isPending: Boolean,
     )
 
+    /**
+     * Inspects whether an incomplete/partial file already exists for [download] on disk
+     * (either an active MediaStore pending row, an incomplete file smaller than [DownloadState.contentLength],
+     * or a `.part` sibling file from this or another browser) and returns its existing byte count so
+     * both retries and fresh downloads can continue seamlessly from the partial file.
+     */
+    fun inspectExistingPartialBytes(
+        download: DownloadState,
+        shouldUseScopedStorage: Boolean,
+    ): Long {
+        val fileName = download.fileName ?: return 0L
+        val expectedTotal = download.contentLength?.takeIf { it > 0L }
+
+        if (download.directoryPath.startsWith("content://")) {
+            return try {
+                val treeUri = Uri.parse(download.directoryPath)
+                val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return 0L
+                val doc = treeDoc.findFile(fileName) ?: treeDoc.findFile("$fileName.part") ?: return 0L
+                val len = doc.length()
+                if (len > 0L && (expectedTotal == null || len < expectedTotal)) len else 0L
+            } catch (_: Exception) {
+                0L
+            }
+        }
+
+        if (shouldUseScopedStorage) {
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val fallbackDir = DownloadLocationResolver.defaultPublicDownloadsPath()
+            val effectiveDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
+                fallbackDir
+            } else {
+                download.directoryPath
+            }
+            val relativePath = effectiveDir
+                .removePrefix("/storage/emulated/0/")
+                .trimEnd('/')
+                .ifBlank { Environment.DIRECTORY_DOWNLOADS }
+
+            val existing = findExistingMediaEntry(collection, fileName, relativePath)
+                ?: findExistingMediaEntry(collection, "$fileName.part", relativePath)
+            if (existing != null && existing.sizeBytes > 0L) {
+                if (existing.isPending || (expectedTotal != null && existing.sizeBytes < expectedTotal)) {
+                    return existing.sizeBytes
+                }
+            }
+        }
+
+        val dirPath = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
+            DownloadLocationResolver.defaultPublicDownloadsPath()
+        } else {
+            download.directoryPath
+        }
+        val dir = File(dirPath)
+        val partFile = File(dir, "$fileName.part")
+        if (partFile.exists() && partFile.length() > 0L && (expectedTotal == null || partFile.length() < expectedTotal)) {
+            return partFile.length()
+        }
+        val directFile = File(dir, fileName)
+        if (directFile.exists() && directFile.length() > 0L && expectedTotal != null && directFile.length() < expectedTotal) {
+            return directFile.length()
+        }
+        return 0L
+    }
+
     override fun useFileStream(
         download: DownloadState,
         append: Boolean,
@@ -62,21 +126,10 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             val fileName = download.fileName ?: "download"
             val mimeType = download.contentType ?: "application/octet-stream"
             val existing = treeDoc.findFile(fileName)
-            val createdNew: Boolean
-            val targetDoc = if (existing != null) {
-                createdNew = false
-                existing
-            } else {
-                createdNew = true
-                treeDoc.createFile(mimeType, fileName)
-            }
+            val targetDoc = existing ?: treeDoc.createFile(mimeType, fileName)
             if (targetDoc == null) {
                 UHLog.e("download_error", "Failed to create SAF document for $fileName in ${download.directoryPath}")
                 return false
-            }
-            val resolvedName = targetDoc.name
-            if (createdNew && !resolvedName.isNullOrBlank() && resolvedName != download.fileName) {
-                onUpdateState(download.copy(fileName = resolvedName))
             }
             val mode = if (append) "wa" else "wt"
             val out = context.contentResolver.openOutputStream(targetDoc.uri, mode)
@@ -117,24 +170,27 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             .ifBlank { Environment.DIRECTORY_DOWNLOADS }
 
         val existing = findExistingMediaEntry(collection, fileName, relativePath)
+        val expectedTotal = download.contentLength?.takeIf { it > 0L }
+        val isExistingPartial = existing != null && (
+            existing.isPending ||
+                existing.sizeBytes == 0L ||
+                (expectedTotal != null && existing.sizeBytes < expectedTotal)
+            )
         var uri: Uri? = null
         var uriNewlyInserted = false
         var effectiveAppend = append
 
         if (existing != null) {
             when {
-                // Range resume: append directly into the partial / pending file.
                 append -> {
                     uri = existing.uri
                 }
-                // Retry / resume where server didn't send 206, OR a previous 0-byte pending row was left over:
-                // reuse and overwrite in-place so MediaStore never creates "file (1)(1).ext".
-                existing.isPending || existing.sizeBytes == 0L || download.currentBytesCopied > 0L -> {
+                // Reuse existing incomplete/pending entry or retry slot in-place so MediaStore never renames to (1) (2)
+                isExistingPartial || download.currentBytesCopied > 0L -> {
                     uri = existing.uri
                     effectiveAppend = false
                 }
                 else -> {
-                    // Clean up any orphaned 0-byte pending rows before letting MediaStore allocate a new file name.
                     cleanupZeroBytePendingEntries(collection, fileName, relativePath)
                 }
             }
@@ -166,7 +222,9 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             return
         }
 
-        if (uriNewlyInserted) {
+        // Only update download.fileName if this was a brand-new download that collided with a COMPLETED file.
+        // Never mutate fileName during a retry or resume.
+        if (uriNewlyInserted && !append && download.currentBytesCopied == 0L && existing != null && !isExistingPartial) {
             try {
                 resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
                     if (c.moveToFirst()) {
@@ -198,7 +256,6 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                 resolver.update(uri, done, null, null)
             }
         } catch (e: Exception) {
-            // Leave IS_PENDING=1 and partial bytes untouched when interrupted so Range resume continues seamlessly.
             UHLog.throwable("download_error", "Scoped storage download write interrupted for $fileName", e)
             throw e
         }
@@ -207,7 +264,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
     private fun useLegacyStorageStream(
         download: DownloadState,
         append: Boolean,
-        onUpdateState: (DownloadState) -> Unit,
+        @Suppress("UNUSED_PARAMETER") onUpdateState: (DownloadState) -> Unit,
         block: (OutputStream) -> Unit,
     ) {
         val dirPath = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
@@ -220,7 +277,12 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             UHLog.e("download_error", "Failed to create download directory: $dirPath")
         }
 
-        val file = File(directory, download.fileName ?: "download")
+        val fileName = download.fileName ?: "download"
+        val file = File(directory, fileName)
+        val partFile = File(directory, "$fileName.part")
+        if (append && !file.exists() && partFile.exists()) {
+            partFile.renameTo(file)
+        }
         FileOutputStream(file, append).use { outStream ->
             block(outStream)
         }

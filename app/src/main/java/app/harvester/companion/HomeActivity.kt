@@ -85,7 +85,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
-        splashScreen.setKeepOnScreenCondition { !isFirstFrameRendered }
+        splashScreen.setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
 
         if (File(filesDir, "safe_mode.flag").exists()) {
@@ -186,8 +186,9 @@ class HomeActivity : AppCompatActivity() {
             }
         }
 
-        window?.decorView?.post { initializeCoreAfterFirstFrame() }
-        window?.decorView?.postDelayed({ initializeCoreAfterFirstFrame() }, 90L)
+        window?.decorView?.post {
+            window?.decorView?.post { initializeCoreAfterFirstFrame() }
+        }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -388,9 +389,6 @@ class HomeActivity : AppCompatActivity() {
         app?.ensureCoreInitialized(startedActivityCount = 1)
         isCoreReady = true
         observeActiveTabPrivacyAndAccess()
-        try {
-            app?.components?.engine
-        } catch (_: Exception) {}
     }
 
     private fun observeActiveTabPrivacyAndAccess() {

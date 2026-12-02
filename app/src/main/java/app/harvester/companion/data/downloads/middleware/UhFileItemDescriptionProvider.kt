@@ -62,20 +62,24 @@ class UhDefaultFileItemDescriptionProvider(
             DownloadState.Status.DOWNLOADING -> {
                 val contentLength = downloadState.contentLength?.takeIf { it > 0 }
                 val copied = fileSizeFormatter.formatSizeInBytes(downloadState.currentBytesCopied)
+                val speedBps = downloadEstimator.currentSpeedBytesPerSec(
+                    downloadId = downloadState.id,
+                    startTime = downloadState.createdTime,
+                    bytesDownloaded = downloadState.currentBytesCopied,
+                )
+                val speedText = speedBps?.takeIf { it > 0L }?.let { "${fileSizeFormatter.formatSizeInBytes(it)}/s" }
                 if (contentLength == null) {
-                    copied
+                    listOfNotNull(copied, speedText).joinToString(" • ")
                 } else {
                     val total = fileSizeFormatter.formatSizeInBytes(contentLength)
                     val estimatedSecsRemaining = downloadEstimator.estimatedRemainingTime(
+                        downloadId = downloadState.id,
                         startTime = downloadState.createdTime,
                         bytesDownloaded = downloadState.currentBytesCopied,
                         totalBytes = contentLength,
                     )
-                    if (estimatedSecsRemaining == null) {
-                        "$copied / $total • pending"
-                    } else {
-                        "$copied / $total • ${estimatedSecsRemaining.seconds} left"
-                    }
+                    val etaText = estimatedSecsRemaining?.let { "${it.seconds} left" }
+                    listOfNotNull("$copied / $total", speedText, etaText).joinToString(" • ")
                 }
             }
         }

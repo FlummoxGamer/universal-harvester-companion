@@ -258,8 +258,13 @@ class BrowserFragment : Fragment() {
         val initialBg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(context)
         binding.swipeRefresh.setBackgroundColor(initialBg)
         engineAndroidView.setBackgroundColor(initialBg)
-        applyGeckoClearColor(components.store.state.selectedTab, initialBg)
-        applyGeckoCoverColor(engineAndroidView, initialBg)
+        val initialTab = components.store.state.selectedTab
+        applyGeckoClearColor(initialTab, initialBg)
+        val shouldCoverInitially = !app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive &&
+            (initialTab == null || initialTab.content.loading || initialTab.content.url.isBlank() || initialTab.content.url == "about:blank")
+        if (shouldCoverInitially) {
+            applyGeckoCoverColor(engineAndroidView, initialBg)
+        }
 
         // Mount modular Compose overlay for Long-Press Context Menu, Smart JS & HTTPS Fallback banners
         val overlayComposeView = ComposeView(context).apply {
@@ -293,7 +298,7 @@ class BrowserFragment : Fragment() {
             }
         }
 
-        // Keep root XML container, SwipeRefresh, and GeckoView compositor synchronized with active theme
+        // Keep root XML container, SwipeRefresh, and GeckoView clear-color synchronized without triggering coverUntilFirstPaint curtains
         val syncRootBackground = {
             val readerSt = app.harvester.companion.browser.reader.ReaderModeManager.state.value
             val bg = if (readerSt.isActive) {
@@ -305,10 +310,7 @@ class BrowserFragment : Fragment() {
             binding.browserLayout.setBackgroundColor(bg)
             binding.swipeRefresh.setBackgroundColor(bg)
             applyGeckoClearColor(components.store.state.selectedTab, bg)
-            engineViewRef?.asView()?.let { ev ->
-                ev.setBackgroundColor(bg)
-                applyGeckoCoverColor(ev, bg)
-            }
+            engineViewRef?.asView()?.setBackgroundColor(bg)
         }
         syncRootBackground()
 
@@ -672,7 +674,7 @@ class BrowserFragment : Fragment() {
                             if (!app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive) {
                                 val bg = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(ctx)
                                 applyGeckoClearColor(tab, bg)
-                                if (tabChanged || (hostChanged && content.loading)) {
+                                if ((tabChanged || hostChanged) && content.loading) {
                                     applyGeckoCoverColor(engineViewRef?.asView(), bg)
                                 }
                             }
@@ -732,7 +734,7 @@ class BrowserFragment : Fragment() {
         applyGeckoClearColor(selected, bg)
         engineViewRef?.asView()?.let { ev ->
             ev.setBackgroundColor(bg)
-            if (forceCoverUntilPaint) {
+            if (forceCoverUntilPaint && !readerSt.isActive) {
                 applyGeckoCoverColor(ev, bg)
             }
         }
@@ -1039,25 +1041,45 @@ class BrowserFragment : Fragment() {
         } catch (_: Throwable) {}
     }
 
-    private fun applyGeckoCoverColor(rootView: View?, colorInt: Int) {
-        if (rootView == null) return
+    private var coverClearJob: kotlinx.coroutines.Job? = null
+
+    private fun invokeGeckoCoverMethod(rootView: View?, colorInt: Int): Boolean {
+        if (rootView == null) return false
         try {
             val m = rootView.javaClass.methods.firstOrNull {
                 it.name == "coverUntilFirstPaint" && it.parameterTypes.size == 1
             }
             if (m != null) {
                 m.invoke(rootView, colorInt)
-                return
+                return true
             }
         } catch (_: Throwable) {}
         if (rootView is ViewGroup) {
             for (i in 0 until rootView.childCount) {
-                applyGeckoCoverColor(rootView.getChildAt(i), colorInt)
+                if (invokeGeckoCoverMethod(rootView.getChildAt(i), colorInt)) return true
+            }
+        }
+        return false
+    }
+
+    private fun applyGeckoCoverColor(rootView: View?, colorInt: Int) {
+        if (rootView == null) return
+        if (app.harvester.companion.browser.reader.ReaderModeManager.state.value.isActive) return
+        val applied = invokeGeckoCoverMethod(rootView, colorInt)
+        if (applied && colorInt != android.graphics.Color.TRANSPARENT) {
+            coverClearJob?.cancel()
+            coverClearJob = viewLifecycleOwner.lifecycleScope.launch {
+                kotlinx.coroutines.delay(350L)
+                engineViewRef?.asView()?.let { ev ->
+                    invokeGeckoCoverMethod(ev, android.graphics.Color.TRANSPARENT)
+                }
             }
         }
     }
 
     override fun onDestroyView() {
+        coverClearJob?.cancel()
+        coverClearJob = null
         loadCaptureJob?.cancel()
         loadCaptureJob = null
         engineViewRef = null

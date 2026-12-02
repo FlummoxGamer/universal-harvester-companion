@@ -3,6 +3,7 @@ package app.harvester.companion.browser.translate
 import app.harvester.companion.UHLog
 import app.harvester.companion.core.network.UhHttpClient
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -30,14 +31,12 @@ import java.util.concurrent.TimeUnit
  * High-reliability, multi-provider online translation client for UH Translate.
  *
  * Strategy:
- * - 280ms hedged requests avoid blasting parallel HTTP calls (preventing IP rate limits) while
- *   still failing over in <300ms if a host stalls.
- * - Independent failover providers:
- *   1. Google multi-host POST (`translate.googleapis.com`, `clients5.google.com`, `translate.google.com`) + Mobile `/m`
- *   2. Microsoft Edge Cognitive Translator (native JSON array batch, zero anchor drift)
- *   3. Lingva public proxy cluster
- *   4. MyMemory API (with automatic Unicode script source resolution)
- * - 12s per-host circuit breaker + 8,000-entry provider-scoped LRU cache.
+ * - True multi-segment batching across all 4 providers:
+ *   1. Google multi-`q` form batch (`translate_a/t?client=dict-chrome-ex`) + resilient anchored `translate_a/single` + Mobile `/m`
+ *   2. Microsoft Cognitive Translator native JSON array batch with token validation & automatic failover
+ *   3. Lingva active public proxy cluster with batched newline/marker packing
+ *   4. MyMemory API with packed batching & automatic Unicode + Latin language source resolution
+ * - 12s per-host circuit breaker + 8,000-entry LRU cache (checked both provider-scoped and cross-provider).
  */
 object OnlineTranslateClient {
 
@@ -49,14 +48,16 @@ object OnlineTranslateClient {
     )
 
     private const val MAX_CACHE_ENTRIES = 8000
-    private const val MAX_CONCURRENT_CHUNKS = 3
+    private const val MAX_CONCURRENT_CHUNKS = 4
     private const val MAX_FALLBACK_CONCURRENCY = 4
     private const val CIRCUIT_BREAKER_COOLDOWN_MS = 12_000L
-    private const val HEDGED_STAGGER_MS = 280L
-    private const val CHUNK_HARD_TIMEOUT_MS = 8_500L
+    private const val HEDGED_STAGGER_MS = 240L
+    private const val CHUNK_HARD_TIMEOUT_MS = 9_500L
 
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
+    private const val EDGE_DESKTOP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36 Edg/136.0.0.0"
 
     private const val EDGE_AUTH_URL = "https://edge.microsoft.com/translate/auth"
     private const val EDGE_TRANSLATE_URL =
@@ -64,6 +65,11 @@ object OnlineTranslateClient {
     private const val EDGE_CIRCUIT_KEY = "microsoft_edge"
     private const val MYMEMORY_CIRCUIT_KEY = "mymemory_api"
     private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaTypeOrNull()
+
+    private val MULTI_Q_BATCH_ENDPOINTS = listOf(
+        "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex",
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex"
+    )
 
     private val SINGLE_POST_ENDPOINTS = listOf(
         "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t",
@@ -73,11 +79,16 @@ object OnlineTranslateClient {
     )
 
     private val LINGVA_INSTANCES = listOf(
-        "https://lingva.ml",
+        "https://lingva.garudalinux.org",
+        "https://lingva.lunar.icu",
+        "https://translate.plausibility.cloud",
         "https://lingva.thedaviddelta.com"
     )
 
-    private val ANCHOR_REGEX = Regex("\\[\\[UH(\\d+)\\]\\]|⟦UH(\\d+)⟧")
+    private val ANCHOR_REGEX = Regex(
+        "(?:\\[+|【+|⟦)\\s*UH\\s*(\\d+)\\s*(?:\\]+|】+|⟧)",
+        RegexOption.IGNORE_CASE
+    )
     private val MOBILE_RESULT_REGEX = Regex(
         "<div[^>]*class=[\"'][^\"']*result-container[^\"']*[\"'][^>]*>([\\s\\S]*?)</div>",
         RegexOption.IGNORE_CASE
@@ -85,10 +96,10 @@ object OnlineTranslateClient {
 
     private val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(2800, TimeUnit.MILLISECONDS)
+            .connectTimeout(2600, TimeUnit.MILLISECONDS)
             .readTimeout(4200, TimeUnit.MILLISECONDS)
-            .writeTimeout(2800, TimeUnit.MILLISECONDS)
-            .callTimeout(4800, TimeUnit.MILLISECONDS)
+            .writeTimeout(2600, TimeUnit.MILLISECONDS)
+            .callTimeout(5000, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
@@ -109,8 +120,16 @@ object OnlineTranslateClient {
         }
     }
 
-    private fun getCached(key: String): String? = synchronized(cacheLock) { cache[key] }
-    private fun putCached(key: String, value: String) = synchronized(cacheLock) { cache[key] = value }
+    private fun getCached(providerId: String, sl: String, tl: String, text: String): String? =
+        synchronized(cacheLock) {
+            cache["$providerId|$sl|$tl|$text"] ?: cache["any|$sl|$tl|$text"]
+        }
+
+    private fun putCached(providerId: String, sl: String, tl: String, text: String, value: String) =
+        synchronized(cacheLock) {
+            cache["$providerId|$sl|$tl|$text"] = value
+            cache["any|$sl|$tl|$text"] = value
+        }
 
     private fun isEndpointAvailable(key: String): Boolean {
         val until = endpointCooldownUntil[key] ?: return true
@@ -178,58 +197,67 @@ object OnlineTranslateClient {
         val tl = normalizeApiCode(toLang).let { if (it == "auto") "en" else it }
 
         val out = MutableList(segments.size) { segments[it] }
-        val uncachedIndices = mutableListOf<Int>()
+        // Deduplicate identical strings within the batch so repeated labels/headings only translate once
+        val uniqueUncachedTexts = mutableListOf<String>()
+        val textToIndices = LinkedHashMap<String, MutableList<Int>>()
+
         for (i in segments.indices) {
             val s = segments[i]
             if (s.isBlank()) continue
-            val cached = getCached("${provider.id}|$sl|$tl|$s")
+            val cached = getCached(provider.id, sl, tl, s)
             if (cached != null) {
                 out[i] = cached
             } else {
-                uncachedIndices.add(i)
+                val bucket = textToIndices.getOrPut(s) {
+                    uniqueUncachedTexts.add(s)
+                    mutableListOf()
+                }
+                bucket.add(i)
             }
         }
 
-        if (uncachedIndices.isEmpty()) {
+        if (uniqueUncachedTexts.isEmpty()) {
             return@withContext BatchResult(out, null, ok = true)
         }
 
         val maxChunkChars = when (provider) {
-            OnlineTranslateProvider.MICROSOFT -> 2600
-            OnlineTranslateProvider.LINGVA, OnlineTranslateProvider.MYMEMORY -> 900
-            else -> 1300
+            OnlineTranslateProvider.MICROSOFT -> 3200
+            OnlineTranslateProvider.LINGVA -> 1200
+            OnlineTranslateProvider.MYMEMORY -> 460
+            else -> 2400
         }
         val maxChunkCount = when (provider) {
-            OnlineTranslateProvider.MICROSOFT -> 18
-            OnlineTranslateProvider.LINGVA, OnlineTranslateProvider.MYMEMORY -> 8
-            else -> 14
+            OnlineTranslateProvider.MICROSOFT -> 22
+            OnlineTranslateProvider.LINGVA -> 10
+            OnlineTranslateProvider.MYMEMORY -> 6
+            else -> 18
         }
 
         val chunks = mutableListOf<List<Int>>()
         var current = mutableListOf<Int>()
         var currentChars = 0
-        for (idx in uncachedIndices) {
-            val len = segments[idx].length + 14
+        for (uIdx in uniqueUncachedTexts.indices) {
+            val len = uniqueUncachedTexts[uIdx].length + 14
             if (current.isNotEmpty() && (currentChars + len > maxChunkChars || current.size >= maxChunkCount)) {
                 chunks.add(current)
                 current = mutableListOf()
                 currentChars = 0
             }
-            current.add(idx)
+            current.add(uIdx)
             currentChars += len
         }
         if (current.isNotEmpty()) chunks.add(current)
 
         val sem = Semaphore(MAX_CONCURRENT_CHUNKS)
         val chunkResults = coroutineScope {
-            chunks.map { chunkIndices ->
+            chunks.map { chunkUniqueIndices ->
                 async {
                     sem.withPermit {
-                        val texts = chunkIndices.map { segments[it] }
+                        val texts = chunkUniqueIndices.map { uniqueUncachedTexts[it] }
                         val res = withTimeoutOrNull(CHUNK_HARD_TIMEOUT_MS) {
                             executeChunkForProvider(texts, sl, tl, provider)
                         } ?: BatchResult(texts, null, ok = false, errorMessage = "Request timed out")
-                        chunkIndices to res
+                        chunkUniqueIndices to res
                     }
                 }
             }.awaitAll()
@@ -239,18 +267,22 @@ object OnlineTranslateClient {
         var anySuccess = false
         var lastError: String? = null
 
-        for ((chunkIndices, res) in chunkResults) {
-            if (res.ok && res.translations.size == chunkIndices.size) {
+        for ((chunkUniqueIndices, res) in chunkResults) {
+            if (res.ok && res.translations.size == chunkUniqueIndices.size) {
                 anySuccess = true
                 if (detectedLang == null && !res.detectedSourceLang.isNullOrBlank()) {
                     detectedLang = res.detectedSourceLang
                 }
-                for (j in chunkIndices.indices) {
-                    val originalIdx = chunkIndices[j]
+                for (j in chunkUniqueIndices.indices) {
+                    val uIdx = chunkUniqueIndices[j]
+                    val sourceText = uniqueUncachedTexts[uIdx]
                     val tr = res.translations[j]
-                    out[originalIdx] = tr
+                    val targetSlots = textToIndices[sourceText] ?: continue
+                    for (slot in targetSlots) {
+                        out[slot] = tr
+                    }
                     if (tr.isNotBlank()) {
-                        putCached("${provider.id}|$sl|$tl|${segments[originalIdx]}", tr)
+                        putCached(provider.id, sl, tl, sourceText, tr)
                     }
                 }
             } else {
@@ -258,7 +290,7 @@ object OnlineTranslateClient {
             }
         }
 
-        if (!anySuccess && uncachedIndices.isNotEmpty()) {
+        if (!anySuccess && uniqueUncachedTexts.isNotEmpty()) {
             return@withContext BatchResult(
                 translations = out,
                 detectedSourceLang = normalizeDisplayCode(detectedLang),
@@ -284,26 +316,19 @@ object OnlineTranslateClient {
             OnlineTranslateProvider.MICROSOFT -> {
                 val msRes = executeMicrosoftBatch(texts, sl, tl)
                 if (msRes.ok) return msRes
-                delay(120L)
-                val msRetry = executeMicrosoftBatch(texts, sl, tl, bypassCooldown = true)
-                if (msRetry.ok) return msRetry
                 executeAutoBatch(texts, sl, tl, tryMicrosoftFirst = false)
             }
 
             OnlineTranslateProvider.LINGVA -> {
-                val lingvaRes = executeParallelSingleForProvider(texts, sl, tl, null) { seg ->
-                    executeLingvaRequest(seg, sl, tl)
-                }
-                if (lingvaRes.ok) return lingvaRes
-                executeAutoBatch(texts, sl, tl, tryMicrosoftFirst = true)
+                val lingvaBatch = executeLingvaBatch(texts, sl, tl)
+                if (lingvaBatch.ok) return lingvaBatch
+                executeAutoBatch(texts, sl, tl, tryMicrosoftFirst = false)
             }
 
             OnlineTranslateProvider.MYMEMORY -> {
-                val mmRes = executeParallelSingleForProvider(texts, sl, tl, null) { seg ->
-                    executeMyMemoryRequest(seg, sl, tl)
-                }
-                if (mmRes.ok) return mmRes
-                executeAutoBatch(texts, sl, tl, tryMicrosoftFirst = true)
+                val mmBatch = executeMyMemoryBatch(texts, sl, tl)
+                if (mmBatch.ok) return mmBatch
+                executeAutoBatch(texts, sl, tl, tryMicrosoftFirst = false)
             }
 
             OnlineTranslateProvider.GOOGLE -> {
@@ -327,6 +352,12 @@ object OnlineTranslateClient {
             if (ms.ok) return ms
         }
 
+        // Tier 1: Google Multi-Q Form Batch (1 HTTP request, native JSON array response, zero markers)
+        val multiQ = executeGoogleMultiQBatchHedged(texts, sl, tl)
+        if (multiQ.ok && multiQ.translations.size == texts.size) {
+            return multiQ
+        }
+
         if (texts.size == 1) {
             val (tr, det, err) = raceSingleTextHedged(texts[0], sl, tl)
             if (tr != null) return BatchResult(listOf(tr), det, ok = true)
@@ -336,28 +367,30 @@ object OnlineTranslateClient {
             if (lingva.first != null) return BatchResult(listOf(lingva.first!!), lingva.second, ok = true)
             val myMem = executeMyMemoryRequest(texts[0], sl, tl)
             if (myMem.first != null) return BatchResult(listOf(myMem.first!!), myMem.second, ok = true)
-            delay(140L)
-            val (retryTr, retryDet, retryErr) = raceSingleTextHedged(texts[0], sl, tl, bypassCooldown = true)
-            if (retryTr != null) return BatchResult(listOf(retryTr), retryDet, ok = true)
-            return BatchResult(texts, null, ok = false, errorMessage = retryErr ?: err ?: "Translation failed")
+            return BatchResult(texts, null, ok = false, errorMessage = err ?: multiQ.errorMessage ?: "Translation failed")
         }
 
-        // Tier 1: Google Hedged Anchored POST batch
+        // Tier 2: Google Hedged Anchored POST batch (with case/whitespace/CJK-proof ANCHOR_REGEX)
         val anchored = postAnchoredBatchPartial(texts, sl, tl)
         if (anchored.fullOk) {
             return BatchResult(anchored.translations, anchored.detectedLang, ok = true)
         }
-        val lastErr = anchored.error
+        val lastErr = anchored.error ?: multiQ.errorMessage
 
-        // Partial recovery via Microsoft Edge native batch or per-segment failover
+        // Partial recovery if some anchors matched
         val missingIndices = anchored.missingIndices
         if (missingIndices.isNotEmpty() && missingIndices.size < texts.size) {
             val missingTexts = missingIndices.map { texts[it] }
-            val recoveredMs = if (!tryMicrosoftFirst) executeMicrosoftBatch(missingTexts, sl, tl) else null
-            val recovered = if (recoveredMs != null && recoveredMs.ok && recoveredMs.translations.size == missingIndices.size) {
-                recoveredMs
+            val recoveredMulti = executeGoogleMultiQBatchHedged(missingTexts, sl, tl)
+            val recovered = if (recoveredMulti.ok && recoveredMulti.translations.size == missingIndices.size) {
+                recoveredMulti
             } else {
-                executeParallelSingleFallback(missingTexts, sl, tl, lastErr)
+                val recoveredMs = if (!tryMicrosoftFirst) executeMicrosoftBatch(missingTexts, sl, tl) else null
+                if (recoveredMs != null && recoveredMs.ok && recoveredMs.translations.size == missingIndices.size) {
+                    recoveredMs
+                } else {
+                    executeParallelSingleFallback(missingTexts, sl, tl, lastErr)
+                }
             }
             if (recovered.ok && recovered.translations.size == missingIndices.size) {
                 val merged = anchored.translations.toMutableList()
@@ -372,54 +405,186 @@ object OnlineTranslateClient {
             }
         }
 
-        // Tier 2: Microsoft Edge Native JSON Batch (translating all segments in 1 HTTP call!)
+        // Tier 3: Microsoft Native JSON Batch
         if (!tryMicrosoftFirst) {
             val msBatch = executeMicrosoftBatch(texts, sl, tl)
             if (msBatch.ok) return msBatch
         }
 
-        // Tier 3: Bounded parallel individual provider failover (Google -> Microsoft -> Mobile /m -> Lingva -> MyMemory)
+        // Tier 4: Lingva Batch
+        val lingvaBatch = executeLingvaBatch(texts, sl, tl)
+        if (lingvaBatch.ok) return lingvaBatch
+
+        // Tier 5: Bounded parallel individual provider failover
         return executeParallelSingleFallback(texts, sl, tl, lastErr)
     }
 
     /**
-     * 280ms hedged execution: runs primary immediately and only fires secondary if primary
-     * has not succeeded after [HEDGED_STAGGER_MS] (or failed earlier). Eliminates blind 2x bursts.
+     * Hedged execution: runs primary immediately and triggers secondary either after [HEDGED_STAGGER_MS]
+     * or immediately if primary fails earlier.
      */
     private suspend fun hedgedPair(
         primary: suspend () -> Triple<String?, String?, String?>,
         secondary: suspend () -> Triple<String?, String?, String?>,
     ): Triple<String?, String?, String?> = coroutineScope {
         val resultChannel = Channel<Pair<Int, Triple<String?, String?, String?>>>(2)
+        val wakeBackup = CompletableDeferred<Unit>()
+
         val primaryJob = launch(Dispatchers.IO) {
-            resultChannel.trySend(0 to primary())
+            val res = primary()
+            if (res.first == null) {
+                wakeBackup.complete(Unit)
+            }
+            resultChannel.trySend(0 to res)
         }
         val backupJob = launch(Dispatchers.IO) {
-            delay(HEDGED_STAGGER_MS)
+            withTimeoutOrNull(HEDGED_STAGGER_MS) {
+                wakeBackup.await()
+            }
             resultChannel.trySend(1 to secondary())
         }
 
         var lastError: String? = null
-        var firstFailureReceived = false
         try {
             repeat(2) {
-                val (slot, res) = resultChannel.receive()
+                val (_, res) = resultChannel.receive()
                 if (res.first != null) {
                     primaryJob.cancel()
                     backupJob.cancel()
                     return@coroutineScope res
                 }
                 if (res.third != null) lastError = res.third
-                if (slot == 0 && !firstFailureReceived) {
-                    firstFailureReceived = true
-                    // Primary failed before 280ms: kick backup immediately in parallel below if not yet started
-                }
             }
         } catch (_: CancellationException) {
             primaryJob.cancel()
             backupJob.cancel()
         }
         Triple(null, null, lastError)
+    }
+
+    private suspend fun executeGoogleMultiQBatchHedged(
+        texts: List<String>,
+        sl: String,
+        tl: String
+    ): BatchResult = coroutineScope {
+        val available = MULTI_Q_BATCH_ENDPOINTS.filter { isEndpointAvailable(it) }
+            .ifEmpty { MULTI_Q_BATCH_ENDPOINTS }
+        val primaryHost = available[0]
+        val secondaryHost = available.getOrNull(1)
+
+        if (secondaryHost == null) {
+            return@coroutineScope executeGoogleMultiQBatchRequest(primaryHost, texts, sl, tl)
+        }
+
+        val resultChannel = Channel<BatchResult>(2)
+        val wakeBackup = CompletableDeferred<Unit>()
+
+        val primaryJob = launch(Dispatchers.IO) {
+            val res = executeGoogleMultiQBatchRequest(primaryHost, texts, sl, tl)
+            if (!res.ok) wakeBackup.complete(Unit)
+            resultChannel.trySend(res)
+        }
+        val backupJob = launch(Dispatchers.IO) {
+            withTimeoutOrNull(HEDGED_STAGGER_MS) {
+                wakeBackup.await()
+            }
+            resultChannel.trySend(executeGoogleMultiQBatchRequest(secondaryHost, texts, sl, tl))
+        }
+
+        var lastErr: String? = null
+        try {
+            repeat(2) {
+                val res = resultChannel.receive()
+                if (res.ok && res.translations.size == texts.size) {
+                    primaryJob.cancel()
+                    backupJob.cancel()
+                    return@coroutineScope res
+                }
+                if (res.errorMessage != null) lastErr = res.errorMessage
+            }
+        } catch (_: CancellationException) {
+            primaryJob.cancel()
+            backupJob.cancel()
+        }
+        BatchResult(texts, null, ok = false, errorMessage = lastErr ?: "Multi-Q batch failed")
+    }
+
+    private fun executeGoogleMultiQBatchRequest(
+        endpointBase: String,
+        texts: List<String>,
+        sl: String,
+        tl: String
+    ): BatchResult {
+        return try {
+            val url = "$endpointBase&sl=${encodeParam(sl)}&tl=${encodeParam(tl)}"
+            val formBuilder = FormBody.Builder()
+            for (t in texts) {
+                formBuilder.add("q", t.take(3500))
+            }
+            val req = Request.Builder()
+                .url(url)
+                .post(formBuilder.build())
+                .header("User-Agent", MOBILE_UA)
+                .header("Accept", "application/json, text/plain, */*")
+                .build()
+
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
+                    tripCircuitBreaker(endpointBase)
+                    return BatchResult(texts, null, ok = false, errorMessage = "HTTP ${resp.code}")
+                }
+                if (!resp.isSuccessful) {
+                    return BatchResult(texts, null, ok = false, errorMessage = "HTTP ${resp.code}")
+                }
+                val raw = resp.body?.string()?.trim().orEmpty()
+                if (raw.isEmpty()) {
+                    return BatchResult(texts, null, ok = false, errorMessage = "Empty response")
+                }
+
+                val out = MutableList(texts.size) { texts[it] }
+                var detected: String? = null
+
+                if (raw.startsWith("[")) {
+                    val arr = JSONArray(raw)
+                    if (arr.length() != texts.size) {
+                        return BatchResult(texts, null, ok = false, errorMessage = "Multi-Q length mismatch")
+                    }
+                    for (i in 0 until arr.length()) {
+                        val item = arr.opt(i)
+                        when (item) {
+                            is JSONArray -> {
+                                val tr = item.optString(0, "")
+                                val det = item.optString(1, "")
+                                if (tr.isNotEmpty()) out[i] = unescapeBasicHtml(tr)
+                                if (detected == null && det.isNotBlank()) detected = det
+                            }
+                            is String -> {
+                                if (item.isNotEmpty()) out[i] = unescapeBasicHtml(item)
+                            }
+                        }
+                    }
+                    return BatchResult(out, normalizeDisplayCode(detected), ok = true)
+                } else if (raw.startsWith("{")) {
+                    val obj = JSONObject(raw)
+                    val sentences = obj.optJSONArray("sentences")
+                    if (sentences != null && texts.size == 1) {
+                        val sb = StringBuilder()
+                        for (i in 0 until sentences.length()) {
+                            sb.append(sentences.optJSONObject(i)?.optString("trans", "").orEmpty())
+                        }
+                        if (sb.isNotEmpty()) {
+                            out[0] = unescapeBasicHtml(sb.toString())
+                            detected = obj.optString("src", "").ifBlank { null }
+                            return BatchResult(out, normalizeDisplayCode(detected), ok = true)
+                        }
+                    }
+                }
+                BatchResult(texts, null, ok = false, errorMessage = "Unsupported Multi-Q payload")
+            }
+        } catch (e: Exception) {
+            tripCircuitBreaker(endpointBase)
+            BatchResult(texts, null, ok = false, errorMessage = e.message ?: "Multi-Q network error")
+        }
     }
 
     private suspend fun raceSingleTextHedged(
@@ -501,6 +666,10 @@ object OnlineTranslateClient {
 
         val matches = ANCHOR_REGEX.findAll(translatedAll).toList()
         if (matches.isEmpty()) {
+            val lines = translatedAll.lines().map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.size == texts.size) {
+                return PartialAnchorResult(lines, emptyList(), detected, true, null)
+            }
             return PartialAnchorResult(texts, texts.indices.toList(), detected, false, "No anchors returned")
         }
 
@@ -508,7 +677,7 @@ object OnlineTranslateClient {
         val matchedSet = HashSet<Int>(matches.size)
         for (mIdx in matches.indices) {
             val match = matches[mIdx]
-            val idxStr = match.groupValues[1].ifBlank { match.groupValues[2] }
+            val idxStr = match.groupValues.getOrNull(1).orEmpty()
             val segIdx = idxStr.toIntOrNull() ?: continue
             if (segIdx !in texts.indices) continue
             val contentStart = match.range.last + 1
@@ -548,28 +717,29 @@ object OnlineTranslateClient {
                 val req = Request.Builder()
                     .url(EDGE_AUTH_URL)
                     .get()
-                    .header("User-Agent", MOBILE_UA)
-                    .header("Accept", "text/plain, */*")
+                    .header("User-Agent", EDGE_DESKTOP_UA)
+                    .header("Accept", "*/*")
+                    .header("Origin", "https://www.bing.com")
+                    .header("Referer", "https://www.bing.com/translator")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) {
-                        if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
-                            tripCircuitBreaker(EDGE_CIRCUIT_KEY)
-                        }
+                        tripCircuitBreaker(EDGE_CIRCUIT_KEY, 25_000L)
                         return null
                     }
                     val token = resp.body?.string()?.trim().orEmpty()
-                    if (token.length > 20) {
+                    if (token.count { it == '.' } == 2 && token.length > 40) {
                         cachedEdgeToken = token
                         cachedEdgeTokenExpiresAtMs = System.currentTimeMillis() + 480_000L
                         token
                     } else {
+                        tripCircuitBreaker(EDGE_CIRCUIT_KEY, 25_000L)
                         null
                     }
                 }
             } catch (e: Exception) {
                 UHLog.w("translate_online", "Edge auth fetch error: ${e.message}")
-                tripCircuitBreaker(EDGE_CIRCUIT_KEY)
+                tripCircuitBreaker(EDGE_CIRCUIT_KEY, 25_000L)
                 null
             }
         }
@@ -609,7 +779,7 @@ object OnlineTranslateClient {
                 .post(body)
                 .header("Authorization", "Bearer $token")
                 .header("Content-Type", "application/json; charset=utf-8")
-                .header("User-Agent", MOBILE_UA)
+                .header("User-Agent", EDGE_DESKTOP_UA)
                 .build()
 
             httpClient.newCall(req).execute().use { resp ->
@@ -626,7 +796,7 @@ object OnlineTranslateClient {
                     }
                 }
                 if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
-                    tripCircuitBreaker(EDGE_CIRCUIT_KEY)
+                    tripCircuitBreaker(EDGE_CIRCUIT_KEY, 25_000L)
                     return BatchResult(texts, null, ok = false, errorMessage = "HTTP ${resp.code}")
                 }
                 if (!resp.isSuccessful) {
@@ -659,7 +829,7 @@ object OnlineTranslateClient {
             }
         } catch (e: Exception) {
             UHLog.w("translate_online", "Microsoft batch error: ${e.message}")
-            tripCircuitBreaker(EDGE_CIRCUIT_KEY)
+            tripCircuitBreaker(EDGE_CIRCUIT_KEY, 25_000L)
             BatchResult(texts, null, ok = false, errorMessage = e.message ?: "Microsoft network error")
         }
     }
@@ -742,16 +912,72 @@ object OnlineTranslateClient {
         }
     }
 
+    private suspend fun executeLingvaBatch(
+        texts: List<String>,
+        sl: String,
+        tl: String
+    ): BatchResult {
+        if (texts.isEmpty()) return BatchResult(emptyList(), null, ok = true)
+        if (texts.size == 1) {
+            val single = executeLingvaRequest(texts[0], sl, tl)
+            return if (single.first != null) {
+                BatchResult(listOf(single.first!!), normalizeDisplayCode(single.second), ok = true)
+            } else {
+                BatchResult(texts, null, ok = false, errorMessage = single.third)
+            }
+        }
+
+        val sb = StringBuilder()
+        for (i in texts.indices) {
+            if (i > 0) sb.append('\n')
+            val clean = texts[i].replace(Regex("[\\r\\n]+"), " ")
+            sb.append("[[UH").append(i).append("]] ").append(clean)
+        }
+        val packed = sb.toString()
+        if (packed.length <= 1400) {
+            val (translatedAll, detected, _) = executeLingvaRequest(packed, sl, tl)
+            if (translatedAll != null) {
+                val matches = ANCHOR_REGEX.findAll(translatedAll).toList()
+                if (matches.size == texts.size) {
+                    val out = texts.toMutableList()
+                    var allMatched = true
+                    for (mIdx in matches.indices) {
+                        val match = matches[mIdx]
+                        val segIdx = match.groupValues.getOrNull(1)?.toIntOrNull()
+                        if (segIdx == null || segIdx !in texts.indices) {
+                            allMatched = false
+                            break
+                        }
+                        val start = match.range.last + 1
+                        val end = if (mIdx + 1 < matches.size) matches[mIdx + 1].range.first else translatedAll.length
+                        val piece = translatedAll.substring(start, end).trim()
+                        if (piece.isNotEmpty()) out[segIdx] = piece else allMatched = false
+                    }
+                    if (allMatched) {
+                        return BatchResult(out, normalizeDisplayCode(detected), ok = true)
+                    }
+                }
+            }
+        }
+
+        return executeParallelSingleForProvider(texts, sl, tl, null) { seg ->
+            executeLingvaRequest(seg, sl, tl)
+        }
+    }
+
     private fun executeLingvaRequest(text: String, sl: String, tl: String): Triple<String?, String?, String?> {
-        val clipped = text.take(1200)
+        val clipped = text.take(1400)
         val encodedText = encodeParam(clipped).replace("+", "%20")
+        val lingvaSl = if (sl.equals("iw", ignoreCase = true)) "he" else sl.lowercase(Locale.ROOT)
+        val lingvaTl = if (tl.equals("iw", ignoreCase = true)) "he" else tl.lowercase(Locale.ROOT)
         for (host in LINGVA_INSTANCES) {
             if (!isEndpointAvailable(host)) continue
             try {
-                val url = "$host/api/v1/${encodeParam(sl)}/${encodeParam(tl)}/$encodedText"
+                val url = "$host/api/v1/${encodeParam(lingvaSl)}/${encodeParam(lingvaTl)}/$encodedText"
                 val req = Request.Builder()
                     .url(url)
                     .get()
+                    .header("User-Agent", MOBILE_UA)
                     .header("Accept", "application/json")
                     .build()
                 httpClient.newCall(req).execute().use { resp ->
@@ -794,7 +1020,20 @@ object OnlineTranslateClient {
                 in 0x0D00..0x0D7F -> return "ml"
             }
         }
-        return if (!targetLang.equals("en", ignoreCase = true)) "en" else "es"
+        val lower = " ${text.lowercase(Locale.ROOT)} "
+        return when {
+            lower.contains(" der ") || lower.contains(" die ") || lower.contains(" und ") || lower.contains(" nicht ") || text.any { it in "äöüßÄÖÜ" } -> "de"
+            lower.contains(" les ") || lower.contains(" des ") || lower.contains(" est ") || lower.contains(" une ") || lower.contains(" dans ") -> "fr"
+            lower.contains(" los ") || lower.contains(" las ") || lower.contains(" una ") || lower.contains(" para ") || text.any { it in "ñ¿¡" } -> "es"
+            lower.contains(" não ") || lower.contains(" uma ") || lower.contains(" com ") || text.any { it in "ãõç" } -> "pt"
+            lower.contains(" della ") || lower.contains(" sono ") || lower.contains(" nella ") || lower.contains(" anche ") -> "it"
+            lower.contains(" het ") || lower.contains(" een ") || lower.contains(" van ") || lower.contains(" niet ") -> "nl"
+            text.any { it in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ" } -> "pl"
+            text.any { it in "ğışĞİŞ" } -> "tr"
+            text.any { it in "ăâđêôơưĂÂĐÊÔƠƯ" } -> "vi"
+            !targetLang.equals("en", ignoreCase = true) -> "en"
+            else -> "es"
+        }
     }
 
     private fun toMyMemoryLang(code: String): String {
@@ -802,6 +1041,62 @@ object OnlineTranslateClient {
             "iw" -> "he"
             "tl" -> "fil"
             else -> code
+        }
+    }
+
+    private suspend fun executeMyMemoryBatch(
+        texts: List<String>,
+        sl: String,
+        tl: String
+    ): BatchResult {
+        if (texts.isEmpty()) return BatchResult(emptyList(), null, ok = true)
+        if (!isEndpointAvailable(MYMEMORY_CIRCUIT_KEY)) {
+            return BatchResult(texts, null, ok = false, errorMessage = "MyMemory cooldown")
+        }
+        if (texts.size == 1) {
+            val single = executeMyMemoryRequest(texts[0], sl, tl)
+            return if (single.first != null) {
+                BatchResult(listOf(single.first!!), normalizeDisplayCode(single.second), ok = true)
+            } else {
+                BatchResult(texts, null, ok = false, errorMessage = single.third)
+            }
+        }
+
+        val sb = StringBuilder()
+        for (i in texts.indices) {
+            if (i > 0) sb.append('\n')
+            val clean = texts[i].replace(Regex("[\\r\\n]+"), " ")
+            sb.append("[[UH").append(i).append("]] ").append(clean)
+        }
+        val packed = sb.toString()
+        if (packed.length <= 460) {
+            val (translatedAll, detected, _) = executeMyMemoryRequest(packed, sl, tl)
+            if (translatedAll != null) {
+                val matches = ANCHOR_REGEX.findAll(translatedAll).toList()
+                if (matches.size == texts.size) {
+                    val out = texts.toMutableList()
+                    var allMatched = true
+                    for (mIdx in matches.indices) {
+                        val match = matches[mIdx]
+                        val segIdx = match.groupValues.getOrNull(1)?.toIntOrNull()
+                        if (segIdx == null || segIdx !in texts.indices) {
+                            allMatched = false
+                            break
+                        }
+                        val start = match.range.last + 1
+                        val end = if (mIdx + 1 < matches.size) matches[mIdx + 1].range.first else translatedAll.length
+                        val piece = translatedAll.substring(start, end).trim()
+                        if (piece.isNotEmpty()) out[segIdx] = piece else allMatched = false
+                    }
+                    if (allMatched) {
+                        return BatchResult(out, normalizeDisplayCode(detected), ok = true)
+                    }
+                }
+            }
+        }
+
+        return executeParallelSingleForProvider(texts, sl, tl, null) { seg ->
+            executeMyMemoryRequest(seg, sl, tl)
         }
     }
 
@@ -840,8 +1135,12 @@ object OnlineTranslateClient {
                 }
                 val trRaw = obj.optJSONObject("responseData")?.optString("translatedText", "")?.trim().orEmpty()
                 val tr = unescapeBasicHtml(trRaw)
-                if (tr.isEmpty()) Triple(null, null, "Empty MyMemory result")
-                else Triple(tr, resolvedSource, null)
+                if (tr.isEmpty() || tr.startsWith("MYMEMORY WARNING", ignoreCase = true)) {
+                    tripCircuitBreaker(MYMEMORY_CIRCUIT_KEY, 25_000L)
+                    Triple(null, null, "MyMemory quota warning")
+                } else {
+                    Triple(tr, resolvedSource, null)
+                }
             }
         } catch (e: Exception) {
             tripCircuitBreaker(MYMEMORY_CIRCUIT_KEY)
@@ -891,7 +1190,7 @@ object OnlineTranslateClient {
             }
         }
 
-        if (okCount > 0) {
+        if (okCount == texts.size) {
             BatchResult(fallbackOut, detected, ok = true)
         } else {
             BatchResult(texts, null, ok = false, errorMessage = lastErr ?: "Translation failed")
@@ -910,7 +1209,7 @@ object OnlineTranslateClient {
                 sem.withPermit {
                     var res = raceSingleTextHedged(segment, sl, tl)
                     if (res.first == null) {
-                        delay(140L)
+                        delay(120L)
                         res = raceSingleTextHedged(segment, sl, tl, bypassCooldown = true)
                     }
                     idx to res

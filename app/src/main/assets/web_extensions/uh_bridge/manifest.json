@@ -42,7 +42,8 @@
         "webNavigation",
         "webRequest",
         "webRequestBlocking",
-        "privacy"
+        "privacy",
+        "storage"
     ],
     "web_accessible_resources": [
         "inject.js",
