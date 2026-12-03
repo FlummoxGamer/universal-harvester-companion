@@ -86,8 +86,8 @@ data class TranslationUiState(
     fun activeToLanguageList(): List<Language> =
         if (useOfflineEngine) toLanguages else TranslationLanguageHelpers.ONLINE_LANGUAGES
 
-    fun isCurrentTabTranslated(tabId: String?, tabUrl: String?, engineTranslated: Boolean): Boolean {
-        if (engineTranslated) return true
+    fun isCurrentTabTranslated(tabId: String?, tabUrl: String?, geckoTranslated: Boolean): Boolean {
+        if (geckoTranslated) return true
         return !tabId.isNullOrBlank() &&
             tabId == onlineTranslatedTabId &&
             !tabUrl.isNullOrBlank() &&
