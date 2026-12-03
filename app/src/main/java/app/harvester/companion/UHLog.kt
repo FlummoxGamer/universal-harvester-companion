@@ -296,6 +296,7 @@ object UHLog {
     }
 
     fun d(tag: String, msg: String) = write(tag, msg)
+    fun i(tag: String, msg: String) = write(tag, "INFO: $msg")
     fun e(tag: String, msg: String) = write(tag, "ERROR: $msg")
     fun w(tag: String, msg: String) = write(tag, "WARN: $msg")
     fun section(title: String) = write("---", "───── $title ─────")

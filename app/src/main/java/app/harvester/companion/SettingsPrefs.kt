@@ -15,7 +15,6 @@ object SettingsPrefs {
     private val _customDownloadUriFlow = MutableStateFlow<String?>(null)
     private val _homeStatsEnabledFlow = MutableStateFlow<Boolean?>(null)
     private val _homeContinueReadingEnabledFlow = MutableStateFlow<Boolean?>(null)
-    private val _forceDarkWebFlow = MutableStateFlow<Boolean?>(null)
     private val _enhanceDarkFlow = MutableStateFlow<Boolean?>(null)
     private val _tabGroupStripFlow = MutableStateFlow<Boolean?>(null)
     private val _tabLandscapeStripFlow = MutableStateFlow<Boolean?>(null)
@@ -69,14 +68,6 @@ object SettingsPrefs {
         }
         @Suppress("UNCHECKED_CAST")
         return _homeContinueReadingEnabledFlow.asStateFlow() as StateFlow<Boolean>
-    }
-
-    fun forceDarkWebFlow(ctx: Context): StateFlow<Boolean> {
-        if (_forceDarkWebFlow.value == null) {
-            _forceDarkWebFlow.value = getBool(ctx, K_FORCE_DARK_SITES, true)
-        }
-        @Suppress("UNCHECKED_CAST")
-        return _forceDarkWebFlow.asStateFlow() as StateFlow<Boolean>
     }
 
     fun enhanceDarkFlow(ctx: Context): StateFlow<Boolean> {
@@ -137,12 +128,6 @@ object SettingsPrefs {
             K_SWIPE_FULLSCREEN -> _swipeFullscreenFlow.value = v
             K_HOME_SHOW_STATS -> _homeStatsEnabledFlow.value = v
             K_HOME_SHOW_CONTINUE_READING -> _homeContinueReadingEnabledFlow.value = v
-            K_FORCE_DARK_SITES -> {
-                _forceDarkWebFlow.value = v
-                try {
-                    app.harvester.companion.privacy.UhPrivacyController.applyAllToEngine(ctx)
-                } catch (_: Exception) {}
-            }
             K_ENHANCE_DARK -> {
                 _enhanceDarkFlow.value = v
                 try {

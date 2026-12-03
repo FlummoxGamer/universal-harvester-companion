@@ -8,12 +8,20 @@ import android.os.Process
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import app.harvester.companion.browser.tabs.TabGroupStore
+import app.harvester.companion.browser.tabs.TabHistoryStore
+import app.harvester.companion.browser.tabs.TabMetaStore
+import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
+import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import xcrash.ICrashCallback
 import xcrash.XCrash
@@ -24,8 +32,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class UHApp : Application(), coil.ImageLoaderFactory {
 
     private val coreInitStarted = AtomicBoolean(false)
+    private val cachesPreloadStarted = AtomicBoolean(false)
     @Volatile
     private var coreInitialized = false
+
+    private val _coreReadyFlow = MutableStateFlow(false)
+    val coreReadyFlow: StateFlow<Boolean> = _coreReadyFlow.asStateFlow()
 
     val components by lazy { Components(this) }
     val applicationScope = CoroutineScope(
@@ -45,6 +57,19 @@ class UHApp : Application(), coil.ImageLoaderFactory {
 
     fun isCoreInitialized(): Boolean = coreInitialized
 
+    /** Pre-warms disk-backed stores on IO threads while the instant Home shell renders. */
+    fun preloadStartupCachesAsync() {
+        if (!cachesPreloadStarted.compareAndSet(false, true)) return
+        applicationScope.launch {
+            val ctx = applicationContext
+            runCatching { TabPreviewCache.init(ctx) }
+            runCatching { TabGroupStore.init(ctx) }
+            runCatching { TabHistoryStore.init(ctx) }
+            runCatching { TabMetaStore.init(ctx) }
+            runCatching { UhShieldEngine.init(ctx) }
+        }
+    }
+
     fun ensureCoreInitialized(startedActivityCount: Int = 1) {
         if (coreInitialized) return
         if (!coreInitStarted.compareAndSet(false, true)) return
@@ -58,6 +83,7 @@ class UHApp : Application(), coil.ImageLoaderFactory {
                 initialStartedActivities = startedActivityCount
             )
             coreInitialized = true
+            _coreReadyFlow.value = true
             UHLog.d("perf", "Core initialized cleanly: ${System.currentTimeMillis() - initStart}ms")
         } catch (t: Throwable) {
             coreInitStarted.set(false)

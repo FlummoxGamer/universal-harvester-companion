@@ -50,12 +50,16 @@ class HomeFragment : Fragment() {
     ): View = ComposeView(requireContext()).apply {
         setContent {
             val app = requireActivity().application as UHApp
-            val components = app.components
-            val browserState by components.store.stateFlow.collectAsState()
-            val selectedTab = browserState.selectedTab
+            val isCoreReady by app.coreReadyFlow.collectAsState()
+            val browserState = if (isCoreReady) {
+                app.components.store.stateFlow.collectAsState().value
+            } else {
+                null
+            }
+            val selectedTab = browserState?.selectedTab
             val isPrivateHome = selectedTab?.content?.private == true
-            val privateTabCount = remember(browserState.tabs) {
-                browserState.tabs.count { it.content.private }
+            val privateTabCount = remember(browserState?.tabs) {
+                browserState?.tabs?.count { it.content.private } ?: 0
             }
             val tempPrivateQueries by PrivateSearchHistoryStore.queriesFlow.collectAsState()
 
@@ -104,6 +108,7 @@ class HomeFragment : Fragment() {
             // Capture an authentic live Home screen snapshot whenever wallpaper or shortcuts change
             val hostView = LocalView.current
             LaunchedEffect(
+                isCoreReady,
                 isHomeDestination,
                 isPrivateHome,
                 isEditing,
@@ -113,7 +118,7 @@ class HomeFragment : Fragment() {
                 wallpaperState.textColor,
                 shortcuts
             ) {
-                if (isHomeDestination && !isPrivateHome && !isEditing) {
+                if (isCoreReady && isHomeDestination && !isPrivateHome && !isEditing) {
                     delay(550L)
                     captureRealHomeSnapshot(hostView, wallpaperState)
                 }
@@ -128,8 +133,10 @@ class HomeFragment : Fragment() {
                         privateTabCount = privateTabCount,
                         hasTempSearches = tempPrivateQueries.isNotEmpty(),
                         onClearPrivateSession = {
-                            PrivateSessionNotificationManager.closeAllPrivateTabs(requireContext(), components)
-                            Toast.makeText(requireContext(), "Private session cleared", Toast.LENGTH_SHORT).show()
+                            if (isCoreReady) {
+                                PrivateSessionNotificationManager.closeAllPrivateTabs(requireContext(), app.components)
+                                Toast.makeText(requireContext(), "Private session cleared", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     )
                 } else {
@@ -140,6 +147,9 @@ class HomeFragment : Fragment() {
                         isWallpaperPlaybackActive = isHomeDestination && !isEditing,
                         onShortcutOpen = { url ->
                             try {
+                                if (!app.isCoreInitialized()) {
+                                    app.ensureCoreInitialized(startedActivityCount = 1)
+                                }
                                 val bundle = Bundle().apply { putString("url", url) }
                                 findNavController().navigate(R.id.action_homeFragment_to_browserFragment, bundle)
                             } catch (e: Exception) {

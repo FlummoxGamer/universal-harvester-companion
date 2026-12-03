@@ -32,7 +32,16 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 _wallpaperState.value = wp
             }
         }
-        refreshRecentVisits()
+        val uhApp = getApplication<Application>() as? UHApp
+        if (uhApp != null) {
+            viewModelScope.launch {
+                uhApp.coreReadyFlow.collect { ready ->
+                    if (ready) {
+                        refreshRecentVisits()
+                    }
+                }
+            }
+        }
     }
 
     fun refresh() {
@@ -43,6 +52,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun refreshRecentVisits() {
         val uhApp = getApplication<Application>() as? UHApp ?: return
+        if (!uhApp.isCoreInitialized()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val now = System.currentTimeMillis()

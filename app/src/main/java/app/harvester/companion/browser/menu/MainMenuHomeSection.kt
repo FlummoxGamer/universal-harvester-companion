@@ -1,0 +1,82 @@
+package app.harvester.companion.browser.menu
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import app.harvester.companion.R
+
+@Composable
+internal fun MainMenuHomeContent(
+    isCaptureActive: Boolean,
+    onHistory: () -> Unit,
+    onDownloads: () -> Unit,
+    onBookmarks: () -> Unit,
+    onNewPrivateTab: () -> Unit,
+    onCaptureTools: () -> Unit,
+    onSettings: () -> Unit,
+    onWallpaper: () -> Unit,
+    onExtensions: () -> Unit,
+    onScripts: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        MenuQuickStripRow(
+            onHistory = onHistory,
+            onDownloads = onDownloads,
+            onBookmarks = onBookmarks,
+            onNewPrivateTab = onNewPrivateTab
+        )
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                MenuCompactGridTile(
+                    iconRes = R.drawable.fx_ic_appearance_24,
+                    label = "Wallpaper",
+                    modifier = Modifier.weight(1f),
+                    onClick = onWallpaper
+                )
+                MenuCompactGridTile(
+                    iconRes = R.drawable.fx_ic_extensions_24,
+                    label = "Extensions",
+                    modifier = Modifier.weight(1f),
+                    onClick = onExtensions
+                )
+                MenuCompactGridTile(
+                    iconRes = R.drawable.fx_ic_scripts_24,
+                    label = "Scripts",
+                    modifier = Modifier.weight(1f),
+                    onClick = onScripts
+                )
+                MenuCompactGridTile(
+                    iconRes = R.drawable.ic_tools,
+                    label = "Capture",
+                    isActive = isCaptureActive,
+                    isErrorTint = isCaptureActive,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCaptureTools
+                )
+            }
+        }
+
+        MenuSettingsPillFooter(onClick = onSettings)
+    }
+}

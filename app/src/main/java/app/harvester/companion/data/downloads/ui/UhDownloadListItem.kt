@@ -37,9 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,9 +73,11 @@ fun UhDownloadListItem(
     var showMenu by remember { mutableStateOf(false) }
     val isFailed = fileItem.status == UhFileItem.Status.Failed
     val isWaiting = fileItem.status is UhFileItem.Status.WaitingForNetwork
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val waitingAccent = if (isDark) Color(0xFFF59E0B) else Color(0xFFB45309)
     val subtitleColor = when {
         isFailed -> MaterialTheme.colorScheme.error
-        isWaiting -> MaterialTheme.colorScheme.primary
+        isWaiting -> waitingAccent
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     val bgColor = if (isSelected) MaterialTheme.colorScheme.surfaceContainerHigh else MaterialTheme.colorScheme.surface
@@ -156,7 +161,7 @@ fun UhDownloadListItem(
                         Icon(
                             painter = painterResource(id = if (isWaiting) R.drawable.fx_ic_waiting_network_24 else fileItem.icon),
                             contentDescription = null,
-                            tint = if (isWaiting) MaterialTheme.colorScheme.primary else if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (isWaiting) waitingAccent else if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(24.dp)
                         )
                     }
@@ -173,21 +178,55 @@ fun UhDownloadListItem(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = fileItem.description,
-                        color = subtitleColor,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    if (isWaiting) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(waitingAccent.copy(alpha = 0.14f))
+                                    .border(1.dp, waitingAccent.copy(alpha = 0.30f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.download_waiting_for_network_status),
+                                    color = waitingAccent,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                            val detailText = fileItem.description
+                                .replace("Waiting for network…", "")
+                                .replace("Waiting for network", "")
+                                .trim(' ', '•', '·', '-')
+                            if (detailText.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = detailText,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            text = fileItem.description,
+                            color = subtitleColor,
+                            style = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 if (areIconsVisible) {
                     when (fileItem.status) {
                         is UhFileItem.Status.Downloading,
                         is UhFileItem.Status.Initiated -> {
-                            IconButton(onClick = onPauseClick, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = onPauseClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     painterResource(R.drawable.fx_ic_pause_24),
                                     contentDescription = stringResource(R.string.download_pause_action),
@@ -197,7 +236,7 @@ fun UhDownloadListItem(
                             }
                         }
                         is UhFileItem.Status.Paused -> {
-                            IconButton(onClick = onResumeClick, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = onResumeClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     painterResource(R.drawable.fx_ic_play_24),
                                     contentDescription = stringResource(R.string.download_resume_action),
@@ -207,17 +246,17 @@ fun UhDownloadListItem(
                             }
                         }
                         is UhFileItem.Status.WaitingForNetwork -> {
-                            IconButton(onClick = onResumeClick, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = onResumeClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     painterResource(R.drawable.fx_ic_waiting_network_24),
                                     contentDescription = stringResource(R.string.download_waiting_for_network_status),
-                                    tint = MaterialTheme.colorScheme.primary,
+                                    tint = waitingAccent,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
                         }
                         is UhFileItem.Status.Failed -> {
-                            IconButton(onClick = onRetryClick, modifier = Modifier.size(40.dp)) {
+                            IconButton(onClick = onRetryClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
                                     painterResource(R.drawable.fx_ic_retry_24),
                                     contentDescription = stringResource(R.string.download_retry_action),
@@ -230,7 +269,7 @@ fun UhDownloadListItem(
                     }
 
                     Box {
-                        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 painterResource(R.drawable.fx_ic_more_24),
                                 contentDescription = stringResource(R.string.content_description_menu),
@@ -306,7 +345,7 @@ fun UhDownloadListItem(
                 Spacer(modifier = Modifier.height(10.dp))
                 val barColor = when (fileItem.status) {
                     is UhFileItem.Status.Paused -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
-                    is UhFileItem.Status.WaitingForNetwork -> MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                    is UhFileItem.Status.WaitingForNetwork -> waitingAccent.copy(alpha = 0.80f)
                     else -> MaterialTheme.colorScheme.primary
                 }
                 LinearProgressIndicator(

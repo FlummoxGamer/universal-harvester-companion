@@ -29,13 +29,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SaveAlt
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -44,13 +39,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.DownloadHelper
+import app.harvester.companion.R
 import app.harvester.companion.SessionService
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.core.downloads.UhDownloadService
@@ -208,7 +204,7 @@ private fun SafeModeScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Rounded.Shield,
+                        painter = painterResource(id = R.drawable.uh_ic_shield_checkmark_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(24.dp)
@@ -274,7 +270,7 @@ private fun SafeModeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SafeModeActionCard(
-                    icon = Icons.Rounded.Refresh,
+                    iconRes = R.drawable.uh_ic_reload_24,
                     title = "Restart Browser",
                     subtitle = "Clear recovery flag",
                     isPrimary = true,
@@ -282,7 +278,7 @@ private fun SafeModeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 SafeModeActionCard(
-                    icon = Icons.Rounded.CleaningServices,
+                    iconRes = R.drawable.uh_ic_storage_24,
                     title = "Clear Cache",
                     subtitle = "Free temp files",
                     isPrimary = false,
@@ -295,7 +291,7 @@ private fun SafeModeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SafeModeActionCard(
-                    icon = Icons.Rounded.DeleteSweep,
+                    iconRes = R.drawable.fx_ic_delete_24,
                     title = "Reset Data",
                     subtitle = "Clean fresh state",
                     isPrimary = false,
@@ -304,7 +300,7 @@ private fun SafeModeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 SafeModeActionCard(
-                    icon = Icons.Rounded.SaveAlt,
+                    iconRes = R.drawable.ic_uh_file_download,
                     title = "Save Log",
                     subtitle = "Export to Downloads",
                     isPrimary = false,
@@ -318,7 +314,7 @@ private fun SafeModeScreen(
 
 @Composable
 private fun SafeModeActionCard(
-    icon: ImageVector,
+    @DrawableRes iconRes: Int,
     title: String,
     subtitle: String,
     isPrimary: Boolean,
@@ -354,7 +350,7 @@ private fun SafeModeActionCard(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Icon(
-                imageVector = icon,
+                painter = painterResource(id = iconRes),
                 contentDescription = null,
                 tint = contentTint,
                 modifier = Modifier.size(22.dp)

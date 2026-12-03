@@ -14,6 +14,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +35,7 @@ import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.TabHistoryStore
 import app.harvester.companion.browser.toolbar.UhGlobalToolbar
 import app.harvester.companion.safemode.SafeModeActivity
-import app.harvester.companion.splash.ComposeSplashScreen
+import app.harvester.companion.startup.InstantHomeToolbarShell
 import app.harvester.companion.startup.StartupWarmupCoordinator
 import app.harvester.companion.theme.UHTheme
 import kotlinx.coroutines.flow.combine
@@ -55,7 +56,7 @@ class HomeActivity : AppCompatActivity() {
 
     private var navControllerState by mutableStateOf<NavController?>(null)
     private var isCoreReady by mutableStateOf(false)
-    private var showComposeSplash by mutableStateOf(true)
+    private var pendingStartupIntent by mutableStateOf<Intent?>(null)
     private var isInPipMode by mutableStateOf(false)
     private var privacyObserverStarted = false
 
@@ -82,11 +83,18 @@ class HomeActivity : AppCompatActivity() {
             navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
         )
 
+        val app = application as? UHApp
+        isCoreReady = app?.isCoreInitialized() == true
+        pendingStartupIntent = intent
+
         pipController = HomePipController(this, browserViewModel).also {
             it.register(lifecycleScope)
         }
         warmupCoordinator = StartupWarmupCoordinator(this) {
             isCoreReady = true
+            observeActiveTabPrivacyAndAccess()
+        }
+        if (isCoreReady) {
             observeActiveTabPrivacyAndAccess()
         }
 
@@ -113,60 +121,76 @@ class HomeActivity : AppCompatActivity() {
                 else -> null
             }
 
+            LaunchedEffect(isCoreReady, controller, pendingStartupIntent) {
+                val pending = pendingStartupIntent
+                if (isCoreReady && controller != null && pending != null) {
+                    pendingStartupIntent = null
+                    HomeIntentRouter.handleIntent(this@HomeActivity, pending, controller, browserViewModel)
+                }
+            }
+
             UHTheme(
                 lightStatusBarOverride = lightStatusOverride,
                 lightNavigationBarOverride = lightNavOverride
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    if (isCoreReady) {
-                        AndroidView(
-                            factory = { context ->
-                                FragmentContainerView(context).apply {
-                                    id = R.id.nav_host_fragment
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = {
-                                try {
-                                    val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
-                                    val host = existing ?: NavHostFragment.create(R.navigation.nav_graph).also { created ->
-                                        supportFragmentManager.beginTransaction()
-                                            .replace(R.id.nav_host_fragment, created)
-                                            .setPrimaryNavigationFragment(created)
-                                            .commitNow()
-                                    }
-                                    val navCtrl = host.navController
-                                    if (navControllerState !== navCtrl) {
-                                        navControllerState = navCtrl
-                                        HomeIntentRouter.handleIntent(this@HomeActivity, intent, navCtrl, browserViewModel)
-                                    }
-                                } catch (e: Exception) {
-                                    UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
-                                }
+                    AndroidView(
+                        factory = { context ->
+                            FragmentContainerView(context).apply {
+                                id = R.id.nav_host_fragment
                             }
-                        )
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                        update = {
+                            try {
+                                val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
+                                val host = existing ?: NavHostFragment.create(R.navigation.nav_graph).also { created ->
+                                    supportFragmentManager.beginTransaction()
+                                        .replace(R.id.nav_host_fragment, created)
+                                        .setPrimaryNavigationFragment(created)
+                                        .commitNow()
+                                }
+                                val navCtrl = host.navController
+                                if (navControllerState !== navCtrl) {
+                                    navControllerState = navCtrl
+                                }
+                            } catch (e: Exception) {
+                                UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
+                            }
+                        }
+                    )
 
-                        if (controller != null && !isInPipMode) {
+                    if (!isInPipMode) {
+                        if (isCoreReady && controller != null) {
                             UhGlobalToolbar(
                                 viewModel = browserViewModel,
                                 navController = controller,
                                 onDismiss = { browserViewModel.exitEditMode() },
                                 modifier = Modifier.fillMaxSize()
                             )
+                        } else {
+                            InstantHomeToolbarShell(
+                                viewModel = browserViewModel,
+                                onRequestWarmAndEdit = {
+                                    warmupCoordinator.warmImmediatelyIfNeeded()
+                                    browserViewModel.enterEditMode("")
+                                },
+                                onRequestWarmOnly = {
+                                    warmupCoordinator.warmImmediatelyIfNeeded()
+                                },
+                                modifier = Modifier.fillMaxSize()
+                            )
                         }
-                    }
-
-                    if (showComposeSplash) {
-                        ComposeSplashScreen(
-                            isReadyToDismiss = isCoreReady && controller != null,
-                            onSplashFinished = { showComposeSplash = false }
-                        )
                     }
                 }
             }
         }
 
-        warmupCoordinator.scheduleWarmupAfterFirstDraw()
+        if (hasDirectActionIntent(intent)) {
+            warmupCoordinator.warmImmediatelyIfNeeded()
+        } else {
+            warmupCoordinator.scheduleWarmupAfterFirstDraw()
+        }
     }
 
     override fun onDestroy() {
@@ -220,7 +244,19 @@ class HomeActivity : AppCompatActivity() {
         if (!isCoreReady) {
             warmupCoordinator.warmImmediatelyIfNeeded()
         }
-        HomeIntentRouter.handleIntent(this, intent, navControllerState, browserViewModel)
+        val controller = navControllerState
+        if (isCoreReady && controller != null) {
+            HomeIntentRouter.handleIntent(this, intent, controller, browserViewModel)
+        } else {
+            pendingStartupIntent = intent
+        }
+    }
+
+    private fun hasDirectActionIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        if (!intent.getStringExtra(EXTRA_SELECT_TAB_ID).isNullOrBlank()) return true
+        val url = intent.data?.toString() ?: return false
+        return url.startsWith("http://") || url.startsWith("https://") || url.startsWith("moz-extension://")
     }
 
     private fun registerBackDispatcher() {
