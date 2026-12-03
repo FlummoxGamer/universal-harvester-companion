@@ -187,9 +187,22 @@ object SettingsPrefs {
     const val K_AUTOPLAY = "autoplay_videos"
     const val K_BACKGROUND_PLAY = "media_background_play"
     const val K_PIP_ENABLED = "media_pip_enabled"
-    const val K_QUALITY = "default_quality"
     const val K_TEXT_SCALE = "text_scale"
-    const val K_FORCE_DARK_SITES = "force_dark_sites"
+    const val K_TEXT_SCALE_AUTO = "text_scale_auto"
+
+    fun getTextScale(ctx: Context): Int =
+        getInt(ctx, K_TEXT_SCALE, 100).coerceIn(50, 200)
+
+    fun isTextScaleAuto(ctx: Context): Boolean =
+        getBool(ctx, K_TEXT_SCALE_AUTO, true)
+
+    fun setTextScale(ctx: Context, scalePercent: Int, auto: Boolean? = null) {
+        val clamped = scalePercent.coerceIn(50, 200)
+        setInt(ctx, K_TEXT_SCALE, clamped)
+        if (auto != null) {
+            setBool(ctx, K_TEXT_SCALE_AUTO, auto)
+        }
+    }
     const val K_DARK_BYPASS_HOSTS = "force_dark_bypass_hosts"
     const val K_HOME_SHOW_STATS = "home_show_protection_stats"
     const val K_HOME_SHOW_CONTINUE_READING = "home_show_continue_reading"

@@ -165,26 +165,32 @@ object UhShieldEngine {
         lifetimeSavedMs.set(savedMs)
 
         val enabledIds = UhShieldStorage.getEnabledListIds(app)
-        compiledSet = if (enabledIds.isNotEmpty()) {
-            UhShieldBootstrapRules.buildBootstrapFilterSet()
-        } else {
-            UhAdblockRuleCompiler.CompiledFilterSet.EMPTY
-        }
+        compiledSet = UhAdblockRuleCompiler.CompiledFilterSet.EMPTY
 
-        val statuses = UhShieldStorage.loadListStatuses(app)
-        val cats = buildCategoryStatuses(statuses)
         _state.value = State(
             level = level,
             pausedHosts = paused,
             lifetimeStats = ShieldStatsSnapshot(ads, trackers, savedMs),
-            lists = statuses,
-            categories = cats,
+            lists = emptyList(),
+            categories = emptyList(),
             customUserRules = userRules,
-            totalCompiledRules = estimateActiveRules(statuses, userRules, compiledSet.totalRules),
+            totalCompiledRules = 0,
             lastSyncMs = lastSync,
         )
 
         scope.launch {
+            if (enabledIds.isNotEmpty()) {
+                compiledSet = UhShieldBootstrapRules.buildBootstrapFilterSet()
+            }
+            val statuses = UhShieldStorage.loadListStatuses(app)
+            val cats = buildCategoryStatuses(statuses)
+            _state.update { cur ->
+                cur.copy(
+                    lists = statuses,
+                    categories = cats,
+                    totalCompiledRules = estimateActiveRules(statuses, cur.customUserRules, compiledSet.totalRules),
+                )
+            }
             recompileFromDisk(app)
             val activeIds = UhShieldStorage.getEnabledListIds(app)
             val stale = (System.currentTimeMillis() - lastSync) > TimeUnit.HOURS.toMillis(24)
@@ -195,9 +201,9 @@ object UhShieldEngine {
             if (activeIds.isNotEmpty() && (stale || anyMissingOnDisk)) {
                 syncEnabledLists(force = false)
             }
+            delay(2_000L)
+            schedulePeriodicSync(app)
         }
-
-        schedulePeriodicSync(app)
     }
 
     private fun schedulePeriodicSync(ctx: Context) {

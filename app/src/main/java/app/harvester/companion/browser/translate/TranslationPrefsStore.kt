@@ -11,7 +11,7 @@ enum class OnlineTranslateProvider(
     AUTO("auto", "Auto (Smart Failover)", "Fastest automatic routing with rate-limit protection"),
     GOOGLE("google", "Google Translate", "High-speed batched web translator"),
     MICROSOFT("microsoft", "Microsoft Edge", "Native JSON batch translator"),
-    LINGVA("lingva", "Lingva", "Privacy-friendly open proxy"),
+    LINGVA("lingva", "Open Mirrors (Lingva / Mozhi)", "Privacy-friendly open-source proxies"),
     MYMEMORY("mymemory", "MyMemory", "Community translation memory");
 
     companion object {

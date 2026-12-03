@@ -9,7 +9,8 @@ import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.browser.state.store.BrowserStore
 
 /**
- * Coordinates online full-page translations via the WebExtension worker bridge.
+ * Coordinates online full-page translations via the WebExtension worker bridge
+ * with strict monotonic session IDs so cancelling or restarting never leaks stale updates.
  */
 internal class OnlineTranslationCoordinator(
     private val mainHandler: Handler,
@@ -28,9 +29,36 @@ internal class OnlineTranslationCoordinator(
     @Volatile
     private var translateStartedAtMs: Long = 0L
 
+    @Volatile
+    private var activeSessionId: Long = 0L
+
     fun clearPending() {
         pendingOnlineTabId = null
         pendingOnlineTabUrl = null
+    }
+
+    fun cancelActive() {
+        val prevId = activeSessionId
+        activeSessionId = 0L
+        clearPending()
+        timers.cancelTranslateWatchdog()
+        timers.cancelPillAutoHide()
+        OnlineTranslateCallRegistry.cancelAllActive()
+        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+        GeckoWebExtensionBridge.cancelOnlinePageTranslation(prevId)
+
+        state.update { cur ->
+            cur.copy(
+                isBusy = false,
+                barVisible = false,
+                statusMessage = null,
+                errorMessage = null,
+                pillPhase = TranslatePillPhase.HIDDEN,
+                pillMessage = "",
+                pillProgress = 0f,
+                pillCanRetry = false,
+            )
+        }
     }
 
     fun clearIfNavigated(tabId: String?, tabUrl: String?) {
@@ -60,6 +88,8 @@ internal class OnlineTranslationCoordinator(
         }
 
         onClearOfflinePending()
+        val sessionId = OnlineTranslateCallRegistry.beginSession()
+        activeSessionId = sessionId
         pendingOnlineTabId = tabId
         pendingOnlineTabUrl = tabUrl
         translateStartedAtMs = System.currentTimeMillis()
@@ -84,17 +114,20 @@ internal class OnlineTranslationCoordinator(
             )
         }
         // Delivery watchdog (14s) extended to 24s once content script ACKs receipt
-        timers.scheduleTranslateWatchdog(14000L)
+        timers.scheduleTranslateWatchdog(14_000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
         val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(
+            sessionId = sessionId,
             fromLang = fromLang,
             toLang = toLang,
             provider = state.value.preferredOnlineProvider.id
         )
         if (!dispatched) {
-            pendingOnlineTabId = null
+            activeSessionId = 0L
+            clearPending()
             timers.cancelTranslateWatchdog()
+            OnlineTranslateCallRegistry.cancelSession(sessionId)
             GeckoWebExtensionBridge.sendReaderTranslatingState(false)
             state.update {
                 it.copy(
@@ -109,10 +142,11 @@ internal class OnlineTranslationCoordinator(
         }
     }
 
-    fun onAck() {
+    fun onAck(sessionId: Long = 0L) {
+        if (sessionId > 0L && sessionId != activeSessionId) return
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        timers.scheduleTranslateWatchdog(24000L)
+        timers.scheduleTranslateWatchdog(24_000L)
         state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
@@ -121,11 +155,12 @@ internal class OnlineTranslationCoordinator(
         }
     }
 
-    fun onProgress(progress: Float, lastRequestedTo: String) {
+    fun onProgress(sessionId: Long = 0L, progress: Float, lastRequestedTo: String) {
+        if (sessionId > 0L && sessionId != activeSessionId) return
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
         val clamped = progress.coerceIn(0.08f, 0.98f)
-        timers.scheduleTranslateWatchdog(24000L)
+        timers.scheduleTranslateWatchdog(24_000L)
         val toLabel = displayNameProvider(lastRequestedTo)
         state.update {
             it.copy(
@@ -137,6 +172,7 @@ internal class OnlineTranslationCoordinator(
     }
 
     fun onDone(
+        sessionId: Long = 0L,
         ok: Boolean,
         restored: Boolean,
         detectedLang: String?,
@@ -145,6 +181,9 @@ internal class OnlineTranslationCoordinator(
         inReader: Boolean,
         lastRequestedTo: String,
     ) {
+        if (!restored && sessionId > 0L && sessionId != activeSessionId) {
+            return
+        }
         timers.cancelTranslateWatchdog()
         GeckoWebExtensionBridge.sendReaderTranslatingState(false)
         val selected = storeProvider()?.state?.selectedTab
@@ -152,6 +191,7 @@ internal class OnlineTranslationCoordinator(
         val tabUrl = pendingOnlineTabUrl ?: selected?.content?.url
         pendingOnlineTabId = null
         pendingOnlineTabUrl = null
+        activeSessionId = 0L
 
         if (restored) {
             state.update {

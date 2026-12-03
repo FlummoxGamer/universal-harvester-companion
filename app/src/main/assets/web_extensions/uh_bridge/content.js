@@ -157,10 +157,20 @@
             window.postMessage({ type: "UH_APPLY_GLOBAL_ZOOM", percent: msg.percent || 100 }, "*");
         } else if (msg.action === "ONLINE_TRANSLATE_PAGE" && isTopFrame) {
             if (C.runOnlinePageTranslation) {
-                C.runOnlinePageTranslation(msg.fromLang || "auto", msg.toLang || "en", msg.provider || "auto");
+                C.runOnlinePageTranslation(
+                    msg.fromLang || "auto",
+                    msg.toLang || "en",
+                    msg.provider || "auto",
+                    Number(msg.sessionId) || 0
+                );
                 return Promise.resolve({ ok: true });
             }
             return Promise.resolve({ ok: false });
+        } else if (msg.action === "CANCEL_ONLINE_TRANSLATION" && isTopFrame) {
+            if (C.cancelOnlinePageTranslation) {
+                C.cancelOnlinePageTranslation(Number(msg.sessionId) || 0);
+            }
+            return Promise.resolve({ ok: true });
         } else if (msg.action === "RESTORE_ONLINE_TRANSLATION" && isTopFrame) {
             if (C.restoreOnlinePageTranslation) {
                 C.restoreOnlinePageTranslation(false);

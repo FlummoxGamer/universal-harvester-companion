@@ -32,16 +32,26 @@
                 "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "cs_media_pip.js",
+                "content.js"
+            ],
+            "run_at": "document_start",
+            "all_frames": true
+        },
+        {
+            "matches": ["<all_urls>"],
+            "js": [
+                "cs_annoyances.js",
+                "cs_translate_dom.js",
                 "cs_translate.js",
                 "cs_element_picker.js",
                 "cs_reader_extract.js",
                 "cs_reader_style.js",
                 "cs_reader_sync.js",
-                "cs_reader.js",
-                "content.js"
+                "cs_reader_ui.js",
+                "cs_reader.js"
             ],
-            "run_at": "document_start",
-            "all_frames": true
+            "run_at": "document_end",
+            "all_frames": false
         }
     ],
     "permissions": [

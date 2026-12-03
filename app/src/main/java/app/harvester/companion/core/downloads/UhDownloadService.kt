@@ -123,7 +123,7 @@ class UhDownloadService : AbstractFetchDownloadService() {
                 null -> {
                     // Fresh download start: check if an existing partial file already exists on disk (e.g. from a
                     // prior failed download or external partial file) and seamlessly continue from its byte offset!
-                    if (download != null && download.response == null && activeRangeJobs[downloadId]?.isActive != true) {
+                    if (download != null && activeRangeJobs[downloadId]?.isActive != true) {
                         val shouldScoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
                             !download.directoryPath.startsWith("content://")
                         val existingPartialBytes = if (download.currentBytesCopied > 0L) {
@@ -132,7 +132,9 @@ class UhDownloadService : AbstractFetchDownloadService() {
                             uhWriter.inspectExistingPartialBytes(download, shouldScoped)
                         }
                         if (existingPartialBytes > 0L) {
+                            try { download.response?.close() } catch (_: Exception) {}
                             val adopted = download.copy(
+                                response = null,
                                 currentBytesCopied = existingPartialBytes,
                                 status = DownloadState.Status.DOWNLOADING,
                             )
@@ -309,6 +311,7 @@ class UhDownloadService : AbstractFetchDownloadService() {
                                 status = DownloadState.Status.COMPLETED,
                             )
                             store.dispatch(DownloadAction.UpdateDownloadAction(completed))
+                            uhWriter.finalizeCompletedFile(completed, shouldScoped)
                             components.clearWaitingForNetwork(downloadId)
                             uhEstimator.clear(downloadId)
                             validators.remove(downloadId)
@@ -415,6 +418,7 @@ class UhDownloadService : AbstractFetchDownloadService() {
                             status = DownloadState.Status.COMPLETED,
                         )
                         store.dispatch(DownloadAction.UpdateDownloadAction(completed))
+                        uhWriter.finalizeCompletedFile(completed, shouldScoped)
                         components.clearWaitingForNetwork(downloadId)
                         uhEstimator.clear(downloadId)
                         validators.remove(downloadId)

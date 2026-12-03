@@ -80,6 +80,7 @@ internal class NeuralTtsPlayer(
         val dGen = demoGeneration.incrementAndGet()
         demoJob?.cancel()
         releaseDemoPlayer()
+        synthesizer.resetWsCooldown()
 
         val spec = NeuralTtsVoiceCatalog.findSpecByShortName(voiceShortName)
         val effectiveLangTag = if (spec != null && !spec.isMultilingual) {
@@ -158,6 +159,8 @@ internal class NeuralTtsPlayer(
         activeJob?.cancel()
         wordTracker.stop()
         releaseAllPlayers()
+        synthesizer.clearPrefetchCache()
+        synthesizer.resetWsCooldown()
 
         val spec = NeuralTtsVoiceCatalog.resolveVoiceSpec(langTag, prefs)
         val ratePct = ((prefs.ttsSpeed - 1.0f) * 100f).roundToInt().coerceIn(-40, 100)

@@ -291,6 +291,103 @@ internal object NeuralTtsVoiceCatalog {
             ?: nativePool.first()
     }
 
+    private val httpVoiceByShortName: Map<String, String> = mapOf(
+        "en-US-BrianMultilingualNeural" to "Brian",
+        "en-US-AndrewMultilingualNeural" to "Matthew",
+        "en-GB-RyanNeural" to "Arthur",
+        "en-AU-WilliamNeural" to "Russell",
+        "en-IN-PrabhatNeural" to "Joey",
+        "en-IE-ConnorNeural" to "Geraint",
+        "en-US-AvaMultilingualNeural" to "Joanna",
+        "en-US-EmmaMultilingualNeural" to "Salli",
+        "en-GB-SoniaNeural" to "Amy",
+        "en-AU-NatashaNeural" to "Nicole",
+        "en-IN-NeerjaNeural" to "Aditi",
+        "en-IE-EmilyNeural" to "Kimberly",
+        "hi-IN-MadhurNeural" to "Aditi",
+        "hi-IN-SwaraNeural" to "Aditi",
+        "es-ES-AlvaroNeural" to "Enrique",
+        "es-MX-JorgeNeural" to "Miguel",
+        "es-AR-TomasNeural" to "Enrique",
+        "es-ES-ElviraNeural" to "Conchita",
+        "es-MX-DaliaNeural" to "Mia",
+        "es-AR-ElenaNeural" to "Penelope",
+        "fr-FR-RemyMultilingualNeural" to "Mathieu",
+        "fr-FR-HenriNeural" to "Mathieu",
+        "fr-CA-AntoineNeural" to "Mathieu",
+        "fr-FR-VivienneMultilingualNeural" to "Lea",
+        "fr-FR-DeniseNeural" to "Celine",
+        "fr-CA-SylvieNeural" to "Chantal",
+        "de-DE-FlorianMultilingualNeural" to "Hans",
+        "de-DE-ConradNeural" to "Hans",
+        "de-AT-JonasNeural" to "Hans",
+        "de-DE-SeraphinaMultilingualNeural" to "Vicki",
+        "de-DE-KatjaNeural" to "Marlene",
+        "de-AT-IngridNeural" to "Vicki",
+        "pt-BR-AntonioNeural" to "Ricardo",
+        "pt-PT-DuarteNeural" to "Cristiano",
+        "pt-BR-FranciscaNeural" to "Vitoria",
+        "pt-PT-RaquelNeural" to "Ines",
+        "it-IT-DiegoNeural" to "Giorgio",
+        "it-IT-GiuseppeNeural" to "Giorgio",
+        "it-IT-ElsaNeural" to "Carla",
+        "it-IT-IsabellaNeural" to "Bianca",
+        "ru-RU-DmitryNeural" to "Maxim",
+        "ru-RU-SvetlanaNeural" to "Tatyana",
+        "ja-JP-KeitaNeural" to "Takumi",
+        "ja-JP-NanamiNeural" to "Mizuki",
+        "ko-KR-InJoonNeural" to "Seoyeon",
+        "ko-KR-SunHiNeural" to "Seoyeon",
+        "zh-CN-YunxiNeural" to "Zhiyu",
+        "zh-CN-YunjianNeural" to "Zhiyu",
+        "zh-TW-YunJheNeural" to "Zhiyu",
+        "zh-HK-WanLungNeural" to "Zhiyu",
+        "zh-CN-XiaoxiaoNeural" to "Zhiyu",
+        "zh-TW-HsiaoChenNeural" to "Zhiyu",
+        "zh-HK-HiuMaanNeural" to "Zhiyu",
+        "ar-SA-HamedNeural" to "Zeina",
+        "ar-EG-ShakirNeural" to "Zeina",
+        "ar-SA-ZariyahNeural" to "Zeina",
+        "ar-EG-SalmaNeural" to "Zeina",
+        "tr-TR-AhmetNeural" to "Filiz",
+        "tr-TR-EmelNeural" to "Filiz",
+        "nl-NL-MaartenNeural" to "Ruben",
+        "nl-BE-ArnaudNeural" to "Ruben",
+        "nl-NL-ColetteNeural" to "Lotte",
+        "nl-BE-DenaNeural" to "Lotte",
+        "pl-PL-MarekNeural" to "Jacek",
+        "pl-PL-ZofiaNeural" to "Ewa",
+        "sv-SE-MattiasNeural" to "Astrid",
+        "sv-SE-SofieNeural" to "Astrid",
+        "ro-RO-EmilNeural" to "Carmen",
+        "ro-RO-AlinaNeural" to "Carmen",
+        "da-DK-JeppeNeural" to "Mads",
+        "da-DK-ChristelNeural" to "Naja",
+        "nb-NO-FinnNeural" to "Liv",
+        "nb-NO-PernilleNeural" to "Liv",
+    )
+
+    fun resolveHttpVoiceId(voiceShortName: String, baseLang: String, gender: ReaderVoiceGender): String? {
+        httpVoiceByShortName[voiceShortName]?.let { return it }
+        val lang = normalizeBaseLang(baseLang)
+        val pool = voiceCatalog[lang].orEmpty()
+        val match = pool.firstOrNull { it.gender == gender } ?: pool.firstOrNull()
+        if (match != null) {
+            httpVoiceByShortName[match.shortName]?.let { return it }
+        }
+        return when (lang) {
+            "en" -> if (gender == ReaderVoiceGender.FEMALE) "Joanna" else "Brian"
+            "fr" -> if (gender == ReaderVoiceGender.FEMALE) "Lea" else "Mathieu"
+            "de" -> if (gender == ReaderVoiceGender.FEMALE) "Vicki" else "Hans"
+            "es" -> if (gender == ReaderVoiceGender.FEMALE) "Lucia" else "Enrique"
+            "pt" -> if (gender == ReaderVoiceGender.FEMALE) "Vitoria" else "Ricardo"
+            "it" -> if (gender == ReaderVoiceGender.FEMALE) "Bianca" else "Giorgio"
+            "ja" -> if (gender == ReaderVoiceGender.FEMALE) "Mizuki" else "Takumi"
+            "ru" -> if (gender == ReaderVoiceGender.FEMALE) "Tatyana" else "Maxim"
+            else -> null
+        }
+    }
+
     fun findSpecByShortName(shortName: String): NeuralVoiceSpec? {
         for (list in voiceCatalog.values) {
             list.firstOrNull { it.shortName == shortName }?.let { return it }

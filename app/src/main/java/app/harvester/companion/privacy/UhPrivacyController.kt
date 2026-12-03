@@ -25,6 +25,7 @@ import mozilla.components.concept.engine.Settings
 import mozilla.components.concept.engine.history.HistoryTrackingDelegate
 import mozilla.components.concept.engine.mediaquery.PreferredColorScheme
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 
 enum class DohProvider(val code: Int, val label: String, val url: String) {
     OFF(0, "Off (System DNS)", ""),
@@ -253,8 +254,8 @@ object UhPrivacyController {
             testingModeEnabled = false,
             downloadDelegate = downloadDelegate,
             preferredColorScheme = buildPreferredColorScheme(ctx),
-            automaticFontSizeAdjustment = false,
-            fontInflationEnabled = false,
+            automaticFontSizeAdjustment = SettingsPrefs.isTextScaleAuto(ctx),
+            fontInflationEnabled = SettingsPrefs.isTextScaleAuto(ctx),
             suspendMediaWhenInactive = !backgroundPlay,
             forceUserScalableContent = true,
             loginAutofillEnabled = false,
@@ -374,6 +375,7 @@ object UhPrivacyController {
                     }
                     applyNativeCookieBannerModeIfSupported(s, cookieBanners)
                     applyNativeEchIfSupported(s, dohUrl.isNotBlank())
+                    applyTextScale(app)
                 } catch (e: Exception) {
                     UHLog.w("privacy", "Error applying live settings to GeckoEngine: ${e.message}")
                 }
@@ -381,6 +383,61 @@ object UhPrivacyController {
         }
         pushLightweightSettingsToExtension()
         pushRuntimeConfigToExtension()
+    }
+
+    /**
+     * Applies accessibility text scaling factor to GeckoEngine, GeckoRuntime,
+     * and active content scripts. Mutual exclusivity between automaticFontSizeAdjustment
+     * and manual fontSizeFactor is enforced cleanly to prevent runtime state errors.
+     */
+    fun applyTextScale(ctx: Context) {
+        val app = ctx.applicationContext
+        val isAuto = SettingsPrefs.isTextScaleAuto(app)
+        val scalePercent = SettingsPrefs.getTextScale(app)
+        val factor = if (isAuto) {
+            app.resources.configuration.fontScale.coerceIn(0.5f, 2.0f)
+        } else {
+            scalePercent / 100f
+        }
+        val effectivePercent = (factor * 100).roundToInt().coerceIn(50, 200)
+
+        mainHandler.post {
+            try {
+                val engine = engineRef
+                if (engine != null) {
+                    val s = engine.settings
+                    s.forceUserScalableContent = true
+                    s.fontInflationEnabled = isAuto
+                    s.automaticFontSizeAdjustment = isAuto
+                }
+            } catch (e: Exception) {
+                UHLog.w("accessibility", "Error updating engine settings text scale: ${e.message}")
+            }
+
+            try {
+                val components = (app as? app.harvester.companion.UHApp)?.components
+                val runtime = components?.runtime
+                if (runtime != null) {
+                    val rSettings = runtime.settings
+                    try {
+                        val setAutoMethod = rSettings.javaClass.getMethod("setAutomaticFontSizeAdjustment", Boolean::class.javaPrimitiveType)
+                        setAutoMethod.invoke(rSettings, isAuto)
+                    } catch (_: Exception) {}
+
+                    if (!isAuto) {
+                        try {
+                            val setFactorMethod = rSettings.javaClass.getMethod("setFontSizeFactor", Float::class.javaPrimitiveType)
+                            setFactorMethod.invoke(rSettings, factor)
+                        } catch (_: Exception) {}
+                    }
+                }
+            } catch (e: Exception) {
+                UHLog.w("accessibility", "Error updating runtime text scale: ${e.message}")
+            }
+
+            // Sync with content scripts across all open tabs
+            GeckoWebExtensionBridge.applyGlobalZoom(effectivePercent)
+        }
     }
 
     /**

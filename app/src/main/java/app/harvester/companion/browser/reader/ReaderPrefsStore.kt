@@ -41,7 +41,7 @@ internal object ReaderPrefsStore {
         val marginPx = sp.getInt(K_MARGIN, 24)
         val margin = ReaderMargin.entries.minByOrNull { abs(it.px - marginPx) } ?: ReaderMargin.MEDIUM
         val showImages = sp.getBoolean(K_SHOW_IMAGES, true)
-        val contentFilter = sp.getBoolean(K_CONTENT_FILTER, false)
+        val contentFilter = sp.getBoolean(K_CONTENT_FILTER, true)
         val ttsEnabled = sp.getBoolean(K_TTS_ENABLED, true)
         val ttsSpeed = sp.getFloat(K_TTS_SPEED, 1.0f).coerceIn(0.75f, 2.0f)
         val voiceGender = ReaderVoiceGender.entries.firstOrNull { it.id == sp.getString(K_VOICE_GENDER, "male") }

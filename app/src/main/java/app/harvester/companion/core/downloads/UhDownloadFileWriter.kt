@@ -36,13 +36,36 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         val fileName = download.fileName ?: return 0L
         val expectedTotal = download.contentLength?.takeIf { it > 0L }
 
+        // Fast-path: Check PartialDownloadScanner for existing segments across target and public folders
+        val scanned = PartialDownloadScanner.scan(context, download)
+        if (scanned != null && scanned.bytesAvailable > 0L) {
+            val targetDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
+                DownloadLocationResolver.resolveTargetDirectory(context)
+            } else {
+                download.directoryPath
+            }
+            val adoptedBytes = PartialDownloadScanner.adoptAndTransfer(
+                context = context,
+                candidate = scanned,
+                targetDirectory = targetDir,
+                targetFileName = fileName,
+            )
+            if (adoptedBytes > 0L) {
+                return adoptedBytes
+            }
+        }
+
         if (download.directoryPath.startsWith("content://")) {
             return try {
                 val treeUri = Uri.parse(download.directoryPath)
                 val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return 0L
-                val doc = treeDoc.findFile(fileName) ?: treeDoc.findFile("$fileName.part") ?: return 0L
-                val len = doc.length()
-                if (len > 0L && (expectedTotal == null || len < expectedTotal)) len else 0L
+                val candidateNames = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial")
+                for (cName in candidateNames) {
+                    val doc = treeDoc.findFile(cName) ?: continue
+                    val len = doc.length()
+                    if (len > 0L && (expectedTotal == null || len < expectedTotal)) return len
+                }
+                0L
             } catch (_: Exception) {
                 0L
             }
@@ -61,11 +84,13 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                 .trimEnd('/')
                 .ifBlank { Environment.DIRECTORY_DOWNLOADS }
 
-            val existing = findExistingMediaEntry(collection, fileName, relativePath)
-                ?: findExistingMediaEntry(collection, "$fileName.part", relativePath)
-            if (existing != null && existing.sizeBytes > 0L) {
-                if (existing.isPending || (expectedTotal != null && existing.sizeBytes < expectedTotal)) {
-                    return existing.sizeBytes
+            val candidateNames = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial")
+            for (cName in candidateNames) {
+                val existing = findExistingMediaEntry(collection, cName, relativePath)
+                if (existing != null && existing.sizeBytes > 0L) {
+                    if (existing.isPending || (expectedTotal != null && existing.sizeBytes < expectedTotal)) {
+                        return existing.sizeBytes
+                    }
                 }
             }
         }
@@ -76,13 +101,12 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             download.directoryPath
         }
         val dir = File(dirPath)
-        val partFile = File(dir, "$fileName.part")
-        if (partFile.exists() && partFile.length() > 0L && (expectedTotal == null || partFile.length() < expectedTotal)) {
-            return partFile.length()
-        }
-        val directFile = File(dir, fileName)
-        if (directFile.exists() && directFile.length() > 0L && expectedTotal != null && directFile.length() < expectedTotal) {
-            return directFile.length()
+        val extNames = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial", "$fileName.tmp")
+        for (eName in extNames) {
+            val f = File(dir, eName)
+            if (f.exists() && f.length() > 0L && (expectedTotal == null || f.length() < expectedTotal)) {
+                return f.length()
+            }
         }
         return 0L
     }
@@ -251,13 +275,47 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             stream.use { outStream ->
                 block(outStream)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-                resolver.update(uri, done, null, null)
-            }
+            // Retain IS_PENDING = 1 across pause / network wait so MediaStore doesn't rename or corrupt the partial row.
+            // Only finalizeCompletedFile() will set IS_PENDING = 0 when the download truly completes!
         } catch (e: Exception) {
             UHLog.throwable("download_error", "Scoped storage download write interrupted for $fileName", e)
             throw e
+        }
+    }
+
+    /**
+     * Finalizes the MediaStore file row once the download status has reached COMPLETED,
+     * publishing it cleanly to the system by flipping IS_PENDING to 0.
+     */
+    fun finalizeCompletedFile(
+        download: DownloadState,
+        shouldUseScopedStorage: Boolean,
+    ) {
+        if (!shouldUseScopedStorage || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val fileName = download.fileName ?: return
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val fallbackDir = DownloadLocationResolver.defaultPublicDownloadsPath()
+        val effectiveDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
+            fallbackDir
+        } else {
+            download.directoryPath
+        }
+        val relativePath = effectiveDir
+            .removePrefix("/storage/emulated/0/")
+            .trimEnd('/')
+            .ifBlank { Environment.DIRECTORY_DOWNLOADS }
+
+        val existing = findExistingMediaEntry(collection, fileName, relativePath)
+        if (existing != null) {
+            try {
+                val done = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                context.contentResolver.update(existing.uri, done, null, null)
+                UHLog.i("download", "Finalized completed file in MediaStore: $fileName")
+            } catch (e: Exception) {
+                UHLog.w("download_warn", "Failed to clear IS_PENDING on completed file: ${e.message}")
+            }
         }
     }
 
@@ -336,6 +394,17 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                     putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
                 }
                 context.contentResolver.query(collection, projection, queryArgs, null)
+            } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
+                // On Android 10 (SDK 29), QUERY_ARG_MATCH_PENDING does not exist.
+                // Explicitly include IS_PENDING in the SQL selection to avoid excluding active downloads.
+                val qSelection = "($selection) AND (${MediaStore.MediaColumns.IS_PENDING} = 1 OR ${MediaStore.MediaColumns.IS_PENDING} = 0)"
+                context.contentResolver.query(
+                    collection,
+                    projection,
+                    qSelection,
+                    selectionArgs,
+                    "${MediaStore.MediaColumns._ID} DESC"
+                )
             } else {
                 context.contentResolver.query(
                     collection,

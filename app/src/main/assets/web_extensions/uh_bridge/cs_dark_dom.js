@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 2B: Dark Engine Shadow DOM & Light-Island Sweeper
-// Handles Shadow DOM stylesheet injection, inline/computed color patching,
-// pseudo-element backdrop neutralization, chunked offscreen sweeps, and cleanup.
+// Batches style/geometry reads before writes, time-slices offscreen chunks,
+// and uses IntersectionObserver so heavy scrolling stays jitter-free.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C) return;
@@ -10,13 +10,265 @@
         "SCRIPT", "STYLE", "LINK", "META", "NOSCRIPT", "HEAD",
         "TITLE", "BASE", "BR", "WBR", "PARAM", "SOURCE", "TRACK"
     ]);
+    const CONTAINER_PSEUDO_TAGS = new Set([
+        "DIV", "SECTION", "ARTICLE", "MAIN", "ASIDE", "HEADER", "FOOTER", "NAV"
+    ]);
+    const SLICE_BUDGET_MS = 4.2;
 
     function createDarkDomSweeper(ctx) {
         const processedShadowRoots = new WeakSet();
+        const checkedElements = new WeakSet();
         let chunkSweepGen = 0;
+        let selfMutatingDepth = 0;
+        let intersectionObserver = null;
+        const observedSet = new WeakSet();
+        const queuedVisible = new Set();
+        let visibleFlushScheduled = false;
+
+        function isSelfMutating() {
+            return selfMutatingDepth > 0;
+        }
 
         function cancelChunkSweep() {
             chunkSweepGen++;
+            queuedVisible.clear();
+            if (intersectionObserver) {
+                try { intersectionObserver.disconnect(); } catch (_e) {}
+                intersectionObserver = null;
+            }
+        }
+
+        function withWriteBatch(fn) {
+            selfMutatingDepth++;
+            try {
+                fn();
+            } finally {
+                selfMutatingDepth--;
+            }
+        }
+
+        function collectElementWrites(el, state, checkPseudo, writes) {
+            if (!el || el.nodeType !== 1 || !el.isConnected) return;
+            if (el.id === "uh-reader-overlay-root" || (el.closest && el.closest("#uh-reader-overlay-root"))) return;
+
+            if (el.shadowRoot) {
+                processShadowRoot(el.shadowRoot);
+            }
+
+            const tag = el.tagName ? el.tagName.toLowerCase() : "";
+            if (tag === "img" || tag === "video" || tag === "picture" || tag === "canvas" || tag === "iframe") {
+                if (!el.hasAttribute(ctx.PRESERVE_ATTR)) {
+                    writes.push(() => el.setAttribute(ctx.PRESERVE_ATTR, "1"));
+                }
+                checkedElements.add(el);
+                return;
+            }
+
+            if (el === document.body || el === document.documentElement) {
+                if (!el.hasAttribute("data-uh-orig-bg")) {
+                    const rawInline = el.style && el.style.backgroundColor ? el.style.backgroundColor : "";
+                    if (rawInline) {
+                        writes.push(() => el.setAttribute("data-uh-orig-bg", rawInline));
+                    }
+                }
+            }
+
+            if (el.style && el.getAttribute("style")) {
+                const st = el.style;
+                if (st.backgroundColor && !el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
+                    const p = ctx.parseColorToken(st.backgroundColor);
+                    const remapped = ctx.remapRgba(p, "bg");
+                    if (remapped) {
+                        const prev = st.getPropertyValue("background-color") || "";
+                        writes.push(() => {
+                            el.setAttribute(ctx.ISLAND_BG_ATTR, "1");
+                            el.setAttribute("data-uh-orig-inline-bg", prev);
+                            el.style.setProperty("background-color", remapped, "important");
+                        });
+                    }
+                }
+                if (st.color && !el.hasAttribute(ctx.ISLAND_FG_ATTR)) {
+                    const p = ctx.parseColorToken(st.color);
+                    const remapped = ctx.remapRgba(p, "text");
+                    if (remapped) {
+                        const prev = st.getPropertyValue("color") || "";
+                        writes.push(() => {
+                            el.setAttribute(ctx.ISLAND_FG_ATTR, "1");
+                            el.setAttribute("data-uh-orig-inline-fg", prev);
+                            el.style.setProperty("color", remapped, "important");
+                        });
+                    }
+                }
+                if (st.borderColor && !el.hasAttribute(ctx.ISLAND_BD_ATTR)) {
+                    const p = ctx.parseColorToken(st.borderColor);
+                    const remapped = ctx.remapRgba(p, "border");
+                    if (remapped) {
+                        const prev = st.getPropertyValue("border-color") || "";
+                        writes.push(() => {
+                            el.setAttribute(ctx.ISLAND_BD_ATTR, "1");
+                            el.setAttribute("data-uh-orig-inline-bd", prev);
+                            el.style.setProperty("border-color", remapped, "important");
+                        });
+                    }
+                }
+            }
+
+            // Read phase: single getComputedStyle without interleaving writes
+            try {
+                const cs = getComputedStyle(el);
+                if (!cs) return;
+
+                if (!el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
+                    const bg = ctx.parseColorToken(cs.backgroundColor);
+                    if (bg && bg[3] >= 0.25) {
+                        const lum = ctx.perceivedLum(bg);
+                        const hsl = ctx.rgbToHsl(bg[0], bg[1], bg[2]);
+                        const isLightIsland = lum >= 0.40;
+                        const isAmoledGraySurface = state.enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24;
+                        if (isLightIsland || isAmoledGraySurface) {
+                            const rect = el.getBoundingClientRect();
+                            if ((isLightIsland && rect.width >= 16 && rect.height >= 14) ||
+                                (isAmoledGraySurface && rect.width >= 64 && rect.height >= 28)) {
+                                const remappedBg = ctx.remapRgba(bg, "bg");
+                                if (remappedBg) {
+                                    const prev = el.style.getPropertyValue("background-color") || "";
+                                    writes.push(() => {
+                                        el.setAttribute(ctx.ISLAND_BG_ATTR, "1");
+                                        el.setAttribute("data-uh-orig-inline-bg", prev);
+                                        el.style.setProperty("background-color", remappedBg, "important");
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (cs.backgroundImage && cs.backgroundImage.indexOf("gradient") !== -1 && !el.hasAttribute("data-uh-dk-grad")) {
+                    const remappedGrad = ctx.rewriteColorsInValue(cs.backgroundImage, "bg");
+                    if (remappedGrad) {
+                        const prev = el.style.getPropertyValue("background-image") || "";
+                        writes.push(() => {
+                            el.setAttribute("data-uh-dk-grad", "1");
+                            el.setAttribute("data-uh-orig-inline-bgi", prev);
+                            el.style.setProperty("background-image", remappedGrad, "important");
+                        });
+                    }
+                }
+
+                if (checkPseudo && el.tagName && (CONTAINER_PSEUDO_TAGS.has(el.tagName) || el.tagName.indexOf("-") !== -1)) {
+                    if (!el.hasAttribute("data-uh-dk-pseudo-b")) {
+                        const psb = getComputedStyle(el, "::before");
+                        if (psb && psb.content && psb.content !== "none") {
+                            const pb = ctx.parseColorToken(psb.backgroundColor);
+                            const lightBg = pb && pb[3] >= 0.35 && ctx.perceivedLum(pb) >= 0.45;
+                            const lightGrad = psb.backgroundImage && psb.backgroundImage.indexOf("gradient") !== -1 && !!ctx.rewriteColorsInValue(psb.backgroundImage, "bg");
+                            if (lightBg || lightGrad) {
+                                writes.push(() => el.setAttribute("data-uh-dk-pseudo-b", "1"));
+                            }
+                        }
+                    }
+                    if (!el.hasAttribute("data-uh-dk-pseudo-a")) {
+                        const psa = getComputedStyle(el, "::after");
+                        if (psa && psa.content && psa.content !== "none") {
+                            const pa = ctx.parseColorToken(psa.backgroundColor);
+                            const lightBg = pa && pa[3] >= 0.35 && ctx.perceivedLum(pa) >= 0.45;
+                            const lightGrad = psa.backgroundImage && psa.backgroundImage.indexOf("gradient") !== -1 && !!ctx.rewriteColorsInValue(psa.backgroundImage, "bg");
+                            if (lightBg || lightGrad) {
+                                writes.push(() => el.setAttribute("data-uh-dk-pseudo-a", "1"));
+                            }
+                        }
+                    }
+                }
+
+                if (!el.hasAttribute(ctx.ISLAND_FG_ATTR) && tag !== "svg" && tag !== "path") {
+                    const fg = ctx.parseColorToken(cs.color);
+                    if (fg && fg[3] >= 0.35 && ctx.perceivedLum(fg) < 0.32) {
+                        const remappedFg = ctx.remapRgba(fg, "text");
+                        if (remappedFg) {
+                            const prev = el.style.getPropertyValue("color") || "";
+                            writes.push(() => {
+                                el.setAttribute(ctx.ISLAND_FG_ATTR, "1");
+                                el.setAttribute("data-uh-orig-inline-fg", prev);
+                                el.style.setProperty("color", remappedFg, "important");
+                            });
+                        }
+                    }
+                }
+
+                if ((tag === "svg" || tag === "path" || tag === "circle" || tag === "rect" || tag === "polygon") && !el.hasAttribute(ctx.SVG_ATTR)) {
+                    const fillC = ctx.parseColorToken(cs.fill);
+                    if (fillC && fillC[3] >= 0.35 && ctx.perceivedLum(fillC) < 0.28) {
+                        const remappedFill = ctx.remapRgba(fillC, "svg");
+                        if (remappedFill) {
+                            writes.push(() => {
+                                el.setAttribute(ctx.SVG_ATTR, "1");
+                                el.style.setProperty("fill", remappedFill, "important");
+                            });
+                        }
+                    }
+                    const strokeC = ctx.parseColorToken(cs.stroke);
+                    if (strokeC && strokeC[3] >= 0.35 && ctx.perceivedLum(strokeC) < 0.28) {
+                        const remappedStroke = ctx.remapRgba(strokeC, "svg");
+                        if (remappedStroke) {
+                            writes.push(() => {
+                                el.setAttribute(ctx.SVG_ATTR, "1");
+                                el.style.setProperty("stroke", remappedStroke, "important");
+                            });
+                        }
+                    }
+                }
+            } catch (_e) {}
+
+            checkedElements.add(el);
+        }
+
+        function applyWriteBatch(writes) {
+            if (!writes || writes.length === 0) return;
+            withWriteBatch(() => {
+                for (let i = 0; i < writes.length; i++) {
+                    try { writes[i](); } catch (_e) {}
+                }
+            });
+        }
+
+        function ensureIntersectionObserver() {
+            if (intersectionObserver || typeof IntersectionObserver === "undefined") return intersectionObserver;
+            try {
+                intersectionObserver = new IntersectionObserver((entries) => {
+                    const st = ctx.getState();
+                    if (!st.enabled || st.darkBypassed) return;
+                    for (let i = 0; i < entries.length; i++) {
+                        const entry = entries[i];
+                        if (entry.isIntersecting && entry.target) {
+                            try { intersectionObserver.unobserve(entry.target); } catch (_e) {}
+                            if (!checkedElements.has(entry.target)) {
+                                queuedVisible.add(entry.target);
+                            }
+                        }
+                    }
+                    if (queuedVisible.size > 0 && !visibleFlushScheduled) {
+                        visibleFlushScheduled = true;
+                        requestAnimationFrame(() => {
+                            visibleFlushScheduled = false;
+                            const cur = ctx.getState();
+                            if (!cur.enabled || cur.darkBypassed) {
+                                queuedVisible.clear();
+                                return;
+                            }
+                            const writes = [];
+                            const batch = Array.from(queuedVisible);
+                            queuedVisible.clear();
+                            for (let k = 0; k < batch.length; k++) {
+                                collectElementWrites(batch[k], cur, true, writes);
+                            }
+                            applyWriteBatch(writes);
+                        });
+                    }
+                }, { rootMargin: "320px 0px" });
+            } catch (_e) {
+                intersectionObserver = null;
+            }
+            return intersectionObserver;
         }
 
         function processShadowRoot(shadowRoot) {
@@ -42,293 +294,182 @@
                 }
             } catch (_e) {}
 
-            let shStyle = shadowRoot.getElementById ? shadowRoot.getElementById("uh-shadow-dark") : shadowRoot.querySelector("#uh-shadow-dark");
-            if (!shStyle) {
-                shStyle = document.createElement("style");
-                shStyle.id = "uh-shadow-dark";
-                try { shadowRoot.appendChild(shStyle); } catch (_e) {}
-            }
-            shStyle.textContent = `
-                :host { color-scheme: dark !important; }
-                * { scrollbar-color: #3f4654 ${pal.bgHex}; }
-                input, textarea, select {
-                    background-color: ${pal.inputHex} !important;
-                    color: ${pal.fgHex} !important;
-                    border-color: ${pal.borderHex} !important;
+            withWriteBatch(() => {
+                let shStyle = shadowRoot.getElementById ? shadowRoot.getElementById("uh-shadow-dark") : shadowRoot.querySelector("#uh-shadow-dark");
+                if (!shStyle) {
+                    shStyle = document.createElement("style");
+                    shStyle.id = "uh-shadow-dark";
+                    try { shadowRoot.appendChild(shStyle); } catch (_e) {}
                 }
-                [data-uh-dk-pseudo-b="1"]::before {
-                    background-color: ${pal.cardHex} !important;
-                    background-image: none !important;
-                }
-                [data-uh-dk-pseudo-a="1"]::after {
-                    background-color: ${pal.cardHex} !important;
-                    background-image: none !important;
-                }
-                ${extraParts.join("\n")}
-            `;
+                shStyle.textContent = `
+                    :host { color-scheme: dark !important; }
+                    * { scrollbar-color: #3f4654 ${pal.bgHex}; }
+                    input, textarea, select {
+                        background-color: ${pal.inputHex} !important;
+                        color: ${pal.fgHex} !important;
+                        border-color: ${pal.borderHex} !important;
+                    }
+                    [data-uh-dk-pseudo-b="1"]::before {
+                        background-color: ${pal.cardHex} !important;
+                        background-image: none !important;
+                    }
+                    [data-uh-dk-pseudo-a="1"]::after {
+                        background-color: ${pal.cardHex} !important;
+                        background-image: none !important;
+                    }
+                    ${extraParts.join("\n")}
+                `;
+            });
             if (!processedShadowRoots.has(shadowRoot)) {
                 processedShadowRoots.add(shadowRoot);
                 sweepDomLightIslands(shadowRoot);
             }
         }
 
-        function patchElementInlineAndComputed(el) {
-            if (!el || el.nodeType !== 1) return;
-            if (el.id === "uh-reader-overlay-root" || (el.closest && el.closest("#uh-reader-overlay-root"))) return;
-
-            if (el.shadowRoot) {
-                processShadowRoot(el.shadowRoot);
-            }
-
-            const tag = el.tagName ? el.tagName.toLowerCase() : "";
-            if (tag === "img" || tag === "video" || tag === "picture" || tag === "canvas" || tag === "iframe") {
-                el.setAttribute(ctx.PRESERVE_ATTR, "1");
-                return;
-            }
-
-            if (el === document.body || el === document.documentElement) {
-                if (!el.hasAttribute("data-uh-orig-bg")) {
-                    const rawInline = el.style && el.style.backgroundColor ? el.style.backgroundColor : "";
-                    if (rawInline) el.setAttribute("data-uh-orig-bg", rawInline);
-                }
-            }
-
-            // Handle explicit inline styles (style="background:#fff; color:#111")
-            if (el.style && el.getAttribute("style")) {
-                const st = el.style;
-                if (st.backgroundColor && !el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
-                    const p = ctx.parseColorToken(st.backgroundColor);
-                    const remapped = ctx.remapRgba(p, "bg");
-                    if (remapped) {
-                        el.setAttribute(ctx.ISLAND_BG_ATTR, "1");
-                        el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
-                        st.setProperty("background-color", remapped, "important");
-                    }
-                }
-                if (st.color && !el.hasAttribute(ctx.ISLAND_FG_ATTR)) {
-                    const p = ctx.parseColorToken(st.color);
-                    const remapped = ctx.remapRgba(p, "text");
-                    if (remapped) {
-                        el.setAttribute(ctx.ISLAND_FG_ATTR, "1");
-                        el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
-                        st.setProperty("color", remapped, "important");
-                    }
-                }
-                if (st.borderColor && !el.hasAttribute(ctx.ISLAND_BD_ATTR)) {
-                    const p = ctx.parseColorToken(st.borderColor);
-                    const remapped = ctx.remapRgba(p, "border");
-                    if (remapped) {
-                        el.setAttribute(ctx.ISLAND_BD_ATTR, "1");
-                        el.setAttribute("data-uh-orig-inline-bd", el.style.getPropertyValue("border-color") || "");
-                        st.setProperty("border-color", remapped, "important");
-                    }
-                }
-            }
-
-            // Computed safety net: catch light islands left behind by dynamic JS classes / utility styles
-            try {
-                const cs = getComputedStyle(el);
-                if (!cs) return;
-                const state = ctx.getState();
-
-                if (!el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
-                    const bg = ctx.parseColorToken(cs.backgroundColor);
-                    if (bg && bg[3] >= 0.25) {
-                        const lum = ctx.perceivedLum(bg);
-                        const hsl = ctx.rgbToHsl(bg[0], bg[1], bg[2]);
-                        const isLightIsland = lum >= 0.40;
-                        const isAmoledGraySurface = state.enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24;
-                        if (isLightIsland || isAmoledGraySurface) {
-                            const rect = el.getBoundingClientRect();
-                            if ((isLightIsland && rect.width >= 16 && rect.height >= 14) ||
-                                (isAmoledGraySurface && rect.width >= 64 && rect.height >= 28)) {
-                                const remappedBg = ctx.remapRgba(bg, "bg");
-                                if (remappedBg) {
-                                    el.setAttribute(ctx.ISLAND_BG_ATTR, "1");
-                                    el.setAttribute("data-uh-orig-inline-bg", el.style.getPropertyValue("background-color") || "");
-                                    el.style.setProperty("background-color", remappedBg, "important");
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // Catch CSS linear-gradient white fade-outs
-                if (cs.backgroundImage && cs.backgroundImage.indexOf("gradient") !== -1 && !el.hasAttribute("data-uh-dk-grad")) {
-                    const remappedGrad = ctx.rewriteColorsInValue(cs.backgroundImage, "bg");
-                    if (remappedGrad) {
-                        el.setAttribute("data-uh-dk-grad", "1");
-                        el.setAttribute("data-uh-orig-inline-bgi", el.style.getPropertyValue("background-image") || "");
-                        el.style.setProperty("background-image", remappedGrad, "important");
-                    }
-                }
-
-                // Neutralize bright pseudo-element backdrops & white fade overlays (::before / ::after)
-                if ((tag === "div" || tag === "section" || tag === "article" || tag === "main" || tag === "aside" || tag === "header" || tag === "footer" || tag === "nav" || tag.indexOf("-") !== -1)) {
-                    if (!el.hasAttribute("data-uh-dk-pseudo-b")) {
-                        const psb = getComputedStyle(el, "::before");
-                        if (psb && psb.content && psb.content !== "none") {
-                            const pb = ctx.parseColorToken(psb.backgroundColor);
-                            const lightBg = pb && pb[3] >= 0.35 && ctx.perceivedLum(pb) >= 0.45;
-                            const lightGrad = psb.backgroundImage && psb.backgroundImage.indexOf("gradient") !== -1 && !!ctx.rewriteColorsInValue(psb.backgroundImage, "bg");
-                            if (lightBg || lightGrad) {
-                                el.setAttribute("data-uh-dk-pseudo-b", "1");
-                            }
-                        }
-                    }
-                    if (!el.hasAttribute("data-uh-dk-pseudo-a")) {
-                        const psa = getComputedStyle(el, "::after");
-                        if (psa && psa.content && psa.content !== "none") {
-                            const pa = ctx.parseColorToken(psa.backgroundColor);
-                            const lightBg = pa && pa[3] >= 0.35 && ctx.perceivedLum(pa) >= 0.45;
-                            const lightGrad = psa.backgroundImage && psa.backgroundImage.indexOf("gradient") !== -1 && !!ctx.rewriteColorsInValue(psa.backgroundImage, "bg");
-                            if (lightBg || lightGrad) {
-                                el.setAttribute("data-uh-dk-pseudo-a", "1");
-                            }
-                        }
-                    }
-                }
-
-                if (!el.hasAttribute(ctx.ISLAND_FG_ATTR) && tag !== "svg" && tag !== "path") {
-                    const fg = ctx.parseColorToken(cs.color);
-                    if (fg && fg[3] >= 0.35 && ctx.perceivedLum(fg) < 0.32) {
-                        const remappedFg = ctx.remapRgba(fg, "text");
-                        if (remappedFg) {
-                            el.setAttribute(ctx.ISLAND_FG_ATTR, "1");
-                            el.setAttribute("data-uh-orig-inline-fg", el.style.getPropertyValue("color") || "");
-                            el.style.setProperty("color", remappedFg, "important");
-                        }
-                    }
-                }
-
-                if ((tag === "svg" || tag === "path" || tag === "circle" || tag === "rect" || tag === "polygon") && !el.hasAttribute(ctx.SVG_ATTR)) {
-                    const fillC = ctx.parseColorToken(cs.fill);
-                    if (fillC && fillC[3] >= 0.35 && ctx.perceivedLum(fillC) < 0.28) {
-                        const remappedFill = ctx.remapRgba(fillC, "svg");
-                        if (remappedFill) {
-                            el.setAttribute(ctx.SVG_ATTR, "1");
-                            el.style.setProperty("fill", remappedFill, "important");
-                        }
-                    }
-                    const strokeC = ctx.parseColorToken(cs.stroke);
-                    if (strokeC && strokeC[3] >= 0.35 && ctx.perceivedLum(strokeC) < 0.28) {
-                        const remappedStroke = ctx.remapRgba(strokeC, "svg");
-                        if (remappedStroke) {
-                            el.setAttribute(ctx.SVG_ATTR, "1");
-                            el.style.setProperty("stroke", remappedStroke, "important");
-                        }
-                    }
-                }
-            } catch (_e) {}
-        }
-
-        function sweepDomLightIslands(rootNode) {
+        function sweepDomLightIslands(rootNode, forceRecheck) {
             const st = ctx.getState();
             if (!st.enabled || st.darkBypassed) return;
             const root = rootNode && (rootNode.getElementsByTagName || rootNode.querySelectorAll) ? rootNode : document.body;
             if (!root) return;
 
             try {
+                const writes = [];
                 if (root === document.body) {
-                    patchElementInlineAndComputed(document.documentElement);
-                    patchElementInlineAndComputed(document.body);
+                    collectElementWrites(document.documentElement, st, true, writes);
+                    collectElementWrites(document.body, st, true, writes);
                 } else if (root.nodeType === 1) {
-                    patchElementInlineAndComputed(root);
+                    collectElementWrites(root, st, true, writes);
                 }
-                // getElementsByTagName("*") covers all standard containers AND custom web components
+
                 const list = root.getElementsByTagName ? root.getElementsByTagName("*") : root.querySelectorAll("*");
                 const total = list.length;
-                if (total === 0) return;
+                if (total === 0) {
+                    applyWriteBatch(writes);
+                    return;
+                }
 
-                const vh = window.innerHeight || 800;
+                const io = ensureIntersectionObserver();
                 const deferred = [];
-                const immediateBudget = Math.min(total, 650);
-                for (let i = 0; i < total; i++) {
+                const immediateStart = performance.now();
+                const immediateMax = Math.min(total, 260);
+                let i = 0;
+
+                for (; i < immediateMax; i++) {
                     const el = list[i];
                     if (!el || SKIP_SWEEP_TAGS.has(el.tagName)) continue;
-                    if (i < immediateBudget) {
-                        patchElementInlineAndComputed(el);
-                    } else {
-                        let nearViewport = false;
-                        try {
-                            const r = el.getBoundingClientRect();
-                            nearViewport = r.bottom >= -200 && r.top <= vh + 450 && r.width > 0;
-                        } catch (_e) {}
-                        if (nearViewport) {
-                            patchElementInlineAndComputed(el);
-                        } else {
-                            deferred.push(el);
-                        }
+                    if (!forceRecheck && checkedElements.has(el)) continue;
+                    collectElementWrites(el, st, true, writes);
+                    if ((i & 31) === 31 && performance.now() - immediateStart >= SLICE_BUDGET_MS) {
+                        i++;
+                        break;
+                    }
+                }
+                applyWriteBatch(writes);
+
+                // Observe remaining elements lazily via IntersectionObserver when available
+                for (; i < total; i++) {
+                    const el = list[i];
+                    if (!el || SKIP_SWEEP_TAGS.has(el.tagName)) continue;
+                    if (!forceRecheck && checkedElements.has(el)) continue;
+                    if (io && !observedSet.has(el)) {
+                        observedSet.add(el);
+                        try { io.observe(el); } catch (_e) { deferred.push(el); }
+                    } else if (!io) {
+                        deferred.push(el);
                     }
                 }
 
-                // Stream remaining offscreen elements without any element cap
+                // Fallback time-sliced idle pump only if IntersectionObserver wasn't available
                 if (deferred.length > 0) {
                     const gen = ++chunkSweepGen;
                     let cursor = 0;
-                    const CHUNK = 320;
+                    const scheduleNext = typeof requestIdleCallback === "function"
+                        ? (cb) => requestIdleCallback(cb, { timeout: 120 })
+                        : (cb) => setTimeout(cb, 24);
                     const pump = () => {
                         const curState = ctx.getState();
                         if (!curState.enabled || curState.darkBypassed || gen !== chunkSweepGen) return;
-                        const end = Math.min(cursor + CHUNK, deferred.length);
-                        for (let k = cursor; k < end; k++) {
-                            const el = deferred[k];
-                            if (el && el.isConnected) patchElementInlineAndComputed(el);
+                        const sliceStart = performance.now();
+                        const chunkWrites = [];
+                        while (cursor < deferred.length) {
+                            const el = deferred[cursor++];
+                            if (el && el.isConnected) {
+                                collectElementWrites(el, curState, false, chunkWrites);
+                            }
+                            if ((cursor & 15) === 0 && performance.now() - sliceStart >= SLICE_BUDGET_MS) {
+                                break;
+                            }
                         }
-                        cursor = end;
+                        applyWriteBatch(chunkWrites);
                         if (cursor < deferred.length) {
-                            setTimeout(pump, 16);
+                            scheduleNext(pump);
                         }
                     };
-                    setTimeout(pump, 16);
+                    scheduleNext(pump);
                 }
             } catch (_e) {}
+        }
+
+        function sweepVisibleOnly() {
+            // Drain only any elements queued by IntersectionObserver without full-DOM getElementsByTagName scans
+            const cur = ctx.getState();
+            if (!cur.enabled || cur.darkBypassed || queuedVisible.size === 0) return;
+            const writes = [];
+            const batch = Array.from(queuedVisible);
+            queuedVisible.clear();
+            for (let k = 0; k < batch.length; k++) {
+                collectElementWrites(batch[k], cur, true, writes);
+            }
+            applyWriteBatch(writes);
         }
 
         function resetElementDarkCacheAttributes() {
             try {
-                const patched = document.querySelectorAll(`[${ctx.ISLAND_BG_ATTR}], [${ctx.ISLAND_FG_ATTR}], [${ctx.ISLAND_BD_ATTR}], [data-uh-dk-grad], [${ctx.SVG_ATTR}], [data-uh-dk-pseudo-b], [data-uh-dk-pseudo-a]`);
-                for (let i = 0; i < patched.length; i++) {
-                    const el = patched[i];
-                    if (el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
-                        const origBg = el.getAttribute("data-uh-orig-inline-bg");
-                        if (origBg) el.style.setProperty("background-color", origBg);
-                        else el.style.removeProperty("background-color");
-                        el.removeAttribute("data-uh-orig-inline-bg");
+                withWriteBatch(() => {
+                    const patched = document.querySelectorAll(`[${ctx.ISLAND_BG_ATTR}], [${ctx.ISLAND_FG_ATTR}], [${ctx.ISLAND_BD_ATTR}], [data-uh-dk-grad], [${ctx.SVG_ATTR}], [data-uh-dk-pseudo-b], [data-uh-dk-pseudo-a]`);
+                    for (let i = 0; i < patched.length; i++) {
+                        const el = patched[i];
+                        if (el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
+                            const origBg = el.getAttribute("data-uh-orig-inline-bg");
+                            if (origBg) el.style.setProperty("background-color", origBg);
+                            else el.style.removeProperty("background-color");
+                            el.removeAttribute("data-uh-orig-inline-bg");
+                        }
+                        if (el.hasAttribute(ctx.ISLAND_FG_ATTR)) {
+                            const origFg = el.getAttribute("data-uh-orig-inline-fg");
+                            if (origFg) el.style.setProperty("color", origFg);
+                            else el.style.removeProperty("color");
+                            el.removeAttribute("data-uh-orig-inline-fg");
+                        }
+                        if (el.hasAttribute(ctx.ISLAND_BD_ATTR)) {
+                            const origBd = el.getAttribute("data-uh-orig-inline-bd");
+                            if (origBd) el.style.setProperty("border-color", origBd);
+                            else el.style.removeProperty("border-color");
+                            el.removeAttribute("data-uh-orig-inline-bd");
+                        }
+                        if (el.hasAttribute("data-uh-dk-grad")) {
+                            const origBgi = el.getAttribute("data-uh-orig-inline-bgi");
+                            if (origBgi) el.style.setProperty("background-image", origBgi);
+                            else el.style.removeProperty("background-image");
+                            el.removeAttribute("data-uh-orig-inline-bgi");
+                        }
+                        el.removeAttribute(ctx.ISLAND_BG_ATTR);
+                        el.removeAttribute(ctx.ISLAND_FG_ATTR);
+                        el.removeAttribute(ctx.ISLAND_BD_ATTR);
+                        el.removeAttribute("data-uh-dk-grad");
+                        el.removeAttribute(ctx.SVG_ATTR);
+                        el.removeAttribute("data-uh-dk-pseudo-b");
+                        el.removeAttribute("data-uh-dk-pseudo-a");
                     }
-                    if (el.hasAttribute(ctx.ISLAND_FG_ATTR)) {
-                        const origFg = el.getAttribute("data-uh-orig-inline-fg");
-                        if (origFg) el.style.setProperty("color", origFg);
-                        else el.style.removeProperty("color");
-                        el.removeAttribute("data-uh-orig-inline-fg");
-                    }
-                    if (el.hasAttribute(ctx.ISLAND_BD_ATTR)) {
-                        const origBd = el.getAttribute("data-uh-orig-inline-bd");
-                        if (origBd) el.style.setProperty("border-color", origBd);
-                        else el.style.removeProperty("border-color");
-                        el.removeAttribute("data-uh-orig-inline-bd");
-                    }
-                    if (el.hasAttribute("data-uh-dk-grad")) {
-                        const origBgi = el.getAttribute("data-uh-orig-inline-bgi");
-                        if (origBgi) el.style.setProperty("background-image", origBgi);
-                        else el.style.removeProperty("background-image");
-                        el.removeAttribute("data-uh-orig-inline-bgi");
-                    }
-                    el.removeAttribute(ctx.ISLAND_BG_ATTR);
-                    el.removeAttribute(ctx.ISLAND_FG_ATTR);
-                    el.removeAttribute(ctx.ISLAND_BD_ATTR);
-                    el.removeAttribute("data-uh-dk-grad");
-                    el.removeAttribute(ctx.SVG_ATTR);
-                    el.removeAttribute("data-uh-dk-pseudo-b");
-                    el.removeAttribute("data-uh-dk-pseudo-a");
-                }
+                });
             } catch (_e) {}
         }
 
         return {
+            isSelfMutating,
             processShadowRoot,
-            patchElementInlineAndComputed,
             sweepDomLightIslands,
+            sweepVisibleOnly,
             resetElementDarkCacheAttributes,
             cancelChunkSweep
         };

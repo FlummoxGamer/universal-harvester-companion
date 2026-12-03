@@ -113,7 +113,36 @@ internal class BrowserDownloadCoordinator(
                         (nowMs - lastDownloadPromptAtMs) < 1500L
                     if (!isDuplicatePrompt && canShowDownloadDialog()) {
                         val existingFileName = fileNameIfAlreadyDownloaded.value
-                        if (existingFileName != null) {
+                        val partialCandidate = app.harvester.companion.core.downloads.PartialDownloadScanner.scan(
+                            context.applicationContext,
+                            normalizedState
+                        )
+
+                        if (partialCandidate != null && partialCandidate.bytesAvailable > 0L) {
+                            _alertState.value = BrowserDownloadAlertState.PartialFound(
+                                fileName = normalizedState.fileName ?: partialCandidate.baseFileName,
+                                existingBytes = partialCandidate.bytesAvailable,
+                                totalBytes = normalizedState.contentLength,
+                                onResume = {
+                                    lastDownloadPromptUrl = promptUrl
+                                    lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
+                                    val adoptedBytes = app.harvester.companion.core.downloads.PartialDownloadScanner.adoptAndTransfer(
+                                        context = context.applicationContext,
+                                        candidate = partialCandidate,
+                                        targetDirectory = resolvedDirectory,
+                                        targetFileName = normalizedState.fileName ?: partialCandidate.baseFileName,
+                                    )
+                                    val resumedState = normalizedState.copy(currentBytesCopied = adoptedBytes)
+                                    positiveAction.value.invoke(resumedState)
+                                },
+                                onStartNew = {
+                                    lastDownloadPromptUrl = promptUrl
+                                    lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
+                                    positiveAction.value.invoke(normalizedState)
+                                },
+                                onCancel = { negativeAction.value.invoke() },
+                            )
+                        } else if (existingFileName != null) {
                             _alertState.value = BrowserDownloadAlertState.AlreadyExists(
                                 fileName = existingFileName,
                                 onOpenExisting = { openFileAction.value.invoke() },

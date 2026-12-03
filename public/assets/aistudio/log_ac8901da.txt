@@ -1,0 +1,131 @@
+16:43:40.336 [boot] Harvester 2.4.148-dev (code 218)
+16:43:40.340 [boot] Android 10 · SDK 29
+16:43:40.343 [boot] session=20261203_164340
+16:43:40.341 [boot] Device OPPO RMX1801
+16:43:40.371 [perf] App onCreate: 96ms
+16:43:43.000 [perf] Core initialized lazily: 16ms
+16:43:46.827 [ext] Installed built-in header-injector extension
+16:43:46.834 [ext] Installed built-in uh-bridge extension
+16:44:19.186 [wallpaper_warn] WARN: Motion thumb extraction failed: The coroutine scope left the composition
+16:44:19.463 [wallpaper_warn] WARN: Motion thumb extraction failed: The coroutine scope left the composition
+16:44:19.950 [wallpaper_warn] WARN: Motion thumb extraction failed: The coroutine scope left the composition
+16:44:20.276 [wallpaper_warn] WARN: Motion thumb extraction failed: The coroutine scope left the composition
+16:45:07.938 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+16:45:07.967 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+16:55:04.993 [lifecycle] Entering low-power sleep mode for background session retention.
+16:55:48.664 [lifecycle] Resumed from low-power sleep mode.
+16:57:35.690 [reader_tts] WARN: Neural TTS WS switched to online HTTP fallback (403): Expected HTTP 101 response but was '403 Forbidden'
+16:59:58.591 [lifecycle] Entering low-power sleep mode for background session retention.
+17:07:46.453 [lifecycle] Resumed from low-power sleep mode.
+17:11:08.396 [lifecycle] Entering low-power sleep mode for background session retention.
+17:14:42.416 [lifecycle] Resumed from low-power sleep mode.
+17:19:30.399 [lifecycle] Entering low-power sleep mode for background session retention.
+17:23:55.821 [lifecycle] Resumed from low-power sleep mode.
+17:27:03.394 [lifecycle] Entering low-power sleep mode for background session retention.
+17:27:04.710 [lifecycle] Resumed from low-power sleep mode.
+17:31:57.248 [lifecycle] Entering low-power sleep mode for background session retention.
+17:38:10.846 [lifecycle] Resumed from low-power sleep mode.
+17:39:08.498 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+17:39:08.523 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+17:39:08.543 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+17:39:08.667 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+17:39:08.704 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+17:39:09.297 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+17:39:09.588 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+17:39:09.586 [search_warn] WARN: Remote suggestions failed: StandaloneCoroutine was cancelled
+17:39:10.576 [search_warn] WARN: Remote suggestion fetch failed: StandaloneCoroutine was cancelled
+17:40:00.918 [download_error] ERROR: Scoped storage download write interrupted for Are-They-HIDING-SnapYT.App.mp4: IOException: org.mozilla.geckoview.WebRequestError: Request failed, error=0x25, category=0x5
+17:40:00.920 [download_error]   at mozilla.components.browser.engine.gecko.fetch.GeckoViewFetchClient.fetch(GeckoViewFetchClient.kt:61)
+17:40:00.920 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.fetchDownloadResponse(AbstractFetchDownloadService.kt:882)
+17:40:00.921 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.copyInChunks$feature_downloads(AbstractFetchDownloadService.kt:798)
+17:40:00.921 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.performDownload$feature_downloads(AbstractFetchDownloadService.kt:690)
+17:40:00.921 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.writeResponseBody$lambda$0$0(AbstractFetchDownloadService.kt:988)
+17:40:00.924 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.$r8$lambda$8g_RqLUheIn-3EfQlA2g70Goplc(Unknown Source:0)
+17:40:00.924 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+17:40:00.934 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useScopedStorageStream(UhDownloadFileWriter.kt:252)
+17:40:00.934 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useFileStream(UhDownloadFileWriter.kt:107)
+17:40:00.935 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.writeResponseBody$lambda$0(AbstractFetchDownloadService.kt:982)
+17:40:00.935 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService$$ExternalSyntheticLambda1.invoke(D8$$SyntheticClass:0)
+17:40:00.936 [download_error]   at mozilla.components.concept.fetch.Response$Body.useStream(Response.kt:79)
+17:40:00.936 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.writeResponseBody(AbstractFetchDownloadService.kt:973)
+17:40:00.936 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.performDownload$feature_downloads(AbstractFetchDownloadService.kt:711)
+17:40:00.937 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.performDownload$feature_downloads$default(AbstractFetchDownloadService.kt:680)
+17:40:00.937 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.startDownloadJob$feature_downloads(AbstractFetchDownloadService.kt:517)
+17:40:00.937 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService$handleDownloadIntent$1.invokeSuspend(AbstractFetchDownloadService.kt:340)
+17:40:00.938 [download_error]   at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+17:40:00.938 [download_error]   at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+17:40:00.939 [download_error]   at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:124)
+17:40:00.939 [download_error]   at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+17:40:00.939 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:586)
+17:40:00.940 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:798)
+17:40:00.940 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:717)
+17:40:00.940 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:704)
+17:40:27.822 [download_error] ERROR: Scoped storage download write interrupted for Are-They-HIDING-SnapYT.App.mp4: IOException: Unknown error
+17:40:27.823 [download_error]   at org.mozilla.geckoview.GeckoInputStream.read(GeckoInputStream.java:129)
+17:40:27.824 [download_error]   at org.mozilla.geckoview.GeckoInputStream.read(GeckoInputStream.java:98)
+17:40:27.824 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.copyInChunks$feature_downloads(AbstractFetchDownloadService.kt:776)
+17:40:27.825 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.writeResponseBody$lambda$0$0(AbstractFetchDownloadService.kt:988)
+17:40:27.826 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.$r8$lambda$8g_RqLUheIn-3EfQlA2g70Goplc(Unknown Source:0)
+17:40:27.826 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+17:40:27.827 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useScopedStorageStream(UhDownloadFileWriter.kt:252)
+17:40:27.827 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useFileStream(UhDownloadFileWriter.kt:107)
+17:40:27.828 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.writeResponseBody$lambda$0(AbstractFetchDownloadService.kt:982)
+17:40:27.828 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService$$ExternalSyntheticLambda1.invoke(D8$$SyntheticClass:0)
+17:40:27.829 [download_error]   at mozilla.components.concept.fetch.Response$Body.useStream(Response.kt:79)
+17:40:27.830 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.writeResponseBody(AbstractFetchDownloadService.kt:973)
+17:40:27.830 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.performDownload$feature_downloads(AbstractFetchDownloadService.kt:711)
+17:40:27.831 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.performDownload$feature_downloads$default(AbstractFetchDownloadService.kt:680)
+17:40:27.831 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService.startDownloadJob$feature_downloads(AbstractFetchDownloadService.kt:517)
+17:40:27.857 [download_error]   at mozilla.components.feature.downloads.AbstractFetchDownloadService$broadcastReceiver$2$1$onReceive$2.invokeSuspend(AbstractFetchDownloadService.kt:234)
+17:40:27.859 [download_error]   at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+17:40:27.862 [download_error]   at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+17:40:27.863 [download_error]   at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:124)
+17:40:27.865 [download_error]   at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+17:40:27.868 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:586)
+17:40:27.868 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:798)
+17:40:27.869 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:717)
+17:40:27.869 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:704)
+17:40:27.950 [download_warn] WARN: Network lost; paused 1 download(s) in Waiting for Network state.
+17:40:40.456 [download_error] ERROR: Scoped storage download write interrupted for Are-They-HIDING-SnapYT.App.mp4: IOException: Unknown error
+17:40:40.459 [download_error]   at org.mozilla.geckoview.GeckoInputStream.read(GeckoInputStream.java:129)
+17:40:40.459 [download_error]   at org.mozilla.geckoview.GeckoInputStream.read(GeckoInputStream.java:98)
+17:40:40.460 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.$r8$lambda$ZhO6x2haxKJ_urwWu0nEw_d1_iY(Unknown Source:0)
+17:40:40.460 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.invokeSuspend$lambda$5$0(UhDownloadService.kt:388)
+17:40:40.461 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1$$ExternalSyntheticLambda0.invoke(D8$$SyntheticClass:0)
+17:40:40.461 [download_error]   at mozilla.components.concept.fetch.Response$Body.useStream(Response.kt:79)
+17:40:40.461 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.invokeSuspend$lambda$5(UhDownloadService.kt:364)
+17:40:40.475 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+17:40:40.476 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useScopedStorageStream(UhDownloadFileWriter.kt:252)
+17:40:40.477 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useFileStream(UhDownloadFileWriter.kt:107)
+17:40:40.477 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.invokeSuspend(UhDownloadService.kt:355)
+17:40:40.478 [download_error]   at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+17:40:40.478 [download_error]   at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+17:40:40.479 [download_error]   at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:124)
+17:40:40.479 [download_error]   at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+17:40:40.481 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:586)
+17:40:40.481 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:798)
+17:40:40.482 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:717)
+17:40:40.482 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:704)
+17:40:40.483 [download_warn] WARN: Download attempt 1 interrupted for 18eaefbc-faf6-4901-a042-52a6092cfde3: Unknown error
+17:40:47.741 [download_error] ERROR: Scoped storage download write interrupted for Are-They-HIDING-SnapYT.App.mp4: IOException: Unknown error
+17:40:47.742 [download_error]   at org.mozilla.geckoview.GeckoInputStream.read(GeckoInputStream.java:129)
+17:40:47.743 [download_error]   at org.mozilla.geckoview.GeckoInputStream.read(GeckoInputStream.java:98)
+17:40:47.743 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.invokeSuspend$lambda$5$0(UhDownloadService.kt:388)
+17:40:47.744 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.$r8$lambda$ZhO6x2haxKJ_urwWu0nEw_d1_iY(Unknown Source:0)
+17:40:47.744 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1$$ExternalSyntheticLambda0.invoke(D8$$SyntheticClass:0)
+17:40:47.745 [download_error]   at mozilla.components.concept.fetch.Response$Body.useStream(Response.kt:79)
+17:40:47.749 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.invokeSuspend$lambda$5(UhDownloadService.kt:364)
+17:40:47.750 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1$$ExternalSyntheticLambda2.invoke(D8$$SyntheticClass:0)
+17:40:47.750 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useScopedStorageStream(UhDownloadFileWriter.kt:252)
+17:40:47.751 [download_error]   at app.harvester.companion.core.downloads.UhDownloadFileWriter.useFileStream(UhDownloadFileWriter.kt:107)
+17:40:47.751 [download_error]   at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+17:40:47.751 [download_error]   at app.harvester.companion.core.downloads.UhDownloadService$resumeDownloadWithRange$job$1.invokeSuspend(UhDownloadService.kt:355)
+17:40:47.752 [download_error]   at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+17:40:47.781 [download_error]   at kotlinx.coroutines.internal.LimitedDispatcher$Worker.run(LimitedDispatcher.kt:124)
+17:40:47.785 [download_error]   at kotlinx.coroutines.scheduling.TaskImpl.run(Tasks.kt:89)
+17:40:47.786 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler.runSafely(CoroutineScheduler.kt:586)
+17:40:47.786 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.executeTask(CoroutineScheduler.kt:798)
+17:40:47.787 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.runWorker(CoroutineScheduler.kt:717)
+17:40:47.787 [download_error]   at kotlinx.coroutines.scheduling.CoroutineScheduler$Worker.run(CoroutineScheduler.kt:704)
+17:40:47.788 [download_warn] WARN: Download attempt 1 interrupted for 18eaefbc-faf6-4901-a042-52a6092cfde3: Unknown error
+17:42:34.264 [lifecycle] Entering low-power sleep mode for background session retention.

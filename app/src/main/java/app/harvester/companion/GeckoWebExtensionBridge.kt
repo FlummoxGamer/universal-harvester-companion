@@ -13,6 +13,7 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
+import app.harvester.companion.browser.translate.OnlineTranslateCallRegistry
 import app.harvester.companion.browser.translate.OnlineTranslateClient
 import app.harvester.companion.browser.translate.TranslationPrefsStore
 import app.harvester.companion.browser.translate.UhTranslationManager
@@ -23,6 +24,7 @@ import app.harvester.companion.privacy.RequestLogAction
 import app.harvester.companion.privacy.RequestLogEntry
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -154,12 +156,18 @@ object GeckoWebExtensionBridge {
         }
     }
 
-    fun triggerOnlinePageTranslation(fromLang: String, toLang: String, provider: String = "auto"): Boolean {
+    fun triggerOnlinePageTranslation(
+        sessionId: Long = 0L,
+        fromLang: String,
+        toLang: String,
+        provider: String = "auto"
+    ): Boolean {
         val port = activeBridgePort ?: return false
         mainHandler.post {
             try {
                 port.postMessage(JSONObject().apply {
                     put("action", "ONLINE_TRANSLATE_PAGE")
+                    put("sessionId", sessionId)
                     put("fromLang", fromLang.ifBlank { "auto" })
                     put("toLang", toLang.ifBlank { "en" })
                     put("provider", provider.ifBlank { "auto" })
@@ -167,6 +175,7 @@ object GeckoWebExtensionBridge {
             } catch (e: Exception) {
                 UHLog.w("translate_online", "Failed sending ONLINE_TRANSLATE_PAGE: ${e.message}")
                 UhTranslationManager.onOnlinePageTranslationDone(
+                    sessionId = sessionId,
                     ok = false,
                     restored = false,
                     translatedCount = 0,
@@ -177,6 +186,20 @@ object GeckoWebExtensionBridge {
             }
         }
         return true
+    }
+
+    fun cancelOnlinePageTranslation(sessionId: Long = 0L) {
+        val port = activeBridgePort ?: return
+        mainHandler.post {
+            try {
+                port.postMessage(JSONObject().apply {
+                    put("action", "CANCEL_ONLINE_TRANSLATION")
+                    put("sessionId", sessionId)
+                })
+            } catch (e: Exception) {
+                UHLog.w("translate_online", "Failed sending CANCEL_ONLINE_TRANSLATION: ${e.message}")
+            }
+        }
     }
 
     fun restoreOnlinePageTranslation() {
@@ -601,7 +624,16 @@ object GeckoWebExtensionBridge {
 
                 "ONLINE_TRANSLATE_BATCH" -> {
                     val result = GeckoResult<Any>()
-                    scope.launch {
+                    val sessionId = json.optLong("sessionId", 0L)
+                    if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
+                        result.complete(JSONObject().apply {
+                            put("ok", false)
+                            put("canceled", true)
+                            put("error", "Cancelled")
+                        })
+                        return result
+                    }
+                    val batchJob = scope.launch {
                         try {
                             val fromLang = json.optString("fromLang", "auto")
                             val toLang = json.optString("toLang", "en")
@@ -615,7 +647,13 @@ object GeckoWebExtensionBridge {
                                     inputs.add(textsArr.optString(i, ""))
                                 }
                             }
-                            val batch = OnlineTranslateClient.translateBatch(inputs, fromLang, toLang, provider)
+                            val batch = OnlineTranslateClient.translateBatch(
+                                segments = inputs,
+                                fromLang = fromLang,
+                                toLang = toLang,
+                                providerId = provider,
+                                sessionId = sessionId
+                            )
                             val outArr = JSONArray()
                             batch.translations.forEach { outArr.put(it) }
                             val resp = JSONObject().apply {
@@ -629,6 +667,13 @@ object GeckoWebExtensionBridge {
                                 }
                             }
                             mainHandler.post { result.complete(resp) }
+                        } catch (_: CancellationException) {
+                            val cancelResp = JSONObject().apply {
+                                put("ok", false)
+                                put("canceled", true)
+                                put("error", "Cancelled")
+                            }
+                            mainHandler.post { result.complete(cancelResp) }
                         } catch (e: Exception) {
                             val errResp = JSONObject().apply {
                                 put("ok", false)
@@ -637,25 +682,29 @@ object GeckoWebExtensionBridge {
                             mainHandler.post { result.complete(errResp) }
                         }
                     }
+                    OnlineTranslateCallRegistry.registerJob(sessionId, batchJob)
                     result
                 }
 
                 "ONLINE_TRANSLATE_ACK" -> {
+                    val sid = json.optLong("sessionId", 0L)
                     mainHandler.post {
-                        UhTranslationManager.onOnlinePageTranslationAck()
+                        UhTranslationManager.onOnlinePageTranslationAck(sid)
                     }
                     GeckoResult.fromValue(true)
                 }
 
                 "ONLINE_TRANSLATE_PROGRESS" -> {
+                    val sid = json.optLong("sessionId", 0L)
                     val progress = json.optDouble("progress", 0.0).toFloat()
                     mainHandler.post {
-                        UhTranslationManager.onOnlinePageTranslationProgress(progress)
+                        UhTranslationManager.onOnlinePageTranslationProgress(sid, progress)
                     }
                     GeckoResult.fromValue(true)
                 }
 
                 "ONLINE_TRANSLATE_DONE" -> {
+                    val sid = json.optLong("sessionId", 0L)
                     val ok = json.optBoolean("ok", false)
                     val restored = json.optBoolean("restored", false)
                     val inReader = json.optBoolean("inReader", false)
@@ -665,6 +714,7 @@ object GeckoWebExtensionBridge {
                     val error = json.optString("error", "").ifBlank { null }
                     mainHandler.post {
                         UhTranslationManager.onOnlinePageTranslationDone(
+                            sessionId = sid,
                             ok = ok,
                             restored = restored,
                             translatedCount = translatedCount,

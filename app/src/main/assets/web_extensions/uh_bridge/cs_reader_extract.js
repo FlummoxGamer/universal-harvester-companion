@@ -383,6 +383,10 @@
 
     function sanitizeAndBuildArticle(filterClutter, rootId) {
         const root = findBestRoot(rootId);
+        const liveTranslateDom = C._translateDom;
+        const liveTranslatedMap = (liveTranslateDom && typeof liveTranslateDom.collectTranslatedLiveMap === "function")
+            ? liveTranslateDom.collectTranslatedLiveMap(root, splitIntoSentences)
+            : null;
         const clone = root ? root.cloneNode(true) : document.body.cloneNode(true);
         const insideOverlay = rootId ? clone.querySelector("#" + rootId) : null;
         if (insideOverlay) insideOverlay.remove();
@@ -534,7 +538,7 @@
                 }
             });
 
-            // Prune genuine clutter containers while protecting editorial copy and hero media
+            // Prune genuine clutter containers while protecting editorial copy and hero/article media
             const cloneTotalLen = Math.max(1, getTextLen(clone));
             clone.querySelectorAll("div, section, ul, ol, header").forEach((n) => {
                 if (!n.isConnected) return;
@@ -551,7 +555,7 @@
                     n.remove();
                     return;
                 }
-                if (n.querySelector("figure img, picture img, video, .uh-r-video-wrap")) return;
+                if (n.querySelector("img, picture, figure, video, .uh-r-video-wrap")) return;
 
                 const isUnlikely = UNLIKELY_RE.test(clsId) && !POSITIVE_RE.test(clsId);
                 const isHeaderNoise = n.tagName === "HEADER" && nLen < cloneTotalLen * 0.25 && linkDensity > 0.55 && n.querySelectorAll("p").length === 0;
@@ -564,7 +568,7 @@
             });
         }
 
-        // Resolve lazy-loaded & responsive images cleanly before stripping attributes
+        // Resolve lazy-loaded & responsive images cleanly before stripping layout attributes
         clone.querySelectorAll("img").forEach((el) => {
             if (!el.isConnected) return;
             const wAttr = parseInt(el.getAttribute("width") || "0", 10);
@@ -578,6 +582,8 @@
                 el.remove();
                 return;
             }
+            if (wAttr > 0) el.setAttribute("data-uh-w", String(wAttr));
+            if (hAttr > 0) el.setAttribute("data-uh-h", String(hAttr));
             try {
                 el.setAttribute("src", new URL(resolvedSrc, location.href).href);
             } catch (_e) {
@@ -681,6 +687,18 @@
         const byline = (authorMeta || (bylineEl ? bylineEl.textContent : "") || "").replace(/\s+/g, " ").trim().slice(0, 90);
         const host = location.hostname.replace(/^www\./i, "");
 
+        const isSpanAlreadyTranslated = (txt) => {
+            const norm = String(txt || "").replace(/\s+/g, " ").trim();
+            if (!norm) return "";
+            if (liveTranslatedMap && liveTranslatedMap.has(norm)) {
+                return liveTranslatedMap.get(norm) || norm;
+            }
+            if (liveTranslateDom && typeof liveTranslateDom.isKnownTranslatedText === "function" && liveTranslateDom.isKnownTranslatedText(norm)) {
+                return norm;
+            }
+            return "";
+        };
+
         // Index readable blocks into sentence spans while preserving rich inline HTML
         const sentences = [];
         const seenTexts = new Set();
@@ -715,7 +733,9 @@
                     seenTexts.add(norm);
                     const idx = sentences.length;
                     sentences.push(part);
-                    return `<span class="uh-s" data-uh-s="${idx}" data-uh-orig="${escapeHtml(part)}">${escapeHtml(part)}</span>`;
+                    const trOrig = isSpanAlreadyTranslated(part);
+                    const trAttr = trOrig ? ` data-uh-translated="1" data-uh-orig="${escapeHtml(trOrig)}"` : ` data-uh-orig="${escapeHtml(part)}"`;
+                    return `<span class="uh-s" data-uh-s="${idx}"${trAttr}>${escapeHtml(part)}</span>`;
                 }).join(" ");
                 node.innerHTML = spans;
             } else {
@@ -725,7 +745,13 @@
                     const idx = sentences.length;
                     node.classList.add("uh-s");
                     node.setAttribute("data-uh-s", String(idx));
-                    node.setAttribute("data-uh-orig", txt);
+                    const trOrig = isSpanAlreadyTranslated(txt);
+                    if (trOrig) {
+                        node.setAttribute("data-uh-orig", trOrig);
+                        node.setAttribute("data-uh-translated", "1");
+                    } else {
+                        node.setAttribute("data-uh-orig", txt);
+                    }
                     sentences.push(txt);
                 }
             }
@@ -740,7 +766,9 @@
                 const spans = parts.map((p) => {
                     const idx = sentences.length;
                     sentences.push(p);
-                    return `<span class="uh-s" data-uh-s="${idx}" data-uh-orig="${escapeHtml(p)}">${escapeHtml(p)}</span>`;
+                    const trOrig = isSpanAlreadyTranslated(p);
+                    const trAttr = trOrig ? ` data-uh-translated="1" data-uh-orig="${escapeHtml(trOrig)}"` : ` data-uh-orig="${escapeHtml(p)}"`;
+                    return `<span class="uh-s" data-uh-s="${idx}"${trAttr}>${escapeHtml(p)}</span>`;
                 }).join(" ");
                 return `<p>${spans}</p>`;
             }).join("");
@@ -757,11 +785,18 @@
         const readMins = Math.max(1, Math.round(estMinutes));
 
         const bodyImgs = Array.from(clone.querySelectorAll("img"));
-        const hasSubstantialBodyImage = bodyImgs.some((im) => {
-            const w = im.naturalWidth || parseInt(im.getAttribute("width") || "0", 10);
-            return w === 0 || w >= 240;
+        const bodyImgSrcs = new Set();
+        let hasSubstantialBodyImage = false;
+        bodyImgs.forEach((im) => {
+            const src = (im.getAttribute("src") || "").trim();
+            if (src) bodyImgSrcs.add(src);
+            const w = im.naturalWidth || parseInt(im.getAttribute("data-uh-w") || "0", 10);
+            if (w >= 240 || (w === 0 && im.closest("figure"))) {
+                hasSubstantialBodyImage = true;
+            }
         });
-        const heroImageUrl = hasSubstantialBodyImage ? "" : extractHeroImageUrl();
+        const rawHero = extractHeroImageUrl();
+        const heroImageUrl = (rawHero && !bodyImgSrcs.has(rawHero) && !hasSubstantialBodyImage) ? rawHero : "";
 
         return {
             title,

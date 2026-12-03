@@ -36,6 +36,15 @@ sealed class BrowserDownloadAlertState {
         val onCancel: () -> Unit,
     ) : BrowserDownloadAlertState()
 
+    data class PartialFound(
+        val fileName: String,
+        val existingBytes: Long,
+        val totalBytes: Long?,
+        val onResume: () -> Unit,
+        val onStartNew: () -> Unit,
+        val onCancel: () -> Unit,
+    ) : BrowserDownloadAlertState()
+
     data class InsufficientStorage(
         val fileName: String,
     ) : BrowserDownloadAlertState()
@@ -102,6 +111,85 @@ fun BrowserDownloadAlertDialog(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(text = stringResource(R.string.mozac_feature_downloads_dialog_download_again))
+                            }
+                            TextButton(
+                                onClick = {
+                                    onDismiss()
+                                    state.onCancel()
+                                },
+                                modifier = Modifier.align(Alignment.End),
+                            ) {
+                                Text(text = stringResource(R.string.mozac_feature_downloads_dialog_cancel))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        is BrowserDownloadAlertState.PartialFound -> {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val formatter = remember(context) { app.harvester.companion.core.downloads.UhDefaultFileSizeFormatter(context) }
+            val partialText = formatter.formatSizeInBytes(state.existingBytes)
+            val totalText = state.totalBytes?.let { formatter.formatSizeInBytes(it) }
+            val subtitle = if (totalText != null) {
+                "Found an existing partial file for ${state.fileName} ($partialText of $totalText saved). Would you like to resume where you left off or start over from the beginning?"
+            } else {
+                "Found an existing partial file for ${state.fileName} ($partialText saved). Would you like to resume where you left off or start over from the beginning?"
+            }
+
+            Dialog(
+                onDismissRequest = {
+                    onDismiss()
+                    state.onCancel()
+                },
+                properties = DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .fillMaxWidth(0.90f)
+                        .widthIn(max = 380.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                    ) {
+                        Text(
+                            text = "Resume Partial Download",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.End,
+                        ) {
+                            Button(
+                                onClick = {
+                                    onDismiss()
+                                    state.onResume()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(text = "Resume Download")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onDismiss()
+                                    state.onStartNew()
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(text = "Start Over (From 0%)")
                             }
                             TextButton(
                                 onClick = {

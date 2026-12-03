@@ -111,7 +111,7 @@ object UhTranslationManager {
             )
         }
 
-        refreshEngineCapabilities()
+        mainHandler.post { refreshEngineCapabilities() }
     }
 
     fun setUseOfflineEngine(offline: Boolean) {
@@ -291,13 +291,37 @@ object UhTranslationManager {
         }
     }
 
-    fun onOnlinePageTranslationAck() =
-        onlineCoordinator.onAck()
+    fun cancelActiveTranslation() {
+        if (!_state.value.useOfflineEngine) {
+            onlineCoordinator.cancelActive()
+            return
+        }
+        timers.cancelTranslateWatchdog()
+        timers.cancelPillAutoHide()
+        offlineCoordinator.clearPending()
+        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+        _state.update {
+            it.copy(
+                isBusy = false,
+                barVisible = false,
+                statusMessage = null,
+                errorMessage = null,
+                pillPhase = TranslatePillPhase.HIDDEN,
+                pillMessage = "",
+                pillProgress = 0f,
+                pillCanRetry = false,
+            )
+        }
+    }
 
-    fun onOnlinePageTranslationProgress(progress: Float) =
-        onlineCoordinator.onProgress(progress, lastRequestedTo)
+    fun onOnlinePageTranslationAck(sessionId: Long = 0L) =
+        onlineCoordinator.onAck(sessionId)
+
+    fun onOnlinePageTranslationProgress(sessionId: Long = 0L, progress: Float) =
+        onlineCoordinator.onProgress(sessionId, progress, lastRequestedTo)
 
     fun onOnlinePageTranslationDone(
+        sessionId: Long = 0L,
         ok: Boolean,
         restored: Boolean,
         @Suppress("UNUSED_PARAMETER") translatedCount: Int,
@@ -305,7 +329,7 @@ object UhTranslationManager {
         toLang: String?,
         error: String?,
         inReader: Boolean = false
-    ) = onlineCoordinator.onDone(ok, restored, detectedLang, toLang, error, inReader, lastRequestedTo)
+    ) = onlineCoordinator.onDone(sessionId, ok, restored, detectedLang, toLang, error, inReader, lastRequestedTo)
 
     fun restoreActiveTab() {
         val tab = storeRef?.state?.selectedTab
@@ -313,11 +337,12 @@ object UhTranslationManager {
 
         timers.cancelTranslateWatchdog()
         timers.cancelPillAutoHide()
+        OnlineTranslateCallRegistry.cancelAllActive()
         GeckoWebExtensionBridge.sendReaderTranslatingState(false)
         offlineCoordinator.clearPending()
         onlineCoordinator.clearPending()
 
-        val wasOnline = _state.value.onlineTranslatedTabId != null
+        val wasOnline = _state.value.onlineTranslatedTabId != null || !_state.value.useOfflineEngine
         if (wasOnline) {
             GeckoWebExtensionBridge.restoreOnlinePageTranslation()
         }

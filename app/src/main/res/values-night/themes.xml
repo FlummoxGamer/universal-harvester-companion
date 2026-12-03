@@ -12,17 +12,21 @@
     </style>
 
     <style name="Theme.UHCompanion.Launch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#0A0E17</item>
+        <item name="windowSplashScreenBackground">@color/bg</item>
         <item name="windowSplashScreenAnimatedIcon">@android:color/transparent</item>
         <item name="windowSplashScreenAnimationDuration">0</item>
         <item name="postSplashScreenTheme">@style/Theme.UHCompanion</item>
-        <item name="android:windowBackground">#0A0E17</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="Theme.UHCompanion.LauncherGate" parent="Theme.UHCompanion">
-        <item name="android:windowBackground">#0A0E17</item>
+        <item name="android:windowBackground">@color/bg</item>
         <item name="android:windowAnimationStyle">@null</item>
         <item name="android:windowDisablePreview">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 
     <style name="Theme.UHCompanion.BottomSheet" parent="Theme.Material3.DayNight.BottomSheetDialog">

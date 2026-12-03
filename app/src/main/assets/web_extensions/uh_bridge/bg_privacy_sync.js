@@ -240,7 +240,7 @@
             allFrames: false,
             runAt: "document_start",
             css: [{
-                code: `html:not(.uh-reader-active):not(.uh-dark-bypass) { color-scheme: dark; background-color: ${bgHex}; }`
+                code: `html:not(.uh-reader-active):not(.uh-dark-bypass), html:not(.uh-reader-active):not(.uh-dark-bypass) > body { color-scheme: dark !important; background-color: ${bgHex} !important; }`
             }]
         };
         if (excludeMatches.length > 0) {

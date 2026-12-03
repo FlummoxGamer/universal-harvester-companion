@@ -169,6 +169,10 @@ fun TranslateSheet(
                         onShowOriginal = {
                             UhTranslationManager.restoreActiveTab()
                         },
+                        onCancelTranslation = {
+                            waitingForPackSetup = false
+                            UhTranslationManager.cancelActiveTranslation()
+                        },
                         onOpenSettings = { currentPage = TranslateSheetPage.Settings },
                         onOpenModels = { currentPage = TranslateSheetPage.Models },
                         onDismiss = onDismiss,
@@ -216,6 +220,7 @@ private fun TranslateMainPanel(
     onToggleOffline: (Boolean) -> Unit,
     onTranslate: () -> Unit,
     onShowOriginal: () -> Unit,
+    onCancelTranslation: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenModels: () -> Unit,
     onDismiss: () -> Unit,
@@ -462,13 +467,25 @@ private fun TranslateMainPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (isTranslated) {
+            if (isProcessing) {
+                OutlinedButton(
+                    onClick = onCancelTranslation,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Cancel",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            } else if (isTranslated) {
                 OutlinedButton(
                     onClick = {
                         onShowOriginal()
                         onDismiss()
                     },
-                    enabled = !isProcessing,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {

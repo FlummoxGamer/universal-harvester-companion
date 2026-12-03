@@ -1,26 +1,29 @@
 package app.harvester.companion
 
+import android.app.ActivityManager
 import android.app.Application
-import android.os.Build
 import android.content.Context
-import android.content.Intent
+import android.os.Build
+import android.os.Process
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import app.harvester.companion.components.Components
-import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xcrash.ICrashCallback
 import xcrash.XCrash
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class UHApp : Application(), coil.ImageLoaderFactory {
 
-    private val coreInitStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val coreInitStarted = AtomicBoolean(false)
     @Volatile
     private var coreInitialized = false
 
@@ -33,7 +36,11 @@ class UHApp : Application(), coil.ImageLoaderFactory {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(base)
-        initXCrash(base)
+        // Only arm XCrash in the primary browser process and never while safe_mode.flag is active.
+        val procName = resolveProcessName(base)
+        if (procName == base.packageName && !File(base.filesDir, "safe_mode.flag").exists()) {
+            initXCrash(base)
+        }
     }
 
     fun isCoreInitialized(): Boolean = coreInitialized
@@ -51,7 +58,7 @@ class UHApp : Application(), coil.ImageLoaderFactory {
                 initialStartedActivities = startedActivityCount
             )
             coreInitialized = true
-            UHLog.d("perf", "Core initialized lazily: ${System.currentTimeMillis() - initStart}ms")
+            UHLog.d("perf", "Core initialized cleanly: ${System.currentTimeMillis() - initStart}ms")
         } catch (t: Throwable) {
             coreInitStarted.set(false)
             UHLog.throwable("perf", "Lazy core initialization failed", t)
@@ -62,7 +69,8 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         val start = System.currentTimeMillis()
         super.onCreate()
 
-        if (File(filesDir, "safe_mode.flag").exists() || applicationContext.packageName != Application.getProcessName()) {
+        val procName = resolveProcessName(this)
+        if (procName != applicationContext.packageName || File(filesDir, "safe_mode.flag").exists()) {
             return
         }
 
@@ -72,6 +80,8 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         movePendingCrashFile()
 
         applicationScope.launch {
+            // Delay periodic worker registration so cold launch UI frames remain uncontended.
+            delay(2_000L)
             try {
                 val req = PeriodicWorkRequestBuilder<CleanupWorker>(6, TimeUnit.HOURS).build()
                 WorkManager.getInstance(this@UHApp).enqueueUniquePeriodicWork(
@@ -98,6 +108,20 @@ class UHApp : Application(), coil.ImageLoaderFactory {
             }
             .crossfade(true)
             .build()
+    }
+
+    private fun resolveProcessName(context: Context): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val name = Application.getProcessName()
+            if (!name.isNullOrBlank()) return name
+        }
+        return try {
+            val pid = Process.myPid()
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName ?: context.packageName
+        } catch (_: Exception) {
+            context.packageName
+        }
     }
 
     private fun movePendingCrashFile() {

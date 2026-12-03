@@ -53,6 +53,7 @@ fun UhTranslateStatusPill(
     onOpenTranslateSheet: () -> Unit,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
+    onCancel: () -> Unit = onDismiss,
     modifier: Modifier = Modifier
 ) {
     val isWorking = isTabBusy ||
@@ -162,7 +163,19 @@ fun UhTranslateStatusPill(
                     )
                 }
 
-                if (isError && mgrState.pillCanRetry) {
+                if (isWorking) {
+                    Text(
+                        text = "Cancel",
+                        color = cs.error,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(cs.surface)
+                            .clickable(onClick = onCancel)
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
+                } else if (isError && mgrState.pillCanRetry) {
                     Text(
                         text = "Retry",
                         color = cs.primary,
@@ -177,12 +190,12 @@ fun UhTranslateStatusPill(
                 }
 
                 IconButton(
-                    onClick = onDismiss,
+                    onClick = if (isWorking) onCancel else onDismiss,
                     modifier = Modifier.size(26.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.fx_ic_close_24),
-                        contentDescription = "Dismiss",
+                        contentDescription = if (isWorking) "Cancel" else "Dismiss",
                         tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)
                     )

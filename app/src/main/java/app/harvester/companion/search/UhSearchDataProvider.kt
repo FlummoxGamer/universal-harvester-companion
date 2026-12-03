@@ -12,6 +12,7 @@ import app.harvester.companion.core.network.UhHttpClient
 import app.harvester.companion.search.model.SuggestionType
 import app.harvester.companion.search.model.UhSearchListItem
 import app.harvester.companion.utils.SearchHistoryUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -112,6 +113,8 @@ object UhSearchDataProvider {
                         try {
                             val remote = suggestionClient.getSuggestions(activeEngine.id, activeEngine.suggestionsUrl, query)
                             if (remote.isNullOrEmpty()) listOf(query) else remote.take(5)
+                        } catch (ce: CancellationException) {
+                            throw ce
                         } catch (e: Exception) {
                             UHLog.w("search_warn", "Remote suggestions failed: ${e.message}")
                             listOf(query)
@@ -139,6 +142,8 @@ object UhSearchDataProvider {
                                     UhSearchListItem.History(cleanTitle, visit.url, null)
                                 }
                                 .toList()
+                        } catch (ce: CancellationException) {
+                            throw ce
                         } catch (e: Exception) {
                             UHLog.e("search_error", "Local history search failed: ${e.message}")
                             emptyList()
@@ -199,6 +204,8 @@ object UhSearchDataProvider {
                     try {
                         val remote = suggestionClient.getSuggestions(activeEngine.id, activeEngine.suggestionsUrl, query)
                         if (remote.isNullOrEmpty()) listOf(query) else remote.take(5)
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (e: Exception) {
                         UHLog.w("search_warn", "Remote suggestions failed: ${e.message}")
                         listOf(query)
@@ -227,6 +234,8 @@ object UhSearchDataProvider {
                                 UhSearchListItem.History(cleanTitle, visit.url, null)
                             }
                             .toList()
+                    } catch (ce: CancellationException) {
+                        throw ce
                     } catch (e: Exception) {
                         UHLog.e("search_error", "Local history search failed: ${e.message}")
                         emptyList()

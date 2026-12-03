@@ -358,6 +358,7 @@ fun UhGlobalToolbar(
                             onOpenTranslateSheet = { viewModel.openTranslateSheet() },
                             onRetry = { UhTranslationManager.retryLastTranslation() },
                             onDismiss = { UhTranslationManager.dismissPill() },
+                            onCancel = { UhTranslationManager.cancelActiveTranslation() },
                         )
                     }
                     if (isBrowser && showFindInPage && isBarBottom) {
@@ -501,6 +502,7 @@ fun UhGlobalToolbar(
                             onOpenTranslateSheet = { viewModel.openTranslateSheet() },
                             onRetry = { UhTranslationManager.retryLastTranslation() },
                             onDismiss = { UhTranslationManager.dismissPill() },
+                            onCancel = { UhTranslationManager.cancelActiveTranslation() },
                         )
                     }
                 }

@@ -471,234 +471,14 @@
         }
     }
 
-    // -------------------------------------------------------------------------
-    // Annoyance Killer Pack (One-Tap Sign-In, Open-in-App, Newsletters, Chat Bubbles, Sponsored Cards)
-    // -------------------------------------------------------------------------
-    const ANNOYANCE_DIRECT_SELECTORS = [
-        // 1) One-Tap Sign-In popups
-        "#credential_picker_container",
-        "#credential_picker_iframe",
-        "div[data-id='credential_picker_container']",
-        "iframe[src*='accounts.google.com/gsi/']",
-        // 2) Open in App / Smart App Banners
-        "[id*='smartbanner' i]",
-        "[class*='smartbanner' i]",
-        "[id*='open-in-app' i]",
-        "[class*='open-in-app' i]",
-        "[data-testid*='app-banner' i]",
-        "[class*='app-upsell' i]",
-        "shreddit-experience-tree [slot='upsell']",
-        "xpromo-app-selector",
-        // 3) Floating support chat bubbles
-        "#intercom-container",
-        ".intercom-lightweight-app",
-        "#drift-widget",
-        "#drift-frame-controller",
-        "#hubspot-messages-iframe-container",
-        ".crisp-client",
-        "#tawk-bubble-container",
-        "[id^='tawk_']",
-        ".zEWidget-launcher",
-        "iframe[title*='chat widget' i]",
-        "iframe[title*='live chat' i]",
-        "iframe[title*='Messaging window' i]",
-        "#tidio-chat",
-        "#fc_frame",
-        ".fb_dialog_content"
-    ].join(", ");
-
-    const OPEN_IN_APP_TEXT_RE = /(open in (the )?app|get the app|download (the )?app|continue in (the )?app|switch to (the )?app|use (the )?app)/i;
-    const NEWSLETTER_TEXT_RE = /(subscribe to our newsletter|join our newsletter|sign up for our newsletter|get our daily newsletter|enter your email to subscribe|don't miss a story)/i;
-    const SPONSORED_BADGE_RE = /^(sponsored|promoted|paid partner|paid post|partner content|advertisement|ad)$/i;
-
-    function runAnnoyanceKillers() {
-        if (!isTopFrame || !document.body || isCaptchaHost()) return;
-        const st = C.pageProtectState;
-        const shieldOn = st && (st.shieldLevel || 0) > 0 && !st.paused;
-        if (!shieldOn || st.annoyances === false) return;
-
-        let killed = 0;
-
-        // A) Direct selector sweep (One-Tap Sign-In, smartbanners, floating chat widgets)
-        try {
-            const directNodes = document.querySelectorAll(ANNOYANCE_DIRECT_SELECTORS);
-            for (let i = 0; i < directNodes.length; i++) {
-                const el = directNodes[i];
-                if (el && el.dataset && el.dataset.uhCollapsed !== "1") {
-                    collapseElement(el);
-                    killed++;
-                }
-            }
-        } catch (_e) {}
-
-        // B) Fixed/sticky "Open in App" bars & Newsletter subscription popups
-        try {
-            const vw = window.innerWidth || 0;
-            const vh = window.innerHeight || 0;
-            if (vw >= 200 && vh >= 200) {
-                const nodes = document.querySelectorAll("div, section, aside, dialog");
-                const limit = Math.min(nodes.length, 220);
-                for (let i = 0; i < limit; i++) {
-                    const el = nodes[i];
-                    if (!el || (el.dataset && el.dataset.uhCollapsed === "1")) continue;
-                    const cs = getComputedStyle(el);
-                    if (cs.display === "none" || cs.visibility === "hidden") continue;
-                    if (cs.position !== "fixed" && cs.position !== "sticky") continue;
-                    const z = parseInt(cs.zIndex, 10) || 0;
-                    if (z < 50) continue;
-
-                    const idCls = ((el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
-                    if (SAFE_MODAL_RE.test(idCls)) continue;
-                    if (el.querySelector("video, audio, input[type='password'], .cf-turnstile")) continue;
-
-                    const rect = el.getBoundingClientRect();
-                    const text = (el.textContent || "").trim().slice(0, 320);
-                    if (!text) continue;
-
-                    // Open-in-App top/bottom bar (compact banner < 150px height)
-                    if (rect.height > 28 && rect.height <= 150 && rect.width >= vw * 0.55 && OPEN_IN_APP_TEXT_RE.test(text)) {
-                        collapseElement(el);
-                        killed++;
-                        continue;
-                    }
-
-                    // Newsletter modal overlay (large fixed dialog asking for email subscription)
-                    if (
-                        z >= 200 &&
-                        rect.width >= vw * 0.45 &&
-                        rect.height >= vh * 0.25 &&
-                        NEWSLETTER_TEXT_RE.test(text) &&
-                        !/(sign in|log in|create account|checkout|shipping)/i.test(text)
-                    ) {
-                        collapseElement(el);
-                        restoreScrollLock();
-                        killed++;
-                    }
-                }
-            }
-        } catch (_e) {}
-
-        // C) First-party sponsored feed cards & native ad tiles
-        try {
-            const cards = document.querySelectorAll("article, li, [data-testid*='card' i], [class*='feed-item' i], [class*='story-card' i], [class*='promo-card' i], shreddit-ad-post");
-            const limit = Math.min(cards.length, 140);
-            for (let i = 0; i < limit; i++) {
-                const card = cards[i];
-                if (!card || (card.dataset && card.dataset.uhCollapsed === "1")) continue;
-                if (card.tagName === "SHREDDIT-AD-POST") {
-                    collapseElement(card);
-                    killed++;
-                    continue;
-                }
-                const badges = card.querySelectorAll("span, small, label, a, div, p");
-                const bLimit = Math.min(badges.length, 24);
-                let isSponsored = false;
-                for (let j = 0; j < bLimit; j++) {
-                    const b = badges[j];
-                    if (b.children.length > 0) continue;
-                    const t = (b.textContent || "").trim();
-                    if (t.length >= 2 && t.length <= 20 && SPONSORED_BADGE_RE.test(t)) {
-                        isSponsored = true;
-                        break;
-                    }
-                }
-                if (isSponsored) {
-                    collapseElement(card);
-                    killed++;
-                }
-            }
-        } catch (_e) {}
-
-        if (killed > 0) {
-            api.runtime.sendMessage({
-                type: "UH_CONTENT_BLOCKED_AD",
-                host: currentNormalizedHost()
-            }).catch(() => {});
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // Strict Interstitial & Countdown Overlay Ad-Wall Buster + Scroll Unlock
-    // -------------------------------------------------------------------------
-    const INTERSTITIAL_ID_CLASS_RE = /(interstitial|ad[-_]?wall|adblock[-_]?(modal|wall|overlay|notice|detect)|disable[-_]?adblock|popup[-_]?ad|overlay[-_]?ad|fc-ab-root|sp-message-container|splash[-_]?ad|fullpage[-_]?ad)/i;
-    const INTERSTITIAL_TEXT_RE = /(disable your ad ?blocker|turn off ad ?blocker|whitelist this site|skip ad in \d+|continue in \d+\s*(s|sec|seconds)|wait \d+\s*(s|sec|seconds)|ad closes in \d+|advertisement|sponsored offer)/i;
-    const SAFE_MODAL_RE = /(login|sign[\s_-]?in|sign[\s_-]?up|register|checkout|payment|cart|search|menu|nav|player|video|cookie|consent|captcha|turnstile|verify)/i;
-
-    function restoreScrollLock() {
-        try {
-            const html = document.documentElement;
-            const body = document.body;
-            if (html && getComputedStyle(html).overflow === "hidden") {
-                html.style.setProperty("overflow", "auto", "important");
-            }
-            if (body && getComputedStyle(body).overflow === "hidden") {
-                body.style.setProperty("overflow", "auto", "important");
-            }
-        } catch (_e) {}
-    }
-
-    function bustInterstitialAdWalls() {
-        if (!isTopFrame || isCaptchaHost()) return;
-        const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0 && !C.pageProtectState.paused;
-        if (!shieldOn || !document.body) return;
-        const vw = window.innerWidth || 0;
-        const vh = window.innerHeight || 0;
-        if (vw < 200 || vh < 200) return;
-
-        let busted = 0;
-        try {
-            const candidates = document.querySelectorAll("div, section, aside, dialog, ins");
-            const limit = Math.min(candidates.length, 260);
-            for (let i = 0; i < limit; i++) {
-                const el = candidates[i];
-                if (!el || (el.dataset && el.dataset.uhCollapsed === "1")) continue;
-                const cs = getComputedStyle(el);
-                if (cs.display === "none" || cs.visibility === "hidden") continue;
-                if (cs.position !== "fixed" && cs.position !== "sticky") continue;
-                const z = parseInt(cs.zIndex, 10) || 0;
-                if (z < 500) continue;
-
-                const rect = el.getBoundingClientRect();
-                if (rect.width < vw * 0.45 || rect.height < vh * 0.35) continue;
-
-                // Strict safety guardrails: never break media players, login/auth forms, or verification widgets
-                if (el.querySelector("video, audio, form, input[type='password'], input[type='email'], .cf-turnstile")) {
-                    continue;
-                }
-                const idCls = ((el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
-                if (SAFE_MODAL_RE.test(idCls)) continue;
-
-                const text = (el.textContent || "").trim().slice(0, 400);
-                const isTransparentTrap = (parseFloat(cs.opacity) < 0.08 || cs.backgroundColor === "rgba(0, 0, 0, 0)" || cs.backgroundColor === "transparent") && text.length === 0;
-                const matchesAdWall = INTERSTITIAL_ID_CLASS_RE.test(idCls) || (text.length > 0 && INTERSTITIAL_TEXT_RE.test(text));
-
-                if (isTransparentTrap || matchesAdWall) {
-                    el.dataset.uhCollapsed = "1";
-                    el.style.setProperty("display", "none", "important");
-                    el.style.setProperty("visibility", "hidden", "important");
-                    el.style.setProperty("pointer-events", "none", "important");
-                    busted++;
-                }
-            }
-        } catch (_e) {}
-
-        if (busted > 0) {
-            restoreScrollLock();
-            api.runtime.sendMessage({
-                type: "UH_CONTENT_BLOCKED_AD",
-                host: currentNormalizedHost()
-            }).catch(() => {});
-        }
-    }
-
     function scheduleCollapseSweep() {
         if (collapseRaf) return;
         collapseRaf = requestAnimationFrame(() => {
             collapseRaf = 0;
             runRemoveSelectors();
             scanAndCollapseAdBanners(document);
-            bustInterstitialAdWalls();
-            runAnnoyanceKillers();
+            if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
+            if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
         });
     }
 
@@ -718,6 +498,7 @@
     // -------------------------------------------------------------------------
     function runProceduralCosmetics(rules) {
         if (!Array.isArray(rules) || rules.length === 0) return;
+        const targetsToHide = [];
         for (let i = 0; i < rules.length; i++) {
             const r = rules[i];
             if (!r || !r.sel || !r.text) continue;
@@ -744,9 +525,13 @@
                     target = target.parentElement;
                     up--;
                 }
-                target.dataset.uhProcHidden = "1";
-                target.style.setProperty("display", "none", "important");
+                targetsToHide.push(target);
             }
+        }
+        for (let i = 0; i < targetsToHide.length; i++) {
+            const target = targetsToHide[i];
+            target.dataset.uhProcHidden = "1";
+            target.style.setProperty("display", "none", "important");
         }
     }
 
@@ -758,36 +543,57 @@
         if (!enabled) return;
 
         let lastRun = 0;
-        const trigger = () => {
+        let pendingSignificantOverlay = false;
+        const runSweep = () => {
+            proceduralRaf = 0;
+            const now = performance.now();
+            if (now - lastRun < 600) return;
+            lastRun = now;
+            if (Array.isArray(rules) && rules.length > 0) {
+                runProceduralCosmetics(rules);
+            }
+            runRemoveSelectors();
+            scanAndCollapseAdBanners(document);
+            if (pendingSignificantOverlay) {
+                pendingSignificantOverlay = false;
+                if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
+                if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
+            }
+        };
+
+        const trigger = (significantOverlay) => {
+            if (significantOverlay) pendingSignificantOverlay = true;
             if (proceduralRaf) return;
-            proceduralRaf = requestAnimationFrame(() => {
-                proceduralRaf = 0;
-                const now = performance.now();
-                if (now - lastRun < 250) return;
-                lastRun = now;
-                if (Array.isArray(rules) && rules.length > 0) {
-                    runProceduralCosmetics(rules);
-                }
-                runRemoveSelectors();
-                scanAndCollapseAdBanners(document);
-                bustInterstitialAdWalls();
-                runAnnoyanceKillers();
-            });
+            proceduralRaf = setTimeout(() => {
+                requestAnimationFrame(runSweep);
+            }, 180);
         };
 
         if (document.body) {
-            trigger();
+            trigger(true);
         } else {
-            document.addEventListener("DOMContentLoaded", trigger, { once: true });
+            document.addEventListener("DOMContentLoaded", () => trigger(true), { once: true });
         }
 
         proceduralObserver = new MutationObserver((mutations) => {
+            let sawElement = false;
+            let sawContainer = false;
             for (let i = 0; i < mutations.length; i++) {
-                if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
-                    trigger();
-                    break;
+                const added = mutations[i].addedNodes;
+                if (!added || added.length === 0) continue;
+                for (let j = 0; j < added.length; j++) {
+                    const n = added[j];
+                    if (n.nodeType !== 1) continue;
+                    sawElement = true;
+                    const t = n.tagName;
+                    if (t === "DIV" || t === "SECTION" || t === "ASIDE" || t === "DIALOG" || t === "IFRAME" || t === "SHREDDIT-AD-POST") {
+                        sawContainer = true;
+                        break;
+                    }
                 }
+                if (sawContainer) break;
             }
+            if (sawElement) trigger(sawContainer);
         });
         proceduralObserver.observe(document.documentElement || document, { childList: true, subtree: true });
     }
@@ -799,4 +605,5 @@
     C.scheduleCollapseSweep = scheduleCollapseSweep;
     C.setupProceduralCosmetics = setupProceduralCosmetics;
     C.collapseElement = collapseElement;
+    C.isCaptchaHost = isCaptchaHost;
 })();

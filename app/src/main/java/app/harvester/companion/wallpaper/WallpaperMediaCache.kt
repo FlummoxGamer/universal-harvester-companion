@@ -7,6 +7,7 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.core.network.UhHttpClient
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -187,6 +188,9 @@ object WallpaperMediaCache {
 
             deferred.complete(result)
             result
+        } catch (ce: CancellationException) {
+            deferred.complete(null)
+            throw ce
         } catch (e: Exception) {
             UHLog.w("wallpaper_warn", "Motion thumb extraction failed: ${e.message}")
             deferred.complete(null)
@@ -394,6 +398,10 @@ object WallpaperMediaCache {
             }
             deferred.complete(result)
             result
+        } catch (ce: CancellationException) {
+            inFlightCalls.remove(key)?.cancel()
+            deferred.complete(null)
+            throw ce
         } catch (e: Exception) {
             UHLog.e("wallpaper_error", "Remote video cache failed: ${e.message}")
             inFlightCalls.remove(key)?.cancel()

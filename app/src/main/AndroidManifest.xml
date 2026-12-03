@@ -31,6 +31,7 @@
         <activity
             android:name=".launcher.LauncherActivity"
             android:exported="true"
+            android:process=":gate"
             android:theme="@style/Theme.UHCompanion.LauncherGate"
             android:noHistory="true"
             android:launchMode="singleTask">
@@ -69,6 +70,7 @@
         <activity
             android:name=".safemode.SafeModeActivity"
             android:exported="false"
+            android:process=":safemode"
             android:theme="@style/Theme.UHCompanion" />
 
         <activity

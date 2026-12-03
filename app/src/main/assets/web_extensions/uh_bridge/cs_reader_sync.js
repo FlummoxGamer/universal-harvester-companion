@@ -10,12 +10,17 @@
     function createReaderSyncController(ctx) {
         let offlineSyncObserver = null;
         let offlineSyncTimer = null;
+        let offlineTranslateSpinTimer = null;
         let offlineTranslatedLang = "";
         let offlineScrollSyncTimer = null;
         let offlineSweepRunId = 0;
+        let hasPendingOfflineMutations = false;
+        let lastSyncedSignature = "";
 
         function resetOfflineState() {
             offlineTranslatedLang = "";
+            hasPendingOfflineMutations = false;
+            lastSyncedSignature = "";
             if (offlineScrollSyncTimer) {
                 clearTimeout(offlineScrollSyncTimer);
                 offlineScrollSyncTimer = null;
@@ -28,6 +33,10 @@
                 clearTimeout(offlineSyncTimer);
                 offlineSyncTimer = null;
             }
+            if (offlineTranslateSpinTimer) {
+                clearTimeout(offlineTranslateSpinTimer);
+                offlineTranslateSpinTimer = null;
+            }
             offlineSweepRunId++;
         }
 
@@ -37,15 +46,16 @@
 
         function onViewportScrollSync() {
             const st = ctx.getState();
-            if (offlineTranslatedLang && st.readerActive) {
-                if (offlineScrollSyncTimer) clearTimeout(offlineScrollSyncTimer);
-                offlineScrollSyncTimer = setTimeout(() => {
-                    offlineScrollSyncTimer = null;
-                    if (ctx.getState().readerActive && offlineTranslatedLang) {
-                        syncReaderLiveTranslationInPlace(offlineTranslatedLang);
-                    }
-                }, 550);
-            }
+            if (!offlineTranslatedLang || !st.readerActive) return;
+            if (!hasPendingOfflineMutations) return;
+            if (offlineScrollSyncTimer) clearTimeout(offlineScrollSyncTimer);
+            offlineScrollSyncTimer = setTimeout(() => {
+                offlineScrollSyncTimer = null;
+                if (ctx.getState().readerActive && offlineTranslatedLang && hasPendingOfflineMutations) {
+                    hasPendingOfflineMutations = false;
+                    syncReaderLiveTranslationInPlace(offlineTranslatedLang);
+                }
+            }, 350);
         }
 
         function highlightTtsSentence(index, playing) {
@@ -154,7 +164,7 @@
 
             offlineTranslatedLang = targetLang || offlineTranslatedLang || "";
             const runId = ++offlineSweepRunId;
-            ctx.setReaderTranslatingState(true);
+            hasPendingOfflineMutations = false;
 
             if (offlineSyncObserver) {
                 try { offlineSyncObserver.disconnect(); } catch (_e) {}
@@ -164,26 +174,47 @@
                 clearTimeout(offlineSyncTimer);
                 offlineSyncTimer = null;
             }
+            if (offlineTranslateSpinTimer) {
+                clearTimeout(offlineTranslateSpinTimer);
+                offlineTranslateSpinTimer = null;
+            }
 
-            let lastMutationAt = Date.now();
+            // Sync immediately in case GeckoView offline translation already translated the DOM
+            syncReaderLiveTranslationInPlace(offlineTranslatedLang);
+            ctx.setReaderTranslatingState(false);
+
+            const scheduleQuietFinish = () => {
+                if (offlineTranslateSpinTimer) clearTimeout(offlineTranslateSpinTimer);
+                offlineTranslateSpinTimer = setTimeout(() => {
+                    offlineTranslateSpinTimer = null;
+                    if (runId === offlineSweepRunId && ctx.getState().readerActive) {
+                        ctx.setReaderTranslatingState(false);
+                    }
+                }, 480);
+            };
+
             const scheduleSync = () => {
                 if (offlineSyncTimer) clearTimeout(offlineSyncTimer);
                 offlineSyncTimer = setTimeout(() => {
                     offlineSyncTimer = null;
-                    if (ctx.getState().readerActive) {
+                    if (ctx.getState().readerActive && runId === offlineSweepRunId) {
+                        hasPendingOfflineMutations = false;
                         syncReaderLiveTranslationInPlace(offlineTranslatedLang);
                     }
-                }, 380);
+                }, 260);
             };
 
+            // Observe Gecko's offline translator mutations without ever scrolling the viewport
             try {
                 offlineSyncObserver = new MutationObserver(() => {
-                    if (!ctx.getState().readerActive) {
+                    if (!ctx.getState().readerActive || runId !== offlineSweepRunId) {
                         if (offlineSyncObserver) offlineSyncObserver.disconnect();
                         return;
                     }
-                    lastMutationAt = Date.now();
+                    hasPendingOfflineMutations = true;
+                    ctx.setReaderTranslatingState(true);
                     scheduleSync();
+                    scheduleQuietFinish();
                 });
                 offlineSyncObserver.observe(track, {
                     characterData: true,
@@ -194,91 +225,20 @@
                     if (offlineSyncObserver && runId === offlineSweepRunId) {
                         try { offlineSyncObserver.disconnect(); } catch (_e) {}
                         offlineSyncObserver = null;
+                        ctx.setReaderTranslatingState(false);
                     }
-                }, 28000);
-            } catch (_e) {}
-
-            const countUntranslatedSpans = () => {
-                let count = 0;
-                const spans = track.querySelectorAll("[data-uh-orig]");
-                for (let i = 0; i < spans.length; i++) {
-                    const orig = (spans[i].getAttribute("data-uh-orig") || "").replace(/\s+/g, " ").trim();
-                    const cur = (spans[i].textContent || "").replace(/\s+/g, " ").trim();
-                    if (orig.length >= 12 && cur === orig) count++;
-                }
-                return count;
-            };
-
-            const waitForBandSettle = (maxWaitMs) => new Promise((resolve) => {
-                const started = Date.now();
-                const baselineMutation = lastMutationAt;
-                const check = () => {
-                    if (!ctx.getState().readerActive || runId !== offlineSweepRunId) {
-                        resolve();
-                        return;
-                    }
-                    const elapsed = Date.now() - started;
-                    const mutatedSinceStart = lastMutationAt > baselineMutation;
-                    const quietFor = Date.now() - lastMutationAt;
-                    if (elapsed >= maxWaitMs || (mutatedSinceStart && quietFor >= 240)) {
-                        resolve();
-                    } else {
-                        setTimeout(check, 85);
-                    }
-                };
-                setTimeout(check, 140);
-            });
-
-            const finishSweep = () => {
-                if (!ctx.getState().readerActive || runId !== offlineSweepRunId) return;
+                }, 15000);
+            } catch (_e) {
                 ctx.setReaderTranslatingState(false);
-                syncReaderLiveTranslationInPlace(offlineTranslatedLang);
-            };
+            }
+        }
 
-            (async () => {
-                const vp = root.querySelector("#uh-r-viewport");
-                const initState = ctx.getState();
-                if (initState.currentPrefs.pageMode && initState.totalPages > 1) {
-                    const origPage = initState.currentPage;
-                    const maxStep = Math.min(initState.totalPages - 1, 40);
-                    for (let p = 0; p <= maxStep; p++) {
-                        const s = ctx.getState();
-                        if (!s.readerActive || !s.currentPrefs.pageMode || runId !== offlineSweepRunId) return;
-                        ctx.goToPage(p, false);
-                        await waitForBandSettle(520);
-                    }
-                    const endS = ctx.getState();
-                    if (endS.readerActive && endS.currentPrefs.pageMode && runId === offlineSweepRunId) {
-                        ctx.goToPage(origPage, false);
-                    }
-                } else if (vp && !initState.currentPrefs.pageMode) {
-                    const origScroll = vp.scrollTop;
-                    const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
-                    if (maxScroll > 100) {
-                        const bandSize = Math.max(240, Math.round(vp.clientHeight * 0.78));
-                        const steps = Math.min(36, Math.max(2, Math.ceil(maxScroll / bandSize)));
-                        for (let step = 1; step <= steps; step++) {
-                            const s = ctx.getState();
-                            if (!s.readerActive || s.currentPrefs.pageMode || runId !== offlineSweepRunId) return;
-                            vp.scrollTop = Math.round((maxScroll * step) / steps);
-                            await waitForBandSettle(500);
-                        }
-                        if (countUntranslatedSpans() > 0) {
-                            for (let step = steps; step >= 1; step--) {
-                                const s = ctx.getState();
-                                if (!s.readerActive || s.currentPrefs.pageMode || runId !== offlineSweepRunId) return;
-                                vp.scrollTop = Math.round((maxScroll * step) / steps);
-                                await waitForBandSettle(360);
-                            }
-                        }
-                        const endS = ctx.getState();
-                        if (endS.readerActive && !endS.currentPrefs.pageMode && runId === offlineSweepRunId) {
-                            vp.scrollTop = origScroll;
-                        }
-                    }
-                }
-                finishSweep();
-            })().catch(() => finishSweep());
+        function computeSentenceSignature(titleText, sentences, lang) {
+            const len = sentences.length;
+            const head = sentences.slice(0, 3).join("|");
+            const mid = len > 6 ? sentences[Math.floor(len / 2)] : "";
+            const tail = len > 3 ? sentences.slice(-2).join("|") : "";
+            return `${lang}|${len}|${titleText}|${head}|${mid}|${tail}`;
         }
 
         function syncReaderLiveTranslationInPlace(targetLang) {
@@ -312,6 +272,13 @@
                 ? String(targetLang).trim()
                 : ctx.detectLanguage(titleText + " " + joined);
             const detectedLang = resolvedLang || "en";
+
+            const sig = computeSentenceSignature(titleText, updatedSentences, detectedLang);
+            if (sig === lastSyncedSignature) {
+                return;
+            }
+            lastSyncedSignature = sig;
+
             ctx.setSentencesAndLang(updatedSentences, detectedLang);
 
             const rtl = ctx.isRtlLang(detectedLang);

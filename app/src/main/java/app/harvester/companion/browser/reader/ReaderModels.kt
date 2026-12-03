@@ -55,7 +55,7 @@ data class ReaderPrefsState(
     val lineSpacing: ReaderLineSpacing = ReaderLineSpacing.COMFORTABLE,
     val margin: ReaderMargin = ReaderMargin.MEDIUM,
     val showImages: Boolean = true,
-    val contentFilter: Boolean = false,
+    val contentFilter: Boolean = true,
     val ttsEnabled: Boolean = true,
     val ttsSpeed: Float = 1.0f,
     val voiceGender: ReaderVoiceGender = ReaderVoiceGender.MALE,

@@ -15,12 +15,13 @@ import java.util.concurrent.atomic.AtomicLong
  */
 internal object NeuralTtsEndpointConfig {
 
-    const val SYNTH_TIMEOUT_MS = 8000L
-    const val WS_COOLDOWN_MS = 180_000L
+    const val SYNTH_TIMEOUT_MS = 8500L
+    const val WS_COOLDOWN_MS = 45_000L
     const val CACHE_DIR_NAME = "uh_neural_tts"
 
     private const val TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
     private const val CHROMIUM_FULL_VERSION = "143.0.3650.75"
+    private const val CHROMIUM_MAJOR_VERSION = "143"
     private const val SEC_MS_GEC_VERSION = "1-$CHROMIUM_FULL_VERSION"
     private const val WIN_EPOCH_OFFSET_SEC = 11644473600L
 
@@ -43,6 +44,15 @@ internal object NeuralTtsEndpointConfig {
             .header("Cache-Control", "no-cache")
             .header("Cookie", "MUID=$muid;")
             .header("Accept-Language", "en-US,en;q=0.9")
+            .header(
+                "Sec-CH-UA",
+                "\"Microsoft Edge\";v=\"$CHROMIUM_MAJOR_VERSION\", \"Chromium\";v=\"$CHROMIUM_MAJOR_VERSION\", \"Not_A Brand\";v=\"24\""
+            )
+            .header("Sec-CH-UA-Mobile", "?0")
+            .header("Sec-CH-UA-Platform", "\"Windows\"")
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Sec-Fetch-Mode", "websocket")
+            .header("Sec-Fetch-Site", "none")
             .header(
                 "User-Agent",
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$CHROMIUM_FULL_VERSION Safari/537.36 Edg/$CHROMIUM_FULL_VERSION"
@@ -78,20 +88,48 @@ internal object NeuralTtsEndpointConfig {
             "</voice></speak>"
     }
 
-    fun buildHttpFallbackUrls(tl: String, encodedSegment: String): List<String> = listOf(
-        "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=$tl&q=$encodedSegment",
-        "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=$tl&q=$encodedSegment"
-    )
+    fun buildMultiVoiceHttpUrls(
+        httpVoiceId: String?,
+        tl: String,
+        encodedSegment: String
+    ): List<String> {
+        val urls = ArrayList<String>(4)
+        if (!httpVoiceId.isNullOrBlank()) {
+            urls.add("https://api.streamelements.com/kappa/v2/speech?voice=$httpVoiceId&text=$encodedSegment")
+        }
+        urls.add("https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=$tl&q=$encodedSegment")
+        urls.add("https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=$tl&q=$encodedSegment")
+        return urls
+    }
 
-    fun buildHttpFallbackRequest(url: String): Request =
-        Request.Builder()
+    fun buildHttpFallbackRequest(url: String): Request {
+        val isStreamElements = url.contains("streamelements.com", ignoreCase = true)
+        return Request.Builder()
             .url(url)
             .header(
                 "User-Agent",
                 "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
             )
-            .header("Referer", "https://translate.google.com/")
+            .header("Accept", "audio/mpeg, audio/*;q=0.9, */*;q=0.5")
+            .apply {
+                if (!isStreamElements) {
+                    header("Referer", "https://translate.google.com/")
+                }
+            }
             .build()
+    }
+
+    fun isValidAudioBytes(bytes: ByteArray?): Boolean {
+        if (bytes == null || bytes.size < 256) return false
+        val b0 = bytes[0].toInt() and 0xFF
+        val b1 = bytes[1].toInt() and 0xFF
+        val b2 = bytes[2].toInt() and 0xFF
+        val isId3 = b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code
+        val isMp3Frame = b0 == 0xFF && (b1 and 0xE0) == 0xE0
+        val isRiff = b0 == 'R'.code && b1 == 'I'.code && b2 == 'F'.code
+        val isOgg = b0 == 'O'.code && b1 == 'g'.code && b2 == 'g'.code
+        return isId3 || isMp3Frame || isRiff || isOgg
+    }
 
     fun updateClockSkewFromHeader(dateHeader: String): Boolean {
         return try {

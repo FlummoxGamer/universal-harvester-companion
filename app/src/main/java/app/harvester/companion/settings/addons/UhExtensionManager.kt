@@ -90,9 +90,9 @@ object UhExtensionManager {
         engineRef = engine
         storeRef = store
 
-        cleanupStagedFiles()
+        ioScope.launch { cleanupStagedFiles() }
         observeBrowserStore(store)
-        refreshInstalledExtensions()
+        mainScope.launch { refreshInstalledExtensions() }
     }
 
     private fun observeBrowserStore(store: BrowserStore) {

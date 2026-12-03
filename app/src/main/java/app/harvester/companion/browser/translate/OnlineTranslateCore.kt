@@ -24,9 +24,9 @@ internal object OnlineTranslateCore {
     const val MAX_CACHE_ENTRIES = 8000
     const val MAX_CONCURRENT_CHUNKS = 4
     const val MAX_FALLBACK_CONCURRENCY = 4
-    const val CIRCUIT_BREAKER_COOLDOWN_MS = 12_000L
-    const val HEDGED_STAGGER_MS = 240L
-    const val CHUNK_HARD_TIMEOUT_MS = 9_500L
+    const val CIRCUIT_BREAKER_COOLDOWN_MS = 10_000L
+    const val HEDGED_STAGGER_MS = 260L
+    const val CHUNK_HARD_TIMEOUT_MS = 12_000L
 
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
@@ -46,10 +46,10 @@ internal object OnlineTranslateCore {
 
     val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(2600, TimeUnit.MILLISECONDS)
-            .readTimeout(4200, TimeUnit.MILLISECONDS)
-            .writeTimeout(2600, TimeUnit.MILLISECONDS)
-            .callTimeout(5000, TimeUnit.MILLISECONDS)
+            .connectTimeout(3200, TimeUnit.MILLISECONDS)
+            .readTimeout(6500, TimeUnit.MILLISECONDS)
+            .writeTimeout(3200, TimeUnit.MILLISECONDS)
+            .callTimeout(9000, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }

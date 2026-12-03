@@ -278,18 +278,17 @@ class Components(val context: Context) {
                 }
 
                 override fun onAvailable(network: android.net.Network) {
-                    val trackedIds = synchronized(networkResumeLock) {
-                        val copy = (pendingNetworkResumeIds + deferredNetworkResumeIds + waitingForNetworkIds.value).toSet()
-                        pendingNetworkResumeIds.clear()
-                        copy
-                    }
-                    val candidates = browserStore.state.downloads.values.filter { dl ->
-                        dl.id in trackedIds &&
-                            dl.status != DownloadState.Status.COMPLETED &&
-                            dl.status != DownloadState.Status.CANCELLED
-                    }
-                    if (candidates.isNotEmpty()) {
-                        attemptResumeDownloads(browserStore, candidates)
+                    resumePendingNetworkDownloads()
+                }
+
+                override fun onCapabilitiesChanged(
+                    network: android.net.Network,
+                    networkCapabilities: android.net.NetworkCapabilities,
+                ) {
+                    val hasInternet = networkCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    val isValidated = networkCapabilities.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    if (hasInternet && isValidated) {
+                        resumePendingNetworkDownloads()
                     }
                 }
             })

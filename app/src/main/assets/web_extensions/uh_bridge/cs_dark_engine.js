@@ -12,6 +12,7 @@
     const BASE_STYLE_ID = "uh-dyn-dark-base";
     const RULES_STYLE_ID = "uh-dyn-dark-rules";
     const ACTIVE_CLASS = "uh-dark-dyn";
+    const CURTAIN_CLASS = "uh-dark-curtain";
     const PRESERVE_ATTR = "data-uh-dk-media";
     const ISLAND_BG_ATTR = "data-uh-dk-bg";
     const ISLAND_FG_ATTR = "data-uh-dk-fg";
@@ -30,6 +31,7 @@
     let domSweepTimer = null;
     let scrollDarkTimer = null;
     let scrollDarkBound = false;
+    let curtainFailSafeTimer = null;
     let verifyTimers = [];
     let fetchedCssCache = new Map();
     let failedCssUrls = new Set();
@@ -109,6 +111,27 @@
 
         const pal = getThemePalette();
         const isNative = siteMode === "native";
+        const curtainCss = C.isTopFrame ? `
+            html.${ACTIVE_CLASS}.${CURTAIN_CLASS}:not(.uh-reader-active) body {
+                opacity: 0 !important;
+            }
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) body {
+                transition: opacity 75ms ease-out;
+            }
+        ` : "";
+        const surfacePrepaintCss = (C.isTopFrame && (forcePrepaint || !isNative)) ? `
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) main,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) [role='main'],
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) article,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) #main,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) #content,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) .content,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) #app,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) #root,
+            html.${ACTIVE_CLASS}:not(.uh-reader-active) #__next {
+                background-color: ${pal.bgHex};
+            }
+        ` : "";
         const rootCss = C.isTopFrame ? `
             html.${ACTIVE_CLASS} {
                 color-scheme: dark !important;
@@ -117,6 +140,8 @@
             html.${ACTIVE_CLASS}.uh-reader-active {
                 background-color: transparent !important;
             }
+            ${curtainCss}
+            ${surfacePrepaintCss}
         ` : `
             html.${ACTIVE_CLASS} {
                 color-scheme: dark !important;
@@ -217,18 +242,52 @@
         return style;
     }
 
+    function flushRulesNow() {
+        if (rulesUpdateTimer) {
+            clearTimeout(rulesUpdateTimer);
+            rulesUpdateTimer = null;
+        }
+        if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
+        const el = ensureRulesStyleElement();
+        if (!el) return;
+        const joined = dynamicCssChunks.join("\n");
+        if (el.textContent !== joined) {
+            el.textContent = joined;
+        }
+    }
+
     function scheduleRulesFlush() {
         if (rulesUpdateTimer) return;
         rulesUpdateTimer = setTimeout(() => {
             rulesUpdateTimer = null;
-            if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
-            const el = ensureRulesStyleElement();
-            if (!el) return;
-            const joined = dynamicCssChunks.join("\n");
-            if (el.textContent !== joined) {
-                el.textContent = joined;
-            }
+            flushRulesNow();
         }, 8);
+    }
+
+    function liftDarkCurtain() {
+        if (curtainFailSafeTimer) {
+            clearTimeout(curtainFailSafeTimer);
+            curtainFailSafeTimer = null;
+        }
+        flushRulesNow();
+        const html = document.documentElement;
+        if (html && html.classList.contains(CURTAIN_CLASS)) {
+            html.classList.remove(CURTAIN_CLASS);
+        }
+    }
+
+    function armDarkCurtain() {
+        if (!C.isTopFrame) return;
+        const html = document.documentElement;
+        if (!html || !enabled || darkBypassed) return;
+        if (!html.classList.contains(CURTAIN_CLASS)) {
+            html.classList.add(CURTAIN_CLASS);
+        }
+        if (curtainFailSafeTimer) clearTimeout(curtainFailSafeTimer);
+        curtainFailSafeTimer = setTimeout(() => {
+            curtainFailSafeTimer = null;
+            liftDarkCurtain();
+        }, 160);
     }
 
     // Apply zero-race synchronous pre-paint dark backdrop & observers BEFORE first frame paints
@@ -243,6 +302,9 @@
             siteMode = readOriginHint();
             if (document.documentElement) {
                 document.documentElement.classList.add(ACTIVE_CLASS);
+                if (siteMode !== "native" || enhanceDark) {
+                    armDarkCurtain();
+                }
                 ensureBaseStyle(true);
                 startObservers();
             }
@@ -264,6 +326,19 @@
                 });
                 if (isBypassed) {
                     if (document.documentElement) document.documentElement.classList.add("uh-dark-bypass");
+                    return;
+                }
+                if (!document.body) {
+                    enabled = true;
+                    enhanceDark = cfg.enhanceDark === true;
+                    darkBypassed = false;
+                    siteMode = readOriginHint();
+                    if (document.documentElement) {
+                        document.documentElement.classList.add(ACTIVE_CLASS);
+                        if (siteMode !== "native" || enhanceDark) armDarkCurtain();
+                    }
+                    ensureBaseStyle(true);
+                    startObservers();
                     return;
                 }
                 applySmartDarkMode(true, cfg.enhanceDark === true, false);
@@ -417,6 +492,7 @@
             inFlightCssUrls.delete(href);
             if (!resp || !resp.ok || !resp.css) {
                 failedCssUrls.add(href);
+                if (inFlightCssUrls.size === 0) liftDarkCurtain();
                 return;
             }
             const transformed = transformRawCssText(resp.css);
@@ -424,9 +500,11 @@
             if (enabled && !darkBypassed && (siteMode !== "native" || enhanceDark)) {
                 setChunkOutput(chunkKey, transformed);
             }
+            if (inFlightCssUrls.size === 0) liftDarkCurtain();
         }).catch(() => {
             inFlightCssUrls.delete(href);
             failedCssUrls.add(href);
+            if (inFlightCssUrls.size === 0) liftDarkCurtain();
         });
     }
 
@@ -497,15 +575,19 @@
         scrollDarkTimer = setTimeout(() => {
             scrollDarkTimer = null;
             if (!enabled || darkBypassed || !document.body) return;
-            domSweeper.sweepDomLightIslands(document.body);
-        }, 240);
+            domSweeper.sweepVisibleOnly();
+        }, 160);
     }
 
     function clearAllDarkArtifacts() {
+        liftDarkCurtain();
         stopObservers();
         domSweeper.resetElementDarkCacheAttributes();
         const html = document.documentElement;
-        if (html) html.classList.remove(ACTIVE_CLASS);
+        if (html) {
+            html.classList.remove(ACTIVE_CLASS);
+            html.classList.remove(CURTAIN_CLASS);
+        }
         const s1 = document.getElementById(BASE_STYLE_ID);
         if (s1) s1.remove();
         const s2 = document.getElementById(RULES_STYLE_ID);
@@ -541,6 +623,10 @@
             clearTimeout(rulesUpdateTimer);
             rulesUpdateTimer = null;
         }
+        if (curtainFailSafeTimer) {
+            clearTimeout(curtainFailSafeTimer);
+            curtainFailSafeTimer = null;
+        }
         for (let i = 0; i < verifyTimers.length; i++) {
             clearTimeout(verifyTimers[i]);
         }
@@ -552,7 +638,7 @@
         if (!enabled || darkBypassed || !document.documentElement) return;
         try {
             mutationObserver = new MutationObserver((mutations) => {
-                if (!enabled || darkBypassed) return;
+                if (!enabled || darkBypassed || domSweeper.isSelfMutating()) return;
                 let addedStyles = false;
                 let addedDom = false;
                 for (let i = 0; i < mutations.length; i++) {
@@ -570,8 +656,18 @@
                             }
                         }
                     } else if (m.type === "attributes" && m.target && m.target.nodeType === 1) {
+                        const tgt = m.target;
+                        if (tgt === document.documentElement) continue;
+                        if (m.attributeName === "style" && (
+                            tgt.hasAttribute(ISLAND_BG_ATTR) ||
+                            tgt.hasAttribute(ISLAND_FG_ATTR) ||
+                            tgt.hasAttribute(ISLAND_BD_ATTR) ||
+                            tgt.hasAttribute(SVG_ATTR)
+                        )) {
+                            continue;
+                        }
                         addedDom = true;
-                        pendingSweepRoots.add(m.target);
+                        pendingSweepRoots.add(tgt);
                     }
                 }
                 if (addedStyles) scheduleStylesheetScan();
@@ -601,6 +697,9 @@
 
         if (!document.body) {
             siteMode = readOriginHint();
+            if (siteMode !== "native" || enhanceDark) {
+                armDarkCurtain();
+            }
             ensureBaseStyle(true);
             return;
         }
@@ -613,9 +712,13 @@
         if (isNative && !enhanceDark) {
             const rulesEl = document.getElementById(RULES_STYLE_ID);
             if (rulesEl) rulesEl.textContent = "";
-            scheduleDomSweep(document.body);
+            liftDarkCurtain();
+            domSweeper.sweepVisibleOnly();
         } else {
             analyzeAllStylesheets();
+            if (inFlightCssUrls.size === 0) {
+                liftDarkCurtain();
+            }
             domSweeper.sweepDomLightIslands(document.body);
         }
     }
@@ -658,27 +761,20 @@
 
         for (let i = 0; i < verifyTimers.length; i++) clearTimeout(verifyTimers[i]);
         verifyTimers = [
-            setTimeout(evaluateAndApply, 24),
-            setTimeout(() => {
-                evaluateAndApply();
-                if (enabled && !darkBypassed) {
-                    if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
-                    domSweeper.sweepDomLightIslands(document.body);
-                }
-            }, 140),
             setTimeout(() => {
                 if (enabled && !darkBypassed) {
                     evaluateAndApply();
                     if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
-                    domSweeper.sweepDomLightIslands(document.body);
+                    domSweeper.sweepVisibleOnly();
                 }
-            }, 520),
+            }, 160),
             setTimeout(() => {
                 if (enabled && !darkBypassed) {
+                    evaluateAndApply();
                     if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
-                    domSweeper.sweepDomLightIslands(document.body);
+                    domSweeper.sweepVisibleOnly();
                 }
-            }, 1350)
+            }, 650)
         ];
     }
 
@@ -692,7 +788,8 @@
         if (enabled && !darkBypassed) {
             evaluateAndApply();
             if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
-            domSweeper.sweepDomLightIslands(document.body);
+            liftDarkCurtain();
+            domSweeper.sweepVisibleOnly();
         }
     });
 
@@ -705,7 +802,7 @@
             }
             evaluateAndApply();
             if (siteMode !== "native" || enhanceDark) analyzeAllStylesheets();
-            domSweeper.sweepDomLightIslands(document.body);
+            domSweeper.sweepVisibleOnly();
         }
     });
 
