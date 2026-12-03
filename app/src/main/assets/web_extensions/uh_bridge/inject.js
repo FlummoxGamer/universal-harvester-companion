@@ -211,24 +211,13 @@
         try { delete window[marker]; } catch (_e) {}
     }
 
-    function applyGlobalZoom(percent) {
+    function applyGlobalZoom() {
         try {
-            const clamped = Math.max(50, Math.min(300, Number(percent) || 100));
-            let styleEl = document.getElementById("__uh_global_zoom_style");
-            if (clamped === 100) {
-                if (styleEl) styleEl.remove();
-                if (document.documentElement) {
-                    document.documentElement.style.removeProperty("zoom");
-                }
-                return;
+            const styleEl = document.getElementById("__uh_global_zoom_style");
+            if (styleEl) styleEl.remove();
+            if (document.documentElement) {
+                document.documentElement.style.removeProperty("zoom");
             }
-            const factor = (clamped / 100).toFixed(2);
-            if (!styleEl) {
-                styleEl = document.createElement("style");
-                styleEl.id = "__uh_global_zoom_style";
-                (document.head || document.documentElement).appendChild(styleEl);
-            }
-            styleEl.textContent = "html { zoom: " + factor + " !important; -webkit-text-size-adjust: none; }";
         } catch (_e) {}
     }
 

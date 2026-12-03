@@ -17,6 +17,8 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.components.Components
 import app.harvester.companion.components.appstate.AppAction
 import app.harvester.companion.core.downloads.DownloadLocationResolver
+import app.harvester.companion.core.downloads.DownloadStartOptionsRegistry
+import app.harvester.companion.core.downloads.PartialDownloadScanner
 import app.harvester.companion.core.downloads.UhDownloadService
 import app.harvester.companion.downloads.RenameAndChangeLocationDialogFragment
 import app.harvester.companion.downloads.createDownloadAppDialog
@@ -113,9 +115,9 @@ internal class BrowserDownloadCoordinator(
                         (nowMs - lastDownloadPromptAtMs) < 1500L
                     if (!isDuplicatePrompt && canShowDownloadDialog()) {
                         val existingFileName = fileNameIfAlreadyDownloaded.value
-                        val partialCandidate = app.harvester.companion.core.downloads.PartialDownloadScanner.scan(
+                        val partialCandidate = PartialDownloadScanner.scan(
                             context.applicationContext,
-                            normalizedState
+                            normalizedState,
                         )
 
                         if (partialCandidate != null && partialCandidate.bytesAvailable > 0L) {
@@ -126,18 +128,16 @@ internal class BrowserDownloadCoordinator(
                                 onResume = {
                                     lastDownloadPromptUrl = promptUrl
                                     lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
-                                    val adoptedBytes = app.harvester.companion.core.downloads.PartialDownloadScanner.adoptAndTransfer(
-                                        context = context.applicationContext,
-                                        candidate = partialCandidate,
-                                        targetDirectory = resolvedDirectory,
-                                        targetFileName = normalizedState.fileName ?: partialCandidate.baseFileName,
+                                    val resumedState = normalizedState.copy(
+                                        currentBytesCopied = partialCandidate.bytesAvailable,
                                     )
-                                    val resumedState = normalizedState.copy(currentBytesCopied = adoptedBytes)
+                                    DownloadStartOptionsRegistry.registerResume(resumedState, partialCandidate)
                                     positiveAction.value.invoke(resumedState)
                                 },
                                 onStartNew = {
                                     lastDownloadPromptUrl = promptUrl
                                     lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
+                                    DownloadStartOptionsRegistry.registerStartNew(normalizedState)
                                     positiveAction.value.invoke(normalizedState)
                                 },
                                 onCancel = { negativeAction.value.invoke() },
@@ -149,6 +149,7 @@ internal class BrowserDownloadCoordinator(
                                 onDownloadAgain = {
                                     lastDownloadPromptUrl = promptUrl
                                     lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
+                                    DownloadStartOptionsRegistry.registerStartNew(normalizedState)
                                     positiveAction.value.invoke(normalizedState)
                                 },
                                 onCancel = { negativeAction.value.invoke() },
@@ -289,20 +290,41 @@ internal class BrowserDownloadCoordinator(
                 lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
                 dismissRenameDialog()
                 dismissDownloadDialogs()
-                val appComp = (appCtx as? UHApp)?.components
-                appComp?.appStore?.dispatch(
-                    AppAction.SnackbarAction.ShowSnackbar("Starting download…"),
-                )
                 val finalDir = directoryPath.ifBlank { DownloadLocationResolver.resolveTargetDirectory(appCtx) }
                 if (rememberAsDefault && finalDir.isNotBlank()) {
                     SettingsPrefs.setString(appCtx, "custom_download_uri", finalDir)
                 }
                 val downloadState = currentDownloadState.value.copy(fileName = newFileName, directoryPath = finalDir)
-                Handler(Looper.getMainLooper()).post {
-                    try {
-                        positiveAction.value.invoke(downloadState)
-                    } catch (e: Exception) {
-                        UHLog.throwable("download_error", "Failed starting confirmed download", e)
+                val renamedPartial = PartialDownloadScanner.scan(appCtx, downloadState)
+                if (renamedPartial != null && renamedPartial.bytesAvailable > 0L) {
+                    _alertState.value = BrowserDownloadAlertState.PartialFound(
+                        fileName = downloadState.fileName ?: renamedPartial.baseFileName,
+                        existingBytes = renamedPartial.bytesAvailable,
+                        totalBytes = downloadState.contentLength,
+                        onResume = {
+                            val resumedState = downloadState.copy(
+                                currentBytesCopied = renamedPartial.bytesAvailable,
+                            )
+                            DownloadStartOptionsRegistry.registerResume(resumedState, renamedPartial)
+                            positiveAction.value.invoke(resumedState)
+                        },
+                        onStartNew = {
+                            DownloadStartOptionsRegistry.registerStartNew(downloadState)
+                            positiveAction.value.invoke(downloadState)
+                        },
+                        onCancel = { negativeAction.value.invoke() },
+                    )
+                } else {
+                    val appComp = (appCtx as? UHApp)?.components
+                    appComp?.appStore?.dispatch(
+                        AppAction.SnackbarAction.ShowSnackbar("Starting download…"),
+                    )
+                    Handler(Looper.getMainLooper()).post {
+                        try {
+                            positiveAction.value.invoke(downloadState)
+                        } catch (e: Exception) {
+                            UHLog.throwable("download_error", "Failed starting confirmed download", e)
+                        }
                     }
                 }
             }

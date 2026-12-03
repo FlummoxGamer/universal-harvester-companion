@@ -26,6 +26,8 @@ import app.harvester.companion.browser.browsingmode.BrowsingMode
 import app.harvester.companion.browser.search.SearchSuggestionClient
 import app.harvester.companion.browser.tools.PdfPrintHelper
 import app.harvester.companion.components.appstate.AppAction
+import app.harvester.companion.privacy.UhPrivacyController
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -287,6 +289,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         .sortedByDescending { it.visitTime }
                         .take(10)
                         .map { it.url }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     UHLog.w("search_warn", "Failed querying local history suggestions: ${e.message}")
                     emptyList()
@@ -302,6 +306,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     if (remote != null) {
                         combined = remote + combined
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     UHLog.w("search_warn", "Remote suggestion fetch failed: ${e.message}")
                 }
@@ -400,16 +406,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setPageZoom(percent: Int) {
-        val clamped = percent.coerceIn(50, 300)
+        val clamped = percent.coerceIn(50, 200)
         _pageZoomPercent.value = clamped
-        SettingsPrefs.setInt(context, SettingsPrefs.K_TEXT_SCALE, clamped)
-        try {
-            components.engine.settings.forceUserScalableContent = true
-            components.engine.settings.fontInflationEnabled = false
-            components.engine.settings.automaticFontSizeAdjustment = false
-        } catch (_: Exception) {}
-        // Broadcast live CSS full-page zoom to all open tabs immediately via uh_bridge
-        GeckoWebExtensionBridge.applyGlobalZoom(clamped)
+        SettingsPrefs.setTextScale(context, clamped, auto = false)
+        UhPrivacyController.applyTextScale(context)
     }
 
     // ---- DevTools ----

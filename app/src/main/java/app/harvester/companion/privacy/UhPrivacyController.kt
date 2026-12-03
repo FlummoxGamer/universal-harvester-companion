@@ -25,7 +25,6 @@ import mozilla.components.concept.engine.Settings
 import mozilla.components.concept.engine.history.HistoryTrackingDelegate
 import mozilla.components.concept.engine.mediaquery.PreferredColorScheme
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.math.roundToInt
 
 enum class DohProvider(val code: Int, val label: String, val url: String) {
     OFF(0, "Off (System DNS)", ""),
@@ -386,20 +385,15 @@ object UhPrivacyController {
     }
 
     /**
-     * Applies accessibility text scaling factor to GeckoEngine, GeckoRuntime,
-     * and active content scripts. Mutual exclusivity between automaticFontSizeAdjustment
-     * and manual fontSizeFactor is enforced cleanly to prevent runtime state errors.
+     * Applies accessibility text scaling natively via GeckoEngine/GeckoRuntime settings.
+     * Enforces mutual exclusivity between automaticFontSizeAdjustment and fontSizeFactor
+     * without injecting layout-breaking CSS zoom overrides.
      */
     fun applyTextScale(ctx: Context) {
         val app = ctx.applicationContext
         val isAuto = SettingsPrefs.isTextScaleAuto(app)
         val scalePercent = SettingsPrefs.getTextScale(app)
-        val factor = if (isAuto) {
-            app.resources.configuration.fontScale.coerceIn(0.5f, 2.0f)
-        } else {
-            scalePercent / 100f
-        }
-        val effectivePercent = (factor * 100).roundToInt().coerceIn(50, 200)
+        val factor = (scalePercent / 100f).coerceIn(0.5f, 2.0f)
 
         mainHandler.post {
             try {
@@ -407,8 +401,17 @@ object UhPrivacyController {
                 if (engine != null) {
                     val s = engine.settings
                     s.forceUserScalableContent = true
-                    s.fontInflationEnabled = isAuto
+                    // Toggle automatic sizing first to satisfy GeckoView mutual exclusivity
                     s.automaticFontSizeAdjustment = isAuto
+                    s.fontInflationEnabled = isAuto
+                    if (!isAuto) {
+                        try {
+                            val setFactor = s.javaClass.methods.firstOrNull {
+                                it.name == "setFontSizeFactor" && it.parameterTypes.size == 1
+                            }
+                            setFactor?.invoke(s, factor)
+                        } catch (_: Exception) {}
+                    }
                 }
             } catch (e: Exception) {
                 UHLog.w("accessibility", "Error updating engine settings text scale: ${e.message}")
@@ -435,8 +438,8 @@ object UhPrivacyController {
                 UHLog.w("accessibility", "Error updating runtime text scale: ${e.message}")
             }
 
-            // Sync with content scripts across all open tabs
-            GeckoWebExtensionBridge.applyGlobalZoom(effectivePercent)
+            // Clear any legacy CSS zoom artifact on open tabs
+            GeckoWebExtensionBridge.applyGlobalZoom(100)
         }
     }
 

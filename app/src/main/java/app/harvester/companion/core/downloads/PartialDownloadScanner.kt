@@ -5,29 +5,27 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.UHLog
+import mozilla.components.browser.state.state.content.DownloadState
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import mozilla.components.browser.state.state.content.DownloadState
 
 /**
- * High-performance partial and cross-browser download scanner.
+ * Partial and cross-browser download scanner.
  * Scans configured target folders, standard system Downloads, and MediaStore
  * for unfinished download segments (.part, .crdownload, .partial, .tmp, or pending files)
- * from this app or external browsers, and seamlessly adopts and transfers them
- * into the chosen download destination to resume downloads without re-downloading from 0%.
+ * and adopts them into the chosen download destination before resuming.
  */
 object PartialDownloadScanner {
 
     private val PARTIAL_EXTENSIONS = listOf(
-        ".part",        // Firefox / Gecko
-        ".crdownload",  // Chrome / Chromium / Edge / Brave
+        ".part",        // Standard partial segments
+        ".crdownload",  // Alternate browser partial segments
         ".partial",     // Generic download managers
-        ".tmp",         // Quetta / Opera / legacy downloaders
+        ".tmp",         // Temporary download segments
     )
 
     data class PartialCandidate(
@@ -43,7 +41,8 @@ object PartialDownloadScanner {
 
     /**
      * Inspects whether an existing partial file exists for [download] across
-     * both the target folder and the system public Downloads directory.
+     * the target folder, the system public Downloads directory (even when target is SAF),
+     * and MediaStore pending rows.
      */
     fun scan(context: Context, download: DownloadState): PartialCandidate? {
         val targetName = download.fileName?.trim().orEmpty().ifBlank { return null }
@@ -57,9 +56,9 @@ object PartialDownloadScanner {
             return it
         }
 
-        // 2. Check system public Downloads folder (/storage/emulated/0/Download)
+        // 2. Check system public Downloads folder even when targetDir is a custom SAF folder
         val publicDir = DownloadLocationResolver.defaultPublicDownloadsPath()
-        if (!targetDir.equals(publicDir, ignoreCase = true) && !targetDir.startsWith("content://")) {
+        if (!targetDir.equals(publicDir, ignoreCase = true)) {
             findInDirectory(File(publicDir), targetName, targetDir, expectedLength)?.let {
                 return it
             }
@@ -124,7 +123,8 @@ object PartialDownloadScanner {
             if (file.exists() && file.isFile) {
                 val len = file.length()
                 if (len > 0L && (expectedLength == null || len < expectedLength)) {
-                    val isDifferent = !dir.absolutePath.equals(File(targetDir).absolutePath, ignoreCase = true)
+                    val isDifferent = targetDir.startsWith("content://") ||
+                        !dir.absolutePath.equals(File(targetDir).absolutePath, ignoreCase = true)
                     return PartialCandidate(
                         sourceFile = file,
                         fileName = name,
@@ -178,18 +178,24 @@ object PartialDownloadScanner {
                         val sizeIdx = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
                         val isPendingIdx = c.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
                         val id = if (idIdx >= 0) c.getLong(idIdx) else return@use
-                        val size = if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L
+                        val rawSize = if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L
                         val isPending = if (isPendingIdx >= 0) c.getInt(isPendingIdx) == 1 else false
+                        val uri = Uri.withAppendedPath(collection, id.toString())
+                        val statSize = try {
+                            resolver.openFileDescriptor(uri, "r")?.use { it.statSize.coerceAtLeast(0L) } ?: 0L
+                        } catch (_: Exception) {
+                            0L
+                        }
+                        val size = maxOf(rawSize, statSize)
 
                         if (size > 0L && (isPending || expectedLength == null || size < expectedLength)) {
-                            val uri = Uri.withAppendedPath(collection, id.toString())
                             return PartialCandidate(
                                 mediaUri = uri,
                                 fileName = name,
                                 baseFileName = baseName,
                                 bytesAvailable = size,
-                                sourceDirectory = targetDir,
-                                isDifferentLocation = false,
+                                sourceDirectory = DownloadLocationResolver.defaultPublicDownloadsPath(),
+                                isDifferentLocation = targetDir.startsWith("content://"),
                             )
                         }
                     }
@@ -203,9 +209,7 @@ object PartialDownloadScanner {
 
     /**
      * Adopts and transfers partial bytes into the user-configured download directory.
-     * If the partial file is already located in the target destination, returns its byte count directly.
-     * If located in another location (e.g. system Downloads folder from another browser),
-     * streams and copies the existing bytes into the chosen folder before resuming.
+     * Must be invoked on a background IO dispatcher.
      */
     fun adoptAndTransfer(
         context: Context,
@@ -218,7 +222,8 @@ object PartialDownloadScanner {
         }
 
         val srcFile = candidate.sourceFile
-        if (srcFile == null || !srcFile.exists()) {
+        val srcMediaUri = candidate.mediaUri
+        if ((srcFile == null || !srcFile.exists()) && srcMediaUri == null) {
             return candidate.bytesAvailable
         }
 
@@ -231,8 +236,14 @@ object PartialDownloadScanner {
                     ?: return candidate.bytesAvailable
 
                 context.contentResolver.openOutputStream(targetDoc.uri, "wt")?.use { outStream ->
-                    FileInputStream(srcFile).use { inStream ->
-                        inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                    if (srcFile != null && srcFile.exists()) {
+                        FileInputStream(srcFile).use { inStream ->
+                            inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                        }
+                    } else if (srcMediaUri != null) {
+                        context.contentResolver.openInputStream(srcMediaUri)?.use { inStream ->
+                            inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                        }
                     }
                 }
                 UHLog.i("download_scan", "Transferred ${candidate.bytesAvailable} partial bytes into SAF tree: $targetFileName")
@@ -242,20 +253,27 @@ object PartialDownloadScanner {
                 if (!targetDirFile.exists()) targetDirFile.mkdirs()
                 val destFile = File(targetDirFile, targetFileName)
 
-                // Attempt fast atomic rename first if on same physical volume
-                if (srcFile.renameTo(destFile)) {
-                    UHLog.i("download_scan", "Atomically moved partial file to chosen location: ${destFile.absolutePath}")
-                    return destFile.length()
-                }
-
-                // Otherwise stream copy across mount points
-                FileOutputStream(destFile, false).use { outStream ->
-                    FileInputStream(srcFile).use { inStream ->
-                        inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                if (srcFile != null && srcFile.exists()) {
+                    if (srcFile.renameTo(destFile)) {
+                        UHLog.i("download_scan", "Moved partial file to chosen location: ${destFile.absolutePath}")
+                        return destFile.length()
                     }
+                    FileOutputStream(destFile, false).use { outStream ->
+                        FileInputStream(srcFile).use { inStream ->
+                            inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                        }
+                    }
+                    UHLog.i("download_scan", "Copied ${candidate.bytesAvailable} partial bytes to chosen location: ${destFile.absolutePath}")
+                    return destFile.length()
+                } else if (srcMediaUri != null) {
+                    FileOutputStream(destFile, false).use { outStream ->
+                        context.contentResolver.openInputStream(srcMediaUri)?.use { inStream ->
+                            inStream.copyTo(outStream, bufferSize = 64 * 1024)
+                        }
+                    }
+                    return destFile.length().coerceAtLeast(candidate.bytesAvailable)
                 }
-                UHLog.i("download_scan", "Copied ${candidate.bytesAvailable} partial bytes to chosen location: ${destFile.absolutePath}")
-                return destFile.length()
+                return candidate.bytesAvailable
             }
         } catch (e: Exception) {
             UHLog.throwable("download_scan", "Failed transferring partial file to chosen location", e)

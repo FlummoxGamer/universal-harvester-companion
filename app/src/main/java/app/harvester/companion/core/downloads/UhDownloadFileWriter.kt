@@ -9,11 +9,14 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.UHLog
-import java.io.File
-import java.io.FileOutputStream
-import java.io.OutputStream
+import kotlinx.coroutines.CancellationException
 import mozilla.components.browser.state.state.content.DownloadState
 import mozilla.components.feature.downloads.filewriter.DownloadFileWriter
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
 
 class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
 
@@ -23,35 +26,107 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         val isPending: Boolean,
     )
 
+    // Tracks active MediaStore pending URIs per download ID so Android 10 (SDK 29)
+    // always reopens and finalizes the exact same row across pause/network-drop/resume.
+    private val activeMediaUris = ConcurrentHashMap<String, Uri>()
+
+    fun clearTrackedUri(downloadId: String) {
+        activeMediaUris.remove(downloadId)
+    }
+
+    /**
+     * Deletes any existing partial/pending target for [download] when the user chooses
+     * "Start Over (From 0%)" so the transfer starts cleanly from byte 0.
+     */
+    fun deleteExistingPartial(
+        download: DownloadState,
+        shouldUseScopedStorage: Boolean,
+    ) {
+        val fileName = download.fileName ?: return
+        val tracked = activeMediaUris.remove(download.id)
+        if (tracked != null) {
+            runCatching { context.contentResolver.delete(tracked, null, null) }
+        }
+
+        if (download.directoryPath.startsWith("content://")) {
+            runCatching {
+                val treeUri = Uri.parse(download.directoryPath)
+                val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return
+                val names = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial", "$fileName.tmp")
+                names.forEach { name -> treeDoc.findFile(name)?.delete() }
+            }
+            return
+        }
+
+        if (shouldUseScopedStorage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val relativePath = resolveRelativePath(download.directoryPath)
+            val expectedTotal = download.contentLength?.takeIf { it > 0L }
+            val names = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial")
+            for (cName in names) {
+                val existing = findExistingMediaEntry(collection, cName, relativePath) ?: continue
+                val actualSize = maxOf(existing.sizeBytes, getUriByteSize(existing.uri))
+                if (existing.isPending || (expectedTotal != null && actualSize < expectedTotal) || cName != fileName) {
+                    runCatching { context.contentResolver.delete(existing.uri, null, null) }
+                }
+            }
+        }
+
+        val dirPath = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
+            DownloadLocationResolver.defaultPublicDownloadsPath()
+        } else {
+            download.directoryPath
+        }
+        val dir = File(dirPath)
+        val expectedTotal = download.contentLength?.takeIf { it > 0L }
+        val extNames = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial", "$fileName.tmp")
+        for (eName in extNames) {
+            val f = File(dir, eName)
+            if (f.exists() && f.isFile) {
+                if (eName != fileName || expectedTotal == null || f.length() < expectedTotal) {
+                    runCatching { f.delete() }
+                }
+            }
+        }
+    }
+
     /**
      * Inspects whether an incomplete/partial file already exists for [download] on disk
-     * (either an active MediaStore pending row, an incomplete file smaller than [DownloadState.contentLength],
-     * or a `.part` sibling file from this or another browser) and returns its existing byte count so
-     * both retries and fresh downloads can continue seamlessly from the partial file.
+     * and returns its existing byte count so resumes continue seamlessly from the exact offset.
      */
     fun inspectExistingPartialBytes(
         download: DownloadState,
         shouldUseScopedStorage: Boolean,
+        adoptExternalPartials: Boolean = false,
     ): Long {
         val fileName = download.fileName ?: return 0L
         val expectedTotal = download.contentLength?.takeIf { it > 0L }
 
-        // Fast-path: Check PartialDownloadScanner for existing segments across target and public folders
-        val scanned = PartialDownloadScanner.scan(context, download)
-        if (scanned != null && scanned.bytesAvailable > 0L) {
-            val targetDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
-                DownloadLocationResolver.resolveTargetDirectory(context)
-            } else {
-                download.directoryPath
+        // Check tracked pending MediaStore row first (accurate on Android 10 before SIZE flushes)
+        activeMediaUris[download.id]?.let { trackedUri ->
+            val trackedSize = getUriByteSize(trackedUri)
+            if (trackedSize > 0L && (expectedTotal == null || trackedSize < expectedTotal)) {
+                return trackedSize
             }
-            val adoptedBytes = PartialDownloadScanner.adoptAndTransfer(
-                context = context,
-                candidate = scanned,
-                targetDirectory = targetDir,
-                targetFileName = fileName,
-            )
-            if (adoptedBytes > 0L) {
-                return adoptedBytes
+        }
+
+        if (adoptExternalPartials) {
+            val scanned = PartialDownloadScanner.scan(context, download)
+            if (scanned != null && scanned.bytesAvailable > 0L) {
+                val targetDir = if (download.directoryPath.isBlank()) {
+                    DownloadLocationResolver.resolveTargetDirectory(context)
+                } else {
+                    download.directoryPath
+                }
+                val adoptedBytes = PartialDownloadScanner.adoptAndTransfer(
+                    context = context,
+                    candidate = scanned,
+                    targetDirectory = targetDir,
+                    targetFileName = fileName,
+                )
+                if (adoptedBytes > 0L) {
+                    return adoptedBytes
+                }
             }
         }
 
@@ -73,23 +148,15 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
 
         if (shouldUseScopedStorage) {
             val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-            val fallbackDir = DownloadLocationResolver.defaultPublicDownloadsPath()
-            val effectiveDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
-                fallbackDir
-            } else {
-                download.directoryPath
-            }
-            val relativePath = effectiveDir
-                .removePrefix("/storage/emulated/0/")
-                .trimEnd('/')
-                .ifBlank { Environment.DIRECTORY_DOWNLOADS }
-
+            val relativePath = resolveRelativePath(download.directoryPath)
             val candidateNames = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial")
             for (cName in candidateNames) {
-                val existing = findExistingMediaEntry(collection, cName, relativePath)
-                if (existing != null && existing.sizeBytes > 0L) {
-                    if (existing.isPending || (expectedTotal != null && existing.sizeBytes < expectedTotal)) {
-                        return existing.sizeBytes
+                val existing = findExistingMediaEntry(collection, cName, relativePath) ?: continue
+                val actualSize = maxOf(existing.sizeBytes, getUriByteSize(existing.uri))
+                if (actualSize > 0L) {
+                    if (existing.isPending || (expectedTotal != null && actualSize < expectedTotal)) {
+                        activeMediaUris[download.id] = existing.uri
+                        return actualSize
                     }
                 }
             }
@@ -137,7 +204,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
     private fun useSafTreeStream(
         download: DownloadState,
         append: Boolean,
-        onUpdateState: (DownloadState) -> Unit,
+        @Suppress("UNUSED_PARAMETER") onUpdateState: (DownloadState) -> Unit,
         block: (OutputStream) -> Unit,
     ): Boolean {
         return try {
@@ -166,6 +233,10 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                 block(outStream)
             }
             true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (io: IOException) {
+            throw io
         } catch (e: Exception) {
             UHLog.throwable("download_error", "Failed writing download to SAF tree URI", e)
             false
@@ -182,34 +253,29 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val mimeType = download.contentType ?: "application/octet-stream"
         val fileName = download.fileName ?: "download"
-        val fallbackDir = DownloadLocationResolver.defaultPublicDownloadsPath()
-        val effectiveDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
-            fallbackDir
-        } else {
-            download.directoryPath
-        }
-        val relativePath = effectiveDir
-            .removePrefix("/storage/emulated/0/")
-            .trimEnd('/')
-            .ifBlank { Environment.DIRECTORY_DOWNLOADS }
+        val relativePath = resolveRelativePath(download.directoryPath)
 
-        val existing = findExistingMediaEntry(collection, fileName, relativePath)
-        val expectedTotal = download.contentLength?.takeIf { it > 0L }
-        val isExistingPartial = existing != null && (
-            existing.isPending ||
-                existing.sizeBytes == 0L ||
-                (expectedTotal != null && existing.sizeBytes < expectedTotal)
-            )
         var uri: Uri? = null
         var uriNewlyInserted = false
         var effectiveAppend = append
+        val existing = findExistingMediaEntry(collection, fileName, relativePath)
+        val expectedTotal = download.contentLength?.takeIf { it > 0L }
+        val existingSize = existing?.let { maxOf(it.sizeBytes, getUriByteSize(it.uri)) } ?: 0L
+        val isExistingPartial = existing != null && (
+            existing.isPending ||
+                existingSize == 0L ||
+                (expectedTotal != null && existingSize < expectedTotal)
+            )
 
-        if (existing != null) {
+        // Reuse tracked MediaStore pending URI first so Android 10 never creates duplicate rows
+        val trackedUri = activeMediaUris[download.id]
+        if (trackedUri != null && isUriWritable(trackedUri)) {
+            uri = trackedUri
+        } else if (existing != null) {
             when {
                 append -> {
                     uri = existing.uri
                 }
-                // Reuse existing incomplete/pending entry or retry slot in-place so MediaStore never renames to (1) (2)
                 isExistingPartial || download.currentBytesCopied > 0L -> {
                     uri = existing.uri
                     effectiveAppend = false
@@ -245,9 +311,9 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             UHLog.e("download_error", "Failed to open MediaStore entry for $fileName")
             return
         }
+        activeMediaUris[download.id] = uri
 
-        // Only update download.fileName if this was a brand-new download that collided with a COMPLETED file.
-        // Never mutate fileName during a retry or resume.
+        // Only update download.fileName if a brand-new download collided with an already completed file
         if (uriNewlyInserted && !append && download.currentBytesCopied == 0L && existing != null && !isExistingPartial) {
             try {
                 resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)?.use { c ->
@@ -275,10 +341,14 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             stream.use { outStream ->
                 block(outStream)
             }
-            // Retain IS_PENDING = 1 across pause / network wait so MediaStore doesn't rename or corrupt the partial row.
-            // Only finalizeCompletedFile() will set IS_PENDING = 0 when the download truly completes!
+            // Keep IS_PENDING = 1 across pause / network wait; finalizeCompletedFile() clears it on completion.
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (io: IOException) {
+            // Propagate stream/network interruption cleanly to worker without flooding download_error logs
+            throw io
         } catch (e: Exception) {
-            UHLog.throwable("download_error", "Scoped storage download write interrupted for $fileName", e)
+            UHLog.throwable("download_error", "Scoped storage download write failed for $fileName", e)
             throw e
         }
     }
@@ -291,27 +361,22 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         download: DownloadState,
         shouldUseScopedStorage: Boolean,
     ) {
+        val trackedUri = activeMediaUris.remove(download.id)
         if (!shouldUseScopedStorage || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
         val fileName = download.fileName ?: return
-        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val fallbackDir = DownloadLocationResolver.defaultPublicDownloadsPath()
-        val effectiveDir = if (download.directoryPath.startsWith("content://") || download.directoryPath.isBlank()) {
-            fallbackDir
-        } else {
-            download.directoryPath
-        }
-        val relativePath = effectiveDir
-            .removePrefix("/storage/emulated/0/")
-            .trimEnd('/')
-            .ifBlank { Environment.DIRECTORY_DOWNLOADS }
 
-        val existing = findExistingMediaEntry(collection, fileName, relativePath)
-        if (existing != null) {
+        val targetUri = trackedUri ?: run {
+            val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val relativePath = resolveRelativePath(download.directoryPath)
+            findExistingMediaEntry(collection, fileName, relativePath)?.uri
+        }
+
+        if (targetUri != null) {
             try {
                 val done = ContentValues().apply {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
-                context.contentResolver.update(existing.uri, done, null, null)
+                context.contentResolver.update(targetUri, done, null, null)
                 UHLog.i("download", "Finalized completed file in MediaStore: $fileName")
             } catch (e: Exception) {
                 UHLog.w("download_warn", "Failed to clear IS_PENDING on completed file: ${e.message}")
@@ -346,6 +411,37 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         }
     }
 
+    private fun resolveRelativePath(directoryPath: String): String {
+        val fallbackDir = DownloadLocationResolver.defaultPublicDownloadsPath()
+        val effectiveDir = if (directoryPath.startsWith("content://") || directoryPath.isBlank()) {
+            fallbackDir
+        } else {
+            directoryPath
+        }
+        return effectiveDir
+            .removePrefix("/storage/emulated/0/")
+            .trimEnd('/')
+            .ifBlank { Environment.DIRECTORY_DOWNLOADS }
+    }
+
+    private fun getUriByteSize(uri: Uri): Long {
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                pfd.statSize.coerceAtLeast(0L)
+            } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    private fun isUriWritable(uri: Uri): Boolean {
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun findExistingMediaEntry(
         collection: Uri,
         fileName: String,
@@ -371,7 +467,6 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
 
         queryMediaEntries(collection, projection, selection, selectionArgs)?.let { return it }
 
-        // Fallback to name-only match (including pending rows) in case folder string differed slightly.
         val nameOnlySelection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
         return queryMediaEntries(collection, projection, nameOnlySelection, arrayOf(fileName))
     }
@@ -395,8 +490,6 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                 }
                 context.contentResolver.query(collection, projection, queryArgs, null)
             } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q) {
-                // On Android 10 (SDK 29), QUERY_ARG_MATCH_PENDING does not exist.
-                // Explicitly include IS_PENDING in the SQL selection to avoid excluding active downloads.
                 val qSelection = "($selection) AND (${MediaStore.MediaColumns.IS_PENDING} = 1 OR ${MediaStore.MediaColumns.IS_PENDING} = 0)"
                 context.contentResolver.query(
                     collection,
@@ -418,7 +511,6 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                 val idIdx = c.getColumnIndex(MediaStore.MediaColumns._ID)
                 val sizeIdx = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
                 val pendingIdx = c.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
-                // Prefer any matching pending row first so partial transfers always resume into the pending slot.
                 var fallbackEntry: ExistingMediaEntry? = null
                 while (c.moveToNext()) {
                     val id = if (idIdx >= 0) c.getLong(idIdx) else continue

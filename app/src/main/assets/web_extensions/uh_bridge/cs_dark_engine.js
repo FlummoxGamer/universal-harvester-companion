@@ -31,6 +31,7 @@
     let domSweepTimer = null;
     let scrollDarkTimer = null;
     let scrollDarkBound = false;
+    let darkIntersectionObserver = null;
     let curtainFailSafeTimer = null;
     let verifyTimers = [];
     let fetchedCssCache = new Map();
@@ -40,6 +41,7 @@
     let dynamicChunkIndex = new Map();
     let rulesUpdateTimer = null;
     const pendingSweepRoots = new Set();
+    const observedIntersectRoots = new WeakSet();
 
     const getThemePalette = () => DC.getThemePalette(enhanceDark);
     const parseColorToken = (str) => DC.parseColorToken(str);
@@ -557,26 +559,49 @@
         if (domSweepTimer) return;
         domSweepTimer = setTimeout(() => {
             domSweepTimer = null;
-            if (pendingSweepRoots.size > 0 && pendingSweepRoots.size <= 16) {
-                const roots = Array.from(pendingSweepRoots);
-                pendingSweepRoots.clear();
-                for (let i = 0; i < roots.length; i++) {
-                    if (roots[i] && roots[i].isConnected) domSweeper.sweepDomLightIslands(roots[i]);
+            const run = () => {
+                if (!enabled || darkBypassed) return;
+                if (pendingSweepRoots.size > 0 && pendingSweepRoots.size <= 16) {
+                    const roots = Array.from(pendingSweepRoots);
+                    pendingSweepRoots.clear();
+                    for (let i = 0; i < roots.length; i++) {
+                        if (roots[i] && roots[i].isConnected) domSweeper.sweepDomLightIslands(roots[i]);
+                    }
+                } else {
+                    pendingSweepRoots.clear();
+                    domSweeper.sweepDomLightIslands(document.body);
                 }
+            };
+            if (typeof requestIdleCallback === "function") {
+                requestIdleCallback(run, { timeout: 120 });
             } else {
-                pendingSweepRoots.clear();
-                domSweeper.sweepDomLightIslands(document.body);
+                requestAnimationFrame(run);
             }
-        }, 16);
+        }, 48);
     }
 
-    function onDarkScrollSweep() {
-        if (!enabled || darkBypassed || scrollDarkTimer) return;
+    function observeDarkRoot(el) {
+        if (!darkIntersectionObserver || !el || el.nodeType !== 1 || observedIntersectRoots.has(el)) return;
+        observedIntersectRoots.add(el);
+        try { darkIntersectionObserver.observe(el); } catch (_e) {}
+    }
+
+    function onDarkScrollSettle() {
+        if (!enabled || darkBypassed) return;
+        if (scrollDarkTimer) clearTimeout(scrollDarkTimer);
+        // Debounced post-scroll settle only: never read layout styles mid-scroll
         scrollDarkTimer = setTimeout(() => {
             scrollDarkTimer = null;
             if (!enabled || darkBypassed || !document.body) return;
-            domSweeper.sweepVisibleOnly();
-        }, 160);
+            const run = () => {
+                if (enabled && !darkBypassed) domSweeper.sweepVisibleOnly();
+            };
+            if (typeof requestIdleCallback === "function") {
+                requestIdleCallback(run, { timeout: 200 });
+            } else {
+                requestAnimationFrame(run);
+            }
+        }, 420);
     }
 
     function clearAllDarkArtifacts() {
@@ -603,6 +628,10 @@
             try { mutationObserver.disconnect(); } catch (_e) {}
             mutationObserver = null;
         }
+        if (darkIntersectionObserver) {
+            try { darkIntersectionObserver.disconnect(); } catch (_e) {}
+            darkIntersectionObserver = null;
+        }
         if (stylesheetScanTimer) {
             clearTimeout(stylesheetScanTimer);
             stylesheetScanTimer = null;
@@ -616,7 +645,7 @@
             scrollDarkTimer = null;
         }
         if (scrollDarkBound) {
-            try { window.removeEventListener("scroll", onDarkScrollSweep, true); } catch (_e) {}
+            try { window.removeEventListener("scroll", onDarkScrollSettle, true); } catch (_e) {}
             scrollDarkBound = false;
         }
         if (rulesUpdateTimer) {
@@ -637,6 +666,24 @@
         stopObservers();
         if (!enabled || darkBypassed || !document.documentElement) return;
         try {
+            if (typeof IntersectionObserver === "function") {
+                darkIntersectionObserver = new IntersectionObserver((entries) => {
+                    if (!enabled || darkBypassed) return;
+                    let found = false;
+                    for (let i = 0; i < entries.length; i++) {
+                        const entry = entries[i];
+                        if (!entry.isIntersecting) continue;
+                        const tgt = entry.target;
+                        darkIntersectionObserver.unobserve(tgt);
+                        if (tgt && tgt.isConnected) {
+                            pendingSweepRoots.add(tgt);
+                            found = true;
+                        }
+                    }
+                    if (found) scheduleDomSweep(null);
+                }, { rootMargin: "220px 0px" });
+            }
+
             mutationObserver = new MutationObserver((mutations) => {
                 if (!enabled || darkBypassed || domSweeper.isSelfMutating()) return;
                 let addedStyles = false;
@@ -650,36 +697,26 @@
                             if (n.id === BASE_STYLE_ID || n.id === RULES_STYLE_ID || n.id === "uh-reader-overlay-root") continue;
                             const t = n.tagName ? n.tagName.toLowerCase() : "";
                             if (t === "style" || t === "link") addedStyles = true;
-                            else {
-                                addedDom = true;
-                                pendingSweepRoots.add(n);
+                            else if (t !== "script" && t !== "meta" && t !== "noscript") {
+                                if (darkIntersectionObserver) {
+                                    observeDarkRoot(n);
+                                } else {
+                                    addedDom = true;
+                                    pendingSweepRoots.add(n);
+                                }
                             }
                         }
-                    } else if (m.type === "attributes" && m.target && m.target.nodeType === 1) {
-                        const tgt = m.target;
-                        if (tgt === document.documentElement) continue;
-                        if (m.attributeName === "style" && (
-                            tgt.hasAttribute(ISLAND_BG_ATTR) ||
-                            tgt.hasAttribute(ISLAND_FG_ATTR) ||
-                            tgt.hasAttribute(ISLAND_BD_ATTR) ||
-                            tgt.hasAttribute(SVG_ATTR)
-                        )) {
-                            continue;
-                        }
-                        addedDom = true;
-                        pendingSweepRoots.add(tgt);
                     }
                 }
                 if (addedStyles) scheduleStylesheetScan();
                 if (addedDom) scheduleDomSweep(null);
             });
+            // Observe childList only to avoid attribute-mutation layout storms on heavy dynamic pages
             mutationObserver.observe(document.documentElement, {
                 childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ["style", "class"]
+                subtree: true
             });
-            window.addEventListener("scroll", onDarkScrollSweep, { passive: true, capture: true });
+            window.addEventListener("scroll", onDarkScrollSettle, { passive: true, capture: true });
             scrollDarkBound = true;
         } catch (_e) {}
     }

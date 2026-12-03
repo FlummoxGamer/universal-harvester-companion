@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Endpoint builders, request headers, SSML framing, and clock-skew token signing
- * for online neural TTS and HTTP speech fallback.
+ * for online neural TTS WebSockets and multi-voice HTTP speech fallback.
  */
 internal object NeuralTtsEndpointConfig {
 
@@ -20,9 +20,8 @@ internal object NeuralTtsEndpointConfig {
     const val CACHE_DIR_NAME = "uh_neural_tts"
 
     private const val TRUSTED_CLIENT_TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
-    private const val CHROMIUM_FULL_VERSION = "143.0.3650.75"
-    private const val CHROMIUM_MAJOR_VERSION = "143"
-    private const val SEC_MS_GEC_VERSION = "1-$CHROMIUM_FULL_VERSION"
+    private const val ENGINE_FULL_VERSION = "143.0.3650.96"
+    private const val SEC_MS_GEC_VERSION = "1-$ENGINE_FULL_VERSION"
     private const val WIN_EPOCH_OFFSET_SEC = 11644473600L
 
     private val clockSkewSeconds = AtomicLong(0L)
@@ -43,19 +42,11 @@ internal object NeuralTtsEndpointConfig {
             .header("Pragma", "no-cache")
             .header("Cache-Control", "no-cache")
             .header("Cookie", "MUID=$muid;")
+            .header("Accept-Encoding", "gzip, deflate, br")
             .header("Accept-Language", "en-US,en;q=0.9")
             .header(
-                "Sec-CH-UA",
-                "\"Microsoft Edge\";v=\"$CHROMIUM_MAJOR_VERSION\", \"Chromium\";v=\"$CHROMIUM_MAJOR_VERSION\", \"Not_A Brand\";v=\"24\""
-            )
-            .header("Sec-CH-UA-Mobile", "?0")
-            .header("Sec-CH-UA-Platform", "\"Windows\"")
-            .header("Sec-Fetch-Dest", "empty")
-            .header("Sec-Fetch-Mode", "websocket")
-            .header("Sec-Fetch-Site", "none")
-            .header(
                 "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$CHROMIUM_FULL_VERSION Safari/537.36 Edg/$CHROMIUM_FULL_VERSION"
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$ENGINE_FULL_VERSION Safari/537.36 Edg/$ENGINE_FULL_VERSION"
             )
             .build()
     }

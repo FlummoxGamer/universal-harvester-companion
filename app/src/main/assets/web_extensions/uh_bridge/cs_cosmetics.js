@@ -434,14 +434,23 @@
         return false;
     }
 
+    let lastUserScrollAt = 0;
+    try {
+        window.addEventListener("scroll", () => {
+            lastUserScrollAt = performance.now();
+        }, { passive: true, capture: true });
+    } catch (_e) {}
+
     function scanAndCollapseAdBanners(rootNode) {
         const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0 && !C.pageProtectState.paused;
         if (!shieldOn && C.blockedUrls.size === 0) return;
         const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
         let collapsedCount = 0;
+        const budgetStart = performance.now();
         try {
             const nodes = scope.querySelectorAll("img, iframe, object, embed, video, source");
             for (let i = 0; i < nodes.length; i++) {
+                if ((i & 31) === 31 && (performance.now() - budgetStart) > 4.0) break;
                 const el = nodes[i];
                 if (el.dataset && el.dataset.uhCollapsed === "1") continue;
                 const src = el.currentSrc || el.src || el.getAttribute("src") || el.getAttribute("data-src") || el.getAttribute("data") || "";
@@ -461,7 +470,9 @@
                     }
                 }
             }
-            sweepEmptyAdPlaceholders();
+            if ((performance.now() - budgetStart) <= 4.0) {
+                sweepEmptyAdPlaceholders();
+            }
         } catch (_e) {}
         if (collapsedCount > 0) {
             api.runtime.sendMessage({
@@ -475,10 +486,16 @@
         if (collapseRaf) return;
         collapseRaf = requestAnimationFrame(() => {
             collapseRaf = 0;
+            if ((performance.now() - lastUserScrollAt) < 180) {
+                setTimeout(scheduleCollapseSweep, 200);
+                return;
+            }
             runRemoveSelectors();
             scanAndCollapseAdBanners(document);
-            if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
-            if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
+            if (isTopFrame) {
+                if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
+                if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
+            }
         });
     }
 
@@ -494,12 +511,14 @@
     }, true);
 
     // -------------------------------------------------------------------------
-    // Frame-Throttled Procedural Cosmetic Engine (:has-text / :-abp-contains / :upward)
+    // Frame-Budgeted Procedural Cosmetic Engine (:has-text / :-abp-contains / :upward)
     // -------------------------------------------------------------------------
     function runProceduralCosmetics(rules) {
         if (!Array.isArray(rules) || rules.length === 0) return;
         const targetsToHide = [];
+        const budgetStart = performance.now();
         for (let i = 0; i < rules.length; i++) {
+            if ((performance.now() - budgetStart) > 4.0) break;
             const r = rules[i];
             if (!r || !r.sel || !r.text) continue;
             let nodes;
@@ -514,6 +533,7 @@
             }
             const needle = r.re ? "" : r.text.toLowerCase();
             for (let j = 0; j < nodes.length; j++) {
+                if ((j & 15) === 15 && (performance.now() - budgetStart) > 4.0) break;
                 const el = nodes[j];
                 if (el.dataset && el.dataset.uhProcHidden === "1") continue;
                 const txt = (el.textContent || "").trim();
@@ -547,6 +567,10 @@
         const runSweep = () => {
             proceduralRaf = 0;
             const now = performance.now();
+            if ((now - lastUserScrollAt) < 180) {
+                trigger(pendingSignificantOverlay);
+                return;
+            }
             if (now - lastRun < 600) return;
             lastRun = now;
             if (Array.isArray(rules) && rules.length > 0) {
@@ -554,7 +578,7 @@
             }
             runRemoveSelectors();
             scanAndCollapseAdBanners(document);
-            if (pendingSignificantOverlay) {
+            if (isTopFrame && pendingSignificantOverlay) {
                 pendingSignificantOverlay = false;
                 if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
                 if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
@@ -565,8 +589,12 @@
             if (significantOverlay) pendingSignificantOverlay = true;
             if (proceduralRaf) return;
             proceduralRaf = setTimeout(() => {
-                requestAnimationFrame(runSweep);
-            }, 180);
+                if (typeof requestIdleCallback === "function") {
+                    requestIdleCallback(() => requestAnimationFrame(runSweep), { timeout: 300 });
+                } else {
+                    requestAnimationFrame(runSweep);
+                }
+            }, 220);
         };
 
         if (document.body) {

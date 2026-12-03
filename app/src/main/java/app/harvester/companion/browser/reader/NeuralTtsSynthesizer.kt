@@ -13,7 +13,6 @@ import okhttp3.WebSocketListener
 import okio.ByteString
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.URLEncoder
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -123,7 +122,7 @@ internal class NeuralTtsSynthesizer(
             }
             wsCooldownUntilMs = System.currentTimeMillis() + NeuralTtsEndpointConfig.WS_COOLDOWN_MS
         }
-        return synthesizeViaOnlineHttpTts(ctx, rawText, voiceShortName, ssmlLang, ratePct)
+        return NeuralTtsHttpFallback.synthesize(ctx, rawText, voiceShortName, ssmlLang, ratePct)
     }
 
     private suspend fun synthesizeOnce(
@@ -161,7 +160,7 @@ internal class NeuralTtsSynthesizer(
                         }
                     } else if (textMsg.contains("Path:turn.end")) {
                         val bytes = audioBuffer.toByteArray()
-                        if (bytes.size >= 64) {
+                        if (NeuralTtsEndpointConfig.isValidAudioBytes(bytes)) {
                             val dir = File(ctx.cacheDir, NeuralTtsEndpointConfig.CACHE_DIR_NAME).apply { mkdirs() }
                             val file = File(dir, "chunk_${reqId}.mp3")
                             runCatching { file.writeBytes(bytes) }
@@ -198,7 +197,7 @@ internal class NeuralTtsSynthesizer(
                     if (ws403Logged.compareAndSet(false, true)) {
                         UHLog.w(
                             "reader_tts",
-                            "Neural TTS WS switched to online HTTP fallback (${response?.code}): ${t.message}"
+                            "Neural TTS WS switched to multi-voice HTTP fallback (${response?.code}): ${t.message}"
                         )
                     }
                     if (!resultDeferred.isCompleted) resultDeferred.complete(null to skewUpdated)
@@ -221,78 +220,6 @@ internal class NeuralTtsSynthesizer(
             }
             runCatching { ws?.cancel() }
             return null to false
-        }
-    }
-
-    private fun splitForHttpTts(text: String, maxLen: Int = 180): List<String> {
-        val clean = text.replace(Regex("\\s+"), " ").trim()
-        if (clean.length <= maxLen) return if (clean.isEmpty()) emptyList() else listOf(clean)
-        val out = ArrayList<String>(4)
-        var start = 0
-        while (start < clean.length) {
-            var end = (start + maxLen).coerceAtMost(clean.length)
-            if (end < clean.length) {
-                val space = clean.lastIndexOf(' ', end)
-                if (space > start + 40) end = space
-            }
-            val piece = clean.substring(start, end).trim()
-            if (piece.isNotEmpty()) out.add(piece)
-            start = end
-            while (start < clean.length && clean[start] == ' ') start++
-        }
-        return out
-    }
-
-    private fun synthesizeViaOnlineHttpTts(
-        ctx: Context,
-        rawText: String,
-        voiceShortName: String,
-        langTag: String,
-        ratePct: Int
-    ): SynthesizedChunk? {
-        val segments = splitForHttpTts(rawText)
-        if (segments.isEmpty()) return null
-        val tl = NeuralTtsVoiceCatalog.normalizeBaseLang(langTag).ifBlank { "en" }
-        val spec = NeuralTtsVoiceCatalog.findSpecByShortName(voiceShortName)
-        val httpVoiceId = NeuralTtsVoiceCatalog.resolveHttpVoiceId(
-            voiceShortName = voiceShortName,
-            baseLang = tl,
-            gender = spec?.gender ?: ReaderVoiceGender.MALE
-        )
-        val speedFactor = (1.0f + ratePct / 100f).coerceIn(0.6f, 2.0f)
-        val merged = ByteArrayOutputStream(24 * 1024)
-
-        for (seg in segments) {
-            val encoded = runCatching { URLEncoder.encode(seg, "UTF-8") }.getOrNull() ?: continue
-            val urls = NeuralTtsEndpointConfig.buildMultiVoiceHttpUrls(httpVoiceId, tl, encoded)
-            var fetched: ByteArray? = null
-            for (u in urls) {
-                val req = NeuralTtsEndpointConfig.buildHttpFallbackRequest(u)
-                try {
-                    UhHttpClient.client.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val bytes = resp.body?.bytes()
-                            if (NeuralTtsEndpointConfig.isValidAudioBytes(bytes)) {
-                                fetched = bytes
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-                if (fetched != null) break
-            }
-            if (fetched == null) return null
-            merged.write(fetched)
-        }
-
-        val allBytes = merged.toByteArray()
-        if (allBytes.size < 256) return null
-        return try {
-            val dir = File(ctx.cacheDir, NeuralTtsEndpointConfig.CACHE_DIR_NAME).apply { mkdirs() }
-            val file = File(dir, "http_${UUID.randomUUID().toString().replace("-", "")}.mp3")
-            file.writeBytes(allBytes)
-            SynthesizedChunk(file, emptyList(), playbackSpeed = speedFactor)
-        } catch (_: Exception) {
-            null
         }
     }
 }
