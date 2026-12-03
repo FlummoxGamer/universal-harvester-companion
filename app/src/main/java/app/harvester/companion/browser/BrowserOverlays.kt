@@ -54,12 +54,15 @@ fun BrowserOverlays(
     components: Components,
     isBarBottomFlow: StateFlow<Boolean>,
     onBeforeNavigation: () -> Unit = {},
+    downloadAlertFlow: StateFlow<BrowserDownloadAlertState?>? = null,
+    onDismissDownloadAlert: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val browserState by components.store.stateFlow.collectAsState()
     val isBarBottom by isBarBottomFlow.collectAsState()
     val blockedRedirect by UhShieldEngine.blockedRedirectEvent.collectAsState()
     val readerState by ReaderModeManager.state.collectAsState()
+    val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
 
     val selectedTab = browserState.selectedTab
     val tabId = selectedTab?.id.orEmpty()
@@ -193,5 +196,11 @@ fun BrowserOverlays(
                 onDismiss = { ReaderModeManager.closeControlsSheet() }
             )
         }
+
+        // Compose Download Confirmation & Insufficient Storage Alerts
+        BrowserDownloadAlertDialog(
+            state = downloadAlert,
+            onDismiss = onDismissDownloadAlert,
+        )
     }
 }

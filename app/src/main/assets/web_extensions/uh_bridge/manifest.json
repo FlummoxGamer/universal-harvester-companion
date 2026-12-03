@@ -19,6 +19,12 @@
         {
             "matches": ["<all_urls>"],
             "js": [
+                "cs_fp_captcha.js",
+                "cs_fp_utils.js",
+                "cs_fp_sensors.js",
+                "cs_fp_audio_fonts.js",
+                "cs_fp_popup_guard.js",
+                "cs_fp_csp_fallback.js",
                 "cs_fp_sync.js",
                 "cs_cosmetics.js",
                 "cs_dark_css.js",

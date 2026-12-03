@@ -1,0 +1,220 @@
+package app.harvester.companion.browser.translate
+
+import android.os.Handler
+import app.harvester.companion.GeckoWebExtensionBridge
+import app.harvester.companion.browser.reader.ReaderModeManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.browser.state.store.BrowserStore
+
+/**
+ * Coordinates online full-page translations via the WebExtension worker bridge.
+ */
+internal class OnlineTranslationCoordinator(
+    private val mainHandler: Handler,
+    private val state: MutableStateFlow<TranslationUiState>,
+    private val timers: TranslationTimers,
+    private val storeProvider: () -> BrowserStore?,
+    private val displayNameProvider: (String) -> String,
+    private val onClearOfflinePending: () -> Unit,
+) {
+    @Volatile
+    private var pendingOnlineTabId: String? = null
+
+    @Volatile
+    private var pendingOnlineTabUrl: String? = null
+
+    @Volatile
+    private var translateStartedAtMs: Long = 0L
+
+    fun clearPending() {
+        pendingOnlineTabId = null
+        pendingOnlineTabUrl = null
+    }
+
+    fun clearIfNavigated(tabId: String?, tabUrl: String?) {
+        val cur = state.value
+        val cleanCurUrl = cur.onlineTranslatedUrl?.substringBefore('#')
+        val cleanNewUrl = tabUrl?.substringBefore('#')
+        if (cur.onlineTranslatedTabId != null &&
+            (tabId != cur.onlineTranslatedTabId || cleanNewUrl != cleanCurUrl)
+        ) {
+            state.update {
+                it.copy(
+                    onlineTranslatedTabId = null,
+                    onlineTranslatedUrl = null,
+                    onlineTranslatedToLang = null,
+                    barVisible = false
+                )
+            }
+        }
+    }
+
+    fun trigger(tabId: String, tabUrl: String, fromLang: String, toLang: String) {
+        val tab = storeProvider()?.state?.selectedTab
+        if (tab != null && tab.translationsState.isTranslated) {
+            mainHandler.post {
+                runCatching { tab.engineState.engineSession?.requestTranslationRestore() }
+            }
+        }
+
+        onClearOfflinePending()
+        pendingOnlineTabId = tabId
+        pendingOnlineTabUrl = tabUrl
+        translateStartedAtMs = System.currentTimeMillis()
+        val toLabel = displayNameProvider(toLang)
+
+        state.update {
+            it.copy(
+                isBusy = true,
+                barVisible = true,
+                statusMessage = "Translating to $toLabel…",
+                errorMessage = null,
+                pillPhase = TranslatePillPhase.TRANSLATING,
+                pillMessage = "Translating to $toLabel…",
+                pillProgress = 0.08f,
+                pillTargetLang = TranslationLanguageHelpers.languageShortLabel(toLang),
+                pillCanRestore = false,
+                pillCanRetry = false,
+                offerTabId = null,
+                offerFromLang = null,
+                offerToLang = null,
+                offerHost = null,
+            )
+        }
+        // Delivery watchdog (14s) extended to 24s once content script ACKs receipt
+        timers.scheduleTranslateWatchdog(14000L)
+        GeckoWebExtensionBridge.sendReaderTranslatingState(true)
+
+        val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(
+            fromLang = fromLang,
+            toLang = toLang,
+            provider = state.value.preferredOnlineProvider.id
+        )
+        if (!dispatched) {
+            pendingOnlineTabId = null
+            timers.cancelTranslateWatchdog()
+            GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+            state.update {
+                it.copy(
+                    isBusy = false,
+                    errorMessage = "Translator not ready yet — try again.",
+                    pillPhase = TranslatePillPhase.ERROR,
+                    pillMessage = "Translator not ready",
+                    pillCanRetry = true,
+                )
+            }
+            timers.schedulePillAutoHide(4500L)
+        }
+    }
+
+    fun onAck() {
+        val cur = state.value
+        if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
+        timers.scheduleTranslateWatchdog(24000L)
+        state.update {
+            it.copy(
+                pillPhase = TranslatePillPhase.TRANSLATING,
+                pillProgress = it.pillProgress.coerceAtLeast(0.10f),
+            )
+        }
+    }
+
+    fun onProgress(progress: Float, lastRequestedTo: String) {
+        val cur = state.value
+        if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
+        val clamped = progress.coerceIn(0.08f, 0.98f)
+        timers.scheduleTranslateWatchdog(24000L)
+        val toLabel = displayNameProvider(lastRequestedTo)
+        state.update {
+            it.copy(
+                pillPhase = TranslatePillPhase.TRANSLATING,
+                pillMessage = "Translating to $toLabel…",
+                pillProgress = clamped,
+            )
+        }
+    }
+
+    fun onDone(
+        ok: Boolean,
+        restored: Boolean,
+        detectedLang: String?,
+        toLang: String?,
+        error: String?,
+        inReader: Boolean,
+        lastRequestedTo: String,
+    ) {
+        timers.cancelTranslateWatchdog()
+        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+        val selected = storeProvider()?.state?.selectedTab
+        val tabId = pendingOnlineTabId ?: selected?.id
+        val tabUrl = pendingOnlineTabUrl ?: selected?.content?.url
+        pendingOnlineTabId = null
+        pendingOnlineTabUrl = null
+
+        if (restored) {
+            state.update {
+                it.copy(
+                    isBusy = false,
+                    barVisible = false,
+                    onlineTranslatedTabId = null,
+                    onlineTranslatedUrl = null,
+                    onlineTranslatedToLang = null,
+                    statusMessage = "Showing original page",
+                    errorMessage = null,
+                    pillPhase = TranslatePillPhase.HIDDEN,
+                    pillMessage = "",
+                    pillProgress = 0f,
+                )
+            }
+            ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = inReader)
+            return
+        }
+
+        if (!ok) {
+            val msg = error?.ifBlank { null } ?: "Online translation failed — try Offline Mode"
+            state.update {
+                it.copy(
+                    isBusy = false,
+                    statusMessage = null,
+                    errorMessage = msg,
+                    pillPhase = TranslatePillPhase.ERROR,
+                    pillMessage = msg,
+                    pillCanRetry = true,
+                )
+            }
+            timers.schedulePillAutoHide(5500L)
+            return
+        }
+
+        val elapsed = (System.currentTimeMillis() - translateStartedAtMs).coerceAtLeast(80L)
+        val finalTo = toLang?.ifBlank { null } ?: lastRequestedTo
+        val normalizedDetected = detectedLang?.trim()?.ifBlank { null }
+        val msg = "Translated to ${TranslationLanguageHelpers.languageShortLabel(finalTo)} · ${
+            TranslationLanguageHelpers.formatDurationShort(elapsed)
+        }"
+
+        state.update {
+            it.copy(
+                isBusy = false,
+                barVisible = true,
+                onlineTranslatedTabId = tabId,
+                onlineTranslatedUrl = tabUrl,
+                onlineTranslatedToLang = finalTo,
+                detectedDocLang = normalizedDetected ?: it.detectedDocLang,
+                statusMessage = msg,
+                errorMessage = null,
+                lastTranslateMs = elapsed,
+                pillPhase = TranslatePillPhase.COMPLETED,
+                pillMessage = msg,
+                pillProgress = 1f,
+                pillTargetLang = TranslationLanguageHelpers.languageShortLabel(finalTo),
+                pillCanRestore = true,
+                pillCanRetry = false,
+            )
+        }
+        timers.schedulePillAutoHide(1600L)
+        ReaderModeManager.onPageTranslationChanged(finalTo, alreadyAppliedInReader = inReader)
+    }
+}

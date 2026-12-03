@@ -15,150 +15,77 @@ import mozilla.components.browser.state.state.TranslationsState
 import mozilla.components.browser.state.store.BrowserStore
 import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.translate.Language
-import mozilla.components.concept.engine.translate.LanguageModel
 import mozilla.components.concept.engine.translate.LanguageSetting
-import mozilla.components.concept.engine.translate.ModelManagementOptions
 import mozilla.components.concept.engine.translate.ModelOperation
-import mozilla.components.concept.engine.translate.ModelState
-import mozilla.components.concept.engine.translate.OperationLevel
-import mozilla.components.concept.engine.translate.TranslationOptions
-import java.net.URI
-import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-enum class TranslatePillPhase {
-    HIDDEN,
-    OFFER,
-    DOWNLOADING_MODEL,
-    TRANSLATING,
-    COMPLETED,
-    ERROR,
-}
-
 /**
- * Unified UH Translate Manager supporting:
- * 1. Fast Online Full-Page Translation (default, zero downloads, 55+ languages, parallel background worker).
- * 2. Private Offline Mode powered by GeckoView's on-device translation stack with persistent Offline Packs.
- * 3. True Auto-detect source state (picking any explicit language turns off Auto-detect before translating).
- * 4. Auto-hiding status pill once translation completes; reopen anytime from the menu or UH Reader.
+ * Host facade for UH Translate coordinating online full-page workers and private on-device packs.
  */
 object UhTranslationManager {
 
+    typealias State = TranslationUiState
+
     val ONLINE_LANGUAGES: List<Language> = TranslationLanguageHelpers.ONLINE_LANGUAGES
-
-    data class State(
-        val isEngineSupported: Boolean = true,
-        val isLoadingLanguages: Boolean = false,
-        val useOfflineEngine: Boolean = false,
-        val fromLanguages: List<Language> = ONLINE_LANGUAGES,
-        val toLanguages: List<Language> = ONLINE_LANGUAGES,
-        val languageModels: List<LanguageModel> = emptyList(),
-        val languageSettings: Map<String, LanguageSetting> = emptyMap(),
-        val neverTranslateSites: List<String> = emptyList(),
-        val currentSiteNeverTranslate: Boolean = false,
-        val isAutoDetect: Boolean = true,
-        val manualFromLang: String? = null,
-        val detectedDocLang: String? = null,
-        val preferredTargetLang: String = Locale.getDefault().language.ifBlank { "en" },
-        val autoOfferEnabled: Boolean = false,
-        val preferredOnlineProvider: OnlineTranslateProvider = OnlineTranslateProvider.AUTO,
-        val barVisible: Boolean = false,
-        val onlineTranslatedTabId: String? = null,
-        val onlineTranslatedUrl: String? = null,
-        val onlineTranslatedToLang: String? = null,
-        val pairDownloadSizeBytes: Long? = null,
-        val isBusy: Boolean = false,
-        val statusMessage: String? = null,
-        val errorMessage: String? = null,
-        val lastTranslateMs: Long? = null,
-        val offerTabId: String? = null,
-        val offerFromLang: String? = null,
-        val offerToLang: String? = null,
-        val offerHost: String? = null,
-        val pillPhase: TranslatePillPhase = TranslatePillPhase.HIDDEN,
-        val pillMessage: String = "",
-        val pillProgress: Float = 0f,
-        val pillTargetLang: String? = null,
-        val pillCanRestore: Boolean = false,
-        val pillCanRetry: Boolean = false,
-    ) {
-        fun effectiveFromCode(): String = if (isAutoDetect) {
-            "auto"
-        } else {
-            manualFromLang?.ifBlank { null } ?: detectedDocLang?.ifBlank { null } ?: "auto"
-        }
-
-        fun resolvedSourceLangForRules(): String {
-            return if (!isAutoDetect && !manualFromLang.isNullOrBlank()) {
-                manualFromLang
-            } else {
-                detectedDocLang?.ifBlank { null } ?: "es"
-            }
-        }
-
-        fun sourceTabDisplayLabel(): String {
-            return if (isAutoDetect) {
-                val det = detectedDocLang?.ifBlank { null }
-                if (det != null) "${UhTranslationManager.languageDisplayName(det)} (Auto)"
-                else "Auto-detect"
-            } else {
-                val code = manualFromLang?.ifBlank { null } ?: detectedDocLang ?: "auto"
-                if (code == "auto") "Auto-detect" else UhTranslationManager.languageDisplayName(code)
-            }
-        }
-
-        fun targetTabDisplayLabel(): String {
-            val code = preferredTargetLang.ifBlank { "en" }
-            return UhTranslationManager.languageDisplayName(code)
-        }
-
-        fun activeFromLanguageList(): List<Language> =
-            if (useOfflineEngine) fromLanguages else ONLINE_LANGUAGES
-
-        fun activeToLanguageList(): List<Language> =
-            if (useOfflineEngine) toLanguages else ONLINE_LANGUAGES
-
-        fun isCurrentTabTranslated(tabId: String?, tabUrl: String?, geckoTranslated: Boolean): Boolean {
-            if (geckoTranslated) return true
-            return !tabId.isNullOrBlank() &&
-                tabId == onlineTranslatedTabId &&
-                !tabUrl.isNullOrBlank() &&
-                !onlineTranslatedUrl.isNullOrBlank() &&
-                tabUrl.substringBefore('#') == onlineTranslatedUrl.substringBefore('#')
-        }
-    }
 
     private val initialized = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var appContext: Context? = null
+
     @Volatile
     private var engineRef: Engine? = null
+
     @Volatile
     private var storeRef: BrowserStore? = null
+
     @Volatile
     private var lastRequestedFrom: String = "auto"
+
     @Volatile
     private var lastRequestedTo: String = "en"
-    @Volatile
-    private var pendingTabId: String? = null
-    @Volatile
-    private var pendingOnlineTabId: String? = null
-    @Volatile
-    private var pendingOnlineTabUrl: String? = null
-    @Volatile
-    private var translateStartedAtMs: Long = 0L
-
-    private val dismissedOfferKeys = ConcurrentHashMap.newKeySet<String>()
-    private val autoTranslatedPageKeys = ConcurrentHashMap.newKeySet<String>()
-
-    private var pillAutoHideRunnable: Runnable? = null
-    private var translateWatchdogRunnable: Runnable? = null
 
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
+
+    private lateinit var timers: TranslationTimers
+    private lateinit var onlineCoordinator: OnlineTranslationCoordinator
+    private lateinit var offlineCoordinator: OfflineTranslationCoordinator
+
+    init {
+        timers = TranslationTimers(
+            mainHandler = mainHandler,
+            state = _state,
+            onWatchdogTimedOut = {
+                offlineCoordinator.clearPending()
+                onlineCoordinator.clearPending()
+            }
+        )
+        onlineCoordinator = OnlineTranslationCoordinator(
+            mainHandler = mainHandler,
+            state = _state,
+            timers = timers,
+            storeProvider = { storeRef },
+            displayNameProvider = { languageDisplayName(it) },
+            onClearOfflinePending = { offlineCoordinator.clearPending() },
+        )
+        offlineCoordinator = OfflineTranslationCoordinator(
+            mainHandler = mainHandler,
+            state = _state,
+            timers = timers,
+            engineProvider = { engineRef },
+            storeProvider = { storeRef },
+            displayNameProvider = { languageDisplayName(it) },
+            onRequestAutoTranslate = { from, to -> translateActiveTab(from, to) },
+            onDismissOffer = { dismissPill() },
+            onUpdateLastRequested = { from, to ->
+                lastRequestedFrom = from
+                lastRequestedTo = to
+            },
+            getLastRequested = { lastRequestedFrom to lastRequestedTo },
+        )
+    }
 
     fun activeOfflineTargetLanguage(): String? {
         val tab = storeRef?.state?.selectedTab ?: return null
@@ -185,72 +112,6 @@ object UhTranslationManager {
         }
 
         refreshEngineCapabilities()
-    }
-
-    private fun cancelPillAutoHide() {
-        pillAutoHideRunnable?.let { mainHandler.removeCallbacks(it) }
-        pillAutoHideRunnable = null
-    }
-
-    private fun schedulePillAutoHide(delayMs: Long) {
-        cancelPillAutoHide()
-        val r = Runnable {
-            _state.update { current ->
-                if (current.pillPhase == TranslatePillPhase.COMPLETED || current.pillPhase == TranslatePillPhase.ERROR) {
-                    current.copy(
-                        barVisible = false,
-                        pillPhase = TranslatePillPhase.HIDDEN,
-                        pillMessage = "",
-                        pillProgress = 0f,
-                        pillCanRestore = false,
-                        pillCanRetry = false,
-                    )
-                } else {
-                    current
-                }
-            }
-        }
-        pillAutoHideRunnable = r
-        mainHandler.postDelayed(r, delayMs)
-    }
-
-    private fun cancelTranslateWatchdog() {
-        translateWatchdogRunnable?.let { mainHandler.removeCallbacks(it) }
-        translateWatchdogRunnable = null
-    }
-
-    private fun scheduleTranslateWatchdog(timeoutMs: Long) {
-        cancelTranslateWatchdog()
-        val r = Runnable {
-            val st = _state.value
-            if (st.isBusy && (st.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL ||
-                    st.pillPhase == TranslatePillPhase.TRANSLATING)
-            ) {
-                pendingTabId = null
-                pendingOnlineTabId = null
-                val msg = if (st.useOfflineEngine) {
-                    "Offline translation timed out — check pack download"
-                } else {
-                    "Translation timed out — check connection or try Offline Mode"
-                }
-                _state.update {
-                    it.copy(
-                        isBusy = false,
-                        statusMessage = null,
-                        errorMessage = msg,
-                        pillPhase = TranslatePillPhase.ERROR,
-                        pillMessage = msg,
-                        pillProgress = 0f,
-                        pillCanRestore = false,
-                        pillCanRetry = true,
-                    )
-                }
-                GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-                schedulePillAutoHide(5500L)
-            }
-        }
-        translateWatchdogRunnable = r
-        mainHandler.postDelayed(r, timeoutMs)
     }
 
     fun setUseOfflineEngine(offline: Boolean) {
@@ -330,7 +191,7 @@ object UhTranslationManager {
     }
 
     fun hideTranslateBar() {
-        cancelPillAutoHide()
+        timers.cancelPillAutoHide()
         _state.update {
             it.copy(
                 barVisible = false,
@@ -341,10 +202,10 @@ object UhTranslationManager {
     }
 
     fun dismissPill() {
-        cancelPillAutoHide()
+        timers.cancelPillAutoHide()
         val cur = _state.value
         if (cur.pillPhase == TranslatePillPhase.OFFER && !cur.offerTabId.isNullOrBlank()) {
-            dismissedOfferKeys.add("${cur.offerTabId}|${cur.offerHost.orEmpty()}")
+            offlineCoordinator.markOfferDismissed(cur.offerTabId, cur.offerHost)
         }
         _state.update {
             it.copy(
@@ -375,355 +236,21 @@ object UhTranslationManager {
     }
 
     fun syncFromGeckoTabState(tabId: String?, tabUrl: String?, tabState: TranslationsState?) {
-        val cur = _state.value
-
-        // Clear online-translated marker & bar when user navigates to a different page/tab
-        val cleanCurUrl = cur.onlineTranslatedUrl?.substringBefore('#')
-        val cleanNewUrl = tabUrl?.substringBefore('#')
-        if (cur.onlineTranslatedTabId != null &&
-            (tabId != cur.onlineTranslatedTabId || cleanNewUrl != cleanCurUrl)
-        ) {
-            _state.update {
-                it.copy(
-                    onlineTranslatedTabId = null,
-                    onlineTranslatedUrl = null,
-                    onlineTranslatedToLang = null,
-                    barVisible = false
-                )
-            }
-        }
-
-        // Track detected language from GeckoView cleanly without clobbering user's manual selection!
-        val rawDetected = tabState?.translationEngineState?.detectedLanguages?.documentLangTag
-            ?.trim()?.ifBlank { null }
-        if (rawDetected != null && rawDetected != cur.detectedDocLang) {
-            _state.update { it.copy(detectedDocLang = rawDetected) }
-        }
-
-        // 1. Track active offline GeckoView translation lifecycle
-        val pendingId = pendingTabId
-        if (pendingId != null) {
-            if (tabId == null || tabId != pendingId) {
-                pendingTabId = null
-                cancelTranslateWatchdog()
-                _state.update {
-                    if (it.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL || it.pillPhase == TranslatePillPhase.TRANSLATING) {
-                        it.copy(isBusy = false, statusMessage = null, pillPhase = TranslatePillPhase.HIDDEN, pillMessage = "")
-                    } else it
-                }
-            } else if (tabState != null) {
-                if (tabState.isTranslated && !tabState.isTranslateProcessing) {
-                    pendingTabId = null
-                    cancelTranslateWatchdog()
-                    val elapsed = (System.currentTimeMillis() - translateStartedAtMs).coerceAtLeast(100L)
-                    val targetCode = tabState.translationEngineState?.requestedTranslationPair?.toLanguage
-                        ?.ifBlank { null } ?: lastRequestedTo
-                    val fromCode = tabState.translationEngineState?.requestedTranslationPair?.fromLanguage
-                        ?.ifBlank { null } ?: lastRequestedFrom
-                    val targetShort = languageShortLabel(targetCode)
-                    val msg = "Translated offline to $targetShort · ${formatDurationShort(elapsed)}"
-                    _state.update {
-                        it.copy(
-                            isBusy = false,
-                            barVisible = true,
-                            statusMessage = msg,
-                            errorMessage = null,
-                            lastTranslateMs = elapsed,
-                            pillPhase = TranslatePillPhase.COMPLETED,
-                            pillMessage = msg,
-                            pillProgress = 1f,
-                            pillTargetLang = targetShort,
-                            pillCanRestore = true,
-                            pillCanRetry = false,
-                            offerTabId = null,
-                            offerFromLang = null,
-                            offerToLang = null,
-                            offerHost = null,
-                        )
-                    }
-                    schedulePillAutoHide(1600L)
-                    GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-                    if (ReaderModeManager.state.value.isActive) {
-                        GeckoWebExtensionBridge.sendReaderOfflineTranslateSweep(targetCode)
-                        ReaderModeManager.onPageTranslationChanged(targetCode, alreadyAppliedInReader = true)
-                    } else {
-                        ReaderModeManager.onPageTranslationChanged(targetCode, alreadyAppliedInReader = false)
-                    }
-                    // Persist downloaded packs in Offline Packs store so next time is instant
-                    persistOfflinePacksForPair(fromCode, targetCode)
-                    return
-                } else if (tabState.isTranslateProcessing) {
-                    val elapsed = System.currentTimeMillis() - translateStartedAtMs
-                    if (elapsed > 1500L && cur.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL) {
-                        val fromName = languageDisplayName(lastRequestedFrom)
-                        val sizeStr = formatBytes(cur.pairDownloadSizeBytes)
-                        val hint = if (sizeStr.isNotBlank()) " ($sizeStr)" else ""
-                        _state.update {
-                            it.copy(
-                                pillMessage = "Downloading $fromName pack$hint…",
-                                statusMessage = "Downloading & setting up $fromName offline pack$hint…",
-                            )
-                        }
-                    }
-                    return
-                } else if (tabState.translationError != null) {
-                    pendingTabId = null
-                    cancelTranslateWatchdog()
-                    val msg = "Offline translation failed for this page"
-                    _state.update {
-                        it.copy(
-                            isBusy = false,
-                            statusMessage = null,
-                            errorMessage = msg,
-                            pillPhase = TranslatePillPhase.ERROR,
-                            pillMessage = msg,
-                            pillProgress = 0f,
-                            pillCanRestore = false,
-                            pillCanRetry = true,
-                        )
-                    }
-                    GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-                    schedulePillAutoHide(5500L)
-                    return
-                }
-            }
-        }
-
-        // Clear stale offer if user navigated away or no active HTTP(S) page
-        if (tabId.isNullOrBlank() || tabState == null || tabUrl.isNullOrBlank() ||
-            (!tabUrl.startsWith("http://") && !tabUrl.startsWith("https://"))
-        ) {
-            if (cur.pillPhase == TranslatePillPhase.OFFER) {
-                _state.update {
-                    it.copy(
-                        pillPhase = TranslatePillPhase.HIDDEN,
-                        pillMessage = "",
-                        offerTabId = null,
-                        offerFromLang = null,
-                        offerToLang = null,
-                        offerHost = null,
-                    )
-                }
-            }
-            return
-        }
-
-        val alreadyTranslated = _state.value.isCurrentTabTranslated(tabId, tabUrl, tabState.isTranslated)
-        if (alreadyTranslated || tabState.isTranslateProcessing || tabState.isRestoreProcessing) {
-            if (cur.pillPhase == TranslatePillPhase.OFFER) {
-                _state.update {
-                    it.copy(
-                        pillPhase = TranslatePillPhase.HIDDEN,
-                        pillMessage = "",
-                        offerTabId = null,
-                        offerFromLang = null,
-                        offerToLang = null,
-                        offerHost = null,
-                    )
-                }
-            }
-            return
-        }
-
-        if (cur.isBusy ||
-            cur.pillPhase == TranslatePillPhase.DOWNLOADING_MODEL ||
-            cur.pillPhase == TranslatePillPhase.TRANSLATING ||
-            cur.pillPhase == TranslatePillPhase.COMPLETED ||
-            cur.pillPhase == TranslatePillPhase.ERROR
-        ) {
-            return
-        }
-
-        val resolvedFrom = rawDetected?.let { resolveSupportedFromCode(it) ?: it }
-        val targetLang = cur.preferredTargetLang.ifBlank { "en" }
-        val host = extractHost(tabUrl)
-        val sameLanguage = resolvedFrom == null ||
-            baseLang(resolvedFrom).equals(baseLang(targetLang), ignoreCase = true)
-
-        if (sameLanguage || resolvedFrom == null) {
-            if (cur.pillPhase == TranslatePillPhase.OFFER) {
-                _state.update {
-                    it.copy(
-                        pillPhase = TranslatePillPhase.HIDDEN,
-                        pillMessage = "",
-                        offerTabId = null,
-                        offerFromLang = null,
-                        offerToLang = null,
-                        offerHost = null,
-                    )
-                }
-            }
-            return
-        }
-
-        if (isHostNeverTranslated(host, tabUrl, cur.neverTranslateSites)) {
-            if (cur.pillPhase == TranslatePillPhase.OFFER) dismissPill()
-            return
-        }
-
-        val langRule = cur.languageSettings[resolvedFrom]
-            ?: cur.languageSettings[baseLang(resolvedFrom)]
-            ?: LanguageSetting.OFFER
-
-        if (langRule == LanguageSetting.NEVER) {
-            if (cur.pillPhase == TranslatePillPhase.OFFER) dismissPill()
-            return
-        }
-
-        if (langRule == LanguageSetting.ALWAYS) {
-            val pageKey = "$tabId|$tabUrl"
-            if (autoTranslatedPageKeys.add(pageKey)) {
-                translateActiveTab("auto", targetLang)
-            }
-            return
-        }
-
-        // Tiny corner icon offer — strictly gated behind user-enabled autoOfferEnabled (OFF by default)
-        if (!cur.autoOfferEnabled) return
-        val dismissKey = "$tabId|$host"
-        if (dismissKey in dismissedOfferKeys) {
-            if (cur.pillPhase == TranslatePillPhase.OFFER) {
-                _state.update { it.copy(pillPhase = TranslatePillPhase.HIDDEN, pillMessage = "") }
-            }
-            return
-        }
-
-        val shouldOffer = tabState.isExpectedTranslate || !rawDetected.isNullOrBlank()
-        if (!shouldOffer) return
-
-        val toShort = languageShortLabel(targetLang)
-        if (cur.pillPhase != TranslatePillPhase.OFFER ||
-            cur.offerTabId != tabId ||
-            cur.offerFromLang != resolvedFrom ||
-            cur.offerHost != host
-        ) {
-            _state.update {
-                it.copy(
-                    pillPhase = TranslatePillPhase.OFFER,
-                    pillMessage = "Translate",
-                    pillProgress = 0f,
-                    pillTargetLang = toShort,
-                    offerTabId = tabId,
-                    offerFromLang = resolvedFrom,
-                    offerToLang = targetLang,
-                    offerHost = host,
-                )
-            }
-        }
+        onlineCoordinator.clearIfNavigated(tabId, tabUrl)
+        offlineCoordinator.syncFromGeckoTabState(tabId, tabUrl, tabState)
     }
 
-    /**
-     * Ensures that when Offline Mode downloads a language pack on-demand, GeckoView registers &
-     * persists it in the Offline Language Packs catalog so it's saved for future offline use.
-     */
-    private fun persistOfflinePacksForPair(fromCode: String, toCode: String) {
-        val engine = engineRef ?: return
-        val candidates = listOf(fromCode, toCode)
-            .map { it.trim() }
-            .filter { it.isNotBlank() && !it.equals("auto", ignoreCase = true) && !it.equals("en", ignoreCase = true) }
-            .distinct()
+    fun isModelDownloaded(langCode: String): Boolean =
+        offlineCoordinator.isModelDownloaded(langCode)
 
-        for (code in candidates) {
-            if (!isModelDownloaded(code)) {
-                mainHandler.post {
-                    try {
-                        engine.manageTranslationsLanguageModel(
-                            options = ModelManagementOptions(
-                                languageToManage = code,
-                                operation = ModelOperation.DOWNLOAD,
-                                operationLevel = OperationLevel.LANGUAGE,
-                            ),
-                            onSuccess = { fetchLanguageModels(engine) },
-                            onError = { fetchLanguageModels(engine) }
-                        )
-                    } catch (_: Exception) {
-                        fetchLanguageModels(engine)
-                    }
-                }
-            }
-        }
-        mainHandler.postDelayed({ fetchLanguageModels(engine) }, 800L)
-    }
+    fun refreshEngineCapabilities() =
+        offlineCoordinator.refreshEngineCapabilities()
 
-    fun isModelDownloaded(langCode: String): Boolean {
-        if (langCode.equals("en", ignoreCase = true)) return true
-        val norm = langCode.lowercase(Locale.ROOT)
-        return _state.value.languageModels.any { model ->
-            val code = model.language?.code?.lowercase(Locale.ROOT) ?: return@any false
-            (code == norm || baseLang(code) == baseLang(norm)) &&
-                model.status == ModelState.DOWNLOADED
-        }
-    }
+    fun refreshCurrentTabSiteSetting() =
+        offlineCoordinator.refreshCurrentTabSiteSetting()
 
-    fun refreshEngineCapabilities() {
-        val engine = engineRef ?: return
-        mainHandler.post {
-            _state.update { it.copy(isLoadingLanguages = it.fromLanguages.isEmpty(), errorMessage = null) }
-            engine.isTranslationsEngineSupported(
-                onSuccess = { supported ->
-                    _state.update { it.copy(isEngineSupported = supported) }
-                    if (supported) {
-                        fetchSupportedLanguages(engine)
-                        fetchLanguageModels(engine)
-                        fetchLanguageSettings(engine)
-                        fetchNeverTranslateSites(engine)
-                    } else {
-                        _state.update { it.copy(isLoadingLanguages = false) }
-                    }
-                },
-                onError = { err ->
-                    UHLog.w("translate", "isTranslationsEngineSupported error: ${err.message}")
-                    _state.update { it.copy(isLoadingLanguages = false) }
-                    fetchSupportedLanguages(engine)
-                }
-            )
-        }
-    }
-
-    fun refreshCurrentTabSiteSetting() {
-        val session = storeRef?.state?.selectedTab?.engineState?.engineSession ?: return
-        mainHandler.post {
-            session.getNeverTranslateSiteSetting(
-                onResult = { neverTranslate ->
-                    _state.update { it.copy(currentSiteNeverTranslate = neverTranslate) }
-                },
-                onException = { err ->
-                    UHLog.w("translate", "getNeverTranslateSiteSetting error: ${err.message}")
-                }
-            )
-        }
-    }
-
-    fun fetchPairDownloadSize(fromLang: String, toLang: String) {
-        if (!_state.value.useOfflineEngine) {
-            _state.update { it.copy(pairDownloadSizeBytes = null) }
-            return
-        }
-        val engine = engineRef ?: return
-        val effectiveFrom = if (fromLang.equals("auto", ignoreCase = true)) {
-            _state.value.detectedDocLang ?: return
-        } else fromLang
-        val resolvedFrom = resolveSupportedFromCode(effectiveFrom) ?: effectiveFrom
-        val resolvedTo = resolveSupportedToCode(toLang) ?: toLang
-        if (resolvedFrom.isBlank() || resolvedTo.isBlank() ||
-            baseLang(resolvedFrom).equals(baseLang(resolvedTo), ignoreCase = true)
-        ) {
-            _state.update { it.copy(pairDownloadSizeBytes = null) }
-            return
-        }
-        mainHandler.post {
-            engine.getTranslationsPairDownloadSize(
-                fromLanguage = resolvedFrom,
-                toLanguage = resolvedTo,
-                onSuccess = { sizeBytes ->
-                    _state.update { it.copy(pairDownloadSizeBytes = sizeBytes) }
-                },
-                onError = {
-                    _state.update { it.copy(pairDownloadSizeBytes = null) }
-                }
-            )
-        }
-    }
+    fun fetchPairDownloadSize(fromLang: String, toLang: String) =
+        offlineCoordinator.fetchPairDownloadSize(fromLang, toLang)
 
     fun translateActiveTab(fromLang: String? = null, toLang: String? = null) {
         val cur = _state.value
@@ -737,7 +264,7 @@ object UhTranslationManager {
                     pillMessage = "No active webpage",
                 )
             }
-            schedulePillAutoHide(3500L)
+            timers.schedulePillAutoHide(3500L)
             return
         }
 
@@ -745,7 +272,8 @@ object UhTranslationManager {
         val resolvedFrom = (fromLang ?: cur.effectiveFromCode()).trim().ifBlank { "auto" }
 
         if (!resolvedFrom.equals("auto", ignoreCase = true) &&
-            baseLang(resolvedFrom).equals(baseLang(resolvedTo), ignoreCase = true)
+            TranslationLanguageHelpers.baseLang(resolvedFrom)
+                .equals(TranslationLanguageHelpers.baseLang(resolvedTo), ignoreCase = true)
         ) {
             _state.update { it.copy(errorMessage = "Source and target languages are the same.") }
             return
@@ -754,102 +282,20 @@ object UhTranslationManager {
         lastRequestedFrom = resolvedFrom
         lastRequestedTo = resolvedTo
         setPreferredTargetLanguage(resolvedTo)
-        cancelPillAutoHide()
+        timers.cancelPillAutoHide()
 
         if (!cur.useOfflineEngine) {
-            // Fast Online UH Translate full-page parallel worker
-            translateActiveTabOnline(tab.id, tab.content.url, resolvedFrom, resolvedTo)
+            onlineCoordinator.trigger(tab.id, tab.content.url, resolvedFrom, resolvedTo)
         } else {
-            // Private Offline GeckoView engine mode
-            translateActiveTabOffline(tab.id, session, tab.translationsState, resolvedFrom, resolvedTo)
+            offlineCoordinator.translate(tab.id, session, tab.translationsState, resolvedFrom, resolvedTo)
         }
     }
 
-    private fun translateActiveTabOnline(tabId: String, tabUrl: String, fromLang: String, toLang: String) {
-        // Restore any prior GeckoView offline translation first so DOM stays clean
-        val tab = storeRef?.state?.selectedTab
-        if (tab != null && tab.translationsState.isTranslated) {
-            mainHandler.post {
-                runCatching { tab.engineState.engineSession?.requestTranslationRestore() }
-            }
-        }
+    fun onOnlinePageTranslationAck() =
+        onlineCoordinator.onAck()
 
-        pendingTabId = null
-        pendingOnlineTabId = tabId
-        pendingOnlineTabUrl = tabUrl
-        translateStartedAtMs = System.currentTimeMillis()
-        val toLabel = languageDisplayName(toLang)
-
-        _state.update {
-            it.copy(
-                isBusy = true,
-                barVisible = true,
-                statusMessage = "Translating to $toLabel…",
-                errorMessage = null,
-                pillPhase = TranslatePillPhase.TRANSLATING,
-                pillMessage = "Translating to $toLabel…",
-                pillProgress = 0.08f,
-                pillTargetLang = languageShortLabel(toLang),
-                pillCanRestore = false,
-                pillCanRetry = false,
-                offerTabId = null,
-                offerFromLang = null,
-                offerToLang = null,
-                offerHost = null,
-            )
-        }
-        // Delivery watchdog (14s) extended to 24s once content script ACKs receipt
-        scheduleTranslateWatchdog(14000L)
-        GeckoWebExtensionBridge.sendReaderTranslatingState(true)
-
-        val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(
-            fromLang = fromLang,
-            toLang = toLang,
-            provider = _state.value.preferredOnlineProvider.id
-        )
-        if (!dispatched) {
-            pendingOnlineTabId = null
-            cancelTranslateWatchdog()
-            GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-            _state.update {
-                it.copy(
-                    isBusy = false,
-                    errorMessage = "Translator not ready yet — try again.",
-                    pillPhase = TranslatePillPhase.ERROR,
-                    pillMessage = "Translator not ready",
-                    pillCanRetry = true,
-                )
-            }
-            schedulePillAutoHide(4500L)
-        }
-    }
-
-    fun onOnlinePageTranslationAck() {
-        val cur = _state.value
-        if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        scheduleTranslateWatchdog(24000L)
-        _state.update {
-            it.copy(
-                pillPhase = TranslatePillPhase.TRANSLATING,
-                pillProgress = it.pillProgress.coerceAtLeast(0.10f),
-            )
-        }
-    }
-
-    fun onOnlinePageTranslationProgress(progress: Float) {
-        val cur = _state.value
-        if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        val clamped = progress.coerceIn(0.08f, 0.98f)
-        scheduleTranslateWatchdog(24000L)
-        val toLabel = languageDisplayName(lastRequestedTo)
-        _state.update {
-            it.copy(
-                pillPhase = TranslatePillPhase.TRANSLATING,
-                pillMessage = "Translating to $toLabel…",
-                pillProgress = clamped,
-            )
-        }
-    }
+    fun onOnlinePageTranslationProgress(progress: Float) =
+        onlineCoordinator.onProgress(progress, lastRequestedTo)
 
     fun onOnlinePageTranslationDone(
         ok: Boolean,
@@ -859,187 +305,17 @@ object UhTranslationManager {
         toLang: String?,
         error: String?,
         inReader: Boolean = false
-    ) {
-        cancelTranslateWatchdog()
-        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-        val tabId = pendingOnlineTabId ?: storeRef?.state?.selectedTab?.id
-        val tabUrl = pendingOnlineTabUrl ?: storeRef?.state?.selectedTab?.content?.url
-        pendingOnlineTabId = null
-        pendingOnlineTabUrl = null
-
-        if (restored) {
-            _state.update {
-                it.copy(
-                    isBusy = false,
-                    barVisible = false,
-                    onlineTranslatedTabId = null,
-                    onlineTranslatedUrl = null,
-                    onlineTranslatedToLang = null,
-                    statusMessage = "Showing original page",
-                    errorMessage = null,
-                    pillPhase = TranslatePillPhase.HIDDEN,
-                    pillMessage = "",
-                    pillProgress = 0f,
-                )
-            }
-            ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = inReader)
-            return
-        }
-
-        if (!ok) {
-            val msg = error?.ifBlank { null } ?: "Online translation failed — try Offline Mode"
-            _state.update {
-                it.copy(
-                    isBusy = false,
-                    statusMessage = null,
-                    errorMessage = msg,
-                    pillPhase = TranslatePillPhase.ERROR,
-                    pillMessage = msg,
-                    pillCanRetry = true,
-                )
-            }
-            schedulePillAutoHide(5500L)
-            return
-        }
-
-        val elapsed = (System.currentTimeMillis() - translateStartedAtMs).coerceAtLeast(80L)
-        val finalTo = toLang?.ifBlank { null } ?: lastRequestedTo
-        val normalizedDetected = detectedLang?.trim()?.ifBlank { null }
-        val msg = "Translated to ${languageShortLabel(finalTo)} · ${formatDurationShort(elapsed)}"
-
-        _state.update {
-            it.copy(
-                isBusy = false,
-                barVisible = true,
-                onlineTranslatedTabId = tabId,
-                onlineTranslatedUrl = tabUrl,
-                onlineTranslatedToLang = finalTo,
-                detectedDocLang = normalizedDetected ?: it.detectedDocLang,
-                statusMessage = msg,
-                errorMessage = null,
-                lastTranslateMs = elapsed,
-                pillPhase = TranslatePillPhase.COMPLETED,
-                pillMessage = msg,
-                pillProgress = 1f,
-                pillTargetLang = languageShortLabel(finalTo),
-                pillCanRestore = true,
-                pillCanRetry = false,
-            )
-        }
-        // Auto-hide pill promptly once full-page translation finishes
-        schedulePillAutoHide(1600L)
-        ReaderModeManager.onPageTranslationChanged(finalTo, alreadyAppliedInReader = inReader)
-    }
-
-    private fun translateActiveTabOffline(
-        tabId: String,
-        session: mozilla.components.concept.engine.EngineSession,
-        tabTranslationsState: TranslationsState,
-        fromLang: String,
-        toLang: String
-    ) {
-        // Clear any online translation first
-        if (_state.value.onlineTranslatedTabId == tabId) {
-            GeckoWebExtensionBridge.restoreOnlinePageTranslation()
-            _state.update {
-                it.copy(onlineTranslatedTabId = null, onlineTranslatedUrl = null, onlineTranslatedToLang = null)
-            }
-        }
-
-        val cleanTo = resolveSupportedToCode(toLang) ?: toLang
-        val detected = tabTranslationsState.translationEngineState?.detectedLanguages?.documentLangTag
-            ?.trim()?.ifBlank { null } ?: _state.value.detectedDocLang
-        val cleanFromRaw = if (fromLang.isBlank() || fromLang.equals("auto", ignoreCase = true)) {
-            detected ?: _state.value.fromLanguages.firstOrNull { !baseLang(it.code).equals(baseLang(cleanTo), ignoreCase = true) }?.code ?: "es"
-        } else {
-            fromLang
-        }
-        val cleanFrom = resolveSupportedFromCode(cleanFromRaw) ?: cleanFromRaw
-
-        if (baseLang(cleanFrom).equals(baseLang(cleanTo), ignoreCase = true)) {
-            _state.update { it.copy(errorMessage = "Source and target languages are the same.") }
-            return
-        }
-
-        lastRequestedFrom = cleanFrom
-        lastRequestedTo = cleanTo
-
-        val needsDownload = !isModelDownloaded(cleanFrom) || !isModelDownloaded(cleanTo)
-        val phase = if (needsDownload) TranslatePillPhase.DOWNLOADING_MODEL else TranslatePillPhase.TRANSLATING
-        val sizeStr = formatBytes(_state.value.pairDownloadSizeBytes)
-        val sizeSuffix = if (sizeStr.isNotBlank()) " ($sizeStr)" else ""
-        val statusMsg = if (needsDownload) {
-            "Downloading & setting up ${languageDisplayName(cleanFrom)} pack$sizeSuffix…"
-        } else {
-            "Translating offline to ${languageShortLabel(cleanTo)}…"
-        }
-
-        pendingTabId = tabId
-        translateStartedAtMs = System.currentTimeMillis()
-        _state.update {
-            it.copy(
-                isBusy = true,
-                barVisible = true,
-                statusMessage = statusMsg,
-                errorMessage = null,
-                pillPhase = phase,
-                pillMessage = statusMsg,
-                pillProgress = 0f,
-                pillTargetLang = languageShortLabel(cleanTo),
-                pillCanRestore = false,
-                pillCanRetry = false,
-                offerTabId = null,
-                offerFromLang = null,
-                offerToLang = null,
-                offerHost = null,
-            )
-        }
-        GeckoWebExtensionBridge.sendReaderTranslatingState(true)
-        scheduleTranslateWatchdog(if (needsDownload) 90000L else 20000L)
-
-        mainHandler.post {
-            try {
-                if (ReaderModeManager.state.value.isActive) {
-                    GeckoWebExtensionBridge.sendReaderOfflineTranslateSweep(cleanTo)
-                }
-                session.requestTranslate(
-                    fromLanguage = cleanFrom,
-                    toLanguage = cleanTo,
-                    options = TranslationOptions(downloadModel = true),
-                )
-            } catch (e: Exception) {
-                pendingTabId = null
-                cancelTranslateWatchdog()
-                GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-                UHLog.w("translate", "requestTranslate failed: ${e.message}")
-                val errMsg = e.message ?: "Offline translation failed."
-                _state.update {
-                    it.copy(
-                        isBusy = false,
-                        statusMessage = null,
-                        errorMessage = errMsg,
-                        pillPhase = TranslatePillPhase.ERROR,
-                        pillMessage = errMsg,
-                        pillProgress = 0f,
-                        pillCanRestore = false,
-                        pillCanRetry = true,
-                    )
-                }
-                schedulePillAutoHide(5500L)
-            }
-        }
-    }
+    ) = onlineCoordinator.onDone(ok, restored, detectedLang, toLang, error, inReader, lastRequestedTo)
 
     fun restoreActiveTab() {
         val tab = storeRef?.state?.selectedTab
         val session = tab?.engineState?.engineSession
 
-        cancelTranslateWatchdog()
-        cancelPillAutoHide()
+        timers.cancelTranslateWatchdog()
+        timers.cancelPillAutoHide()
         GeckoWebExtensionBridge.sendReaderTranslatingState(false)
-        pendingTabId = null
-        pendingOnlineTabId = null
-        pendingOnlineTabUrl = null
+        offlineCoordinator.clearPending()
+        onlineCoordinator.clearPending()
 
         val wasOnline = _state.value.onlineTranslatedTabId != null
         if (wasOnline) {
@@ -1076,188 +352,23 @@ object UhTranslationManager {
         ReaderModeManager.onPageTranslationChanged(null, alreadyAppliedInReader = wasOnline)
     }
 
-    fun setLanguageRule(languageCode: String, setting: LanguageSetting) {
-        val engine = engineRef ?: return
-        if (languageCode.isBlank() || languageCode == "auto") return
-        mainHandler.post {
-            engine.setLanguageSetting(
-                languageCode = languageCode,
-                languageSetting = setting,
-                onSuccess = { fetchLanguageSettings(engine) },
-                onError = { err ->
-                    UHLog.w("translate", "setLanguageSetting($languageCode, $setting) failed: ${err.message}")
-                    _state.update { it.copy(errorMessage = "Could not update language preference.") }
-                }
-            )
-        }
-    }
+    fun setLanguageRule(languageCode: String, setting: LanguageSetting) =
+        offlineCoordinator.setLanguageRule(languageCode, setting)
 
-    fun setNeverTranslateCurrentSite(neverTranslate: Boolean) {
-        val session = storeRef?.state?.selectedTab?.engineState?.engineSession ?: return
-        val engine = engineRef
-        mainHandler.post {
-            session.setNeverTranslateSiteSetting(
-                setting = neverTranslate,
-                onResult = {
-                    _state.update { it.copy(currentSiteNeverTranslate = neverTranslate) }
-                    if (engine != null) fetchNeverTranslateSites(engine)
-                },
-                onException = { err ->
-                    UHLog.w("translate", "setNeverTranslateSiteSetting failed: ${err.message}")
-                }
-            )
-        }
-    }
+    fun setNeverTranslateCurrentSite(neverTranslate: Boolean) =
+        offlineCoordinator.setNeverTranslateCurrentSite(neverTranslate)
 
-    fun removeNeverTranslateSite(origin: String) {
-        val engine = engineRef ?: return
-        mainHandler.post {
-            engine.setNeverTranslateSpecifiedSite(
-                origin = origin,
-                setting = false,
-                onSuccess = {
-                    fetchNeverTranslateSites(engine)
-                    refreshCurrentTabSiteSetting()
-                },
-                onError = { err ->
-                    UHLog.w("translate", "setNeverTranslateSpecifiedSite failed: ${err.message}")
-                }
-            )
-        }
-    }
+    fun removeNeverTranslateSite(origin: String) =
+        offlineCoordinator.removeNeverTranslateSite(origin)
 
-    fun downloadLanguageModel(langCode: String) {
-        manageLanguageModel(langCode, ModelOperation.DOWNLOAD)
-    }
+    fun downloadLanguageModel(langCode: String) =
+        offlineCoordinator.manageLanguageModel(langCode, ModelOperation.DOWNLOAD)
 
-    fun deleteLanguageModel(langCode: String) {
-        manageLanguageModel(langCode, ModelOperation.DELETE)
-    }
-
-    private fun manageLanguageModel(langCode: String, operation: ModelOperation) {
-        val engine = engineRef ?: return
-        val pendingState = if (operation == ModelOperation.DOWNLOAD) {
-            ModelState.DOWNLOAD_IN_PROGRESS
-        } else {
-            ModelState.DELETION_IN_PROGRESS
-        }
-        _state.update { current ->
-            current.copy(
-                errorMessage = null,
-                languageModels = current.languageModels.map { model ->
-                    if (model.language?.code == langCode) model.copy(status = pendingState) else model
-                }
-            )
-        }
-        mainHandler.post {
-            engine.manageTranslationsLanguageModel(
-                options = ModelManagementOptions(
-                    languageToManage = langCode,
-                    operation = operation,
-                    operationLevel = OperationLevel.LANGUAGE,
-                ),
-                onSuccess = { fetchLanguageModels(engine) },
-                onError = { err ->
-                    UHLog.w("translate", "manageTranslationsLanguageModel($langCode, $operation) failed: ${err.message}")
-                    _state.update { it.copy(errorMessage = "Pack ${operation.operation} failed. Check connection.") }
-                    fetchLanguageModels(engine)
-                }
-            )
-        }
-    }
-
-    private fun fetchSupportedLanguages(engine: Engine) {
-        engine.getSupportedTranslationLanguages(
-            onSuccess = { support ->
-                val fromList = support.fromLanguages.orEmpty()
-                    .sortedBy { it.localizedDisplayName ?: it.code }
-                    .ifEmpty { ONLINE_LANGUAGES }
-                val toList = support.toLanguages.orEmpty()
-                    .sortedBy { it.localizedDisplayName ?: it.code }
-                    .ifEmpty { ONLINE_LANGUAGES }
-                _state.update {
-                    it.copy(
-                        isLoadingLanguages = false,
-                        fromLanguages = fromList,
-                        toLanguages = toList,
-                    )
-                }
-            },
-            onError = { err ->
-                UHLog.w("translate", "getSupportedTranslationLanguages failed: ${err.message}")
-                _state.update {
-                    it.copy(
-                        isLoadingLanguages = false,
-                        fromLanguages = it.fromLanguages.ifEmpty { ONLINE_LANGUAGES },
-                        toLanguages = it.toLanguages.ifEmpty { ONLINE_LANGUAGES },
-                    )
-                }
-            }
-        )
-    }
-
-    private fun fetchLanguageModels(engine: Engine) {
-        engine.getTranslationsModelDownloadStates(
-            onSuccess = { models ->
-                val sorted = models
-                    .filter { it.language != null }
-                    .sortedWith(
-                        compareByDescending<LanguageModel> { it.status == ModelState.DOWNLOADED }
-                            .thenBy { it.language?.localizedDisplayName ?: it.language?.code.orEmpty() }
-                    )
-                _state.update { it.copy(languageModels = sorted) }
-            },
-            onError = { err ->
-                UHLog.w("translate", "getTranslationsModelDownloadStates failed: ${err.message}")
-            }
-        )
-    }
-
-    private fun fetchLanguageSettings(engine: Engine) {
-        engine.getLanguageSettings(
-            onSuccess = { map ->
-                _state.update { it.copy(languageSettings = map) }
-            },
-            onError = { err ->
-                UHLog.w("translate", "getLanguageSettings failed: ${err.message}")
-            }
-        )
-    }
-
-    private fun fetchNeverTranslateSites(engine: Engine) {
-        engine.getNeverTranslateSiteList(
-            onSuccess = { sites ->
-                _state.update { it.copy(neverTranslateSites = sites) }
-            },
-            onError = { err ->
-                UHLog.w("translate", "getNeverTranslateSiteList failed: ${err.message}")
-            }
-        )
-    }
-
-    private fun resolveSupportedFromCode(raw: String): String? =
-        TranslationLanguageHelpers.resolveSupportedCode(raw, _state.value.fromLanguages)
-
-    private fun resolveSupportedToCode(raw: String): String? =
-        TranslationLanguageHelpers.resolveSupportedCode(raw, _state.value.toLanguages)
-
-    private fun baseLang(code: String): String =
-        TranslationLanguageHelpers.baseLang(code)
-
-    private fun extractHost(url: String): String =
-        TranslationLanguageHelpers.extractHost(url)
-
-    private fun isHostNeverTranslated(host: String, url: String, neverList: List<String>): Boolean =
-        TranslationLanguageHelpers.isHostNeverTranslated(host, url, neverList)
-
-    private fun languageShortLabel(langCode: String): String =
-        TranslationLanguageHelpers.languageShortLabel(langCode)
+    fun deleteLanguageModel(langCode: String) =
+        offlineCoordinator.manageLanguageModel(langCode, ModelOperation.DELETE)
 
     fun languageDisplayName(langCode: String): String =
         TranslationLanguageHelpers.languageDisplayName(langCode, _state.value.fromLanguages, _state.value.toLanguages)
-
-    private fun formatDurationShort(durationMs: Long): String =
-        TranslationLanguageHelpers.formatDurationShort(durationMs)
 
     fun formatBytes(bytes: Long?): String =
         TranslationLanguageHelpers.formatBytes(bytes)
