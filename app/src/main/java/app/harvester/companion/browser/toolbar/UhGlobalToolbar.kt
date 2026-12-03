@@ -1,55 +1,22 @@
 package app.harvester.companion.browser.toolbar
 
 import android.content.res.Configuration
-import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Image
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,25 +27,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -89,41 +42,27 @@ import app.harvester.companion.R
 import app.harvester.companion.SessionRecorder
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
-import app.harvester.companion.UHLog
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.browser.BrowserViewModel
-import app.harvester.companion.browser.menu.BrowserExtensionsSheet
-import app.harvester.companion.browser.menu.CaptureQuickSheet
-import app.harvester.companion.browser.menu.ExtensionPopupSheet
-import app.harvester.companion.browser.menu.MainMenuDialogFragment
-import app.harvester.companion.browser.menu.ScriptsSheet
-import app.harvester.companion.browser.search.UHSearchEnginePicker
-import app.harvester.companion.browser.tabs.ClosedTabRecord
+import app.harvester.companion.browser.reader.ReaderModeManager
+import app.harvester.companion.browser.tabs.GROUP_STRIP_HEIGHT_DP
 import app.harvester.companion.browser.tabs.InBrowserGroupTabStrip
 import app.harvester.companion.browser.tabs.InBrowserPrivateLockOverlay
+import app.harvester.companion.browser.tabs.LANDSCAPE_TAB_STRIP_HEIGHT_DP
 import app.harvester.companion.browser.tabs.LandscapeTopTabStrip
 import app.harvester.companion.browser.tabs.PrivateLockManager
 import app.harvester.companion.browser.tabs.PrivateSessionNotificationManager
 import app.harvester.companion.browser.tabs.TabGroupStore
 import app.harvester.companion.browser.tabs.TabHistoryStore
 import app.harvester.companion.browser.tabs.TabMetaStore
-import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.browser.translate.TranslateCornerOfferButton
 import app.harvester.companion.browser.translate.TranslatePillPhase
-import app.harvester.companion.browser.translate.TranslateSheet
 import app.harvester.companion.browser.translate.UhTranslateStatusPill
 import app.harvester.companion.browser.translate.UhTranslationManager
-import app.harvester.companion.browser.webapp.InstallWebAppDialog
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.ui.UhSearchScreen
-import app.harvester.companion.settings.addons.UhExtensionManager
-import app.harvester.companion.settings.addons.ui.ExtensionPermissionPromptSheet
-import app.harvester.companion.settings.trustpanel.TrustPanelFragment
-import mozilla.components.browser.state.action.TabListAction
 import mozilla.components.browser.state.selector.selectedTab
 import java.net.URI
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,13 +87,6 @@ fun UhGlobalToolbar(
     val showZoomBar by viewModel.showZoomBar.collectAsState()
     val zoomPercent by viewModel.pageZoomPercent.collectAsState()
     val showScriptsSheet by viewModel.showScriptsSheet.collectAsState()
-    val showCaptureQuickSheet by viewModel.showCaptureQuickSheet.collectAsState()
-    val showAddToHomeDialog by viewModel.showAddToHomeDialog.collectAsState()
-    val showExtensionsSheet by viewModel.showExtensionsSheet.collectAsState()
-    val showTranslateSheet by viewModel.showTranslateSheet.collectAsState()
-    val showSavePdfSheet by viewModel.showSavePdfSheet.collectAsState()
-    val pendingExternalAppPrompt by viewModel.pendingExternalAppPrompt.collectAsState()
-    val pendingExtensionPrompt by UhExtensionManager.pendingPrompt.collectAsState()
     val translateState by UhTranslationManager.state.collectAsState()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -235,14 +167,13 @@ fun UhGlobalToolbar(
         if (!isBrowser) {
             viewModel.updateChromeExtraDp(0, 0)
         } else {
-            val topExtra = (if (showLandscapeStrip) app.harvester.companion.browser.tabs.LANDSCAPE_TAB_STRIP_HEIGHT_DP else 0) +
-                (if (showGroupStrip && !isBarBottom) app.harvester.companion.browser.tabs.GROUP_STRIP_HEIGHT_DP else 0)
-            val bottomExtra = if (showGroupStrip && isBarBottom) {
-                app.harvester.companion.browser.tabs.GROUP_STRIP_HEIGHT_DP
-            } else 0
+            val topExtra = (if (showLandscapeStrip) LANDSCAPE_TAB_STRIP_HEIGHT_DP else 0) +
+                (if (showGroupStrip && !isBarBottom) GROUP_STRIP_HEIGHT_DP else 0)
+            val bottomExtra = if (showGroupStrip && isBarBottom) GROUP_STRIP_HEIGHT_DP else 0
             viewModel.updateChromeExtraDp(topExtra, bottomExtra)
         }
     }
+
     val currentHost = remember(displayUrl) {
         try {
             URI(displayUrl).host?.removePrefix("www.").orEmpty()
@@ -256,7 +187,7 @@ fun UhGlobalToolbar(
         } else 0
     }
     val isCaptureActive = SessionRecorder.isActive()
-    val readerState by app.harvester.companion.browser.reader.ReaderModeManager.state.collectAsState()
+    val readerState by ReaderModeManager.state.collectAsState()
     val isAutoHideEnabled by viewModel.isAutoHideBarEnabled.collectAsState()
     val isSwipeFullscreenEnabled by viewModel.isSwipeFullscreenEnabled.collectAsState()
     val isToolbarAutoHidden by viewModel.isToolbarAutoHidden.collectAsState()
@@ -266,12 +197,9 @@ fun UhGlobalToolbar(
     val shouldHideToolbar = isBrowser && !isEditing && !showFindInPage && !showZoomBar && (
         isAnyBrowserFullscreen || (isAutoHideEnabled && isToolbarAutoHidden)
     )
-    val toolbarHideProgress by androidx.compose.animation.core.animateFloatAsState(
+    val toolbarHideProgress by animateFloatAsState(
         targetValue = if (shouldHideToolbar) 1f else 0f,
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = 220,
-            easing = androidx.compose.animation.core.FastOutSlowInEasing
-        ),
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "toolbarAutoHide"
     )
     val isTabSecure = selectedTab?.content?.securityInfo?.isSecure == true
@@ -288,7 +216,7 @@ fun UhGlobalToolbar(
         }
     }
     LaunchedEffect(Unit) {
-        app.harvester.companion.browser.reader.ReaderModeManager.openTranslateEvents.collect {
+        ReaderModeManager.openTranslateEvents.collect {
             viewModel.openTranslateSheet()
         }
     }
@@ -302,226 +230,19 @@ fun UhGlobalToolbar(
         }
     } else 0
 
-    val openTrustPanel = {
-        val activity = context as? AppCompatActivity
-        val tab = components.store.state.selectedTab
-        if (activity != null && tab != null) {
-            try {
-                TrustPanelFragment.newInstance(
-                    sessionId = tab.id,
-                    url = tab.content.url,
-                    title = tab.content.title,
-                    isSecured = tab.content.securityInfo.isSecure,
-                    certificate = tab.content.securityInfo.certificate
-                ).show(activity.supportFragmentManager, "TrustPanel")
-            } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Failed to show TrustPanel", e)
-            }
-        }
-    }
-
-    val openMainMenu = {
-        viewModel.setToolbarAutoHidden(false)
-        val activity = context as? AppCompatActivity
-        if (activity != null) {
-            try {
-                MainMenuDialogFragment.newInstance(!isBrowser).show(activity.supportFragmentManager, "MainMenu")
-            } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Failed to show MainMenu", e)
-            }
-        }
-    }
-
-    val openTabsTray = {
-        viewModel.setToolbarAutoHidden(false)
-        viewModel.requestPreviewCapture()
-        val activity = context as? AppCompatActivity
-        if (activity != null) {
-            try {
-                app.harvester.companion.browser.tabs.TabsTrayDialogFragment.newInstance().show(
-                    activity.supportFragmentManager,
-                    app.harvester.companion.browser.tabs.TabsTrayDialogFragment.TAG
-                )
-            } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Failed to show TabsTray", e)
-            }
-        }
-    }
-
-    val onSearchSubmit = { query: String ->
-        val target = viewModel.normalize(query)
-        if (target.isNotBlank()) {
-            if (isPrivateMode) {
-                app.harvester.companion.search.PrivateSearchHistoryStore.record(query)
-            }
-            try {
-                viewModel.setPendingUrl(target)
-                if (isBrowser) {
-                    components.useCases.sessionUseCases.loadUrl(target)
-                } else {
-                    val bundle = Bundle().apply { putString("url", target) }
-                    navController.navigate(R.id.action_homeFragment_to_browserFragment, bundle)
-                }
-                viewModel.exitEditMode()
-            } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Failed to submit address bar query", e)
-            }
-        }
-    }
-
-    val onFillUrl: (String) -> Unit = { url ->
-        viewModel.onTextChanged(url)
-        searchViewModel.onQueryChanged(url, isBarBottom, showCurrentTab = isBrowser)
-    }
-
-    val onReloadStop: () -> Unit = {
-        selectedTab?.let { tab ->
-            if (isPageLoading) {
-                components.useCases.sessionUseCases.stopLoading(tab.id)
-            } else {
-                components.useCases.sessionUseCases.reload(tab.id)
-            }
-        }
-    }
-
-    val navigateToHomeSafe: () -> Unit = {
-        if (navController.currentDestination?.id != R.id.homeFragment) {
-            try {
-                navController.popBackStack(R.id.homeFragment, false)
-            } catch (_: Exception) {}
-        }
-    }
-
-    val navigateToBrowserSafe: () -> Unit = {
-        if (navController.currentDestination?.id != R.id.browserFragment) {
-            try {
-                navController.navigate(R.id.action_homeFragment_to_browserFragment)
-            } catch (_: Exception) {}
-        }
-    }
-
-    val openNewModeTab: (Boolean) -> Unit = { priv ->
-        viewModel.setToolbarAutoHidden(false)
-        viewModel.exitEditMode()
-        val runOpen = {
-            val anchorId = if (SettingsPrefs.getBool(context, SettingsPrefs.K_TAB_OPEN_NEXT_TO_CURRENT, true)) {
-                selectedTab?.takeIf { it.content.private == priv }?.id
-            } else null
-            val newId = components.useCases.tabsUseCases.addTab(
-                url = "about:blank",
-                selectTab = true,
-                private = priv
-            )
-            if (anchorId != null) TabGroupStore.insertTabAfter(newId, anchorId, priv)
-            if (!priv) TabHistoryStore.recordTabAccess(newId)
-            navigateToHomeSafe()
-        }
-        if (isBrowser) viewModel.capturePreviewThen(runOpen) else runOpen()
-    }
-
-    val selectStripTab: (String) -> Unit = { tabId ->
-        viewModel.setToolbarAutoHidden(false)
-        val runSelect = {
-            val target = browserState.tabs.firstOrNull { it.id == tabId }
-            components.useCases.tabsUseCases.selectTab(tabId)
-            if (target != null && !target.content.private) {
-                TabHistoryStore.recordTabAccess(tabId)
-            }
-            if (target != null && (target.content.url.isBlank() || target.content.url == "about:blank")) {
-                navigateToHomeSafe()
-            } else {
-                navigateToBrowserSafe()
-            }
-        }
-        if (isBrowser && tabId != selectedTab?.id) {
-            viewModel.capturePreviewThen(runSelect)
-        } else {
-            runSelect()
-        }
-    }
-
-    val closeStripTab: (String) -> Unit = { tabId ->
-        val target = browserState.tabs.firstOrNull { it.id == tabId }
-        if (target != null) {
-            val rec = ClosedTabRecord(
-                url = target.content.url.ifBlank { "about:blank" },
-                title = target.content.title,
-                isPrivate = target.content.private,
-                groupSnapshot = TabGroupStore.groupForTab(tabId)
-            )
-            TabGroupStore.removeTabFromGroups(tabId)
-            TabMetaStore.unpinTab(tabId)
-            TabPreviewCache.remove(tabId)
-            val jumpToParent = SettingsPrefs.getBool(context, SettingsPrefs.K_TAB_JUMP_TO_PARENT, true)
-            components.useCases.tabsUseCases.removeTab(tabId, selectParentIfExists = jumpToParent)
-            TabHistoryStore.recordClosedBatch("Tab closed", listOf(rec), target.content.private, allowUndo = true)
-            if (browserState.tabs.count { it.content.private == target.content.private } <= 1) {
-                navigateToHomeSafe()
-            }
-        }
-    }
-
-    val quickDuplicateCurrentTab: () -> Unit = {
-        selectedTab?.let { tab ->
-            val dupId = components.useCases.tabsUseCases.addTab(
-                url = tab.content.url.ifBlank { "about:blank" },
-                selectTab = true,
-                private = tab.content.private
-            )
-            TabGroupStore.insertTabAfter(dupId, tab.id, tab.content.private)
-            TabGroupStore.groupForTab(tab.id)?.let { grp ->
-                TabGroupStore.addTabToGroup(grp.id, dupId)
-            }
-            if (!tab.content.private) TabHistoryStore.recordTabAccess(dupId)
-            Toast.makeText(context, "Tab duplicated", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val quickTogglePinCurrentTab: () -> Unit = {
-        selectedTab?.let { tab ->
-            if (!tab.content.private) {
-                val nowPinned = TabMetaStore.togglePin(tab.id)
-                Toast.makeText(context, if (nowPinned) "Tab pinned" else "Tab unpinned", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    val quickToggleMuteCurrentTab: () -> Unit = {
-        selectedTab?.let { tab ->
-            val nowMuted = TabMetaStore.toggleMute(tab)
-            Toast.makeText(context, if (nowMuted) "Tab muted" else "Tab unmuted", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    val quickCloseAllModeTabs: () -> Unit = {
-        if (isPrivateMode) {
-            PrivateSessionNotificationManager.closeAllPrivateTabs(context, components)
-            navigateToHomeSafe()
-        } else {
-            val pinnedSet = TabMetaStore.pinnedIdsFlow.value.toSet()
-            val normalTargets = browserState.tabs.filter { !it.content.private && it.id !in pinnedSet }
-            if (normalTargets.isEmpty()) {
-                Toast.makeText(context, "Pinned tabs are protected", Toast.LENGTH_SHORT).show()
-            } else {
-                val ids = normalTargets.map { it.id }
-                val records = normalTargets.map { t ->
-                    ClosedTabRecord(
-                        url = t.content.url.ifBlank { "about:blank" },
-                        title = t.content.title,
-                        isPrivate = false,
-                        groupSnapshot = TabGroupStore.groupForTab(t.id)
-                    )
-                }
-                ids.forEach {
-                    TabGroupStore.removeTabFromGroups(it)
-                    TabPreviewCache.remove(it)
-                }
-                components.store.dispatch(TabListAction.RemoveTabsAction(ids))
-                TabHistoryStore.recordClosedBatch("Closed ${ids.size} tabs", records, false, allowUndo = true)
-                if (pinnedSet.isEmpty()) navigateToHomeSafe()
-            }
-        }
-    }
+    val actions = buildUhToolbarActions(
+        context = context,
+        components = components,
+        viewModel = viewModel,
+        searchViewModel = searchViewModel,
+        navController = navController,
+        browserState = browserState,
+        selectedTab = selectedTab,
+        isBrowser = isBrowser,
+        isBarBottom = isBarBottom,
+        isPrivateMode = isPrivateMode,
+        isPageLoading = isPageLoading,
+    )
 
     Box(modifier = modifier) {
         if (isEditing) {
@@ -545,23 +266,23 @@ fun UhGlobalToolbar(
                             viewModel.onTextChanged(it)
                             searchViewModel.onQueryChanged(it, isBarBottom, showCurrentTab = isBrowser)
                         },
-                        onSubmit = onSearchSubmit,
+                        onSubmit = actions.onSearchSubmit,
                         onEditStart = {},
                         onClear = {
                             viewModel.onTextChanged("")
                             searchViewModel.clearQuery(isBarBottom, showCurrentTab = isBrowser)
                         },
                         onSearchEngineClick = { showSearchEnginePicker = true },
-                        onLockClick = openTrustPanel,
+                        onLockClick = actions.openTrustPanel,
                         onScriptMenuClick = { viewModel.openScriptsSheet() },
-                        onMenuClick = openMainMenu,
-                        onTabCountClick = openTabsTray,
+                        onMenuClick = actions.openMainMenu,
+                        onTabCountClick = actions.openTabsTray,
                         searchEngine = searchEngine
                     )
                 },
                 onDismiss = onDismiss,
-                onSubmit = onSearchSubmit,
-                onFillUrl = onFillUrl
+                onSubmit = actions.onSearchSubmit,
+                onFillUrl = actions.onFillUrl
             )
         } else {
             val barPositionModifier = when {
@@ -585,9 +306,9 @@ fun UhGlobalToolbar(
                     selectedTabId = selectedTab?.id,
                     isPrivate = isPrivateMode,
                     applyStatusBarPadding = true,
-                    onSelectTab = selectStripTab,
-                    onCloseTab = closeStripTab,
-                    onNewTab = { openNewModeTab(isPrivateMode) },
+                    onSelectTab = actions.selectStripTab,
+                    onCloseTab = actions.closeStripTab,
+                    onNewTab = { actions.openNewModeTab(isPrivateMode) },
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
             } else if (
@@ -595,7 +316,6 @@ fun UhGlobalToolbar(
                 selectedTab?.content?.fullScreen != true &&
                 (isBarBottom || isImmersiveFullscreen || readerState.isActive)
             ) {
-                // Paint continuous status bar backing matching active Reader Mode theme or Light / Dark / AMOLED theme
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -626,9 +346,9 @@ fun UhGlobalToolbar(
                             selectedTabId = selectedTab?.id,
                             isPrivate = isPrivateMode,
                             applyStatusBarPadding = true,
-                            onSelectTab = selectStripTab,
-                            onCloseTab = closeStripTab,
-                            onNewTab = { openNewModeTab(isPrivateMode) }
+                            onSelectTab = actions.selectStripTab,
+                            onCloseTab = actions.closeStripTab,
+                            onNewTab = { actions.openNewModeTab(isPrivateMode) }
                         )
                     }
                     if (isBrowser && isBarBottom && !showFindInPage && !showZoomBar) {
@@ -668,8 +388,8 @@ fun UhGlobalToolbar(
                             group = activeGroup,
                             members = activeGroupMembers,
                             selectedTabId = selectedTab?.id,
-                            onSelectTab = selectStripTab,
-                            onCloseTab = closeStripTab,
+                            onSelectTab = actions.selectStripTab,
+                            onCloseTab = actions.closeStripTab,
                             onAddTabInGroup = {
                                 val newId = components.useCases.tabsUseCases.addTab(
                                     url = "about:blank",
@@ -678,7 +398,7 @@ fun UhGlobalToolbar(
                                 )
                                 TabGroupStore.addTabToGroup(activeGroup.id, newId)
                                 if (!activeGroup.isPrivate) TabHistoryStore.recordTabAccess(newId)
-                                navigateToHomeSafe()
+                                actions.navigateToHomeSafe()
                             }
                         )
                     }
@@ -705,29 +425,27 @@ fun UhGlobalToolbar(
                         swipeFullscreenEnabled = isBrowser && isSwipeFullscreenEnabled && !readerState.isActive,
                         onEnterImmersiveFullscreen = { viewModel.setImmersiveFullscreen(true) },
                         onEditTextChanged = { viewModel.onTextChanged(it) },
-                        onSubmit = onSearchSubmit,
+                        onSubmit = actions.onSearchSubmit,
                         onEditStart = {
                             viewModel.enterEditMode("")
                             searchViewModel.onQueryChanged("", isBarBottom, showCurrentTab = isBrowser)
                         },
                         onClear = {},
                         onSearchEngineClick = { showSearchEnginePicker = true },
-                        onLockClick = openTrustPanel,
+                        onLockClick = actions.openTrustPanel,
                         onScriptMenuClick = { viewModel.openScriptsSheet() },
-                        onReaderClick = {
-                            app.harvester.companion.browser.reader.ReaderModeManager.toggleReader()
-                        },
+                        onReaderClick = { ReaderModeManager.toggleReader() },
                         onModeBadgeClick = { viewModel.openZoomBar() },
-                        onReloadStopClick = onReloadStop,
-                        onMenuClick = openMainMenu,
-                        onTabCountClick = openTabsTray,
-                        onQuickNewTab = { openNewModeTab(false) },
-                        onQuickNewPrivateTab = { openNewModeTab(true) },
-                        onQuickDuplicateTab = quickDuplicateCurrentTab,
-                        onQuickTogglePinTab = quickTogglePinCurrentTab,
-                        onQuickToggleMuteTab = quickToggleMuteCurrentTab,
-                        onQuickCloseCurrentTab = { selectedTab?.let { closeStripTab(it.id) } },
-                        onQuickCloseAllTabs = quickCloseAllModeTabs,
+                        onReloadStopClick = actions.onReloadStop,
+                        onMenuClick = actions.openMainMenu,
+                        onTabCountClick = actions.openTabsTray,
+                        onQuickNewTab = { actions.openNewModeTab(false) },
+                        onQuickNewPrivateTab = { actions.openNewModeTab(true) },
+                        onQuickDuplicateTab = actions.quickDuplicateCurrentTab,
+                        onQuickTogglePinTab = actions.quickTogglePinCurrentTab,
+                        onQuickToggleMuteTab = actions.quickToggleMuteCurrentTab,
+                        onQuickCloseCurrentTab = { selectedTab?.let { actions.closeStripTab(it.id) } },
+                        onQuickCloseAllTabs = actions.quickCloseAllModeTabs,
                         searchEngine = searchEngine,
                         modifier = barPositionModifier
                     )
@@ -737,8 +455,8 @@ fun UhGlobalToolbar(
                             group = activeGroup,
                             members = activeGroupMembers,
                             selectedTabId = selectedTab?.id,
-                            onSelectTab = selectStripTab,
-                            onCloseTab = closeStripTab,
+                            onSelectTab = actions.selectStripTab,
+                            onCloseTab = actions.closeStripTab,
                             onAddTabInGroup = {
                                 val runAdd = {
                                     val newId = components.useCases.tabsUseCases.addTab(
@@ -748,7 +466,7 @@ fun UhGlobalToolbar(
                                     )
                                     TabGroupStore.addTabToGroup(activeGroup.id, newId)
                                     if (!activeGroup.isPrivate) TabHistoryStore.recordTabAccess(newId)
-                                    navigateToHomeSafe()
+                                    actions.navigateToHomeSafe()
                                 }
                                 if (isBrowser) viewModel.capturePreviewThen(runAdd) else runAdd()
                             }
@@ -788,7 +506,6 @@ fun UhGlobalToolbar(
                 }
             }
 
-            // Optional tiny corner Translate icon button (shown ONLY when user enables "Offer to translate")
             val showCornerTranslateOffer = isBrowser &&
                 !isEditing &&
                 !isAnyBrowserFullscreen &&
@@ -812,39 +529,11 @@ fun UhGlobalToolbar(
                     )
             )
 
-            // Invisible same-gesture edge zone to exit Swipe-for-Fullscreen (swipe vertically DOWN on the address-bar edge)
             if (isBrowser && isImmersiveFullscreen && !isReaderFullscreen && !isEditing) {
-                val swipeExitThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-                Box(
-                    modifier = Modifier
-                        .align(if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter)
-                        .then(if (!isBarBottom) Modifier.statusBarsPadding() else Modifier)
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .pointerInput(isBarBottom) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial
-                                )
-                                val startX = down.position.x
-                                val startY = down.position.y
-                                var triggered = false
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val dx = change.position.x - startX
-                                    val dy = change.position.y - startY
-                                    if (!triggered && dy > swipeExitThresholdPx && dy > abs(dx) * 1.15f) {
-                                        triggered = true
-                                        change.consume()
-                                        viewModel.setImmersiveFullscreen(false)
-                                        break
-                                    }
-                                }
-                            }
-                        }
+                ImmersiveSwipeExitEdgeZone(
+                    isBarBottom = isBarBottom,
+                    onExitFullscreen = { viewModel.setImmersiveFullscreen(false) },
+                    modifier = Modifier.align(if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter)
                 )
             }
 
@@ -861,13 +550,12 @@ fun UhGlobalToolbar(
                     },
                     onCloseAllPrivate = {
                         PrivateSessionNotificationManager.closeAllPrivateTabs(context, components)
-                        navigateToHomeSafe()
+                        actions.navigateToHomeSafe()
                     }
                 )
             }
         }
 
-        // Smooth non-touch-blocking night dimmer overlay when Reader brightness is dragged below hardware minimum (0%..20%)
         if (isBrowser && readerState.isActive && readerState.dimmerOverlayAlpha > 0.005f) {
             Box(
                 modifier = Modifier
@@ -877,145 +565,19 @@ fun UhGlobalToolbar(
         }
     }
 
-    if (showSearchEnginePicker) {
-        UHSearchEnginePicker(
-            onDismiss = { showSearchEnginePicker = false },
-            onSelect = { showSearchEnginePicker = false }
-        )
-    }
-
-    if (showScriptsSheet) {
-        ScriptsSheet(
-            currentUrl = displayUrl,
-            onOpenCaptureSheet = { viewModel.openCaptureQuickSheet() },
-            onDismiss = { viewModel.closeScriptsSheet() }
-        )
-    }
-
-    if (showCaptureQuickSheet) {
-        CaptureQuickSheet(
-            onDismiss = { viewModel.closeCaptureQuickSheet() }
-        )
-    }
-
-    if (showTranslateSheet) {
-        TranslateSheet(
-            tabTranslationsState = selectedTab?.translationsState,
-            currentHost = currentHost,
-            activeTabId = selectedTab?.id,
-            activeTabUrl = displayUrl,
-            onDismiss = { viewModel.closeTranslateSheet() }
-        )
-    }
-
-    if (showAddToHomeDialog && displayUrl.isNotBlank() && displayUrl != "about:blank") {
-        InstallWebAppDialog(
-            url = displayUrl,
-            pageTitle = pageTitle,
-            tabIcon = selectedTab?.content?.icon,
-            manifest = selectedTab?.content?.webAppManifest,
-            onAddToUhHomeGrid = { customTitle ->
-                viewModel.addToUhHomeGrid(displayUrl, customTitle)
-            },
-            onDismiss = { viewModel.closeAddToHomeDialog() }
-        )
-    }
-
-    if (showSavePdfSheet) {
-        SavePdfPrintSheet(
-            onSavePdf = {
-                viewModel.closeSavePdfSheet()
-                viewModel.saveCurrentPageAsPdf(context, pageTitle.ifBlank { currentHost })
-            },
-            onPrint = {
-                viewModel.closeSavePdfSheet()
-                viewModel.printCurrentPage(context, pageTitle.ifBlank { currentHost })
-            },
-            onDismiss = { viewModel.closeSavePdfSheet() }
-        )
-    }
-
-    pendingExternalAppPrompt?.let { prompt ->
-        AlertDialog(
-            onDismissRequest = { viewModel.dismissExternalAppPrompt() },
-            containerColor = MaterialTheme.colorScheme.background,
-            shape = RoundedCornerShape(22.dp),
-            icon = {
-                if (prompt.appIcon != null) {
-                    Image(
-                        bitmap = prompt.appIcon.asImageBitmap(),
-                        contentDescription = prompt.appName,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
-                } else {
-                    Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_open_in_app_24),
-                        contentDescription = prompt.appName,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(32.dp)
-                    )
-                }
-            },
-            title = {
-                Text(
-                    text = "Open in ${prompt.appName}?",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = "Leave UH and open ${prompt.host} in ${prompt.appName}?",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = { viewModel.confirmOpenExternalApp(context) },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("Open", fontWeight = FontWeight.SemiBold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.dismissExternalAppPrompt() }) {
-                    Text("Cancel")
-                }
-            }
-        )
-    }
-
-    if (showExtensionsSheet) {
-        BrowserExtensionsSheet(
-            onOpenUrlInTab = { targetUrl ->
-                if (isBrowser) {
-                    components.useCases.sessionUseCases.loadUrl(targetUrl)
-                } else {
-                    val bundle = Bundle().apply { putString("url", targetUrl) }
-                    navController.navigate(R.id.action_homeFragment_to_browserFragment, bundle)
-                }
-            },
-            onDismiss = { viewModel.closeExtensionsSheet() }
-        )
-    }
-
-    val popupExt = activePopupExtension
-    val popupSession = popupExt?.popupSession
-    if (popupExt != null && popupSession != null) {
-        ExtensionPopupSheet(
-            extensionId = popupExt.id,
-            extensionName = popupExt.name?.ifBlank { popupExt.id } ?: popupExt.id,
-            popupSession = popupSession
-        )
-    }
-
-    val activePrompt = pendingExtensionPrompt
-    if (isHostResumed && activePrompt != null) {
-        ExtensionPermissionPromptSheet(prompt = activePrompt)
-    }
+    UhGlobalToolbarModals(
+        viewModel = viewModel,
+        components = components,
+        navController = navController,
+        selectedTab = selectedTab,
+        displayUrl = displayUrl,
+        pageTitle = pageTitle,
+        currentHost = currentHost,
+        isBrowser = isBrowser,
+        isHostResumed = isHostResumed,
+        showSearchEnginePicker = showSearchEnginePicker,
+        onDismissSearchEnginePicker = { showSearchEnginePicker = false },
+        showScriptsSheet = showScriptsSheet,
+        activePopupExtension = activePopupExtension,
+    )
 }
-
-
