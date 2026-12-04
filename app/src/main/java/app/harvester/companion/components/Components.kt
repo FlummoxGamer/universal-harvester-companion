@@ -47,10 +47,19 @@ class Components(val context: Context) {
 
     val appStore: AppStore by lazy { AppStore() }
 
+    private val placesInitStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val deferredSubsystemsStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+
     val runtime: GeckoRuntime by lazy {
+        val colorScheme = if (app.harvester.companion.ThemePrefs.isDark(context.applicationContext)) {
+            org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_DARK
+        } else {
+            org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+        }
         val settings = org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
             .extensionsProcessEnabled(true)
             .extensionsWebAPIEnabled(true)
+            .preferredColorScheme(colorScheme)
             .build()
         GeckoRuntime.create(context.applicationContext, settings)
     }
@@ -86,9 +95,14 @@ class Components(val context: Context) {
         )
     }
 
-    init {
-        GlobalPlacesDependencyProvider.initialize(placesHistoryStorage)
-        placesHistoryStorage.registerStorageMaintenanceWorker()
+    fun initPlacesOnIo() {
+        if (!placesInitStarted.compareAndSet(false, true)) return
+        try {
+            GlobalPlacesDependencyProvider.initialize(placesHistoryStorage)
+            placesHistoryStorage.registerStorageMaintenanceWorker()
+        } catch (e: Exception) {
+            UHLog.w("perf", "Deferred Places init failed: ${e.message}")
+        }
     }
 
     val fileSizeFormatter: FileSizeFormatter by lazy {
@@ -165,7 +179,19 @@ class Components(val context: Context) {
         val browserStore = BrowserStore(
             middleware = middlewareList + EngineMiddleware.create(engine, trimMemoryAutomatically = false)
         )
+        // Essential core only on startup critical path; secondary subsystems run via initDeferredSubsystems()
         app.harvester.companion.GeckoWebExtensionBridge.init(context.applicationContext, runtime, this)
+        UhPrivacyController.init(context.applicationContext, engine)
+        browserStore
+    }
+
+    /**
+     * Initializes non-critical browser subsystems after the first interactive frame so cold startup
+     * remains responsive like Firefox Fenix.
+     */
+    fun initDeferredSubsystems() {
+        if (!deferredSubsystemsStarted.compareAndSet(false, true)) return
+        val browserStore = store
         try {
             mozilla.components.support.webextensions.WebExtensionSupport.initialize(
                 runtime = engine,
@@ -205,9 +231,7 @@ class Components(val context: Context) {
             engine = engine,
             store = browserStore,
         )
-        // UH Shield is the built-in default ad & tracker blocker
         UhShieldEngine.init(context.applicationContext)
-        UhPrivacyController.init(context.applicationContext, engine)
         app.harvester.companion.browser.translate.UhTranslationManager.init(
             context = context.applicationContext,
             engine = engine,
@@ -220,7 +244,6 @@ class Components(val context: Context) {
         app.harvester.companion.browser.tabs.TabMetaStore.init(context.applicationContext)
         app.harvester.companion.browser.tabs.PrivateSessionNotificationManager.start(context.applicationContext, browserStore)
         downloadNetworkCoordinator.register(browserStore)
-        browserStore
     }
 
     fun resumePendingNetworkDownloads() {

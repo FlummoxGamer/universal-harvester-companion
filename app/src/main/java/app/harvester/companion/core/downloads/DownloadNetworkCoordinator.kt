@@ -88,7 +88,6 @@ class DownloadNetworkCoordinator(
                                 DownloadAction.UpdateDownloadAction(dl.copy(status = DownloadState.Status.PAUSED))
                             )
                         }
-                        UHLog.w("download_warn", "Network lost; paused ${activeDownloads.size} download(s) in Waiting for Network state.")
                     }
                 }
 
@@ -163,11 +162,10 @@ class DownloadNetworkCoordinator(
                 }
                 ContextCompat.startForegroundService(appContext, serviceIntent)
                 clearWaitingForNetwork(download.id)
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 synchronized(lock) {
                     deferredNetworkResumeIds.add(download.id)
                 }
-                UHLog.w("download_warn", "Deferred network resume for download ${download.id} until app is foregrounded: ${e.message}")
             }
         }
     }

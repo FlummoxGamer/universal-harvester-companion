@@ -23,6 +23,7 @@ class StartupWarmupCoordinator(
 
         if (app.isCoreInitialized()) {
             notifyReadyOnce()
+            scheduleDeferredSubsystems(app)
             return
         }
 
@@ -34,10 +35,12 @@ class StartupWarmupCoordinator(
                     if (activity.isFinishing || activity.isDestroyed) return@postOnAnimation
                     app.ensureCoreInitialized(startedActivityCount = 1)
                     notifyReadyOnce()
+                    scheduleDeferredSubsystems(app)
                 }
             } else {
                 app.ensureCoreInitialized(startedActivityCount = 1)
                 notifyReadyOnce()
+                scheduleDeferredSubsystems(app)
             }
         }
     }
@@ -47,7 +50,21 @@ class StartupWarmupCoordinator(
         val app = activity.application as? UHApp ?: return
         app.preloadStartupCachesAsync()
         app.ensureCoreInitialized(startedActivityCount = 1)
+        app.runDeferredPostStartupInit()
         notifyReadyOnce()
+    }
+
+    private fun scheduleDeferredSubsystems(app: UHApp) {
+        val decor = activity.window?.decorView
+        if (decor != null) {
+            decor.postDelayed({
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    app.runDeferredPostStartupInit()
+                }
+            }, 120L)
+        } else {
+            app.runDeferredPostStartupInit()
+        }
     }
 
     private fun notifyReadyOnce() {

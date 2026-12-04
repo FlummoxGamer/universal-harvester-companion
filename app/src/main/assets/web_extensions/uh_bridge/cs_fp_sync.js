@@ -62,18 +62,20 @@
         }
     }
 
-    // Build synchronous boot config from sessionStorage snapshot
+    // Build synchronous boot config from verified sessionStorage/localStorage snapshot.
+    // Defaults safely to PASSIVE (off) so first visits with Privacy Guard disabled never
+    // inject synchronous anti-fingerprint or popup-guard scripts into page world.
     var bootCfg = {
-        shieldLevel: 2,
+        shieldLevel: 0,
         paused: false,
-        blockPopups: true,
-        antiFingerprint: true,
+        blockPopups: false,
+        antiFingerprint: false,
         strictFingerprint: false,
         dnt: false,
         fpSessionSalt: ""
     };
     try {
-        var cached = sessionStorage.getItem("__uh_boot_cfg");
+        var cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
         if (cached) {
             var parsed = JSON.parse(cached);
             if (parsed && typeof parsed === "object") {
@@ -81,6 +83,13 @@
             }
         }
     } catch (_e) {}
+
+    // Hard early bailout: zero injections when site is paused or protections are OFF
+    var shouldInstallFp = !bootCfg.paused && bootCfg.antiFingerprint === true;
+    var shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.shieldLevel || 0) > 0;
+    if (!shouldInstallFp && !shouldInstallPopups) {
+        return;
+    }
 
     // Early outer bailout: never inject even a <script> node or flag into captcha frames
     if (typeof ns.isCaptchaFrame === "function" && ns.isCaptchaFrame()) {
@@ -116,7 +125,7 @@
     } catch (_e) {}
 
     // 2) Strict-CSP Fallback: synchronous wrappedJSObject injection when inline script was blocked
-    if (typeof ns.runStrictCspFallback === "function") {
+    if (shouldInstallFp && typeof ns.runStrictCspFallback === "function") {
         ns.runStrictCspFallback(bootCfg, ns.isCaptchaFrame);
     }
 })(globalThis);

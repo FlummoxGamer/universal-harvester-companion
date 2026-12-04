@@ -113,6 +113,8 @@ class BrowserFragment : Fragment() {
                         },
                         downloadAlertFlow = downloadCoordinator.alertState,
                         onDismissDownloadAlert = { downloadCoordinator.dismissAlert() },
+                        renamePromptFlow = downloadCoordinator.renamePromptState,
+                        onDismissRenamePrompt = { downloadCoordinator.dismissRenamePrompt() },
                     )
                 }
             }

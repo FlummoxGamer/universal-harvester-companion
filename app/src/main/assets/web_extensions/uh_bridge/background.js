@@ -213,11 +213,13 @@
         return undefined;
     });
 
+    const GECKO_MULTI_Q_ENDPOINTS = [
+        "https://translate.googleapis.com/translate_a/t?client=dict-chrome-ex",
+        "https://clients5.google.com/translate_a/t?client=dict-chrome-ex"
+    ];
     const GECKO_SINGLE_ENDPOINTS = [
         "https://translate.googleapis.com/translate_a/single?client=gtx&dt=t",
-        "https://clients5.google.com/translate_a/single?client=gtx&dt=t",
-        "https://translate.google.com/translate_a/single?client=webapp&dt=t",
-        "https://translate.googleapis.com/translate_a/single?client=at&dt=t"
+        "https://clients5.google.com/translate_a/single?client=gtx&dt=t"
     ];
 
     function normTranslateLang(code, isTarget) {
@@ -242,57 +244,48 @@
             .replace(/&#(\d+);/g, (_m, dec) => String.fromCharCode(parseInt(dec, 10) || 32));
     }
 
-    function hedgePromises(primaryFn, backupFn, delayMs) {
-        return new Promise((resolve) => {
-            let settled = false;
-            let remaining = 2;
-            let backupLaunched = false;
-            let timer = null;
-
-            const launchBackup = () => {
-                if (settled || backupLaunched) return;
-                backupLaunched = true;
-                if (timer) {
-                    clearTimeout(timer);
-                    timer = null;
-                }
-                Promise.resolve().then(backupFn).then((val) => {
-                    if (!settled && val && val.ok) {
-                        settled = true;
-                        resolve(val);
-                        return;
-                    }
-                    remaining--;
-                    if (!settled && remaining <= 0) resolve(null);
-                }).catch(() => {
-                    remaining--;
-                    if (!settled && remaining <= 0) resolve(null);
-                });
-            };
-
-            timer = setTimeout(launchBackup, delayMs || 280);
-            Promise.resolve().then(primaryFn).then((val) => {
-                if (!settled && val && val.ok) {
-                    settled = true;
-                    if (timer) clearTimeout(timer);
-                    resolve(val);
-                    return;
-                }
-                remaining--;
-                if (!backupLaunched) {
-                    launchBackup();
-                } else if (!settled && remaining <= 0) {
-                    resolve(null);
-                }
-            }).catch(() => {
-                remaining--;
-                if (!backupLaunched) {
-                    launchBackup();
-                } else if (!settled && remaining <= 0) {
-                    resolve(null);
-                }
+    async function fetchGoogleMultiQGecko(endpoint, texts, sl, tl, timeoutMs, sessionId) {
+        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true };
+        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+        if (controller) activeTranslateControllers.add(controller);
+        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 4200) : null;
+        try {
+            const url = `${endpoint}&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}`;
+            const body = texts.map((t) => "q=" + encodeURIComponent(String(t || "").slice(0, 3500))).join("&");
+            const resp = await fetch(url, {
+                method: "POST",
+                credentials: "omit",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
+                    "Accept": "application/json, text/plain, */*"
+                },
+                body,
+                signal: controller ? controller.signal : undefined
             });
-        });
+            if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true };
+            if (!resp || !resp.ok) return { ok: false };
+            const raw = (await resp.text()).trim();
+            if (!raw || raw[0] !== "[") return { ok: false };
+            const arr = JSON.parse(raw);
+            if (!Array.isArray(arr) || arr.length !== texts.length) return { ok: false };
+            const out = texts.slice();
+            let det = null;
+            for (let i = 0; i < arr.length; i++) {
+                const item = arr[i];
+                if (Array.isArray(item)) {
+                    if (typeof item[0] === "string" && item[0]) out[i] = decodeHtmlEntities(item[0]);
+                    if (!det && typeof item[1] === "string" && item[1]) det = item[1];
+                } else if (typeof item === "string" && item) {
+                    out[i] = decodeHtmlEntities(item);
+                }
+            }
+            return { ok: true, translations: out, detectedLang: det };
+        } catch (_e) {
+            return { ok: false, canceled: isTranslateSessionCancelled(sessionId) };
+        } finally {
+            if (timer) clearTimeout(timer);
+            if (controller) activeTranslateControllers.delete(controller);
+        }
     }
 
     async function fetchGoogleSinglePostGecko(endpoint, text, sl, tl, timeoutMs, sessionId) {
@@ -336,141 +329,53 @@
         }
     }
 
-    async function fetchGoogleMobileHtmlGecko(text, sl, tl, timeoutMs, sessionId) {
-        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true };
-        const q = String(text || "").slice(0, 1200);
-        const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
-        if (controller) activeTranslateControllers.add(controller);
-        const timer = controller ? setTimeout(() => controller.abort(), timeoutMs || 4200) : null;
-        try {
-            const url = `https://translate.google.com/m?sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`;
-            const resp = await fetch(url, {
-                method: "GET",
-                credentials: "omit",
-                signal: controller ? controller.signal : undefined
-            });
-            if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true };
-            if (!resp || !resp.ok) return { ok: false };
-            const html = await resp.text();
-            const m = html.match(/<div[^>]*class=["'][^"']*result-container[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
-            if (!m || !m[1]) return { ok: false };
-            const clean = decodeHtmlEntities(m[1].replace(/<[^>]+>/g, "")).trim();
-            if (!clean) return { ok: false };
-            return { ok: true, text: clean, detectedLang: null };
-        } catch (_e) {
-            return { ok: false, canceled: isTranslateSessionCancelled(sessionId) };
-        } finally {
-            if (timer) clearTimeout(timer);
-            if (controller) activeTranslateControllers.delete(controller);
-        }
-    }
-
-    async function raceSingleSegmentGecko(text, sl, tl, sessionId) {
-        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true };
-        const firstHedge = await hedgePromises(
-            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], text, sl, tl, 4000, sessionId),
-            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], text, sl, tl, 4000, sessionId),
-            280
-        );
-        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true };
-        if (firstHedge && firstHedge.ok) return firstHedge;
-        const secondHedge = await hedgePromises(
-            () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], text, sl, tl, 4200, sessionId),
-            () => fetchGoogleMobileHtmlGecko(text, sl, tl, 4200, sessionId),
-            280
-        );
-        return secondHedge || { ok: false };
-    }
-
     async function translateBatchViaGeckoFetch(texts, fromLang, toLang, sessionId) {
         if (!texts || !texts.length) return { ok: true, translations: [] };
         if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
         const sl = normTranslateLang(fromLang, false);
         const tl = normTranslateLang(toLang, true);
 
+        const multiRes = await fetchGoogleMultiQGecko(GECKO_MULTI_Q_ENDPOINTS[0], texts, sl, tl, 4200, sessionId);
+        if (multiRes && (multiRes.ok || multiRes.canceled)) return multiRes;
+
+        const multiBackup = await fetchGoogleMultiQGecko(GECKO_MULTI_Q_ENDPOINTS[1], texts, sl, tl, 4200, sessionId);
+        if (multiBackup && (multiBackup.ok || multiBackup.canceled)) return multiBackup;
+
         if (texts.length === 1) {
-            const r = await raceSingleSegmentGecko(texts[0], sl, tl, sessionId);
-            if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
-            if (r && r.ok) {
-                return { ok: true, translations: [r.text], detectedLang: r.detectedLang || null };
+            const single = await fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], texts[0], sl, tl, 4200, sessionId);
+            if (single && single.ok) {
+                return { ok: true, translations: [single.text], detectedLang: single.detectedLang || null };
             }
-            return { ok: false, error: "Gecko translation endpoints timed out" };
+            return { ok: false, canceled: !!(single && single.canceled), error: "Translation timed out" };
         }
 
-        // Pack anchored batch across hedged endpoints (280ms stagger)
         const payload = texts
             .map((t, idx) => `[[UH${idx}]] ${String(t || "").replace(/[\r\n]+/g, " ").replace(/\[\[UH/g, "[UH")}`)
             .join("\n");
-
         if (payload.length <= 3600) {
-            const batchHedge = await hedgePromises(
-                () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], payload, sl, tl, 4200, sessionId),
-                () => fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[1], payload, sl, tl, 4200, sessionId),
-                280
-            );
-            if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
-            const batchRace = (batchHedge && batchHedge.ok) ? batchHedge :
-                await fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[2], payload, sl, tl, 4200, sessionId);
-            if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
-            if (batchRace && batchRace.ok && batchRace.text) {
+            const anchored = await fetchGoogleSinglePostGecko(GECKO_SINGLE_ENDPOINTS[0], payload, sl, tl, 4200, sessionId);
+            if (anchored && anchored.canceled) return { ok: false, canceled: true, error: "Cancelled" };
+            if (anchored && anchored.ok && anchored.text) {
                 const re = /\[\[UH(\d+)\]\]|⟦UH(\d+)⟧/g;
                 const matches = [];
                 let m;
-                while ((m = re.exec(batchRace.text)) !== null) {
+                while ((m = re.exec(anchored.text)) !== null) {
                     const segIdx = parseInt(m[1] || m[2], 10);
                     if (!isNaN(segIdx) && segIdx >= 0 && segIdx < texts.length) {
                         matches.push({ idx: segIdx, end: re.lastIndex, start: m.index });
                     }
                 }
-                if (matches.length > 0) {
+                if (matches.length >= Math.ceil(texts.length * 0.6)) {
                     const out = texts.slice();
-                    const seen = new Set();
                     for (let i = 0; i < matches.length; i++) {
                         const cur = matches[i];
-                        const nextStart = (i + 1 < matches.length) ? matches[i + 1].start : batchRace.text.length;
-                        const piece = batchRace.text.slice(cur.end, nextStart).trim();
-                        if (piece) {
-                            out[cur.idx] = piece;
-                            seen.add(cur.idx);
-                        }
+                        const nextStart = (i + 1 < matches.length) ? matches[i + 1].start : anchored.text.length;
+                        const piece = anchored.text.slice(cur.end, nextStart).trim();
+                        if (piece) out[cur.idx] = piece;
                     }
-                    if (seen.size === texts.length) {
-                        return { ok: true, translations: out, detectedLang: batchRace.detectedLang || null };
-                    }
-                    if (seen.size >= Math.ceil(texts.length * 0.5)) {
-                        const missing = [];
-                        for (let k = 0; k < texts.length; k++) {
-                            if (!seen.has(k)) missing.push(k);
-                        }
-                        await Promise.all(missing.map(async (k) => {
-                            if (isTranslateSessionCancelled(sessionId)) return;
-                            const sr = await raceSingleSegmentGecko(texts[k], sl, tl, sessionId);
-                            if (sr && sr.ok && sr.text) out[k] = sr.text;
-                        }));
-                        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
-                        return { ok: true, translations: out, detectedLang: batchRace.detectedLang || null };
-                    }
+                    return { ok: true, translations: out, detectedLang: anchored.detectedLang || null };
                 }
             }
-        }
-
-        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
-        // Fallback parallel single-segment race if anchor batch didn't hold
-        const out = texts.slice();
-        let det = null;
-        let okCount = 0;
-        await Promise.all(texts.map(async (seg, idx) => {
-            if (isTranslateSessionCancelled(sessionId)) return;
-            const sr = await raceSingleSegmentGecko(seg, sl, tl, sessionId);
-            if (sr && sr.ok && sr.text) {
-                out[idx] = sr.text;
-                okCount++;
-                if (!det && sr.detectedLang) det = sr.detectedLang;
-            }
-        }));
-        if (isTranslateSessionCancelled(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
-        if (okCount >= Math.max(1, Math.ceil(texts.length * 0.5))) {
-            return { ok: true, translations: out, detectedLang: det };
         }
         return { ok: false, error: "Translation timed out" };
     }

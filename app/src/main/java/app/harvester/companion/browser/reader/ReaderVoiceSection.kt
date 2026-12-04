@@ -64,10 +64,10 @@ internal fun ReaderVoiceSection(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
-                    val progressLabel = if (state.ttsIndex >= 0) {
-                        "Sentence ${state.ttsIndex + 1} of ${state.sentences.size}"
-                    } else {
-                        "Tap any voice to hear a live sample"
+                    val progressLabel = when {
+                        state.sentences.isEmpty() -> "Preparing narration · Tap ▶ to load"
+                        state.ttsIndex >= 0 -> "Sentence ${state.ttsIndex + 1} of ${state.sentences.size}"
+                        else -> "Tap any voice to hear a live sample"
                     }
                     Text(
                         text = progressLabel,

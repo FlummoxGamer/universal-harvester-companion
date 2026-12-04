@@ -196,6 +196,19 @@
         if (typeof cfg.enhanceDark === "boolean") shieldState.enhanceDark = cfg.enhanceDark;
         const darkBypass = parseArrayOrJson(cfg.darkBypassHosts, cfg.darkBypassHostsJson);
         if (darkBypass) shieldState.darkBypassHosts = new Set(darkBypass);
+        try {
+            if (api.storage && api.storage.local && api.storage.local.set) {
+                api.storage.local.set({
+                    __uh_privacy_ext_cfg: {
+                        shieldLevel: shieldState.shieldLevel,
+                        pausedHosts: Array.from(shieldState.pausedHosts || []),
+                        antiFingerprint: shieldState.antiFingerprint === true,
+                        blockPopups: shieldState.blockPopups === true,
+                        annoyances: shieldState.annoyances !== false
+                    }
+                }).catch(() => {});
+            }
+        } catch (_e) {}
         syncDarkPrepaintBoot();
     }
 
@@ -237,10 +250,15 @@
         }
         const regOpts = {
             matches: ["http://*/*", "https://*/*"],
-            allFrames: false,
+            allFrames: true,
             runAt: "document_start",
             css: [{
-                code: `html:not(.uh-reader-active):not(.uh-dark-bypass), html:not(.uh-reader-active):not(.uh-dark-bypass) > body { color-scheme: dark !important; background-color: ${bgHex} !important; }`
+                code: [
+                    `@keyframes uhDkSafeReveal { 0%, 92% { opacity: 0; } 100% { opacity: 1; } }`,
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass) { color-scheme: dark !important; background-color: ${bgHex} !important; }`,
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-ready) > body { background-color: ${bgHex} !important; opacity: 0; animation: uhDkSafeReveal 750ms ease-out 1 forwards; }`,
+                    `html.uh-dark-ready:not(.uh-reader-active):not(.uh-dark-bypass) > body { opacity: 1 !important; animation: none !important; transition: opacity 80ms ease-out !important; }`
+                ].join("\n")
             }]
         };
         if (excludeMatches.length > 0) {
@@ -577,9 +595,10 @@
 
     // Automatic silent bounce-tracker cookie/storage eviction
     function trackMainFrameHop(tabId, urlStr) {
+        if (shieldState.shieldLevel === 0) return;
         if (typeof tabId !== "number" || tabId < 0 || !urlStr) return;
         const host = B.normalizeHost(urlStr);
-        if (!host) return;
+        if (!host || shieldState.pausedHosts.has(host)) return;
         const base = B.getRegistrableBase(host);
         const now = Date.now();
         const prev = tabLastHop.get(tabId);

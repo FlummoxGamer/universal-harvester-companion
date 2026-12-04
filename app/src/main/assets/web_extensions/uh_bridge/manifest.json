@@ -1,7 +1,7 @@
 {
     "manifest_version": 2,
     "name": "UH Bridge",
-    "version": "4.0.0",
+    "version": "4.1.0",
     "browser_specific_settings": {
         "gecko": {
             "id": "uh-bridge@harvester.app"
@@ -29,6 +29,8 @@
                 "cs_cosmetics.js",
                 "cs_dark_css.js",
                 "cs_dark_dom.js",
+                "cs_dark_detect.js",
+                "cs_dark_sheets.js",
                 "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "cs_media_pip.js",
@@ -42,8 +44,11 @@
             "js": [
                 "cs_annoyances.js",
                 "cs_translate_dom.js",
+                "cs_translate_transport.js",
                 "cs_translate.js",
                 "cs_element_picker.js",
+                "cs_reader_media.js",
+                "cs_reader_text.js",
                 "cs_reader_extract.js",
                 "cs_reader_style.js",
                 "cs_reader_sync.js",

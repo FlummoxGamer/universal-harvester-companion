@@ -87,44 +87,44 @@ fun ComposeSplashScreen(
     )
 
     val logoEnterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.84f,
+        targetValue = if (entered) 1f else 0.98f,
         animationSpec = spring(
-            dampingRatio = 0.72f,
-            stiffness = Spring.StiffnessMediumLow
+            dampingRatio = 0.78f,
+            stiffness = Spring.StiffnessMedium
         ),
         label = "logo_enter_scale"
     )
 
     val exitScale by animateFloatAsState(
-        targetValue = if (isExiting) 1.06f else 1f,
-        animationSpec = tween(190, easing = FastOutSlowInEasing),
+        targetValue = if (isExiting) 1.05f else 1f,
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
         label = "logo_exit_scale"
     )
 
     val textAlpha by animateFloatAsState(
         targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(240, delayMillis = 70, easing = FastOutSlowInEasing),
+        animationSpec = tween(200, delayMillis = 40, easing = FastOutSlowInEasing),
         label = "text_alpha"
     )
 
     val screenAlpha by animateFloatAsState(
         targetValue = if (isExiting) 0f else 1f,
-        animationSpec = tween(175, easing = FastOutSlowInEasing),
+        animationSpec = tween(160, easing = FastOutSlowInEasing),
         label = "screen_alpha"
     )
 
     LaunchedEffect(Unit) {
         entered = true
-        delay(480L)
+        delay(220L)
         minBeatElapsed = true
-        delay(920L)
+        delay(1180L)
         hardCapElapsed = true
     }
 
     LaunchedEffect(isReadyToDismiss, minBeatElapsed, hardCapElapsed) {
         if (!isExiting && ((isReadyToDismiss && minBeatElapsed) || hardCapElapsed)) {
             isExiting = true
-            delay(180L)
+            delay(165L)
             if (!dismissedSent) {
                 dismissedSent = true
                 currentOnFinished()

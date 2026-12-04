@@ -1,8 +1,7 @@
 package app.harvester.companion.browser
 
+import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
@@ -19,12 +18,13 @@ import app.harvester.companion.components.appstate.AppAction
 import app.harvester.companion.core.downloads.DownloadLocationResolver
 import app.harvester.companion.core.downloads.DownloadStartOptionsRegistry
 import app.harvester.companion.core.downloads.PartialDownloadScanner
+import app.harvester.companion.core.downloads.UhDefaultFileSizeFormatter
 import app.harvester.companion.core.downloads.UhDownloadService
-import app.harvester.companion.downloads.RenameAndChangeLocationDialogFragment
 import app.harvester.companion.downloads.createDownloadAppDialog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import mozilla.components.browser.state.state.content.DownloadState
 import mozilla.components.feature.downloads.CurrentDownloadState
 import mozilla.components.feature.downloads.DownloadsFeature
 import mozilla.components.feature.downloads.NegativeActionCallback
@@ -34,8 +34,8 @@ import mozilla.components.support.base.feature.ViewBoundFeatureWrapper
 import mozilla.components.support.utils.DefaultDownloadFileUtils
 
 /**
- * Coordinates download permissions, duplicate-prompt debouncing, rename sheet,
- * third-party app chooser, and Compose download alert dialogs for [BrowserFragment].
+ * Coordinates download permissions, duplicate-prompt debouncing, pure Compose rename prompt,
+ * seamless partial auto-resume, third-party app chooser, and download alert dialogs for [BrowserFragment].
  */
 internal class BrowserDownloadCoordinator(
     private val fragment: Fragment,
@@ -44,10 +44,14 @@ internal class BrowserDownloadCoordinator(
     private val _alertState = MutableStateFlow<BrowserDownloadAlertState?>(null)
     val alertState: StateFlow<BrowserDownloadAlertState?> = _alertState.asStateFlow()
 
+    private val _renamePromptState = MutableStateFlow<BrowserRenameDownloadState?>(null)
+    val renamePromptState: StateFlow<BrowserRenameDownloadState?> = _renamePromptState.asStateFlow()
+
     private var thirdPartyDialog: AlertDialog? = null
     private var pendingStoragePermissionAction: ((Boolean) -> Unit)? = null
     private var lastDownloadPromptUrl: String = ""
     private var lastDownloadPromptAtMs: Long = 0L
+    private var lastAutoResumeBannerAtMs: Long = 0L
 
     private val storagePermissionLauncher =
         fragment.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
@@ -68,19 +72,20 @@ internal class BrowserDownloadCoordinator(
 
     fun attach(view: View, components: Components) {
         val context = fragment.requireContext()
-        val downloadFileUtils = DefaultDownloadFileUtils(context.applicationContext) {
-            DownloadLocationResolver.resolveTargetDirectory(context.applicationContext)
+        val appCtx = context.applicationContext
+        val downloadFileUtils = DefaultDownloadFileUtils(appCtx) {
+            DownloadLocationResolver.resolveTargetDirectory(appCtx)
         }
 
         val feature = DownloadsFeature(
-            context.applicationContext,
+            appCtx,
             store = components.store,
             useCases = components.useCases.downloadsUseCases,
             fragmentManager = fragment.childFragmentManager,
             tabId = null,
             downloadFileUtils = downloadFileUtils,
             downloadManager = FetchDownloadManager(
-                context.applicationContext,
+                appCtx,
                 components.store,
                 UhDownloadService::class,
                 notificationsDelegate = components.notificationsDelegate,
@@ -93,19 +98,23 @@ internal class BrowserDownloadCoordinator(
                 positiveButtonTextColor = R.color.bg,
             ),
             onDownloadStartedListener = { _ ->
-                dismissRenameDialog()
+                dismissRenamePrompt()
                 dismissDownloadDialogs()
-                components.appStore.dispatch(AppAction.SnackbarAction.ShowSnackbar("Download started"))
+                // Preserve the "Resuming partial download from ..." banner when auto-resuming
+                val justAutoResumed = (SystemClock.elapsedRealtime() - lastAutoResumeBannerAtMs) < 2500L
+                if (!justAutoResumed) {
+                    components.appStore.dispatch(AppAction.SnackbarAction.ShowSnackbar("Download started"))
+                }
             },
             onNeedToRequestPermissions = { permissions ->
                 downloadsPermissionLauncher.launch(permissions)
             },
             dismissCustomFirstPartyDownloadDialog = {
-                dismissRenameDialog()
+                dismissRenamePrompt()
                 dismissDownloadDialogs()
             },
             customFirstPartyDownloadDialog = { currentDownloadState, fileNameIfAlreadyDownloaded, positiveAction, negativeAction, openFileAction ->
-                val resolvedDirectory = DownloadLocationResolver.resolveTargetDirectory(context.applicationContext)
+                val resolvedDirectory = DownloadLocationResolver.resolveTargetDirectory(appCtx)
                 val normalizedState = currentDownloadState.value.copy(directoryPath = resolvedDirectory)
                 val proceedWithDialogOrStart = {
                     val promptUrl = normalizedState.url
@@ -116,31 +125,18 @@ internal class BrowserDownloadCoordinator(
                     if (!isDuplicatePrompt && canShowDownloadDialog()) {
                         val existingFileName = fileNameIfAlreadyDownloaded.value
                         val partialCandidate = PartialDownloadScanner.scan(
-                            context.applicationContext,
+                            appCtx,
                             normalizedState,
                         )
 
                         if (partialCandidate != null && partialCandidate.bytesAvailable > 0L) {
-                            _alertState.value = BrowserDownloadAlertState.PartialFound(
-                                fileName = normalizedState.fileName ?: partialCandidate.baseFileName,
-                                existingBytes = partialCandidate.bytesAvailable,
-                                totalBytes = normalizedState.contentLength,
-                                onResume = {
-                                    lastDownloadPromptUrl = promptUrl
-                                    lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
-                                    val resumedState = normalizedState.copy(
-                                        currentBytesCopied = partialCandidate.bytesAvailable,
-                                    )
-                                    DownloadStartOptionsRegistry.registerResume(resumedState, partialCandidate)
-                                    positiveAction.value.invoke(resumedState)
-                                },
-                                onStartNew = {
-                                    lastDownloadPromptUrl = promptUrl
-                                    lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
-                                    DownloadStartOptionsRegistry.registerStartNew(normalizedState)
-                                    positiveAction.value.invoke(normalizedState)
-                                },
-                                onCancel = { negativeAction.value.invoke() },
+                            // Auto-resume partial file seamlessly with status banner
+                            autoResumePartialDownload(
+                                appCtx = appCtx,
+                                components = components,
+                                downloadState = normalizedState,
+                                partialCandidate = partialCandidate,
+                                positiveAction = positiveAction,
                             )
                         } else if (existingFileName != null) {
                             _alertState.value = BrowserDownloadAlertState.AlreadyExists(
@@ -155,13 +151,14 @@ internal class BrowserDownloadCoordinator(
                                 onCancel = { negativeAction.value.invoke() },
                             )
                         } else if (!SettingsPrefs.getBool(context, SettingsPrefs.K_ASK_DL, true)) {
-                            dismissRenameDialog()
+                            dismissRenamePrompt()
                             dismissDownloadDialogs()
                             lastDownloadPromptUrl = promptUrl
                             lastDownloadPromptAtMs = nowMs
                             positiveAction.value.invoke(normalizedState)
                         } else {
                             showRenameDownloadDialog(
+                                components = components,
                                 fileName = normalizedState.fileName ?: "download",
                                 resolvedDirectory = resolvedDirectory,
                                 currentDownloadState = currentDownloadState,
@@ -216,6 +213,7 @@ internal class BrowserDownloadCoordinator(
 
     fun onStop() {
         downloadsFeature.withFeature { it.stop() }
+        dismissRenamePrompt()
         dismissDownloadDialogs()
     }
 
@@ -223,13 +221,46 @@ internal class BrowserDownloadCoordinator(
         _alertState.value = null
     }
 
+    fun dismissRenamePrompt() {
+        _renamePromptState.value = null
+    }
+
     fun dismissDownloadDialogs() {
         _alertState.value = null
+        _renamePromptState.value = null
         try {
             thirdPartyDialog?.dismiss()
         } catch (_: Exception) {
         } finally {
             thirdPartyDialog = null
+        }
+    }
+
+    private fun autoResumePartialDownload(
+        appCtx: Context,
+        components: Components,
+        downloadState: DownloadState,
+        partialCandidate: PartialDownloadScanner.PartialCandidate,
+        positiveAction: PositiveActionCallback,
+    ) {
+        lastDownloadPromptUrl = downloadState.url
+        lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
+        lastAutoResumeBannerAtMs = SystemClock.elapsedRealtime()
+        dismissRenamePrompt()
+        dismissDownloadDialogs()
+
+        val resumedState = downloadState.copy(
+            currentBytesCopied = partialCandidate.bytesAvailable,
+        )
+        DownloadStartOptionsRegistry.registerResume(resumedState, partialCandidate)
+        val sizeText = UhDefaultFileSizeFormatter(appCtx).formatSizeInBytes(partialCandidate.bytesAvailable)
+        components.appStore.dispatch(
+            AppAction.SnackbarAction.ShowSnackbar("Resuming partial download from $sizeText"),
+        )
+        try {
+            positiveAction.value.invoke(resumedState)
+        } catch (e: Exception) {
+            UHLog.throwable("download_error", "Failed auto-resuming partial download", e)
         }
     }
 
@@ -241,29 +272,11 @@ internal class BrowserDownloadCoordinator(
             return false
         }
         if (viewLifecycle == Lifecycle.State.DESTROYED) return false
-        return try {
-            val isRenameShowing = fragment.childFragmentManager.findFragmentByTag(
-                RenameAndChangeLocationDialogFragment.RENAME_AND_CHANGE_LOCATION_DIALOG_TAG,
-            ) != null
-            _alertState.value == null && thirdPartyDialog == null && !isRenameShowing
-        } catch (_: IllegalStateException) {
-            false
-        }
-    }
-
-    private fun dismissRenameDialog() {
-        if (!fragment.isAdded || fragment.isDetached || fragment.host == null) return
-        try {
-            val renameDialog = fragment.childFragmentManager.findFragmentByTag(
-                RenameAndChangeLocationDialogFragment.RENAME_AND_CHANGE_LOCATION_DIALOG_TAG,
-            ) as? RenameAndChangeLocationDialogFragment
-            renameDialog?.dismissAllowingStateLoss()
-        } catch (e: IllegalStateException) {
-            UHLog.w("download_warn", "Skipped rename dialog dismiss: ${e.message}")
-        }
+        return _alertState.value == null && _renamePromptState.value == null && thirdPartyDialog == null
     }
 
     private fun showRenameDownloadDialog(
+        components: Components,
         fileName: String,
         resolvedDirectory: String,
         currentDownloadState: CurrentDownloadState,
@@ -271,75 +284,55 @@ internal class BrowserDownloadCoordinator(
         negativeAction: NegativeActionCallback,
     ) {
         if (!fragment.isAdded || fragment.isDetached || fragment.host == null) return
-        val existingFragment = try {
-            fragment.childFragmentManager.findFragmentByTag(
-                RenameAndChangeLocationDialogFragment.RENAME_AND_CHANGE_LOCATION_DIALOG_TAG,
-            )
-        } catch (_: IllegalStateException) {
-            return
-        }
         val appCtx = fragment.requireContext().applicationContext
-        if (existingFragment == null && !fragment.childFragmentManager.isStateSaved) {
-            val renameDialog = RenameAndChangeLocationDialogFragment.newInstance(
-                fileName = fileName,
-                directoryPath = resolvedDirectory,
-                contentSize = currentDownloadState.value.contentLength ?: 0,
-            )
-            renameDialog.onConfirmSave = { newFileName, directoryPath, rememberAsDefault ->
+        _renamePromptState.value = BrowserRenameDownloadState(
+            fileName = fileName,
+            directoryPath = resolvedDirectory,
+            contentSize = currentDownloadState.value.contentLength ?: 0L,
+            onConfirm = { newFileName, directoryPath, rememberAsDefault ->
+                // Clear prompt state synchronously first so dialog closes immediately
+                _renamePromptState.value = null
+                _alertState.value = null
                 lastDownloadPromptUrl = currentDownloadState.value.url
                 lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
-                dismissRenameDialog()
-                dismissDownloadDialogs()
+
                 val finalDir = directoryPath.ifBlank { DownloadLocationResolver.resolveTargetDirectory(appCtx) }
                 if (rememberAsDefault && finalDir.isNotBlank()) {
                     SettingsPrefs.setString(appCtx, "custom_download_uri", finalDir)
                 }
-                val downloadState = currentDownloadState.value.copy(fileName = newFileName, directoryPath = finalDir)
+                val downloadState = currentDownloadState.value.copy(
+                    fileName = newFileName,
+                    directoryPath = finalDir,
+                )
                 val renamedPartial = PartialDownloadScanner.scan(appCtx, downloadState)
                 if (renamedPartial != null && renamedPartial.bytesAvailable > 0L) {
-                    _alertState.value = BrowserDownloadAlertState.PartialFound(
-                        fileName = downloadState.fileName ?: renamedPartial.baseFileName,
-                        existingBytes = renamedPartial.bytesAvailable,
-                        totalBytes = downloadState.contentLength,
-                        onResume = {
-                            val resumedState = downloadState.copy(
-                                currentBytesCopied = renamedPartial.bytesAvailable,
-                            )
-                            DownloadStartOptionsRegistry.registerResume(resumedState, renamedPartial)
-                            positiveAction.value.invoke(resumedState)
-                        },
-                        onStartNew = {
-                            DownloadStartOptionsRegistry.registerStartNew(downloadState)
-                            positiveAction.value.invoke(downloadState)
-                        },
-                        onCancel = { negativeAction.value.invoke() },
+                    autoResumePartialDownload(
+                        appCtx = appCtx,
+                        components = components,
+                        downloadState = downloadState,
+                        partialCandidate = renamedPartial,
+                        positiveAction = positiveAction,
                     )
                 } else {
-                    val appComp = (appCtx as? UHApp)?.components
-                    appComp?.appStore?.dispatch(
+                    val appComp = (appCtx as? UHApp)?.components ?: components
+                    appComp.appStore.dispatch(
                         AppAction.SnackbarAction.ShowSnackbar("Starting download…"),
                     )
-                    Handler(Looper.getMainLooper()).post {
-                        try {
-                            positiveAction.value.invoke(downloadState)
-                        } catch (e: Exception) {
-                            UHLog.throwable("download_error", "Failed starting confirmed download", e)
-                        }
+                    try {
+                        positiveAction.value.invoke(downloadState)
+                    } catch (e: Exception) {
+                        UHLog.throwable("download_error", "Failed starting confirmed download", e)
                     }
                 }
-            }
-            renameDialog.onCancel = {
+            },
+            onCancel = {
+                _renamePromptState.value = null
+                _alertState.value = null
                 lastDownloadPromptUrl = currentDownloadState.value.url
                 lastDownloadPromptAtMs = SystemClock.elapsedRealtime()
-                dismissRenameDialog()
-                dismissDownloadDialogs()
                 negativeAction.value.invoke()
-            }
-            renameDialog.show(
-                fragment.childFragmentManager,
-                RenameAndChangeLocationDialogFragment.RENAME_AND_CHANGE_LOCATION_DIALOG_TAG,
-            )
-        }
+            },
+        )
     }
 
     private fun toPermissionGrantArrays(results: Map<String, Boolean>): Pair<Array<String>, IntArray> {

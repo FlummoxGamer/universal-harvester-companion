@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
@@ -35,13 +36,14 @@ import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.TabHistoryStore
 import app.harvester.companion.browser.toolbar.UhGlobalToolbar
 import app.harvester.companion.safemode.SafeModeActivity
+import app.harvester.companion.splash.ComposeSplashScreen
 import app.harvester.companion.startup.InstantHomeToolbarShell
 import app.harvester.companion.startup.StartupWarmupCoordinator
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.utils.CrashChecker
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
-import java.io.File
 import kotlin.math.abs
 
 class HomeActivity : AppCompatActivity() {
@@ -72,8 +74,12 @@ class HomeActivity : AppCompatActivity() {
         splashScreen.setKeepOnScreenCondition { false }
         super.onCreate(savedInstanceState)
 
-        if (File(filesDir, "safe_mode.flag").exists()) {
-            startActivity(Intent(this, SafeModeActivity::class.java))
+        if (CrashChecker.shouldEnterSafeModeOnLaunch(this)) {
+            startActivity(
+                Intent(this, SafeModeActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                }
+            )
             finish()
             return
         }
@@ -129,6 +135,8 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
 
+            var showComposeSplash by remember { mutableStateOf(!isCoreReady) }
+
             UHTheme(
                 lightStatusBarOverride = lightStatusOverride,
                 lightNavigationBarOverride = lightNavOverride
@@ -142,6 +150,7 @@ class HomeActivity : AppCompatActivity() {
                         },
                         modifier = Modifier.fillMaxSize(),
                         update = {
+                            if (navControllerState != null) return@AndroidView
                             try {
                                 val existing = supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
                                 val host = existing ?: NavHostFragment.create(R.navigation.nav_graph).also { created ->
@@ -181,6 +190,13 @@ class HomeActivity : AppCompatActivity() {
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
+                    }
+
+                    if (showComposeSplash) {
+                        ComposeSplashScreen(
+                            isReadyToDismiss = isCoreReady && controller != null,
+                            onSplashFinished = { showComposeSplash = false }
+                        )
                     }
                 }
             }

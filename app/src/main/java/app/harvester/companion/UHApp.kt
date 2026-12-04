@@ -57,7 +57,9 @@ class UHApp : Application(), coil.ImageLoaderFactory {
 
     fun isCoreInitialized(): Boolean = coreInitialized
 
-    /** Pre-warms disk-backed stores on IO threads while the instant Home shell renders. */
+    private val deferredPostInitStarted = AtomicBoolean(false)
+
+    /** Pre-warms disk-backed stores on IO threads while the Compose splash and Home shell render. */
     fun preloadStartupCachesAsync() {
         if (!cachesPreloadStarted.compareAndSet(false, true)) return
         applicationScope.launch {
@@ -67,6 +69,7 @@ class UHApp : Application(), coil.ImageLoaderFactory {
             runCatching { TabHistoryStore.init(ctx) }
             runCatching { TabMetaStore.init(ctx) }
             runCatching { UhShieldEngine.init(ctx) }
+            runCatching { components.initPlacesOnIo() }
         }
     }
 
@@ -76,7 +79,8 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         val initStart = System.currentTimeMillis()
         try {
             ThemePrefs.syncEngineColorScheme(this)
-            components.store.dispatch(mozilla.components.browser.state.action.DownloadAction.RestoreDownloadsStateAction)
+            // Touch store once to initialize essential Engine + BrowserStore + built-in bridge
+            components.store
             app.harvester.companion.core.lifecycle.AppSleepManager.init(
                 application = this,
                 appComponents = components,
@@ -91,12 +95,31 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         }
     }
 
+    /** Runs secondary subsystem registration after first interactive paint so launch stays fast. */
+    fun runDeferredPostStartupInit() {
+        if (!coreInitialized) return
+        if (!deferredPostInitStarted.compareAndSet(false, true)) return
+        try {
+            components.initDeferredSubsystems()
+            components.store.dispatch(mozilla.components.browser.state.action.DownloadAction.RestoreDownloadsStateAction)
+            applicationScope.launch {
+                runCatching { components.initPlacesOnIo() }
+            }
+        } catch (t: Throwable) {
+            deferredPostInitStarted.set(false)
+            UHLog.throwable("perf", "Deferred post-startup init failed", t)
+        }
+    }
+
     override fun onCreate() {
         val start = System.currentTimeMillis()
         super.onCreate()
 
         val procName = resolveProcessName(this)
-        if (procName != applicationContext.packageName || File(filesDir, "safe_mode.flag").exists()) {
+        if (procName != applicationContext.packageName) {
+            return
+        }
+        if (app.harvester.companion.utils.CrashChecker.shouldEnterSafeModeOnLaunch(this)) {
             return
         }
 

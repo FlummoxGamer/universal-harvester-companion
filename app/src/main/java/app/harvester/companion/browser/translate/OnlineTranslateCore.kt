@@ -23,10 +23,9 @@ internal object OnlineTranslateCore {
 
     const val MAX_CACHE_ENTRIES = 8000
     const val MAX_CONCURRENT_CHUNKS = 4
-    const val MAX_FALLBACK_CONCURRENCY = 4
-    const val CIRCUIT_BREAKER_COOLDOWN_MS = 10_000L
-    const val HEDGED_STAGGER_MS = 260L
-    const val CHUNK_HARD_TIMEOUT_MS = 12_000L
+    const val CIRCUIT_BREAKER_COOLDOWN_MS = 12_000L
+    const val HEDGED_STAGGER_MS = 240L
+    const val CHUNK_HARD_TIMEOUT_MS = 7_500L
 
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
@@ -46,10 +45,10 @@ internal object OnlineTranslateCore {
 
     val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(3200, TimeUnit.MILLISECONDS)
-            .readTimeout(6500, TimeUnit.MILLISECONDS)
-            .writeTimeout(3200, TimeUnit.MILLISECONDS)
-            .callTimeout(9000, TimeUnit.MILLISECONDS)
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(4500, TimeUnit.MILLISECONDS)
+            .writeTimeout(2500, TimeUnit.MILLISECONDS)
+            .callTimeout(5500, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
@@ -121,50 +120,6 @@ internal object OnlineTranslateCore {
             "no", "nb" -> "nb"
             "in", "id" -> "id"
             else -> c.substringBefore("_")
-        }
-    }
-
-    fun toMyMemoryLang(code: String): String {
-        return when (code.lowercase(Locale.ROOT)) {
-            "iw" -> "he"
-            "tl" -> "fil"
-            else -> code
-        }
-    }
-
-    fun inferScriptSourceLang(text: String, targetLang: String): String {
-        for (ch in text) {
-            when (ch.code) {
-                in 0x0900..0x097F -> return "hi"
-                in 0xAC00..0xD7AF, in 0x1100..0x11FF -> return "ko"
-                in 0x3040..0x30FF -> return "ja"
-                in 0x4E00..0x9FFF -> return "zh-CN"
-                in 0x0600..0x06FF -> return "ar"
-                in 0x0400..0x04FF -> return "ru"
-                in 0x0590..0x05FF -> return "he"
-                in 0x0E00..0x0E7F -> return "th"
-                in 0x0370..0x03FF -> return "el"
-                in 0x0B80..0x0BFF -> return "ta"
-                in 0x0980..0x09FF -> return "bn"
-                in 0x0C00..0x0C7F -> return "te"
-                in 0x0A80..0x0AFF -> return "gu"
-                in 0x0C80..0x0CFF -> return "kn"
-                in 0x0D00..0x0D7F -> return "ml"
-            }
-        }
-        val lower = " ${text.lowercase(Locale.ROOT)} "
-        return when {
-            lower.contains(" der ") || lower.contains(" die ") || lower.contains(" und ") || lower.contains(" nicht ") || text.any { it in "äöüßÄÖÜ" } -> "de"
-            lower.contains(" les ") || lower.contains(" des ") || lower.contains(" est ") || lower.contains(" une ") || lower.contains(" dans ") -> "fr"
-            lower.contains(" los ") || lower.contains(" las ") || lower.contains(" una ") || lower.contains(" para ") || text.any { it in "ñ¿¡" } -> "es"
-            lower.contains(" não ") || lower.contains(" uma ") || lower.contains(" com ") || text.any { it in "ãõç" } -> "pt"
-            lower.contains(" della ") || lower.contains(" sono ") || lower.contains(" nella ") || lower.contains(" anche ") -> "it"
-            lower.contains(" het ") || lower.contains(" een ") || lower.contains(" van ") || lower.contains(" niet ") -> "nl"
-            text.any { it in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ" } -> "pl"
-            text.any { it in "ğışĞİŞ" } -> "tr"
-            text.any { it in "ăâđêôơưĂÂĐÊÔƠƯ" } -> "vi"
-            !targetLang.equals("en", ignoreCase = true) -> "en"
-            else -> "es"
         }
     }
 

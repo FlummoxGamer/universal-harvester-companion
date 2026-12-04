@@ -74,6 +74,39 @@ object PartialDownloadScanner {
         return null
     }
 
+    private fun buildCandidateNames(baseName: String): List<Pair<String, Boolean>> {
+        val out = ArrayList<Pair<String, Boolean>>(16)
+        // Explicit partial suffixes first (unambiguously partial even when expectedLength is unknown)
+        PARTIAL_EXTENSIONS.forEach { ext -> out.add("$baseName$ext" to true) }
+        // Exact filename match (partial if IS_PENDING or len < expectedLength)
+        out.add(baseName to false)
+
+        // Also match numbered sibling partials like "video (1).mp4.part" or "video (1).mp4"
+        val dot = baseName.lastIndexOf('.')
+        val stem = if (dot > 0) baseName.substring(0, dot) else baseName
+        val extSuffix = if (dot > 0) baseName.substring(dot) else ""
+        for (idx in 1..5) {
+            val numbered = "$stem ($idx)$extSuffix"
+            PARTIAL_EXTENSIONS.forEach { pExt -> out.add("$numbered$pExt" to true) }
+            out.add(numbered to false)
+        }
+        return out
+    }
+
+    private fun isEligiblePartial(
+        lengthBytes: Long,
+        expectedLength: Long?,
+        hasPartialExtension: Boolean,
+        isPendingRow: Boolean = false,
+    ): Boolean {
+        if (lengthBytes <= 0L) return false
+        if (expectedLength != null) {
+            return lengthBytes < expectedLength
+        }
+        // Without a known Content-Length, only match explicit partial extensions or pending rows
+        return hasPartialExtension || isPendingRow
+    }
+
     private fun findInTargetLocation(
         context: Context,
         targetDir: String,
@@ -84,11 +117,10 @@ object PartialDownloadScanner {
             try {
                 val treeUri = Uri.parse(targetDir)
                 val treeDoc = DocumentFile.fromTreeUri(context, treeUri) ?: return null
-                val candidateNames = listOf(baseName) + PARTIAL_EXTENSIONS.map { "$baseName$it" }
-                for (name in candidateNames) {
+                for ((name, isPartialExt) in buildCandidateNames(baseName)) {
                     val doc = treeDoc.findFile(name) ?: continue
                     val len = doc.length()
-                    if (len > 0L && (expectedLength == null || len < expectedLength)) {
+                    if (isEligiblePartial(len, expectedLength, isPartialExt)) {
                         return PartialCandidate(
                             safDocument = doc,
                             fileName = name,
@@ -117,14 +149,14 @@ object PartialDownloadScanner {
     ): PartialCandidate? {
         if (!dir.exists() || !dir.isDirectory) return null
 
-        val candidateNames = listOf(baseName) + PARTIAL_EXTENSIONS.map { "$baseName$it" }
-        for (name in candidateNames) {
+        for ((name, isPartialExt) in buildCandidateNames(baseName)) {
             val file = File(dir, name)
             if (file.exists() && file.isFile) {
                 val len = file.length()
-                if (len > 0L && (expectedLength == null || len < expectedLength)) {
+                if (isEligiblePartial(len, expectedLength, isPartialExt)) {
                     val isDifferent = targetDir.startsWith("content://") ||
-                        !dir.absolutePath.equals(File(targetDir).absolutePath, ignoreCase = true)
+                        !dir.absolutePath.equals(File(targetDir).absolutePath, ignoreCase = true) ||
+                        !name.equals(baseName, ignoreCase = true)
                     return PartialCandidate(
                         sourceFile = file,
                         fileName = name,
@@ -147,9 +179,8 @@ object PartialDownloadScanner {
     ): PartialCandidate? {
         val resolver = context.contentResolver
         val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val names = listOf(baseName) + PARTIAL_EXTENSIONS.map { "$baseName$it" }
 
-        for (name in names) {
+        for ((name, isPartialExt) in buildCandidateNames(baseName)) {
             try {
                 val projection = arrayOf(
                     MediaStore.MediaColumns._ID,
@@ -173,11 +204,11 @@ object PartialDownloadScanner {
                 }
 
                 cursor?.use { c ->
-                    if (c.moveToFirst()) {
+                    while (c.moveToNext()) {
                         val idIdx = c.getColumnIndex(MediaStore.MediaColumns._ID)
                         val sizeIdx = c.getColumnIndex(MediaStore.MediaColumns.SIZE)
                         val isPendingIdx = c.getColumnIndex(MediaStore.MediaColumns.IS_PENDING)
-                        val id = if (idIdx >= 0) c.getLong(idIdx) else return@use
+                        val id = if (idIdx >= 0) c.getLong(idIdx) else continue
                         val rawSize = if (sizeIdx >= 0) c.getLong(sizeIdx) else 0L
                         val isPending = if (isPendingIdx >= 0) c.getInt(isPendingIdx) == 1 else false
                         val uri = Uri.withAppendedPath(collection, id.toString())
@@ -188,14 +219,14 @@ object PartialDownloadScanner {
                         }
                         val size = maxOf(rawSize, statSize)
 
-                        if (size > 0L && (isPending || expectedLength == null || size < expectedLength)) {
+                        if (isEligiblePartial(size, expectedLength, isPartialExt, isPendingRow = isPending)) {
                             return PartialCandidate(
                                 mediaUri = uri,
                                 fileName = name,
                                 baseFileName = baseName,
                                 bytesAvailable = size,
                                 sourceDirectory = DownloadLocationResolver.defaultPublicDownloadsPath(),
-                                isDifferentLocation = targetDir.startsWith("content://"),
+                                isDifferentLocation = targetDir.startsWith("content://") || !name.equals(baseName, ignoreCase = true),
                             )
                         }
                     }
@@ -246,7 +277,6 @@ object PartialDownloadScanner {
                         }
                     }
                 }
-                UHLog.i("download_scan", "Transferred ${candidate.bytesAvailable} partial bytes into SAF tree: $targetFileName")
                 return targetDoc.length().coerceAtLeast(candidate.bytesAvailable)
             } else {
                 val targetDirFile = File(targetDirectory)
@@ -254,8 +284,10 @@ object PartialDownloadScanner {
                 val destFile = File(targetDirFile, targetFileName)
 
                 if (srcFile != null && srcFile.exists()) {
+                    if (srcFile.absolutePath.equals(destFile.absolutePath, ignoreCase = true)) {
+                        return destFile.length()
+                    }
                     if (srcFile.renameTo(destFile)) {
-                        UHLog.i("download_scan", "Moved partial file to chosen location: ${destFile.absolutePath}")
                         return destFile.length()
                     }
                     FileOutputStream(destFile, false).use { outStream ->
@@ -263,7 +295,6 @@ object PartialDownloadScanner {
                             inStream.copyTo(outStream, bufferSize = 64 * 1024)
                         }
                     }
-                    UHLog.i("download_scan", "Copied ${candidate.bytesAvailable} partial bytes to chosen location: ${destFile.absolutePath}")
                     return destFile.length()
                 } else if (srcMediaUri != null) {
                     FileOutputStream(destFile, false).use { outStream ->

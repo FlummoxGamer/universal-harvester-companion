@@ -70,7 +70,7 @@ internal class BrowserGeckoCompositorHelper(
         if (applied && colorInt != Color.TRANSPARENT) {
             coverClearJob?.cancel()
             coverClearJob = scope.launch {
-                delay(520L)
+                delay(720L)
                 engineViewProvider()?.asView()?.let { ev ->
                     invokeCoverUntilFirstPaint(ev, Color.TRANSPARENT)
                 }

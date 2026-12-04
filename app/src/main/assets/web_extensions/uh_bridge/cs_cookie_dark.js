@@ -152,22 +152,26 @@
     function applyPageProtectConfig(cfg) {
         if (!cfg) return;
         C.pageProtectState = cfg;
+        const bootSnapshot = JSON.stringify({
+            shieldLevel: cfg.shieldLevel || 0,
+            paused: cfg.paused === true,
+            blockPopups: cfg.blockPopups === true,
+            backgroundPlay: cfg.backgroundPlay === true,
+            webrtcPolicy: cfg.webrtcPolicy || 0,
+            antiFingerprint: cfg.antiFingerprint === true,
+            strictFingerprint: cfg.strictFingerprint === true,
+            dnt: cfg.dnt === true,
+            annoyances: cfg.annoyances !== false,
+            fpSessionSalt: cfg.fpSessionSalt || "",
+            forceDarkWeb: cfg.forceDarkWeb === true,
+            enhanceDark: cfg.enhanceDark === true,
+            darkBypassed: cfg.darkBypassed === true
+        });
         try {
-            sessionStorage.setItem("__uh_boot_cfg", JSON.stringify({
-                shieldLevel: cfg.shieldLevel || 0,
-                paused: cfg.paused === true,
-                blockPopups: cfg.blockPopups === true,
-                backgroundPlay: cfg.backgroundPlay === true,
-                webrtcPolicy: cfg.webrtcPolicy || 0,
-                antiFingerprint: cfg.antiFingerprint === true,
-                strictFingerprint: cfg.strictFingerprint === true,
-                dnt: cfg.dnt === true,
-                annoyances: cfg.annoyances !== false,
-                fpSessionSalt: cfg.fpSessionSalt || "",
-                forceDarkWeb: cfg.forceDarkWeb === true,
-                enhanceDark: cfg.enhanceDark === true,
-                darkBypassed: cfg.darkBypassed === true
-            }));
+            sessionStorage.setItem("__uh_boot_cfg", bootSnapshot);
+        } catch (_e) {}
+        try {
+            localStorage.setItem("__uh_boot_cfg_v2", bootSnapshot);
         } catch (_e) {}
         try {
             localStorage.setItem("__uh_dk_global_v2", JSON.stringify({
@@ -184,10 +188,13 @@
         if (C.applySmartDarkMode) {
             C.applySmartDarkMode(cfg.forceDarkWeb === true, cfg.enhanceDark === true, cfg.darkBypassed === true);
         }
+        if (C.ensureScriptletsLoaded) {
+            C.ensureScriptletsLoaded(cfg);
+        }
         if (C.scriptletsReady) {
             C.dispatchScriptletConfig(cfg);
         }
-        startCookieBannerWatcher(cfg.cookieBanners === true && !cfg.paused);
+        startCookieBannerWatcher(shieldOn && cfg.cookieBanners === true);
     }
 
     C.applyPageProtectConfig = applyPageProtectConfig;

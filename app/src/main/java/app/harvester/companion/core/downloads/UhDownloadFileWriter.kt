@@ -377,7 +377,6 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
                     put(MediaStore.MediaColumns.IS_PENDING, 0)
                 }
                 context.contentResolver.update(targetUri, done, null, null)
-                UHLog.i("download", "Finalized completed file in MediaStore: $fileName")
             } catch (e: Exception) {
                 UHLog.w("download_warn", "Failed to clear IS_PENDING on completed file: ${e.message}")
             }

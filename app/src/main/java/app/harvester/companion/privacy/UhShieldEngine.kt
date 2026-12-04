@@ -186,6 +186,18 @@ object UhShieldEngine {
         return paused
     }
 
+    fun pauseSite(urlOrHost: String): Boolean {
+        val host = normalizeHost(urlOrHost)
+        val ctx = appContext ?: return false
+        if (host.isBlank()) return false
+        if (host in _state.value.pausedHosts) return false
+        val next = _state.value.pausedHosts + host
+        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_PAUSED_HOSTS, next).apply()
+        _state.update { it.copy(pausedHosts = next) }
+        onCompiledRulesUpdated?.invoke()
+        return true
+    }
+
     fun removePausedHost(host: String) {
         val clean = normalizeHost(host)
         val ctx = appContext ?: return

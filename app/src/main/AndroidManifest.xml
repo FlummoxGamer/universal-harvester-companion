@@ -29,19 +29,6 @@
         android:largeHeap="true">
 
         <activity
-            android:name=".launcher.LauncherActivity"
-            android:exported="true"
-            android:process=":gate"
-            android:theme="@style/Theme.UHCompanion.LauncherGate"
-            android:noHistory="true"
-            android:launchMode="singleTask">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-
-        <activity
             android:name=".HomeActivity"
             android:exported="true"
             android:theme="@style/Theme.UHCompanion.Launch"
@@ -57,6 +44,16 @@
                 <data android:scheme="https" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".launcher.LauncherActivity"
+            android:exported="true"
+            android:targetActivity=".HomeActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".browser.webapp.WebAppActivity"

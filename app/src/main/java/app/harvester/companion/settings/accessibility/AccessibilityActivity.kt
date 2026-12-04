@@ -6,9 +6,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,19 +17,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -39,10 +36,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
@@ -76,22 +74,35 @@ class AccessibilityActivity : AppCompatActivity() {
 
                 val systemScale = context.resources.configuration.fontScale.coerceIn(0.5f, 2.0f)
                 val systemPercent = (systemScale * 100).roundToInt().coerceIn(50, 200)
-                val effectiveFactor = if (isAuto) systemScale else (textScale / 100f)
+                val targetFactor = if (isAuto) systemScale else (textScale / 100f)
+                val animatedFactor by animateFloatAsState(
+                    targetValue = targetFactor,
+                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                    label = "textScalePreview"
+                )
+
+                fun applyManualScale(percent: Int) {
+                    val clamped = percent.coerceIn(50, 200)
+                    isAuto = false
+                    textScale = clamped
+                    SettingsPrefs.setTextScale(context, clamped, auto = false)
+                    UhPrivacyController.applyTextScale(context)
+                }
 
                 UhSettingsScaffold(
                     title = "Accessibility",
                     onBack = { finish() },
                 ) {
                     SettingsCategory("Preview")
-                    LiveArticlePreviewCard(effectiveFactor = effectiveFactor)
+                    BoundedTextPreviewCard(effectiveFactor = animatedFactor)
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     SettingsCategory("Text Scaling")
                     UhSettingsCardGroup {
                         SettingsSwitchItem(
                             title = "Automatic font sizing",
-                            subtitle = "Match text size to your Android system display settings",
+                            subtitle = "Follow your device display size",
                             checked = isAuto,
                             iconRes = R.drawable.fx_ic_accessibility_24,
                             insideCard = true,
@@ -126,31 +137,35 @@ class AccessibilityActivity : AppCompatActivity() {
                                     } else {
                                         MaterialTheme.colorScheme.onSurface
                                     },
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
 
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(
-                                            if (isAuto) {
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                            } else {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            }
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
+                                    if (!isAuto && textScale != 100) {
+                                        Text(
+                                            text = "Reset",
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .clickable { applyManualScale(100) }
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        )
+                                    }
                                     Text(
-                                        text = if (isAuto) "$systemPercent% (System)" else "$textScale%",
+                                        text = if (isAuto) "System · $systemPercent%" else "$textScale%",
                                         color = if (isAuto) {
                                             MaterialTheme.colorScheme.onSurfaceVariant
                                         } else {
-                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                            MaterialTheme.colorScheme.primary
                                         },
                                         style = TextStyle(
-                                            fontSize = 13.sp,
+                                            fontSize = 13.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFeatureSettings = "tnum",
                                         ),
@@ -158,30 +173,28 @@ class AccessibilityActivity : AppCompatActivity() {
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(6.dp))
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                StepButton(
-                                    text = "-5%",
-                                    enabled = !isAuto && textScale > 50,
-                                    onClick = {
-                                        val next = (textScale - 5).coerceIn(50, 200)
-                                        textScale = next
-                                        SettingsPrefs.setTextScale(context, next, auto = false)
-                                        UhPrivacyController.applyTextScale(context)
-                                    },
+                                Text(
+                                    text = "A",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                        alpha = if (isAuto) 0.45f else 0.85f
+                                    ),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
                                 )
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
 
                                 Slider(
                                     value = (if (isAuto) systemPercent else textScale).toFloat(),
                                     enabled = !isAuto,
                                     valueRange = 50f..200f,
-                                    steps = 29, // 50 to 200 with 5% intervals = 29 intermediate tick steps
+                                    steps = 29,
                                     onValueChange = { raw ->
                                         val rounded = ((raw / 5f).roundToInt() * 5).coerceIn(50, 200)
                                         if (rounded != textScale) {
@@ -198,57 +211,39 @@ class AccessibilityActivity : AppCompatActivity() {
                                     modifier = Modifier.weight(1f),
                                 )
 
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
 
-                                StepButton(
-                                    text = "+5%",
-                                    enabled = !isAuto && textScale < 200,
-                                    onClick = {
-                                        val next = (textScale + 5).coerceIn(50, 200)
-                                        textScale = next
-                                        SettingsPrefs.setTextScale(context, next, auto = false)
-                                        UhPrivacyController.applyTextScale(context)
-                                    },
+                                Text(
+                                    text = "A",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                                        alpha = if (isAuto) 0.45f else 0.85f
+                                    ),
+                                    fontSize = 19.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
 
-                            if (isAuto) {
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "Turn off automatic font sizing above to adjust text scaling manually.",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                    fontSize = 12.sp,
-                                )
-                            } else {
-                                AnimatedVisibility(
-                                    visible = textScale != 100,
-                                    enter = fadeIn(),
-                                    exit = fadeOut(),
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.End,
-                                    ) {
-                                        TextButton(
-                                            onClick = {
-                                                textScale = 100
-                                                SettingsPrefs.setTextScale(context, 100, auto = false)
-                                                UhPrivacyController.applyTextScale(context)
-                                            },
-                                        ) {
-                                            Text(
-                                                text = "Reset to 100%",
-                                                fontSize = 13.sp,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                    }
+                            Spacer(modifier = Modifier.height(8.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                listOf(85, 100, 115, 130, 150).forEach { preset ->
+                                    val selected = !isAuto && textScale == preset
+                                    ScalePresetButton(
+                                        label = "$preset%",
+                                        selected = selected,
+                                        enabled = !isAuto,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { applyManualScale(preset) },
+                                    )
                                 }
                             }
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(28.dp))
+                    Spacer(modifier = Modifier.height(24.dp))
                 }
             }
         }
@@ -256,103 +251,88 @@ class AccessibilityActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun LiveArticlePreviewCard(effectiveFactor: Float) {
+private fun BoundedTextPreviewCard(effectiveFactor: Float) {
     val factor = effectiveFactor.coerceIn(0.5f, 2.0f)
     UhSettingsCardGroup {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .height(132.dp)
+                .clipToBounds()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            contentAlignment = Alignment.CenterStart,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = "ARTICLE PREVIEW",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.Center,
+            ) {
                 Text(
-                    text = "Live readability test",
+                    text = "Readable web typography",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = (16f * factor).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = (21f * factor).sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = "Text across websites adjusts smoothly to match your preferred reading size.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
+                    fontSize = (13.5f * factor).sp,
+                    lineHeight = (19f * factor).sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Modern Web Typography & Comfort",
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = (17 * factor).sp,
-                fontWeight = FontWeight.Bold,
-                lineHeight = (22 * factor).sp,
-            )
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            Text(
-                text = "Accessibility team • 2 min read",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = (12 * factor).sp,
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "Web text scales dynamically to provide effortless readability across websites. Adjusting the text scaling below updates this preview immediately and applies across all web tabs.",
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
-                fontSize = (14 * factor).sp,
-                lineHeight = (19 * factor).sp,
-            )
         }
     }
 }
 
 @Composable
-private fun StepButton(
-    text: String,
+private fun ScalePresetButton(
+    label: String,
+    selected: Boolean,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val bg = if (enabled) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-    val fg = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+    val containerColor = when {
+        selected -> MaterialTheme.colorScheme.primary
+        enabled -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+    }
+    val contentColor = when {
+        selected -> MaterialTheme.colorScheme.onPrimary
+        enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.45f else 0.2f)
+    }
+
     Box(
-        modifier = Modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(containerColor)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(bg)
-                .border(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (enabled) 0.5f else 0.2f),
-                    CircleShape
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = text,
-                color = fg,
-                style = TextStyle(
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFeatureSettings = "tnum",
-                ),
-            )
-        }
+        Text(
+            text = label,
+            color = contentColor,
+            style = TextStyle(
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                fontFeatureSettings = "tnum",
+            ),
+            maxLines = 1,
+        )
     }
 }

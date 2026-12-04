@@ -93,10 +93,26 @@
         return !!(el && el.closest && el.closest("#uh-r-topbar, #uh-r-bottombar, #uh-r-sel-bar, #uh-r-exit-fs-btn"));
     }
 
+    const COLLAPSIBLE_CONTENT_SEL = "details, .collapsible-block, [class*='mf-section-'], .mw-collapsible-content, .accordion-body, .accordion-content, [data-collapsible]";
+
+    function isInsideCollapsibleArticle(el) {
+        if (!el || !el.closest) return false;
+        const sec = el.closest(COLLAPSIBLE_CONTENT_SEL);
+        if (!sec) return false;
+        if (sec.closest("nav, menu, [role='navigation'], [role='menu'], [role='dialog'], .navbox, .sidebar")) {
+            return false;
+        }
+        return true;
+    }
+
     function isElementVisibleForTranslate(el, visibilityCache) {
         if (!el || !el.isConnected) return false;
         if (visibilityCache && visibilityCache.has(el)) {
             return visibilityCache.get(el);
+        }
+        if (isInsideCollapsibleArticle(el)) {
+            if (visibilityCache) visibilityCache.set(el, true);
+            return true;
         }
         if (el.hidden || el.getAttribute("aria-hidden") === "true") {
             if (visibilityCache) visibilityCache.set(el, false);
@@ -118,14 +134,18 @@
         const parent = textNode.parentElement;
         if (!parent || !parent.isConnected) return false;
         if (SKIP_TAGS.has(parent.tagName)) return false;
-        if (parent.closest("[translate='no'], .notranslate, code, pre, script, style, template, [hidden], [aria-hidden='true']")) {
+        if (parent.closest("[translate='no'], .notranslate, code, pre, script, style, template")) {
+            return false;
+        }
+        const insideCollapsible = isInsideCollapsibleArticle(parent);
+        if (!insideCollapsible && parent.closest("[hidden], [aria-hidden='true']")) {
             return false;
         }
         if (isInsideReaderChrome(parent)) return false;
         if (!allowInsideReader && parent.closest("#uh-reader-overlay-root")) {
             return false;
         }
-        if (!allowInsideReader && !isElementVisibleForTranslate(parent, visibilityCache)) {
+        if (!allowInsideReader && !insideCollapsible && !isElementVisibleForTranslate(parent, visibilityCache)) {
             return false;
         }
         const val = textNode.nodeValue || "";

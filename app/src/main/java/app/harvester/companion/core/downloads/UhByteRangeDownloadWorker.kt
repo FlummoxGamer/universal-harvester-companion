@@ -50,6 +50,7 @@ internal class UhByteRangeDownloadWorker(
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
     private val validators = ConcurrentHashMap<String, HttpValidator>()
+    private val userStoppedIds = ConcurrentHashMap.newKeySet<String>()
 
     private val downloadClient by lazy {
         UhHttpClient.client.newBuilder()
@@ -66,6 +67,7 @@ internal class UhByteRangeDownloadWorker(
     fun isActive(downloadId: String): Boolean = activeJobs[downloadId]?.isActive == true
 
     fun cancelActiveTransfer(downloadId: String, clearMetadata: Boolean) {
+        userStoppedIds.add(downloadId)
         activeCalls.remove(downloadId)?.cancel()
         activeJobs.remove(downloadId)?.cancel()
         if (clearMetadata) {
@@ -79,11 +81,13 @@ internal class UhByteRangeDownloadWorker(
         activeCalls.values.forEach { runCatching { it.cancel() } }
         activeCalls.clear()
         activeJobs.clear()
+        userStoppedIds.clear()
         workerScope.cancel()
     }
 
     fun startOrResume(downloadId: String, isFreshStart: Boolean) {
         cancelActiveTransfer(downloadId, clearMetadata = false)
+        userStoppedIds.remove(downloadId)
         val job = workerScope.launch {
             val initial = store.state.downloads[downloadId] ?: return@launch
             val shouldScoped = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
@@ -247,9 +251,10 @@ internal class UhByteRangeDownloadWorker(
                             responseBody.byteStream().use { input ->
                                 val buffer = ByteArray(64 * 1024)
                                 var lastUiUpdate = 0L
+                                var lastNotifUpdate = System.currentTimeMillis()
                                 while (isActive) {
                                     val st = store.state.downloads[downloadId]?.status
-                                    if (st == DownloadState.Status.PAUSED || st == DownloadState.Status.CANCELLED) {
+                                    if (downloadId in userStoppedIds || st == DownloadState.Status.PAUSED || st == DownloadState.Status.CANCELLED) {
                                         pausedByUserOrNetwork = true
                                         return@use
                                     }
@@ -266,7 +271,7 @@ internal class UhByteRangeDownloadWorker(
                                     currentOffset = totalCopied
 
                                     val now = System.currentTimeMillis()
-                                    if (now - lastUiUpdate >= 300L) {
+                                    if (now - lastUiUpdate >= 350L) {
                                         lastUiUpdate = now
                                         uhEstimator.recordProgress(downloadId, totalCopied)
                                         latestState = latestState.copy(
@@ -275,7 +280,11 @@ internal class UhByteRangeDownloadWorker(
                                             status = DownloadState.Status.DOWNLOADING,
                                         )
                                         store.dispatch(DownloadAction.UpdateDownloadAction(latestState))
-                                        onPostNotification(latestState, false)
+                                        // Throttle Android notification shade updates to 1s so Pause/Cancel taps register smoothly
+                                        if (now - lastNotifUpdate >= 1000L) {
+                                            lastNotifUpdate = now
+                                            onPostNotification(latestState, false)
+                                        }
                                     }
                                 }
                                 outStream.flush()
@@ -320,7 +329,7 @@ internal class UhByteRangeDownloadWorker(
                 } catch (e: Exception) {
                     activeCalls.remove(downloadId)
                     val st = store.state.downloads[downloadId]?.status
-                    if (st == DownloadState.Status.PAUSED || st == DownloadState.Status.CANCELLED) {
+                    if (downloadId in userStoppedIds || st == DownloadState.Status.PAUSED || st == DownloadState.Status.CANCELLED) {
                         activeJobs.remove(downloadId)
                         return@launch
                     }

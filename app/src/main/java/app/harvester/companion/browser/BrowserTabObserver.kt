@@ -13,17 +13,25 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
+import app.harvester.companion.components.appstate.AppAction
+import app.harvester.companion.privacy.ShieldLevel
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.EngineView
 
 /**
  * Observes browser store state changes for active tab navigation, auto-shred on tab close,
- * empty-tab home navigation, native tracker delta syncing, and compositor cover updates.
+ * empty-tab home navigation, native tracker delta syncing, compositor cover updates,
+ * and automatic per-site stall recovery into reversible Compatibility Mode.
  */
 internal object BrowserTabObserver {
+
+    private const val STALL_WATCHDOG_MS = 11_000L
 
     fun observe(
         fragment: Fragment,
@@ -43,6 +51,9 @@ internal object BrowserTabObserver {
         var hadSelectedTab = components.store.state.selectedTab != null
         var navigatedHomeOnEmpty = false
         var prevTabUrls = mapOf<String, String>()
+        var stallWatchdogJob: Job? = null
+        var stallWatchdogKey: String? = null
+        val autoRecoveredHosts = mutableSetOf<String>()
 
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -63,6 +74,9 @@ internal object BrowserTabObserver {
 
                     val tab = state.selectedTab
                     if (tab == null) {
+                        stallWatchdogJob?.cancel()
+                        stallWatchdogJob = null
+                        stallWatchdogKey = null
                         if (hadSelectedTab || initialUrl.isNullOrBlank()) {
                             TabPreviewCache.setLastActiveBitmap(null)
                             try {
@@ -138,6 +152,58 @@ internal object BrowserTabObserver {
                     }
                     lastTabLoading = content.loading
 
+                    // Automatic per-site stall detection & reversible Compatibility Mode fallback
+                    val isWebUrl = content.url.startsWith("http://", ignoreCase = true) ||
+                        content.url.startsWith("https://", ignoreCase = true)
+                    if (!content.loading || content.progress >= 90 || !isWebUrl || host.isBlank() || content.private) {
+                        if (stallWatchdogJob != null) {
+                            stallWatchdogJob?.cancel()
+                            stallWatchdogJob = null
+                            stallWatchdogKey = null
+                        }
+                    } else {
+                        val key = "${tab.id}|$host"
+                        if (key != stallWatchdogKey && host !in autoRecoveredHosts) {
+                            stallWatchdogJob?.cancel()
+                            stallWatchdogKey = key
+                            val watchedTabId = tab.id
+                            val watchedHost = host
+                            val watchedUrl = content.url
+                            stallWatchdogJob = launch {
+                                delay(STALL_WATCHDOG_MS)
+                                val ctx = fragment.context ?: return@launch
+                                val latestTab = components.store.state.selectedTab ?: return@launch
+                                if (latestTab.id != watchedTabId) return@launch
+                                val latestHost = UhShieldEngine.normalizeHost(latestTab.content.url)
+                                if (latestHost != watchedHost) return@launch
+                                if (!latestTab.content.loading || latestTab.content.progress >= 85) return@launch
+
+                                val shieldActive = UhShieldEngine.state.value.level != ShieldLevel.OFF &&
+                                    !UhShieldEngine.isSitePaused(watchedUrl)
+                                val httpsOnlyActive = UhPrivacyController.buildHttpsOnlyMode(ctx) == Engine.HttpsOnlyMode.ENABLED &&
+                                    !UhShieldEngine.isHttpException(watchedUrl)
+                                if (!shieldActive && !httpsOnlyActive) return@launch
+
+                                autoRecoveredHosts.add(watchedHost)
+                                if (shieldActive) {
+                                    UhShieldEngine.pauseSite(watchedUrl)
+                                }
+                                if (httpsOnlyActive) {
+                                    UhPrivacyController.allowHttpFallbackForSite(ctx, watchedUrl)
+                                }
+                                UhPrivacyController.syncPerSiteEngineProtections(
+                                    ctx = ctx,
+                                    url = watchedUrl,
+                                    isPrivate = false,
+                                )
+                                components.appStore.dispatch(
+                                    AppAction.SnackbarAction.ShowSnackbar("Reloading $watchedHost in Compatibility Mode"),
+                                )
+                                components.useCases.sessionUseCases.reload(watchedTabId)
+                            }
+                        }
+                    }
+
                     val engineBlocked = tab.trackingProtection.blockedTrackers.size
                     if (engineBlocked > 0 && host.isNotBlank()) {
                         UhShieldEngine.recordGeckoEtpTrackers(
@@ -146,10 +212,6 @@ internal object BrowserTabObserver {
                             currentGeckoCount = engineBlocked,
                             isLoading = content.loading,
                         )
-                    }
-
-                    if (content.url.isBlank() && content.loading) {
-                        UHLog.w("web_warn", "Selected tab is loading a blank URL.")
                     }
                 }
             }

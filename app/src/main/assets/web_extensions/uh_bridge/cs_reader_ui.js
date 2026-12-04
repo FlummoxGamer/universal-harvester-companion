@@ -135,22 +135,66 @@
             ctx.scheduleProgressReport(false);
         }
 
+        function clearRetryPlaceholder(img) {
+            const next = img && img.nextElementSibling;
+            if (next && next.classList && next.classList.contains("uh-r-img-retry")) {
+                next.remove();
+            }
+            if (img) img.classList.remove("uh-r-img-failed");
+        }
+
+        function reloadImageElement(img, bustCache) {
+            if (!img) return;
+            const origSrc = img.dataset.uhOrigSrc || img.getAttribute("src") || "";
+            if (!origSrc) return;
+            clearRetryPlaceholder(img);
+            delete img.dataset.uhLoadFailed;
+            img.referrerPolicy = "no-referrer";
+            img.removeAttribute("crossorigin");
+            let nextSrc = origSrc;
+            if (bustCache && /^https?:/i.test(origSrc)) {
+                try {
+                    const u = new URL(origSrc);
+                    u.searchParams.set("_uh_retry", String(Date.now()));
+                    nextSrc = u.href;
+                } catch (_e) {}
+            }
+            img.removeAttribute("src");
+            img.setAttribute("src", nextSrc);
+        }
+
+        function showRetryPlaceholder(img) {
+            if (!img || !img.parentNode) return;
+            img.dataset.uhLoadFailed = "1";
+            img.classList.add("uh-r-img-failed");
+            const existing = img.nextElementSibling;
+            if (existing && existing.classList && existing.classList.contains("uh-r-img-retry")) {
+                return;
+            }
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "uh-r-img-retry notranslate";
+            btn.setAttribute("translate", "no");
+            btn.textContent = "Image unavailable · Tap to retry";
+            btn.addEventListener("click", (ev) => {
+                ev.preventDefault();
+                ev.stopPropagation();
+                delete img.dataset.uhRetriedNoRef;
+                reloadImageElement(img, true);
+            });
+            img.parentNode.insertBefore(btn, img.nextSibling);
+        }
+
         function retryVisibleImages(root) {
             if (!root) return;
             const trackEl = root.querySelector("#uh-r-book-track");
             if (!trackEl) return;
             trackEl.querySelectorAll("img").forEach((img) => {
-                const fig = img.closest("figure");
-                if (img.dataset.uhTinyPixel === "1") return;
-                img.classList.remove("uh-r-img-hidden");
-                if (fig) fig.classList.remove("uh-r-img-hidden");
                 if (img.dataset.uhLoadFailed === "1" || !img.complete || img.naturalWidth === 0) {
-                    const src = img.getAttribute("src") || "";
-                    if (src) {
-                        delete img.dataset.uhLoadFailed;
-                        img.removeAttribute("src");
-                        img.setAttribute("src", src);
-                    }
+                    delete img.dataset.uhRetriedNoRef;
+                    reloadImageElement(img, false);
+                } else {
+                    clearRetryPlaceholder(img);
                 }
             });
         }
@@ -263,49 +307,39 @@
                 bodyEl.innerHTML = article.bodyHtml;
             }
 
-            // Responsive image guards preserving Show Images toggle across reloads
+            // Respect Show Images strictly: never auto-hide images; show tap-to-retry placeholder on load failure
             const trackEl = root.querySelector("#uh-r-book-track");
             if (trackEl) {
                 trackEl.querySelectorAll("img").forEach((img) => {
-                    const pruneIfTiny = () => {
+                    const initialSrc = img.getAttribute("src") || "";
+                    if (initialSrc && !img.dataset.uhOrigSrc) {
+                        img.dataset.uhOrigSrc = initialSrc;
+                    }
+                    const onLoaded = () => {
                         delete img.dataset.uhLoadFailed;
-                        if (img.naturalWidth > 0 && img.naturalHeight > 0 && (img.naturalWidth < 24 || img.naturalHeight < 24)) {
-                            img.dataset.uhTinyPixel = "1";
-                            const fig = img.closest("figure");
-                            if (fig && fig.querySelectorAll("img").length === 1) fig.classList.add("uh-r-img-hidden");
-                            else img.classList.add("uh-r-img-hidden");
-                        } else if (img.naturalWidth > 0) {
-                            delete img.dataset.uhTinyPixel;
-                            img.classList.remove("uh-r-img-hidden");
-                            const fig = img.closest("figure");
-                            if (fig) fig.classList.remove("uh-r-img-hidden");
-                        }
+                        clearRetryPlaceholder(img);
                         const st = ctx.getState();
                         if (st.readerActive) {
                             if (st.currentPrefs.pageMode) requestAnimationFrame(() => recalcPages(true));
                             else updateProgressLabel();
                         }
                     };
-                    img.addEventListener("load", pruneIfTiny);
+                    img.addEventListener("load", onLoaded);
                     img.addEventListener("error", () => {
                         if (!img.dataset.uhRetriedNoRef) {
                             img.dataset.uhRetriedNoRef = "1";
-                            const curSrc = img.getAttribute("src") || "";
+                            const curSrc = img.dataset.uhOrigSrc || img.getAttribute("src") || "";
                             img.referrerPolicy = "no-referrer";
                             img.removeAttribute("crossorigin");
                             if (curSrc) {
+                                img.removeAttribute("srcset");
                                 img.setAttribute("src", curSrc);
                                 return;
                             }
                         }
-                        img.dataset.uhLoadFailed = "1";
-                        if (ctx.getState().currentPrefs.showImages !== false) {
-                            const fig = img.closest("figure");
-                            if (fig && fig.querySelectorAll("img").length === 1) fig.classList.add("uh-r-img-hidden");
-                            else img.classList.add("uh-r-img-hidden");
-                        }
+                        showRetryPlaceholder(img);
                     });
-                    if (img.complete && img.naturalWidth > 0) pruneIfTiny();
+                    if (img.complete && img.naturalWidth > 0) onLoaded();
                 });
             }
             ctx.setSentencesAndLang(article.sentences, article.lang || "en");

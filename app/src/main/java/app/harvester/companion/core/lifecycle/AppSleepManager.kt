@@ -132,7 +132,6 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
                                     TabGroupStore.cleanupOrphanedTabs(validIds)
                                     TabMetaStore.prunePinned(validIds)
                                     TabPreviewCache.pruneToValidIds(validIds)
-                                    UHLog.d("lifecycle", "Lazy-restored ${normalTabs.size} normal tab(s) from SessionStorage.")
                                 }
                             }
                         } else {
@@ -205,7 +204,6 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
                     Coil.imageLoader(app).memoryCache?.clear()
                 } catch (_: Exception) {}
             }
-            UHLog.d("lifecycle", "onTaskRemoved: wiped Private data, saved Normal tabs & freed RAM.")
         } catch (e: Exception) {
             UHLog.w("lifecycle_warn", "onTaskRemoved cleanup issue: ${e.message}")
         }
@@ -251,7 +249,6 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
     private fun enterSleepMode() {
         if (!initialized.get() || startedActivities > 0 || isSleeping) return
         isSleeping = true
-        UHLog.d("lifecycle", "Entering low-power sleep mode for background session retention.")
         scope.launch {
             saveNormalSnapshot(flushEngine = true)
             withContext(Dispatchers.Main) {
@@ -307,7 +304,6 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
             wasPrivate = false,
             allowUndo = false
         )
-        UHLog.d("lifecycle", "Auto-closed ${ids.size} old normal tab(s) older than $days day(s).")
     }
 
     private fun wakeFromSleepMode() {
@@ -320,7 +316,6 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
             val selectedTab = state.tabs.firstOrNull { it.id == state.selectedTabId }
             if (wasSleeping) {
                 setGeckoSessionActive(selectedTab?.engineState?.engineSession, true)
-                UHLog.d("lifecycle", "Resumed from low-power sleep mode.")
             }
             sweepAutoCloseOldTabs()
             SessionService.startOrUpdate(app, isSleeping = false, hasTabs = components.store.state.tabs.isNotEmpty())

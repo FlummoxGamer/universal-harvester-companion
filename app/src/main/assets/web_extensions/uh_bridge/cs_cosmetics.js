@@ -80,38 +80,54 @@
         } catch (_e) {}
     });
 
-    // Write synchronous boot snapshot BEFORE loading scriptlets.js so guards arm at line 1
-    (function loadScriptletsRunner() {
+    let scriptletsInjected = false;
+
+    function shouldLoadScriptlets(cfg) {
+        if (!cfg || typeof cfg !== "object") return false;
+        if (cfg.paused === true) return false;
+        const shieldOn = (cfg.shieldLevel || 0) > 0;
+        const fpOn = cfg.antiFingerprint === true;
+        const webrtcBlock = cfg.webrtcPolicy === 3;
+        const hasScriptlets = Array.isArray(cfg.scriptlets) && cfg.scriptlets.length > 0 && shieldOn;
+        return shieldOn || fpOn || webrtcBlock || hasScriptlets;
+    }
+
+    function ensureScriptletsLoaded(cfg) {
+        if (scriptletsInjected || !shouldLoadScriptlets(cfg)) return;
+        scriptletsInjected = true;
         try {
-            let bootCfg = {
-                shieldLevel: 2,
-                paused: false,
-                blockPopups: true,
-                backgroundPlay: true,
-                webrtcPolicy: 1,
-                antiFingerprint: true,
-                strictFingerprint: false,
-                annoyances: true,
-                dnt: false,
-                fpSessionSalt: ""
-            };
-            try {
-                const cached = sessionStorage.getItem("__uh_boot_cfg");
-                if (cached) {
-                    const parsed = JSON.parse(cached);
-                    if (parsed && typeof parsed === "object") {
-                        bootCfg = Object.assign(bootCfg, parsed);
-                    }
-                }
-            } catch (_e) {}
             if (document.documentElement) {
-                document.documentElement.dataset.uhBoot = JSON.stringify(bootCfg);
+                document.documentElement.dataset.uhBoot = JSON.stringify({
+                    shieldLevel: cfg.shieldLevel || 0,
+                    paused: cfg.paused === true,
+                    blockPopups: cfg.blockPopups === true,
+                    backgroundPlay: cfg.backgroundPlay === true,
+                    webrtcPolicy: cfg.webrtcPolicy || 0,
+                    antiFingerprint: cfg.antiFingerprint === true,
+                    strictFingerprint: cfg.strictFingerprint === true,
+                    annoyances: cfg.annoyances !== false,
+                    dnt: cfg.dnt === true,
+                    fpSessionSalt: cfg.fpSessionSalt || "",
+                    scriptlets: Array.isArray(cfg.scriptlets) ? cfg.scriptlets : []
+                });
             }
             const s = document.createElement("script");
             s.src = api.runtime.getURL("scriptlets.js");
             s.onload = () => s.remove();
             s.onerror = () => s.remove();
             (document.head || document.documentElement).appendChild(s);
+        } catch (_e) {}
+    }
+
+    // Synchronous document_start boot ONLY when verified cached config explicitly enables protections
+    (function bootScriptletsIfCachedActive() {
+        try {
+            const cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
+            if (!cached) return;
+            const parsed = JSON.parse(cached);
+            if (parsed && typeof parsed === "object") {
+                ensureScriptletsLoaded(parsed);
+            }
         } catch (_e) {}
     })();
 
@@ -627,6 +643,7 @@
     }
 
     C.dispatchScriptletConfig = dispatchScriptletConfig;
+    C.ensureScriptletsLoaded = ensureScriptletsLoaded;
     C.applyCosmeticStyle = applyCosmeticStyle;
     C.applyCustomStyleRules = applyCustomStyleRules;
     C.applyRemoveSelectors = applyRemoveSelectors;

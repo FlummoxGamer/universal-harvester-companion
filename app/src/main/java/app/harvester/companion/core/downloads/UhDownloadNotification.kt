@@ -29,6 +29,8 @@ internal object UhDownloadNotification {
     internal const val NOTIFICATION_DOWNLOAD_GROUP_ID = 100
     internal const val PERCENTAGE_MULTIPLIER = 100
     private const val MAX_FILENAME_LENGTH = 25
+    @Volatile
+    private var channelCreated = false
 
     internal fun createDownloadGroupNotification(
         context: Context,
@@ -121,7 +123,7 @@ internal object UhDownloadNotification {
             .setContentText(statusText)
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setOngoing(true)
+            .setOngoing(false)
             .setWhen(createdTime)
             .setOnlyAlertOnce(true)
             .addAction(R.drawable.ic_uh_media_play, "Resume", getAction(context, ACTION_RESUME, downloadState.id))
@@ -201,9 +203,12 @@ internal object UhDownloadNotification {
     }
 
     private fun ensureChannelExists(context: Context): String {
-        val notificationManager: NotificationManager = context.getSystemService()!!
-        val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
-        notificationManager.createNotificationChannel(channel)
+        if (!channelCreated) {
+            val notificationManager: NotificationManager = context.getSystemService()!!
+            val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
+            notificationManager.createNotificationChannel(channel)
+            channelCreated = true
+        }
         return NOTIFICATION_CHANNEL_ID
     }
 
@@ -217,12 +222,12 @@ internal object UhDownloadNotification {
                 putExtra("INTENT_EXTRA_DOWNLOAD_ID", downloadStateId)
             }
             val requestCode = (downloadStateId.hashCode() xor action.hashCode()) and 0x7fffffff
-            return PendingIntent.getService(
-                appCtx,
-                requestCode,
-                serviceIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            return if (action == ACTION_RESUME || action == ACTION_TRY_AGAIN) {
+                PendingIntent.getForegroundService(appCtx, requestCode, serviceIntent, flags)
+            } else {
+                PendingIntent.getService(appCtx, requestCode, serviceIntent, flags)
+            }
         }
         val intent = Intent(action).apply {
             setPackage(appCtx.packageName)

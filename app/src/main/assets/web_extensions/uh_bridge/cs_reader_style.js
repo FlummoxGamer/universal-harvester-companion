@@ -478,12 +478,37 @@
                 background: var(--uh-r-surface) !important;
                 font-weight: 700 !important;
             }
-            #${rootId} .uh-r-body img.uh-r-img-hidden,
-            #${rootId} .uh-r-hero-figure img.uh-r-img-hidden,
-            #${rootId} .uh-r-img-hidden,
+            #${rootId} .uh-r-img-failed {
+                display: none !important;
+            }
+            #${rootId} .uh-r-img-retry {
+                appearance: none !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 8px !important;
+                width: 100% !important;
+                min-height: 68px !important;
+                padding: 14px 16px !important;
+                margin: 1.05em 0 !important;
+                border-radius: 12px !important;
+                border: 1px dashed var(--uh-r-border) !important;
+                background: var(--uh-r-surface) !important;
+                color: var(--uh-r-muted) !important;
+                font-family: system-ui, -apple-system, 'Roboto', sans-serif !important;
+                font-size: 13px !important;
+                font-weight: 600 !important;
+                cursor: pointer !important;
+                text-align: center !important;
+                break-inside: avoid !important;
+            }
+            #${rootId} .uh-r-img-retry:active {
+                opacity: 0.72 !important;
+            }
             #${rootId}.uh-reader-no-images .uh-r-body img,
             #${rootId}.uh-reader-no-images .uh-r-hero-figure img,
             #${rootId}.uh-reader-no-images .uh-r-book-track img,
+            #${rootId}.uh-reader-no-images .uh-r-book-track .uh-r-img-retry,
             #${rootId}.uh-reader-no-images .uh-r-book-track figure,
             #${rootId}.uh-reader-no-images .uh-r-book-track figcaption,
             #${rootId}.uh-reader-no-images .uh-r-book-track picture,

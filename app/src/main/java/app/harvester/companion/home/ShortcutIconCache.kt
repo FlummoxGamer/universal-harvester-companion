@@ -338,8 +338,7 @@ object ShortcutIconCache {
                     lastMod = resp.header("Last-Modified").orEmpty(),
                 )
             }
-        } catch (e: Exception) {
-            UHLog.w("ui_warn", "Icon fetch failed ($url): ${e.message}")
+        } catch (_: Exception) {
             null
         }
     }
@@ -534,7 +533,7 @@ object ShortcutIconCache {
 
                 val snippet = String(buf, 0, totalRead, Charsets.UTF_8)
                 val matcher = LINK_TAG_PATTERN.matcher(snippet)
-                val baseUri = URI("$scheme://$host")
+                val baseUri = URI("$scheme://$host/")
                 while (matcher.find()) {
                     val tag = matcher.group() ?: continue
                     val relMatch = REL_PATTERN.matcher(tag)

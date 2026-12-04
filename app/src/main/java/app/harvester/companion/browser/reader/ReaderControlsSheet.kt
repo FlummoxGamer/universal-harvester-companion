@@ -137,7 +137,7 @@ fun ReaderControlsSheet(
                 }
             }
 
-            if (prefs.ttsEnabled && state.sentences.isNotEmpty()) {
+            if (prefs.ttsEnabled) {
                 ReaderVoiceSection(
                     context = context,
                     state = state,

@@ -184,9 +184,13 @@
                     setReaderTranslatingState(false);
                     if (readerActive && target) readerSync.syncReaderLiveTranslationInPlace(target);
                 } else if (uhCs.ensureReaderContentTranslated && target) {
+                    setReaderTranslatingState(true);
                     uhCs.ensureReaderContentTranslated(src, target).then(() => {
+                        setReaderTranslatingState(false);
                         if (readerActive) readerSync.syncReaderLiveTranslationInPlace(target);
-                    }).catch(() => {});
+                    }).catch(() => {
+                        setReaderTranslatingState(false);
+                    });
                 }
             } else if (offlineLang) {
                 readerSync.runOfflineReaderTranslateSweep(offlineLang);
@@ -347,7 +351,10 @@
             return Promise.resolve({ active: false });
         }
         if (msg.action === "READER_REFRESH_CONTENT") {
-            if (readerActive) enterReader(currentPrefs, true);
+            if (readerActive || document.getElementById(ROOT_ID)) {
+                readerActive = true;
+                enterReader(currentPrefs, true);
+            }
             return Promise.resolve(true);
         }
         if (msg.action === "READER_UPDATE_STYLE") {

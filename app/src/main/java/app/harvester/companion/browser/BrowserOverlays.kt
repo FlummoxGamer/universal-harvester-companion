@@ -56,6 +56,8 @@ fun BrowserOverlays(
     onBeforeNavigation: () -> Unit = {},
     downloadAlertFlow: StateFlow<BrowserDownloadAlertState?>? = null,
     onDismissDownloadAlert: () -> Unit = {},
+    renamePromptFlow: StateFlow<BrowserRenameDownloadState?>? = null,
+    onDismissRenamePrompt: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val browserState by components.store.stateFlow.collectAsState()
@@ -63,6 +65,7 @@ fun BrowserOverlays(
     val blockedRedirect by UhShieldEngine.blockedRedirectEvent.collectAsState()
     val readerState by ReaderModeManager.state.collectAsState()
     val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
+    val renamePrompt by (renamePromptFlow?.collectAsState() ?: remember { mutableStateOf(null) })
 
     val selectedTab = browserState.selectedTab
     val tabId = selectedTab?.id.orEmpty()
@@ -196,6 +199,12 @@ fun BrowserOverlays(
                 onDismiss = { ReaderModeManager.closeControlsSheet() }
             )
         }
+
+        // Pure Compose Ask-Before-Download Prompt (instant-close on Confirm/Cancel)
+        BrowserRenameDownloadDialog(
+            state = renamePrompt,
+            onDismiss = onDismissRenamePrompt,
+        )
 
         // Compose Download Confirmation & Insufficient Storage Alerts
         BrowserDownloadAlertDialog(

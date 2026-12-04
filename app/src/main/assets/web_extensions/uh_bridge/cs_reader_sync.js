@@ -183,6 +183,24 @@
             syncReaderLiveTranslationInPlace(offlineTranslatedLang);
             ctx.setReaderTranslatingState(false);
 
+            // Re-insert untranslated spans' text cleanly once so GeckoView's live MutationObserver
+            // detects newly expanded collapsible sections inside #uh-r-book-track and translates them.
+            try {
+                const untranslatedSpans = track.querySelectorAll("[data-uh-s]:not([data-uh-translated='1'])");
+                if (untranslatedSpans.length > 0) {
+                    const maxTouch = Math.min(untranslatedSpans.length, 600);
+                    for (let i = 0; i < maxTouch; i++) {
+                        const sp = untranslatedSpans[i];
+                        if (!sp || sp.closest(".notranslate, [translate='no']")) continue;
+                        sp.setAttribute("translate", "yes");
+                        const txt = sp.textContent || "";
+                        if (txt.trim().length > 0 && sp.childNodes.length === 1 && sp.firstChild.nodeType === 3) {
+                            sp.firstChild.nodeValue = txt;
+                        }
+                    }
+                }
+            } catch (_e) {}
+
             const scheduleQuietFinish = () => {
                 if (offlineTranslateSpinTimer) clearTimeout(offlineTranslateSpinTimer);
                 offlineTranslateSpinTimer = setTimeout(() => {
@@ -221,6 +239,12 @@
                     childList: true,
                     subtree: true
                 });
+                // Follow-up sync pass in case Gecko translated expanded sections right after insertion
+                setTimeout(() => {
+                    if (runId === offlineSweepRunId && ctx.getState().readerActive) {
+                        syncReaderLiveTranslationInPlace(offlineTranslatedLang);
+                    }
+                }, 900);
                 setTimeout(() => {
                     if (offlineSyncObserver && runId === offlineSweepRunId) {
                         try { offlineSyncObserver.disconnect(); } catch (_e) {}

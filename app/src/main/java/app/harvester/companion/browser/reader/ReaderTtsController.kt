@@ -10,6 +10,7 @@ import app.harvester.companion.UHLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -23,6 +24,7 @@ internal class ReaderTtsController(
 ) {
     companion object {
         private const val LOCAL_LOOKAHEAD_COUNT = 4
+        private const val NEURAL_START_FALLBACK_TIMEOUT_MS = 3500L
     }
 
     val savedSentenceByUrl = ConcurrentHashMap<String, Int>()
@@ -344,6 +346,19 @@ internal class ReaderTtsController(
         GeckoWebExtensionBridge.sendReaderTtsHighlight(firstIdx, playing = true)
         ReaderTtsMediaService.sync(ctx, shouldRun = true, isPlaying = true)
 
+        val neuralStartedOrFallenBack = AtomicBoolean(false)
+        mainHandler.postDelayed({
+            if (ttsSessionGen.get() == gen &&
+                state.value.isActive &&
+                state.value.ttsPlaying &&
+                neuralStartedOrFallenBack.compareAndSet(false, true)
+            ) {
+                UHLog.d("reader", "Online Neural TTS timed out starting, switching to on-device voice")
+                NeuralTtsClient.stop()
+                speakLocalFrom(ctx, gen, firstIdx)
+            }
+        }, NEURAL_START_FALLBACK_TIMEOUT_MS)
+
         NeuralTtsClient.speakSequence(
             context = ctx,
             items = sequence,
@@ -351,6 +366,7 @@ internal class ReaderTtsController(
             prefs = st.prefs,
             onSentenceStarted = { sentenceIdx ->
                 if (ttsSessionGen.get() != gen || !state.value.isActive) return@speakSequence
+                neuralStartedOrFallenBack.set(true)
                 val curUrl = state.value.currentUrl
                 if (curUrl.isNotBlank()) {
                     savedSentenceByUrl[curUrl] = sentenceIdx
@@ -364,12 +380,15 @@ internal class ReaderTtsController(
                 }
             },
             onSequenceCompleted = {
+                neuralStartedOrFallenBack.set(true)
                 if (ttsSessionGen.get() == gen && state.value.ttsPlaying) {
                     stop()
                 }
             },
             onFallbackNeeded = { failedIdx ->
-                if (ttsSessionGen.get() == gen && state.value.isActive) {
+                if (ttsSessionGen.get() == gen && state.value.isActive &&
+                    neuralStartedOrFallenBack.compareAndSet(false, true)
+                ) {
                     UHLog.d("reader", "Online Neural TTS unavailable, switching to on-device voice")
                     speakLocalFrom(ctx, gen, failedIdx)
                 }

@@ -285,18 +285,27 @@ object UhPrivacyController {
         val app = ctx.applicationContext
         val engine = engineRef ?: return
         val paused = !isPrivate && url.isNotBlank() && UhShieldEngine.isSitePaused(url)
+        val shieldOff = !isPrivate && ShieldLevel.fromCode(
+            SettingsPrefs.getInt(app, SettingsPrefs.K_PG_SHIELD_LEVEL, ShieldLevel.AGGRESSIVE.code)
+        ) == ShieldLevel.OFF
         val httpExc = !isPrivate && url.isNotBlank() && UhShieldEngine.isHttpException(url)
         val baseFingerprint = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_FINGERPRINT, true)
-        val targetFingerprint = if (isPrivate) true else (baseFingerprint && !paused)
+        val baseClearUrls = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_CLEAR_URLS, true)
+        val targetFingerprint = if (isPrivate) true else (baseFingerprint && !paused && !shieldOff)
+        val targetQueryStrip = if (isPrivate) true else (baseClearUrls && !paused && !shieldOff)
         val targetHttpsMode = when {
             isPrivate -> Engine.HttpsOnlyMode.ENABLED
-            httpExc -> Engine.HttpsOnlyMode.ENABLED_PRIVATE_ONLY
+            httpExc || paused -> Engine.HttpsOnlyMode.ENABLED_PRIVATE_ONLY
             else -> buildHttpsOnlyMode(app)
         }
-        val targetTrackingPolicy = if (isPrivate) {
-            buildStrictPrivateTrackingPolicy()
-        } else {
-            buildTrackingProtectionPolicy(app)
+        val targetTrackingPolicy = when {
+            isPrivate -> buildStrictPrivateTrackingPolicy()
+            paused -> TrackingProtectionPolicy.select(
+                trackingCategories = arrayOf(TrackingCategory.NONE),
+                cookiePolicy = CookiePolicy.ACCEPT_ALL,
+                cookiePurging = false,
+            )
+            else -> buildTrackingProtectionPolicy(app)
         }
 
         mainHandler.post {
@@ -306,6 +315,9 @@ object UhPrivacyController {
                     s.fingerprintingProtection = targetFingerprint
                 }
                 s.fingerprintingProtectionPrivateBrowsing = true
+                if (s.queryParameterStripping != targetQueryStrip) {
+                    s.queryParameterStripping = targetQueryStrip
+                }
                 s.queryParameterStrippingPrivateBrowsing = true
                 if (s.httpsOnlyMode != targetHttpsMode) {
                     s.httpsOnlyMode = targetHttpsMode
@@ -346,23 +358,30 @@ object UhPrivacyController {
                     val gpc = SettingsPrefs.getBool(app, SettingsPrefs.K_ADV_GPC, true)
 
                     val pausedActive = !activeTabIsPrivate && activeTabUrl.isNotBlank() && UhShieldEngine.isSitePaused(activeTabUrl)
+                    val shieldOffActive = !activeTabIsPrivate && ShieldLevel.fromCode(
+                        SettingsPrefs.getInt(app, SettingsPrefs.K_PG_SHIELD_LEVEL, ShieldLevel.AGGRESSIVE.code)
+                    ) == ShieldLevel.OFF
                     val httpExcActive = !activeTabIsPrivate && activeTabUrl.isNotBlank() && UhShieldEngine.isHttpException(activeTabUrl)
 
-                    s.trackingProtectionPolicy = if (activeTabIsPrivate) {
-                        buildStrictPrivateTrackingPolicy()
-                    } else {
-                        buildTrackingProtectionPolicy(app)
+                    s.trackingProtectionPolicy = when {
+                        activeTabIsPrivate -> buildStrictPrivateTrackingPolicy()
+                        pausedActive -> TrackingProtectionPolicy.select(
+                            trackingCategories = arrayOf(TrackingCategory.NONE),
+                            cookiePolicy = CookiePolicy.ACCEPT_ALL,
+                            cookiePurging = false,
+                        )
+                        else -> buildTrackingProtectionPolicy(app)
                     }
                     s.safeBrowsingPolicy = buildSafeBrowsingPolicy(app)
                     s.httpsOnlyMode = when {
                         activeTabIsPrivate -> Engine.HttpsOnlyMode.ENABLED
-                        httpExcActive -> Engine.HttpsOnlyMode.ENABLED_PRIVATE_ONLY
+                        httpExcActive || pausedActive -> Engine.HttpsOnlyMode.ENABLED_PRIVATE_ONLY
                         else -> buildHttpsOnlyMode(app)
                     }
                     s.globalPrivacyControlEnabled = gpc
-                    s.fingerprintingProtection = if (activeTabIsPrivate) true else (antiFingerprint && !pausedActive)
+                    s.fingerprintingProtection = if (activeTabIsPrivate) true else (antiFingerprint && !pausedActive && !shieldOffActive)
                     s.fingerprintingProtectionPrivateBrowsing = true
-                    s.queryParameterStripping = clearUrls
+                    s.queryParameterStripping = if (activeTabIsPrivate) true else (clearUrls && !pausedActive && !shieldOffActive)
                     s.queryParameterStrippingPrivateBrowsing = true
                     // Smart JS blocking runs selectively in uh_bridge (never deadlocks pages globally)
                     s.javascriptEnabled = true

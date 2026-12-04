@@ -109,9 +109,14 @@
                             return { cancel: true };
                         }
 
+                        const nextHostPaused = !!(nextHost && shieldState.pausedHosts.has(nextHost));
+                        const shieldDisabledForNav = shieldState.shieldLevel === 0 || nextHostPaused;
+
                         if (nextHost) B.activeMainHost = nextHost;
                         if (hasTab) {
-                            B.trackMainFrameHop(details.tabId, details.url);
+                            if (!shieldDisabledForNav) {
+                                B.trackMainFrameHop(details.tabId, details.url);
+                            }
                             B.tabUrlMap.set(details.tabId, details.url);
                             B.tabJsBlockedMap.delete(details.tabId);
                             if (nextHost) {
@@ -121,14 +126,12 @@
                                 }).catch(() => {});
                             }
                         }
-                        if (details.method === "GET") {
+                        if (!shieldDisabledForNav && details.method === "GET") {
                             let nextUrl = details.url;
                             const cleaned = B.cleanTrackingUrl(nextUrl, true);
                             if (cleaned) nextUrl = cleaned;
-                            if (shieldState.shieldLevel !== 0 && !shieldState.pausedHosts.has(nextHost)) {
-                                const rp = B.applyRemoveParamRules(nextUrl, nextHost);
-                                if (rp) nextUrl = rp;
-                            }
+                            const rp = B.applyRemoveParamRules(nextUrl, nextHost);
+                            if (rp) nextUrl = rp;
                             if (nextUrl !== details.url) {
                                 return { redirectUrl: nextUrl };
                             }
@@ -140,6 +143,11 @@
                     const pageUrl = tabUrl || details.documentUrl || details.originUrl || "";
                     const pageHost = B.normalizeHost(pageUrl) || B.activeMainHost;
                     const isPaused = !!(pageHost && shieldState.pausedHosts.has(pageHost));
+
+                    // Hard bypass: when Privacy Guard is OFF or this site is paused, do not touch subresources
+                    if (shieldState.shieldLevel === 0 || isPaused) {
+                        return {};
+                    }
 
                     const reqHost = B.normalizeHost(details.url);
                     if (!reqHost) return {};
@@ -452,6 +460,9 @@
                     const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
                     const pageHost = details.type === "main_frame" ? reqHost : (B.normalizeHost(tabUrl) || B.activeMainHost || reqHost);
                     const isPaused = !!(pageHost && shieldState.pausedHosts.has(pageHost));
+                    // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF or site is paused
+                    if (shieldState.shieldLevel === 0 || isPaused) return {};
+
                     const isCaptcha = B.isCaptchaOrChallengeUrl(details.url, reqHost);
                     const fpActive = shieldState.antiFingerprint && !isPaused;
                     // Force DNT off when Anti-Fingerprinting is active so we never leak the +2.02 bit DNT flag
