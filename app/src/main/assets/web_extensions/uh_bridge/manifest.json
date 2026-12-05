@@ -85,8 +85,12 @@
     ],
     "web_accessible_resources": [
         "inject.js",
-        "scriptlets_fp.js",
+        "fp_core.js",
+        "fp_graphics.js",
+        "fp_audio_fonts.js",
+        "fp_surfaces.js",
         "scriptlets_pruner.js",
+        "scriptlets_extra.js",
         "scriptlets.js",
         "devtools/eruda.min.js",
         "devtools/uh_devtools_pro.js"

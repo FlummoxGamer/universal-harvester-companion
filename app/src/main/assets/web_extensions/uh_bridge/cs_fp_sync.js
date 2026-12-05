@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 0: Synchronous document_start Guard Orchestrator
-// Composes modular anti-fingerprinting & popunder guards into the page world,
-// with unified captcha exemption and strict-CSP Xray fallback.
+// Composes modular anti-fingerprinting & popunder guards into the page world
+// before page scripts run, with zero window globals and strict-CSP fallback.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -16,17 +16,18 @@
         installAudioAndFontGuard,
         installPopupGuard
     ) {
-        if (window.__uhSyncArmed) return;
-        window.__uhSyncArmed = true;
+        var API_KEY = Symbol.for("uh.page.internal.api");
+        var S = window[API_KEY] || (window[API_KEY] = {});
+        if (S.syncArmed) return;
+        S.syncArmed = true;
 
         var cfg = bootCfg || {};
         if (isCaptchaFrame()) return;
 
         var utils = createPageUtils();
 
-        if (cfg.antiFingerprint !== false && !cfg.paused) {
-            window.__uhFpHardened = true;
-            window.__uhStrictFpInstalled = true;
+        if (cfg.antiFingerprint === true && !cfg.paused && !S.fpHardened) {
+            S.fpHardened = true;
 
             var originBase = utils.getRegistrableBase(window.location.hostname || "local");
             var salt = cfg.fpSessionSalt || "";
@@ -56,15 +57,12 @@
             installAudioAndFontGuard(fpSeed, deltaSign, utils);
         }
 
-        var shieldActive = !cfg.paused && (cfg.compat === true || cfg.shieldLevel === undefined || cfg.shieldLevel > 0);
-        if (cfg.blockPopups !== false && shieldActive) {
+        var shieldActive = !cfg.paused && (cfg.shieldLevel === undefined || cfg.shieldLevel > 0);
+        if (cfg.blockPopups === true && shieldActive && !S.popupGuardInstalled) {
             installPopupGuard(utils);
         }
     }
 
-    // Build synchronous boot config from verified sessionStorage/localStorage snapshot.
-    // Defaults safely to PASSIVE (off) so first visits with Privacy Guard disabled never
-    // inject synchronous anti-fingerprint or popup-guard scripts into page world.
     var bootCfg = {
         shieldLevel: 0,
         paused: false,
@@ -75,6 +73,11 @@
         fpSessionSalt: ""
     };
     try {
+        if (root.__uhFpBoot && typeof root.__uhFpBoot === "object") {
+            bootCfg = Object.assign(bootCfg, root.__uhFpBoot);
+        }
+    } catch (_e) {}
+    try {
         var cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
         if (cached) {
             var parsed = JSON.parse(cached);
@@ -84,19 +87,16 @@
         }
     } catch (_e) {}
 
-    // Hard early bailout: zero injections when site is paused or protections are OFF
     var shouldInstallFp = !bootCfg.paused && bootCfg.antiFingerprint === true;
-    var shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.compat === true || (bootCfg.shieldLevel || 0) > 0);
+    var shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.shieldLevel || 0) > 0;
     if (!shouldInstallFp && !shouldInstallPopups) {
         return;
     }
 
-    // Early outer bailout: never inject even a <script> node or flag into captcha frames
     if (typeof ns.isCaptchaFrame === "function" && ns.isCaptchaFrame()) {
         return;
     }
 
-    // 1) Primary path: synchronous inline <script> injection BEFORE any page script runs
     try {
         var rootEl = document.documentElement || document.head || document;
         if (rootEl &&
@@ -124,7 +124,6 @@
         }
     } catch (_e) {}
 
-    // 2) Strict-CSP Fallback: synchronous wrappedJSObject injection when inline script was blocked
     if (shouldInstallFp && typeof ns.runStrictCspFallback === "function") {
         ns.runStrictCspFallback(bootCfg, ns.isCaptchaFrame);
     }

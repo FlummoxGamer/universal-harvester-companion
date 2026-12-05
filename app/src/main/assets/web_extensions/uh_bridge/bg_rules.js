@@ -131,11 +131,11 @@
             excByToken: new Map(),
             excGeneric: [],
             popupRules: [],
-            removeParamRules: []
+            removeParamRules: [],
+            cspRules: []
         };
     }
 
-    const compatTabIds = new Map();
     const shieldState = {
         shieldLevel: 2,
         pausedHosts: new Set(),
@@ -170,32 +170,9 @@
         return Boolean(base && shieldState.pausedHosts.has(base));
     }
 
-    function isTabInCompat(tabId) {
-        return typeof tabId === "number" && tabId >= 0 && compatTabIds.has(tabId);
-    }
-
-    function isTabCompatOrPaused(tabId, host) {
+    function isTabPaused(_tabId, host) {
         if (shieldState.shieldLevel === 0) return true;
-        if (isTabInCompat(tabId)) return true;
         return isHostPaused(host);
-    }
-
-    function setTabCompatEntry(tabId, host, url, enabled) {
-        if (typeof tabId !== "number" || tabId < 0) return;
-        const cleanHost = (host || normalizeHost(url) || "").toLowerCase().replace(/^www\./, "");
-        if (enabled) {
-            const existing = compatTabIds.get(tabId);
-            const hosts = existing && existing.hosts ? existing.hosts : new Set();
-            if (cleanHost) hosts.add(cleanHost);
-            compatTabIds.set(tabId, {
-                host: cleanHost || (existing ? existing.host : ""),
-                hosts,
-                url: url || (existing ? existing.url : ""),
-                enabledAt: Date.now()
-            });
-        } else {
-            compatTabIds.delete(tabId);
-        }
     }
 
     globalThis.__uhBg = {
@@ -223,7 +200,6 @@
         activeMainHost: "",
         cnameBlockedHosts: new Map(),
         shieldState,
-        compatTabIds,
         tabUrlMap: new Map(),
         tabJsBlockedMap: new Map(),
         recentPopupCandidates: new Map(),
@@ -234,10 +210,8 @@
         matchesDomainSet,
         matchesDomainList,
         isCaptchaOrChallengeUrl,
-        sanitizeGeckoUserAgent,
+        sanitizeUserAgent: sanitizeGeckoUserAgent,
         isHostPaused,
-        isTabInCompat,
-        isTabCompatOrPaused,
-        setTabCompatEntry
+        isTabPaused
     };
 })();

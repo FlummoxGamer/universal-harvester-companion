@@ -1,11 +1,24 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Background Module 3D: Navigation Stall & Error Diagnostics
-// Streams main-frame navigation lifecycle and error events to UHLog("nav_diag").
+// UH Bridge Background Module 3D: Navigation Diagnostics
+// Streams main-frame navigation lifecycle and real error events to native logs,
+// filtering benign redirect/supersede abort codes.
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
 
     const api = B.api;
+
+    function isBenignAbortError(err) {
+        const s = String(err || "");
+        if (!s) return true;
+        return (
+            s.includes("2152398850") ||
+            s.includes("2147500036") ||
+            s.includes("NS_BINDING_ABORTED") ||
+            s.includes("NS_BINDING_CANCELLED_OLD_LOAD") ||
+            s.includes("NS_ERROR_ABORT")
+        );
+    }
 
     function emitDiag(stage, details, extra) {
         try {
@@ -15,8 +28,7 @@
                 tabId: typeof details.tabId === "number" ? details.tabId : -1,
                 url: String(details.url || ""),
                 reqType: String(details.type || "main_frame"),
-                error: extra || String(details.error || ""),
-                compat: typeof details.tabId === "number" && B.isTabInCompat(details.tabId)
+                error: extra || String(details.error || "")
             }).catch(() => {});
         } catch (_e) {}
     }
@@ -26,10 +38,6 @@
             api.webNavigation.onBeforeNavigate.addListener((details) => {
                 if (!details || details.frameId !== 0) return;
                 const host = B.normalizeHost(details.url);
-                if (details.tabId >= 0 && B.isTabInCompat(details.tabId) && host) {
-                    const entry = B.compatTabIds.get(details.tabId);
-                    if (entry && entry.hosts) entry.hosts.add(host);
-                }
                 emitDiag("BEFORE_NAVIGATE", details, host ? "host=" + host : "");
             });
         }
@@ -48,7 +56,9 @@
         if (api.webNavigation.onErrorOccurred) {
             api.webNavigation.onErrorOccurred.addListener((details) => {
                 if (!details || details.frameId !== 0) return;
-                emitDiag("NAV_ERROR", details, String(details.error || "unknown"));
+                const err = String(details.error || "");
+                if (isBenignAbortError(err)) return;
+                emitDiag("NAV_ERROR", details, err);
             });
         }
     }
@@ -59,7 +69,7 @@
                 if (!details) return;
                 if (details.type !== "main_frame" && details.type !== "sub_frame") return;
                 const err = String(details.error || "");
-                if (!err || err === "NS_BINDING_ABORTED") return;
+                if (isBenignAbortError(err)) return;
                 emitDiag("REQ_ERROR", details, err);
             },
             { urls: ["http://*/*", "https://*/*"] }

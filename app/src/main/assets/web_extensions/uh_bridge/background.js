@@ -18,20 +18,16 @@
         if (!message) return undefined;
         B.ensureNativePort();
 
-        const senderTabId = (sender && sender.tab && typeof sender.tab.id === "number") ? sender.tab.id : -1;
         const msgHost = B.normalizeHost(message.url || "");
         const userPaused = B.isHostPaused(msgHost);
-        const inCompat = B.isTabInCompat(senderTabId);
-        const compatOrPaused = userPaused || inCompat;
 
         if (message.type === "UH_GET_SCRIPTS") {
-            if (compatOrPaused) {
+            if (userPaused) {
                 return Promise.resolve({
                     packets: [],
                     bootPayload: "",
                     globalZoomPercent: 100,
-                    compat: inCompat,
-                    paused: userPaused
+                    paused: true
                 });
             }
             return api.runtime.sendNativeMessage("uhApp", {
@@ -45,12 +41,10 @@
                 type: "GET_PAGE_PROTECT",
                 url: message.url || ""
             }).then((cfg) => {
-                if (!cfg || !compatOrPaused) return cfg;
-                const blockPopupsActive = !userPaused && B.shieldState.blockPopups === true && B.shieldState.shieldLevel !== 0;
+                if (!cfg || !userPaused) return cfg;
                 return Object.assign({}, cfg, {
                     shieldLevel: 0,
-                    paused: userPaused,
-                    compat: inCompat,
+                    paused: true,
                     cosmetics: [],
                     procedural: [],
                     scriptlets: [],
@@ -58,7 +52,7 @@
                     removeSelectors: [],
                     annoyances: false,
                     cookieBanners: false,
-                    blockPopups: blockPopupsActive,
+                    blockPopups: false,
                     antiFingerprint: false,
                     strictFingerprint: false
                 });

@@ -231,6 +231,31 @@
                     return origOH.call(this);
                 });
             }
+
+            if (typeof DynamicsCompressorNode !== "undefined" && DynamicsCompressorNode.prototype) {
+                var redDesc = Object.getOwnPropertyDescriptor(DynamicsCompressorNode.prototype, "reduction");
+                if (redDesc && typeof redDesc.get === "function") {
+                    var origRed = redDesc.get;
+                    var redJitter = (((fnv1a(fpSeed + ":dcreduct") & 511) / 511) - 0.5) * 1e-4;
+                    defineProtoGetter(DynamicsCompressorNode.prototype, "reduction", function () {
+                        var v = origRed.call(this);
+                        return typeof v === "number" && v !== 0 ? v + redJitter : v;
+                    });
+                }
+            }
+
+            if (typeof SVGTextContentElement !== "undefined" && SVGTextContentElement.prototype &&
+                typeof SVGTextContentElement.prototype.getComputedTextLength === "function") {
+                var origSvgLen = SVGTextContentElement.prototype.getComputedTextLength;
+                SVGTextContentElement.prototype.getComputedTextLength = cloak(function getComputedTextLength() {
+                    var len = origSvgLen.apply(this, arguments);
+                    if (typeof len === "number" && len > 0) {
+                        var j = (((fnv1a(fpSeed + ":svg:" + (this.textContent || "").slice(0, 24)) & 511) / 511) - 0.5) * 0.0004;
+                        return len + j;
+                    }
+                    return len;
+                }, "getComputedTextLength");
+            }
         } catch (_e) {}
     }
 

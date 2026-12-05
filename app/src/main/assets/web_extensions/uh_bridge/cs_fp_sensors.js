@@ -7,10 +7,26 @@
 
     function installSensorsGuard(fpSeed, deltaSign, utils) {
         var fnv1a = utils.fnv1a;
+        var createPrng = utils.createPrng;
         var cloak = utils.cloak;
         var defineProtoGetter = utils.defineProtoGetter;
 
-        // 1) Prototype-Level Navigator Hygiene
+        var CORE_BUCKETS = [2, 4, 8];
+        var MEMORY_BUCKETS = [4, 8];
+        var GPU_PROFILES = [
+            { vendor: "Qualcomm", renderer: "Adreno (TM) 640", arch: "adreno", maxTex: 16384 },
+            { vendor: "Qualcomm", renderer: "Adreno (TM) 650", arch: "adreno", maxTex: 16384 },
+            { vendor: "Qualcomm", renderer: "Adreno (TM) 660", arch: "adreno", maxTex: 16384 },
+            { vendor: "Qualcomm", renderer: "Adreno (TM) 730", arch: "adreno", maxTex: 16384 },
+            { vendor: "ARM", renderer: "Mali-G76", arch: "mali", maxTex: 8192 },
+            { vendor: "ARM", renderer: "Mali-G77", arch: "mali", maxTex: 8192 },
+            { vendor: "ARM", renderer: "Mali-G78", arch: "mali", maxTex: 16384 }
+        ];
+        var farbledCores = CORE_BUCKETS[fnv1a(fpSeed + ":hw_cores") % CORE_BUCKETS.length];
+        var farbledMem = MEMORY_BUCKETS[fnv1a(fpSeed + ":dev_mem") % MEMORY_BUCKETS.length];
+        var gpu = GPU_PROFILES[fnv1a(fpSeed + ":gpu_profile") % GPU_PROFILES.length];
+
+        // 1) Prototype-Level Navigator & Screen Farbling
         try {
             var navProto = (typeof Navigator !== "undefined" && Navigator.prototype) || Object.getPrototypeOf(navigator);
             if (navProto) {
@@ -24,9 +40,32 @@
                         defineProtoGetter(navProto, "userAgent", function () { return cleanUa; });
                     }
                 }
-                defineProtoGetter(navProto, "doNotTrack", function () { return "unspecified"; });
-                defineProtoGetter(navProto, "hardwareConcurrency", function () { return 4; });
+                defineProtoGetter(navProto, "doNotTrack", function () { return null; });
+                defineProtoGetter(navProto, "hardwareConcurrency", function () { return farbledCores; });
+                defineProtoGetter(navProto, "deviceMemory", function () { return farbledMem; });
+                defineProtoGetter(navProto, "maxTouchPoints", function () { return 5; });
+                var primaryLang = navigator.language || "en-US";
+                var frozenLangs = Object.freeze([primaryLang]);
+                defineProtoGetter(navProto, "languages", function () { return frozenLangs; });
             }
+        } catch (_e) {}
+
+        try {
+            var screenProto = (typeof Screen !== "undefined" && Screen.prototype) || Object.getPrototypeOf(screen);
+            if (screenProto) {
+                defineProtoGetter(screenProto, "colorDepth", function () { return 24; });
+                defineProtoGetter(screenProto, "pixelDepth", function () { return 24; });
+                var origSW = Object.getOwnPropertyDescriptor(screenProto, "width");
+                var origSH = Object.getOwnPropertyDescriptor(screenProto, "height");
+                if (origSW && typeof origSW.get === "function") {
+                    defineProtoGetter(screenProto, "availWidth", function () { return origSW.get.call(this); });
+                }
+                if (origSH && typeof origSH.get === "function") {
+                    defineProtoGetter(screenProto, "availHeight", function () { return origSH.get.call(this); });
+                }
+            }
+            defineProtoGetter(window, "outerWidth", function () { return window.innerWidth; });
+            defineProtoGetter(window, "outerHeight", function () { return window.innerHeight; });
         } catch (_e) {}
 
         // 2) Battery, MediaDevices, WebGPU & SpeechSynthesis Privacy Hardening
@@ -50,12 +89,20 @@
                 MediaDevices.prototype.enumerateDevices = cloak(function enumerateDevices() {
                     return origEnum.apply(this, arguments).then(function (list) {
                         if (!Array.isArray(list)) return list;
-                        return list.map(function (d) {
+                        var sanitized = list.map(function (d) {
                             return {
-                                deviceId: "", groupId: "", kind: d.kind || "audioinput", label: "",
+                                deviceId: "", groupId: "", kind: (d && d.kind) || "audioinput", label: "",
                                 toJSON: function () { return { deviceId: "", groupId: "", kind: this.kind, label: "" }; }
                             };
                         });
+                        var rnd = createPrng(fnv1a(fpSeed + ":mdev"));
+                        for (var i = sanitized.length - 1; i > 0; i--) {
+                            var j = Math.floor(rnd() * (i + 1));
+                            var tmp = sanitized[i];
+                            sanitized[i] = sanitized[j];
+                            sanitized[j] = tmp;
+                        }
+                        return sanitized;
                     });
                 }, "enumerateDevices");
             }
@@ -70,7 +117,7 @@
         try {
             if (typeof GPU !== "undefined" && GPU.prototype && typeof GPU.prototype.requestAdapter === "function") {
                 var origReqAdapter = GPU.prototype.requestAdapter;
-                var maskedGpuInfo = Object.freeze({ vendor: "mozilla", architecture: "", device: "", description: "" });
+                var maskedGpuInfo = Object.freeze({ vendor: gpu.vendor.toLowerCase(), architecture: gpu.arch, device: "", description: "" });
                 GPU.prototype.requestAdapter = cloak(function requestAdapter() {
                     return origReqAdapter.apply(this, arguments).then(function (adapter) {
                         if (!adapter) return adapter;
@@ -147,6 +194,31 @@
                 return imgData;
             }, "getImageData");
 
+            var origMeasureText = CanvasRenderingContext2D.prototype.measureText;
+            if (typeof origMeasureText === "function") {
+                CanvasRenderingContext2D.prototype.measureText = cloak(function measureText(text) {
+                    var metrics = origMeasureText.apply(this, arguments);
+                    try {
+                        if (metrics && typeof metrics.width === "number" && metrics.width > 0) {
+                            var fontKey = (this.font || "") + "|" + String(text || "").slice(0, 32);
+                            var jitter = (((fnv1a(fpSeed + ":ft:" + fontKey) & 1023) / 1023) - 0.5) * 0.0005;
+                            return new Proxy(metrics, {
+                                get: function (target, prop) {
+                                    if (prop === "width" || prop === "actualBoundingBoxLeft" || prop === "actualBoundingBoxRight" ||
+                                        prop === "actualBoundingBoxAscent" || prop === "actualBoundingBoxDescent") {
+                                        var base = Reflect.get(target, prop, target);
+                                        return typeof base === "number" ? base + jitter : base;
+                                    }
+                                    var val = Reflect.get(target, prop, target);
+                                    return typeof val === "function" ? val.bind(target) : val;
+                                }
+                            });
+                        }
+                    } catch (_e) {}
+                    return metrics;
+                }, "measureText");
+            }
+
             var origToDataURL = HTMLCanvasElement.prototype.toDataURL;
             HTMLCanvasElement.prototype.toDataURL = cloak(function toDataURL() {
                 try {
@@ -192,13 +264,13 @@
                 var origGetParam = proto.getParameter;
                 if (typeof origGetParam === "function") {
                     proto.getParameter = cloak(function getParameter(param) {
-                        if (param === 37445) return "Mozilla";
-                        if (param === 37446) return "Mozilla";
-                        if (param === 7936) return "Mozilla";
-                        if (param === 7937) return "Mozilla";
-                        if (param === 3379) return 4096;
-                        if (param === 34024) return 4096;
+                        if (param === 37445 || param === 7936) return gpu.vendor;
+                        if (param === 37446 || param === 7937) return gpu.renderer;
+                        if (param === 3379 || param === 34024) return gpu.maxTex;
                         if (param === 34921) return 16;
+                        if (param === 36347) return 256 + ((fnv1a(fpSeed + ":gl_vuv") & 3) * 64);
+                        if (param === 36349) return 256 + ((fnv1a(fpSeed + ":gl_fuv") & 3) * 64);
+                        if (param === 36348) return 16 + ((fnv1a(fpSeed + ":gl_vv") & 1) * 8);
                         var val = origGetParam.apply(this, arguments);
                         if (param === 33901 || param === 33902) {
                             if (val && val.length === 2) {
@@ -217,13 +289,13 @@
                         try {
                             if (pixels && pixels.length >= 16) {
                                 if (pixels instanceof Uint8Array || pixels instanceof Uint8ClampedArray) {
-                                    for (var k = 0; k < 8; k++) {
+                                    for (var k = 0; k < 12; k++) {
                                         var idx = fnv1a(fpSeed + ":glr:" + k + ":" + pixels.length) % pixels.length;
                                         var v = pixels[idx];
                                         pixels[idx] = v === 0 ? 1 : (v === 255 ? 254 : v + deltaSign(k + 41));
                                     }
                                 } else if (pixels instanceof Float32Array) {
-                                    for (var f = 0; f < 6; f++) {
+                                    for (var f = 0; f < 8; f++) {
                                         var fi = fnv1a(fpSeed + ":glf:" + f + ":" + pixels.length) % pixels.length;
                                         pixels[fi] = pixels[fi] + deltaSign(f + 51) * 1e-4;
                                     }
@@ -240,14 +312,13 @@
                         try {
                             if (Array.isArray(exts) && exts.length > 4) {
                                 var copy = exts.slice();
-                                var swapA = fnv1a(fpSeed + ":extA") % (copy.length - 1);
-                                var tmpA = copy[swapA];
-                                copy[swapA] = copy[swapA + 1];
-                                copy[swapA + 1] = tmpA;
-                                var swapB = fnv1a(fpSeed + ":extB") % (copy.length - 1);
-                                var tmpB = copy[swapB];
-                                copy[swapB] = copy[swapB + 1];
-                                copy[swapB + 1] = tmpB;
+                                var rnd = createPrng(fnv1a(fpSeed + ":glext"));
+                                for (var i = copy.length - 1; i > 0; i--) {
+                                    var j = Math.floor(rnd() * (i + 1));
+                                    var tmp = copy[i];
+                                    copy[i] = copy[j];
+                                    copy[j] = tmp;
+                                }
                                 return copy;
                             }
                         } catch (_e) {}
@@ -257,6 +328,36 @@
             };
             if (typeof WebGLRenderingContext !== "undefined") patchWebGL(WebGLRenderingContext.prototype);
             if (typeof WebGL2RenderingContext !== "undefined") patchWebGL(WebGL2RenderingContext.prototype);
+        } catch (_e) {}
+
+        // 5) Worker Navigator Consistency Shim
+        try {
+            if (typeof window.Worker === "function") {
+                var OrigWorker = window.Worker;
+                var workerPrelude =
+                    "(function(){try{" +
+                    "var p=Object.getPrototypeOf(self.navigator);" +
+                    "Object.defineProperty(p,'hardwareConcurrency',{get:function(){return " + farbledCores + ";},configurable:true});" +
+                    "Object.defineProperty(p,'deviceMemory',{get:function(){return " + farbledMem + ";},configurable:true});" +
+                    "}catch(_e){}})();\n";
+                var WrappedWorker = cloak(function Worker(scriptURL, options) {
+                    try {
+                        var isModule = options && options.type === "module";
+                        var urlStr = String(scriptURL || "");
+                        if (!isModule && urlStr && (urlStr.indexOf("blob:") === 0 || urlStr.indexOf("/") === 0 || urlStr.indexOf(window.location.origin) === 0)) {
+                            var absUrl = new URL(urlStr, window.location.href).href;
+                            var blob = new Blob([workerPrelude + "importScripts(" + JSON.stringify(absUrl) + ");"], { type: "application/javascript" });
+                            var blobUrl = URL.createObjectURL(blob);
+                            var w = new OrigWorker(blobUrl, options);
+                            setTimeout(function () { try { URL.revokeObjectURL(blobUrl); } catch (_e) {} }, 15000);
+                            return w;
+                        }
+                    } catch (_e) {}
+                    return new OrigWorker(scriptURL, options);
+                }, "Worker");
+                WrappedWorker.prototype = OrigWorker.prototype;
+                window.Worker = WrappedWorker;
+            }
         } catch (_e) {}
 
         // 7) Subtle Sub-Pixel ClientRects Noise

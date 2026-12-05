@@ -65,24 +65,24 @@ internal fun HeroUpdateStatusCard(
     val isCrossChannel = channel != UpdateMirrorResolver.defaultChannel()
 
     val surfaceColor = when (downloadState) {
-        is UpdateDownloadState.Error -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.42f)
-        is UpdateDownloadState.ReadyToInstall -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+        is UpdateDownloadState.Error -> MaterialTheme.colorScheme.errorContainer
+        is UpdateDownloadState.ReadyToInstall -> MaterialTheme.colorScheme.surfaceContainerHigh
         is UpdateDownloadState.Downloading,
         is UpdateDownloadState.Verifying,
-        is UpdateDownloadState.Installing -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.34f)
+        is UpdateDownloadState.Installing -> MaterialTheme.colorScheme.surfaceContainerHigh
         else -> MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val borderColor = when (downloadState) {
-        is UpdateDownloadState.Error -> MaterialTheme.colorScheme.error.copy(alpha = 0.35f)
-        is UpdateDownloadState.ReadyToInstall -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
-        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+        is UpdateDownloadState.Error -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+        is UpdateDownloadState.ReadyToInstall -> MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
     }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = surfaceColor,
-        tonalElevation = 2.dp,
+        tonalElevation = 0.dp,
         border = BorderStroke(1.dp, borderColor),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
@@ -105,8 +105,8 @@ internal fun HeroUpdateStatusCard(
                         is UpdateDownloadState.Checking -> "Checking for Updates…"
                         is UpdateDownloadState.Downloading -> "Downloading v${downloadState.versionName}"
                         is UpdateDownloadState.Paused -> "Download Paused"
-                        is UpdateDownloadState.Verifying -> "Verifying Package…"
-                        is UpdateDownloadState.Installing -> "Staging Update…"
+                        is UpdateDownloadState.Verifying -> "Verifying Update…"
+                        is UpdateDownloadState.Installing -> "Preparing Install…"
                         is UpdateDownloadState.ReadyToInstall -> "Ready to Install v${downloadState.versionName}"
                         is UpdateDownloadState.Error -> "Update Check Issue"
                         is UpdateDownloadState.UpToDate -> if (hasUpdate) "Update Available" else "Up to Date"
@@ -127,14 +127,14 @@ internal fun HeroUpdateStatusCard(
                             val sizeStr = if (manifest.apkSizeBytes > 0L) {
                                 " • ${formatUpdateBytes(context, manifest.apkSizeBytes)}"
                             } else ""
-                            "v${manifest.versionName} (Build ${manifest.versionCode})$sizeStr"
+                            "v${manifest.versionName}$sizeStr"
                         }
                         else -> "Installed v${BuildConfig.VERSION_NAME} • Checked ${formatRelativeTimestamp(lastCheckedMs)}"
                     }
                     Text(
                         text = sub,
                         color = if (downloadState is UpdateDownloadState.Error) {
-                            MaterialTheme.colorScheme.error
+                            MaterialTheme.colorScheme.onErrorContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
@@ -151,13 +151,13 @@ internal fun HeroUpdateStatusCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Channel differs from installed build. Updates on ${channel.label} install side-by-side.",
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        text = "Switched to ${channel.label} channel. Updates on this channel install alongside your current app.",
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
                         fontSize = 12.sp,
                     )
                 }
@@ -229,7 +229,6 @@ internal fun HeroUpdateStatusCard(
                                 sizeStr,
                                 formatUpdateSpeed(context, state.speedBps),
                                 formatUpdateEta(state.etaSeconds),
-                                state.mirrorLabel.takeIf { it.isNotBlank() },
                             ).joinToString(" • ")
                             Text(
                                 text = stats,
@@ -302,9 +301,9 @@ internal fun HeroUpdateStatusCard(
                             ) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.2.dp)
                                 val label = if (state is UpdateDownloadState.Installing) {
-                                    "Staging verified APK for automatic install…"
+                                    "Preparing verified update for install…"
                                 } else {
-                                    "Verifying SHA-256 hash and signing certificate…"
+                                    "Verifying package integrity…"
                                 }
                                 Text(
                                     text = label,
@@ -316,30 +315,11 @@ internal fun HeroUpdateStatusCard(
 
                         is UpdateDownloadState.ReadyToInstall -> {
                             Spacer(modifier = Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (state.signatureVerified) {
-                                    UpdateBadgePill(
-                                        label = "Signature Verified",
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    )
-                                }
-                                if (state.sha256Verified) {
-                                    UpdateBadgePill(
-                                        label = "SHA-256 Verified",
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    )
-                                }
-                            }
-                            if (state.sha256Digest.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "SHA-256: ${state.sha256Digest.take(20)}…",
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 11.5.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                            if (state.signatureVerified || state.sha256Verified) {
+                                UpdateBadgePill(
+                                    label = "Verified Package",
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 )
                             }
                             Spacer(modifier = Modifier.height(14.dp))

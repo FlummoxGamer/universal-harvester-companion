@@ -4,15 +4,16 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 internal object UhAdblockRuleCaps {
-    const val MAX_STRUCTURED_RULES = 120_000
-    const val MAX_GLOBAL_COSMETICS = 4_000
-    const val MAX_DOMAIN_COSMETICS_PER_HOST = 180
+    const val MAX_STRUCTURED_RULES = 140_000
+    const val MAX_GLOBAL_COSMETICS = 4_500
+    const val MAX_DOMAIN_COSMETICS_PER_HOST = 200
     const val MAX_GLOBAL_PROCEDURAL = 250
     const val MAX_DOMAIN_PROCEDURAL_PER_HOST = 40
-    const val MAX_SCRIPTLETS_PER_HOST = 24
+    const val MAX_SCRIPTLETS_PER_HOST = 32
     const val MAX_STYLE_RULES_PER_HOST = 40
     const val MAX_REMOVE_RULES_PER_HOST = 40
     const val MAX_REMOVE_PARAM_RULES = 3_000
+    const val MAX_CSP_RULES = 4_000
 }
 
 data class CompiledNetworkRule(
@@ -30,10 +31,15 @@ data class CompiledNetworkRule(
     val isPopup: Boolean = false,
     val important: Boolean = false,
     val redirect: String? = null,
+    val denyAllowDomains: List<String> = emptyList(),
 ) {
+    /** Canonical signature used by $badfilter to cancel a matching block rule. */
+    fun badFilterSignature(): String =
+        "$pattern|$includeTypes|$excludeTypes|$thirdPartyOnly|$firstPartyOnly|${includeDomains.sorted()}|${excludeDomains.sorted()}"
+
     /**
      * Compact wire format sent to uh_bridge WebExtension:
-     * [pattern, flags, anchorDomain, includeTypes, excludeTypes, includeDomains, excludeDomains, redirect]
+     * [pattern, flags, anchorDomain, includeTypes, excludeTypes, includeDomains, excludeDomains, redirect, denyAllowDomains]
      */
     fun toWireJson(): JSONArray {
         var flags = 0
@@ -62,6 +68,37 @@ data class CompiledNetworkRule(
                 put(JSONObject.NULL)
             }
             put(redirect ?: "")
+            if (denyAllowDomains.isNotEmpty()) {
+                put(JSONArray().apply { denyAllowDomains.forEach { put(it) } })
+            } else {
+                put(JSONObject.NULL)
+            }
+        }
+    }
+}
+
+data class CspNetworkRule(
+    val pattern: String,
+    val anchorDomain: String? = null,
+    val cspValue: String,
+    val isException: Boolean = false,
+    val includeDomains: List<String> = emptyList(),
+    val excludeDomains: List<String> = emptyList(),
+) {
+    fun toWireJson(): JSONArray = JSONArray().apply {
+        put(pattern)
+        put(anchorDomain ?: "")
+        put(cspValue)
+        put(if (isException) 1 else 0)
+        if (includeDomains.isNotEmpty()) {
+            put(JSONArray().apply { includeDomains.forEach { put(it) } })
+        } else {
+            put(JSONObject.NULL)
+        }
+        if (excludeDomains.isNotEmpty()) {
+            put(JSONArray().apply { excludeDomains.forEach { put(it) } })
+        } else {
+            put(JSONObject.NULL)
         }
     }
 }
@@ -133,6 +170,11 @@ data class CompiledFilterSet(
     val exceptionDomains: Set<String> = emptySet(),
     val thirdPartyExceptionDomains: Set<String> = emptySet(),
     val networkRules: List<CompiledNetworkRule> = emptyList(),
+    val cspRules: List<CspNetworkRule> = emptyList(),
+    val badFilterSignatures: Set<String> = emptySet(),
+    val badFilterDomains: Set<String> = emptySet(),
+    val generichideHosts: Set<String> = emptySet(),
+    val elemhideHosts: Set<String> = emptySet(),
     val globalCosmetics: List<String> = emptyList(),
     val globalCosmeticExceptions: Set<String> = emptySet(),
     val domainCosmetics: Map<String, List<String>> = emptyMap(),

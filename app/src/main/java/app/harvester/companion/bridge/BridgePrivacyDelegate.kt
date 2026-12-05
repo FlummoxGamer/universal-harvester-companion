@@ -58,28 +58,6 @@ internal class BridgePrivacyDelegate(
         }
     }
 
-    fun setTabCompatMode(port: WebExtension.Port?, urlOrHost: String, enabled: Boolean) {
-        val activePort = port ?: return
-        val host = UhShieldEngine.normalizeHost(urlOrHost)
-        val postMsg = {
-            try {
-                activePort.postMessage(JSONObject().apply {
-                    put("action", "SET_TAB_COMPAT")
-                    put("enabled", enabled)
-                    put("host", host)
-                    put("url", urlOrHost)
-                })
-            } catch (e: Exception) {
-                UHLog.w("nav_compat", "Failed pushing SET_TAB_COMPAT: ${e.message}")
-            }
-        }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            postMsg()
-        } else {
-            mainHandler.post { postMsg() }
-        }
-    }
-
     fun startElementPicker(port: WebExtension.Port?): Boolean {
         val activePort = port ?: return false
         mainHandler.post {
@@ -208,12 +186,8 @@ internal class BridgePrivacyDelegate(
         "PAGE_NAVIGATED" -> {
             val url = json.optString("url")
             val host = json.optString("host")
-            val compat = json.optBoolean("compat", false)
             if (url.isNotBlank() || host.isNotBlank()) {
                 UhNavigationCompatState.onMainFrameNavigating(url, host)
-            }
-            if (compat && host.isNotBlank()) {
-                UhNavigationCompatState.markHostAutoCompat(host)
             }
             if (host.isNotBlank()) {
                 UhShieldEngine.clearJsBlockedForHost(host)
@@ -292,7 +266,6 @@ internal class BridgePrivacyDelegate(
             val url = json.optString("url", "")
             val reqType = json.optString("reqType", "")
             val error = json.optString("error", "")
-            val compat = json.optBoolean("compat", false)
             when (stage) {
                 "COMMITTED", "COMPLETED" -> {
                     val host = UhShieldEngine.normalizeHost(url)
@@ -300,17 +273,9 @@ internal class BridgePrivacyDelegate(
                         UhNavigationCompatState.onMainFrameCommitted(url, host)
                     }
                 }
-                "NAV_ERROR" -> {
-                    UhNavigationCompatState.reportNavigationError(url, error)
-                }
-                "REQ_ERROR" -> {
-                    if (reqType == "main_frame") {
-                        UhNavigationCompatState.reportNavigationError(url, error)
-                    }
-                }
             }
-            if (stage.contains("ERROR")) {
-                val msg = "stage=$stage tab=$tabId compat=$compat type=$reqType url=$url" +
+            if (stage.contains("ERROR") && !UhNavigationCompatState.isBenignNavigationAbort(error)) {
+                val msg = "stage=$stage tab=$tabId type=$reqType url=$url" +
                     if (error.isNotBlank()) " info=$error" else ""
                 UHLog.w("nav_diag", msg)
             }

@@ -90,6 +90,11 @@ object UhShieldEngine {
         onCompiledUpdated = { onCompiledRulesUpdated?.invoke() },
     )
 
+    private val listCoordinator = UhShieldListCoordinator(
+        stateFlow = _state,
+        listSyncManager = listSyncManager,
+    )
+
     val hostStatsTick: StateFlow<Long> get() = statsTracker.hostStatsTick
     val requestLogTick: StateFlow<Long> get() = statsTracker.requestLogTick
     val jsBlockedTick: StateFlow<Long> get() = siteRules.jsBlockedTick
@@ -298,122 +303,32 @@ object UhShieldEngine {
 
     fun setCategoryEnabled(categoryId: String, enabled: Boolean) {
         val ctx = appContext ?: return
-        val cat = FILTER_CATEGORIES.firstOrNull { it.id == categoryId } ?: return
-        val currentEnabled = UhShieldStorage.getEnabledListIds(ctx).toMutableSet()
-        if (enabled) currentEnabled.addAll(cat.listIds) else currentEnabled.removeAll(cat.listIds.toSet())
-        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_ENABLED_LISTS, currentEnabled).apply()
-
-        _state.update { st ->
-            val updatedLists = st.lists.map {
-                if (it.def.id in cat.listIds) it.copy(enabled = enabled) else it
-            }
-            st.copy(
-                lists = updatedLists,
-                categories = listSyncManager.buildCategoryStatuses(updatedLists),
-                totalCompiledRules = listSyncManager.estimateActiveRules(updatedLists, st.customUserRules),
-            )
-        }
-        listSyncManager.scheduleDebouncedRecompile(ctx, listsToEnsureDownloaded = if (enabled) cat.listIds else emptyList())
+        listCoordinator.setCategoryEnabled(ctx, categoryId, enabled)
     }
 
     fun setListEnabled(listId: String, enabled: Boolean) {
         val ctx = appContext ?: return
-        val currentEnabled = UhShieldStorage.getEnabledListIds(ctx).toMutableSet()
-        if (enabled) currentEnabled.add(listId) else currentEnabled.remove(listId)
-        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_ENABLED_LISTS, currentEnabled).apply()
-
-        _state.update { st ->
-            val updatedLists = st.lists.map {
-                if (it.def.id == listId) it.copy(enabled = enabled) else it
-            }
-            st.copy(
-                lists = updatedLists,
-                categories = listSyncManager.buildCategoryStatuses(updatedLists),
-                totalCompiledRules = listSyncManager.estimateActiveRules(updatedLists, st.customUserRules),
-            )
-        }
-        listSyncManager.scheduleDebouncedRecompile(ctx, listsToEnsureDownloaded = if (enabled) listOf(listId) else emptyList())
+        listCoordinator.setListEnabled(ctx, listId, enabled)
     }
 
     fun addCustomFilterList(name: String, url: String): Boolean {
         val ctx = appContext ?: return false
-        val cleanUrl = url.trim()
-        if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) return false
-        val cleanName = name.trim().ifBlank {
-            try { URI(cleanUrl).host?.removePrefix("www.") ?: "Custom List" } catch (_: Exception) { "Custom List" }
-        }
-        val id = "custom_${System.currentTimeMillis()}"
-        val customs = UhShieldStorage.loadCustomListDefs(ctx).toMutableList()
-        if (customs.any { it.url.equals(cleanUrl, ignoreCase = true) }) return false
-        customs.add(
-            FilterListDef(
-                id = id,
-                name = cleanName,
-                description = cleanUrl,
-                url = cleanUrl,
-                tier = FilterPackTier.CUSTOM,
-                defaultEnabled = true,
-                isTrackerList = false,
-            )
-        )
-        UhShieldStorage.saveCustomListDefs(ctx, customs)
-
-        val enabledSet = UhShieldStorage.getEnabledListIds(ctx).toMutableSet()
-        enabledSet.add(id)
-        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_ENABLED_LISTS, enabledSet).apply()
-
-        val statuses = UhShieldStorage.loadListStatuses(ctx)
-        _state.update {
-            it.copy(
-                lists = statuses,
-                categories = listSyncManager.buildCategoryStatuses(statuses),
-                totalCompiledRules = listSyncManager.estimateActiveRules(statuses, it.customUserRules),
-            )
-        }
-        listSyncManager.scheduleDebouncedRecompile(ctx, listsToEnsureDownloaded = listOf(id))
-        return true
+        return listCoordinator.addCustomFilterList(ctx, name, url)
     }
 
     fun removeCustomFilterList(listId: String) {
         val ctx = appContext ?: return
-        val customs = UhShieldStorage.loadCustomListDefs(ctx).filterNot { it.id == listId }
-        UhShieldStorage.saveCustomListDefs(ctx, customs)
-        listSyncManager.invalidateParsedList(listId)
-        UhShieldStorage.listCacheFile(ctx, listId).delete()
-        val enabledSet = UhShieldStorage.getEnabledListIds(ctx) - listId
-        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_ENABLED_LISTS, enabledSet).apply()
-        val statuses = UhShieldStorage.loadListStatuses(ctx)
-        _state.update {
-            it.copy(
-                lists = statuses,
-                categories = listSyncManager.buildCategoryStatuses(statuses),
-                totalCompiledRules = listSyncManager.estimateActiveRules(statuses, it.customUserRules),
-            )
-        }
-        listSyncManager.scheduleDebouncedRecompile(ctx)
+        listCoordinator.removeCustomFilterList(ctx, listId)
     }
 
     fun saveCustomUserRules(rulesText: String) {
         val ctx = appContext ?: return
-        UhShieldStorage.prefs(ctx).edit().putString(UhShieldStorage.KEY_CUSTOM_RULES, rulesText).apply()
-        _state.update {
-            it.copy(
-                customUserRules = rulesText,
-                totalCompiledRules = listSyncManager.estimateActiveRules(it.lists, rulesText),
-            )
-        }
-        listSyncManager.scheduleDebouncedRecompile(ctx)
+        listCoordinator.saveCustomUserRules(ctx, rulesText)
     }
 
     fun appendCustomRule(ruleLine: String): Boolean {
-        val clean = ruleLine.trim()
-        if (clean.length < 4 || clean.length > 320) return false
-        val current = _state.value.customUserRules
-        val existingLines = current.lineSequence().map { it.trim() }.toSet()
-        if (clean in existingLines) return false
-        val updated = if (current.isBlank()) clean else "${current.trimEnd()}\n$clean"
-        saveCustomUserRules(updated)
-        return true
+        val ctx = appContext ?: return false
+        return listCoordinator.appendCustomRule(ctx, ruleLine)
     }
 
     fun syncEnabledLists(force: Boolean = true) {

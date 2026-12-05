@@ -63,12 +63,23 @@ internal fun formatRelativeTimestamp(tsMs: Long): String {
 }
 
 internal fun resolveBrowserEngineVersion(): String {
-    val geckoVer = runCatching {
+    val engineVer = runCatching {
         Class.forName("org.mozilla.geckoview.BuildConfig")
             .getField("MOZILLA_APP_VERSION")
             .get(null) as? String
     }.getOrNull()?.takeIf { it.isNotBlank() } ?: "154.0"
-    return "GeckoView $geckoVer"
+    return "Core $engineVer"
+}
+
+internal fun formatShortFingerprint(fingerprint: String): String {
+    val clean = fingerprint.trim().uppercase()
+    if (clean.length <= 16) return clean
+    val parts = clean.split(":").filter { it.isNotBlank() }
+    return if (parts.size >= 6) {
+        "${parts.take(3).joinToString(":")}…${parts.takeLast(2).joinToString(":")}"
+    } else {
+        "${clean.take(8)}…${clean.takeLast(4)}"
+    }
 }
 
 @Composable
@@ -78,12 +89,12 @@ internal fun UpdateChannelChip(
 ) {
     val isDev = channel == UpdateChannel.DEV
     val bgColor = if (isDev) {
-        MaterialTheme.colorScheme.tertiaryContainer
+        MaterialTheme.colorScheme.secondaryContainer
     } else {
         MaterialTheme.colorScheme.primaryContainer
     }
     val fgColor = if (isDev) {
-        MaterialTheme.colorScheme.onTertiaryContainer
+        MaterialTheme.colorScheme.onSecondaryContainer
     } else {
         MaterialTheme.colorScheme.onPrimaryContainer
     }

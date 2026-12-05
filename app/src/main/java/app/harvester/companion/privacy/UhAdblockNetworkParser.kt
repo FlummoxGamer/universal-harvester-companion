@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * Parses hosts-file entries, pure domain rules, structured network rules,
- * $removeparam directives, and $redirect targets.
+ * $csp, $badfilter, $denyallow, $generichide/$elemhide, $removeparam, and $redirect targets.
  */
 internal object UhAdblockNetworkParser {
 
@@ -41,7 +41,14 @@ internal object UhAdblockNetworkParser {
             val dollarIdx = body.lastIndexOf('$')
             if (dollarIdx > 0 && dollarIdx < body.length - 1) {
                 val candOpts = body.substring(dollarIdx + 1)
-                if (!candOpts.contains('/') || candOpts.contains("domain=") || candOpts.contains("redirect")) {
+                if (!candOpts.contains('/') ||
+                    candOpts.contains("domain=") ||
+                    candOpts.contains("from=") ||
+                    candOpts.contains("denyallow=") ||
+                    candOpts.contains("redirect") ||
+                    candOpts.contains("csp=") ||
+                    candOpts.contains("removeparam=")
+                ) {
                     patternPart = body.substring(0, dollarIdx)
                     optionsPart = candOpts
                 }
@@ -56,11 +63,16 @@ internal object UhAdblockNetworkParser {
         var excludeTypes = 0
         var isPopup = false
         var important = false
+        var isBadFilter = false
+        var isGenerichide = false
+        var isElemhide = false
+        var cspValue: String? = null
         var redirect: String? = null
         var removeParam: String? = null
         var hasUnsupportedBlockingModifier = false
         val includeDomains = ArrayList<String>(2)
         val excludeDomains = ArrayList<String>(2)
+        val denyAllowDomains = ArrayList<String>(2)
 
         if (optionsPart.isNotBlank()) {
             for (rawOpt in optionsPart.split(',')) {
@@ -75,12 +87,30 @@ internal object UhAdblockNetworkParser {
                         firstPartyOnly = true
                     }
                     lower == "important" -> important = true
+                    lower == "badfilter" -> isBadFilter = true
+                    lower == "generichide" || lower == "ghide" -> isGenerichide = true
+                    lower == "elemhide" || lower == "ehide" -> isElemhide = true
                     lower == "popup" -> {
                         isPopup = true
                         includeTypes = includeTypes or UhAdblockRuleCompiler.TYPE_POPUP
                     }
                     lower == "all" -> {
                         isPopup = true
+                    }
+                    lower.startsWith("csp=") -> {
+                        val rawCsp = opt.substringAfter('=').trim()
+                        if (rawCsp.isNotBlank() && rawCsp.length <= 280) {
+                            cspValue = rawCsp
+                        } else {
+                            hasUnsupportedBlockingModifier = true
+                        }
+                    }
+                    lower == "csp" -> {
+                        if (isException) {
+                            cspValue = ""
+                        } else {
+                            hasUnsupportedBlockingModifier = true
+                        }
                     }
                     lower.startsWith("removeparam=") -> {
                         val rawParam = opt.substringAfter('=').trim()
@@ -90,15 +120,20 @@ internal object UhAdblockNetworkParser {
                             hasUnsupportedBlockingModifier = true
                         }
                     }
-                    lower == "badfilter" || lower == "csp" || lower.startsWith("csp=") ||
-                        lower.startsWith("replace=") ||
-                        lower == "elemhide" || lower == "generichide" || lower == "specifichide" ||
-                        lower == "genericblock" || lower == "ehide" || lower == "ghide" || lower == "shide" -> {
+                    lower.startsWith("replace=") ||
+                        lower == "specifichide" || lower == "shide" || lower == "genericblock" -> {
                         hasUnsupportedBlockingModifier = true
                     }
                     lower.startsWith("redirect=") || lower.startsWith("redirect-rule=") -> {
                         val target = lower.substringAfter('=')
                         redirect = mapRedirectTarget(target)
+                    }
+                    lower.startsWith("denyallow=") -> {
+                        val domList = lower.substringAfter('=')
+                        for (rawDom in domList.split('|')) {
+                            val d = rawDom.trim().removePrefix("~")
+                            if (d.contains('.')) denyAllowDomains.add(d)
+                        }
                     }
                     lower.startsWith("domain=") || lower.startsWith("from=") -> {
                         val domList = lower.substringAfter('=')
@@ -126,6 +161,51 @@ internal object UhAdblockNetworkParser {
         }
 
         if (hasUnsupportedBlockingModifier) return
+
+        // Handle @@||domain^$generichide and @@||domain^$elemhide cosmetic control exceptions
+        if (isGenerichide || isElemhide) {
+            if (!isException) return
+            val targetDomain = extractPureDomain(patternPart) ?: extractAnchorDomain(patternPart)
+            if (targetDomain != null) {
+                if (isElemhide) builder.elemhideHosts.add(targetDomain)
+                else builder.generichideHosts.add(targetDomain)
+            }
+            for (d in includeDomains) {
+                if (isElemhide) builder.elemhideHosts.add(d) else builder.generichideHosts.add(d)
+            }
+            return
+        }
+
+        // Handle $badfilter rule cancellation
+        if (isBadFilter) {
+            val pureDom = extractPureDomain(patternPart)
+            if (pureDom != null && includeDomains.isEmpty() && excludeDomains.isEmpty() && includeTypes == 0 && excludeTypes == 0) {
+                builder.badFilterDomains.add(pureDom)
+            }
+            val cleanPat = patternPart.trim().lowercase(Locale.ROOT)
+            val sig = "$cleanPat|$includeTypes|$excludeTypes|$thirdPartyOnly|$firstPartyOnly|${includeDomains.sorted()}|${excludeDomains.sorted()}"
+            builder.badFilterSignatures.add(sig)
+            return
+        }
+
+        // Handle $csp=... directives (blocks inline ad-injector / popunder scripts cleanly)
+        val csp = cspValue
+        if (csp != null) {
+            val cleanPat = patternPart.trim().lowercase(Locale.ROOT)
+            val anchor = extractAnchorDomain(cleanPat)
+            if (anchor == null && includeDomains.isEmpty() && cleanPat.length < 4) return
+            builder.addCspRule(
+                CspNetworkRule(
+                    pattern = if (cleanPat == "*" || cleanPat == "||*") "" else cleanPat,
+                    anchorDomain = anchor,
+                    cspValue = csp,
+                    isException = isException,
+                    includeDomains = includeDomains,
+                    excludeDomains = excludeDomains,
+                )
+            )
+            return
+        }
 
         val rpVal = removeParam
         if (rpVal != null) {
@@ -155,6 +235,7 @@ internal object UhAdblockNetworkParser {
         if (pureDomain != null &&
             includeDomains.isEmpty() &&
             excludeDomains.isEmpty() &&
+            denyAllowDomains.isEmpty() &&
             excludeTypes == 0 &&
             redirect == null &&
             !important
@@ -212,14 +293,18 @@ internal object UhAdblockNetworkParser {
                     isPopup = isPopup,
                     important = important,
                     redirect = redirect,
+                    denyAllowDomains = denyAllowDomains,
                 )
             )
             return
         }
 
         val cleanPat = patternPart.trim()
-        if (cleanPat.length < 4 || cleanPat.length > 180) return
-        if (cleanPat.replace("*", "").replace("^", "").replace("|", "").length < 4) return
+        val isWildcardWithDomainScope = (cleanPat == "*" || cleanPat == "/*") && includeDomains.isNotEmpty()
+        if (!isWildcardWithDomainScope) {
+            if (cleanPat.length < 4 || cleanPat.length > 180) return
+            if (cleanPat.replace("*", "").replace("^", "").replace("|", "").length < 4) return
+        }
 
         val anchorDomain = extractAnchorDomain(cleanPat)
 
@@ -239,6 +324,7 @@ internal object UhAdblockNetworkParser {
                 isPopup = isPopup,
                 important = important,
                 redirect = redirect,
+                denyAllowDomains = denyAllowDomains,
             )
         )
     }
@@ -281,15 +367,29 @@ internal object UhAdblockNetworkParser {
     }
 
     private fun mapRedirectTarget(target: String): String? = when {
+        target.contains("noopmp4") || target.contains("blank-mp4") -> "mp4"
+        target.contains("noopmp3") || target.contains("blank-mp3") -> "mp3"
+        target.contains("ima3") || target.contains("google-ima") -> "ima"
+        target.contains("vmap") -> "vmap"
+        target.contains("vast") -> "vast"
+        target.contains("adsbygoogle") || target.contains("googlesyndication") -> "adsbygoogle"
+        target.contains("gpt.js") || target.contains("googletagservices") -> "gpt"
+        target.contains("googletagmanager") || target.contains("gtm") -> "gtm"
+        target.contains("google-analytics") || target.contains("analytics.js") || target.contains("ga.js") -> "ga"
+        target.contains("prebid") -> "prebid"
+        target.contains("apstag") -> "apstag"
+        target.contains("outbrain") -> "outbrain"
+        target.contains("chartbeat") -> "chartbeat"
+        target.contains("popads") -> "popads"
+        target.contains("bab-defuser") || target.contains("fuckadblock") || target.contains("blockadblock") -> "bab"
         target.contains("noopjs") || target.contains("noop.js") || target.contains("empty.js") ||
-            target.contains("googlesyndication") || target.contains("googletagmanager") ||
-            target.contains("google-analytics") || target.contains("gpt.js") ||
-            target.contains("hd-main") || target.contains("bab-defuser") -> "js"
+            target.contains("hd-main") || target.contains("scorecardresearch") ||
+            target.contains("cxense") || target.contains("pardot") || target.contains("ampproject") -> "js"
         target.contains("1x1.gif") || target.contains("2x2.png") || target.contains("3x2.png") ||
             target.contains("32x32.png") || target.contains("noop.png") || target.contains("noop.gif") -> "gif"
         target.contains("noopframe") || target.contains("noop.html") -> "html"
         target.contains("noopcss") || target.contains("noop.css") -> "css"
-        target.contains("nooptext") || target.contains("noop.txt") || target == "empty" -> "empty"
+        target.contains("nooptext") || target.contains("noop.txt") || target == "empty" || target == "noop-0.1s" -> "empty"
         else -> null
     }
 

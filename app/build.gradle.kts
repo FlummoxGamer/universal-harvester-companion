@@ -12,8 +12,11 @@ android {
     applicationId = "app.harvester.companion"
     minSdk = 29
     targetSdk = 36
-    versionCode = 227
-    versionName = "2.4.157"
+    // RELEASE CHECKLIST (EVERY BATCH):
+    // 1. Bump versionCode (+1) and versionName on every batch.
+    // 2. Update /RELEASE_NOTES.md with full categorized notes (Features & Improvements, Bug Fixes, Performance & Stability).
+    versionCode = 228
+    versionName = "2.4.158"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

@@ -123,7 +123,6 @@
             B.tabUrlMap.delete(tabId);
             B.tabJsBlockedMap.delete(tabId);
             B.recentPopupCandidates.delete(tabId);
-            B.compatTabIds.delete(tabId);
             B.clearTabHop(tabId);
         });
     }

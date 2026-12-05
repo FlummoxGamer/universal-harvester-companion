@@ -8,7 +8,7 @@ import app.harvester.companion.R
 internal object UhShieldCatalog {
 
     val BUILT_IN_LISTS: List<FilterListDef> = listOf(
-        // === Default Multi-Aspect Protection Pack (enabled out of the box) ===
+        // === Default Core Protection Pack (balanced mainstream coverage, zero video CDN breakage) ===
         FilterListDef(
             id = "easylist",
             name = "Primary Web Ad Filters",
@@ -41,6 +41,15 @@ internal object UhShieldCatalog {
             name = "Site Compatibility Rules",
             description = "Preserves layouts, logins & media players across sites",
             url = "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+            tier = FilterPackTier.CORE,
+            defaultEnabled = true,
+            isTrackerList = false,
+        ),
+        FilterListDef(
+            id = "compat_unbreak",
+            name = "Media & Streaming Unbreak Rules",
+            description = "Unbreak exceptions for video players, embeds & CDNs",
+            url = "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -100,15 +109,6 @@ internal object UhShieldCatalog {
             isTrackerList = true,
         ),
         FilterListDef(
-            id = "hagezi_pro",
-            name = "Multi-Layer CNAME & Telemetry Shield",
-            description = "Broad defense against telemetry & CNAME-cloaked trackers",
-            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
-            tier = FilterPackTier.CORE,
-            defaultEnabled = true,
-            isTrackerList = true,
-        ),
-        FilterListDef(
             id = "ubo_badware",
             name = "Fast Site Fixes & Ad-Wall Patches",
             description = "Rapid fixes for ad-walls & redirect loops",
@@ -127,19 +127,19 @@ internal object UhShieldCatalog {
             isTrackerList = false,
         ),
         FilterListDef(
-            id = "urlhaus_malware",
-            name = "Live Malware & Exploit Guard",
-            description = "Real-time malicious payload & exploit domain defense",
-            url = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
+            id = "ubo_resource_abuse",
+            name = "Resource Abuse & Crypto Miners",
+            description = "Blocks browser miners, CPU-draining scripts & abuse hosts",
+            url = "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt",
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
         ),
         FilterListDef(
-            id = "hagezi_tif_medium",
-            name = "Live Threat Intelligence Feed",
-            description = "Active phishing, malware, scam & cryptojacking intelligence",
-            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt",
+            id = "urlhaus_malware",
+            name = "Live Malware & Exploit Guard",
+            description = "Real-time malicious payload & exploit domain defense",
+            url = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -165,8 +165,8 @@ internal object UhShieldCatalog {
         FilterListDef(
             id = "ubo_annoyances",
             name = "App Nags & Overlay Removal",
-            description = "Strips app-install banners & newsletter modals",
-            url = "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt",
+            description = "Strips app-install banners, popups & newsletter modals",
+            url = "https://ublockorigin.github.io/uAssets/filters/annoyances.txt",
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -191,6 +191,24 @@ internal object UhShieldCatalog {
         ),
 
         // === Optional Extra & High-Intensity Customization Packs ===
+        FilterListDef(
+            id = "hagezi_pro",
+            name = "Multi-Layer DNS & Telemetry Blocklist",
+            description = "Broad DNS-level domain defense against telemetry & ad hosts",
+            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
+            tier = FilterPackTier.NUCLEAR,
+            defaultEnabled = false,
+            isTrackerList = true,
+        ),
+        FilterListDef(
+            id = "hagezi_tif_medium",
+            name = "Threat Intelligence Domain Feed",
+            description = "Active phishing, malware, scam & cryptojacking domains",
+            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt",
+            tier = FilterPackTier.NUCLEAR,
+            defaultEnabled = false,
+            isTrackerList = true,
+        ),
         FilterListDef(
             id = "hagezi_ultimate",
             name = "Maximum-Strength Threat Blocklist",
@@ -260,47 +278,56 @@ internal object UhShieldCatalog {
         "adguard_base",
         "adguard_tracking",
         "adguard_url_tracking",
-        "hagezi_tif_medium",
         "ubo_annoyances_cookies",
         "adguard_annoyances",
     )
 
+    val CATALOG_V4_NEW_DEFAULTS: Set<String> = setOf(
+        "compat_unbreak",
+        "ubo_resource_abuse",
+    )
+
+    val CATALOG_V4_RETIRED_CORE_DEFAULTS: Set<String> = setOf(
+        "hagezi_pro",
+        "hagezi_tif_medium",
+    )
+
     val FILTER_CATEGORIES: List<FilterCategoryDef> = listOf(
-        // === 4 Core Essentials (All Enabled by Default) ===
+        // === 4 Core Essentials (Balanced & Enabled by Default) ===
         FilterCategoryDef(
             id = "uh_core_ads",
             title = "Web & Mobile Ad Blocking",
-            description = "Banners, video ads, sticky footers & layout fixes",
+            description = "Banners, video ads, sticky footers & media unbreak rules",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_cat_ads_24,
-            listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "adguard_mobile"),
+            listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "compat_unbreak", "adguard_mobile"),
         ),
         FilterCategoryDef(
             id = "uh_core_trackers",
-            title = "Trackers, CNAME & Telemetry",
-            description = "Analytics, spyware scripts, CNAME & link tracking",
+            title = "Trackers & Link Telemetry",
+            description = "Analytics, spyware scripts, beacons & link tracking",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_cat_trackers_24,
-            listIds = listOf("easyprivacy", "adguard_tracking", "adguard_url_tracking", "ubo_privacy", "peter_lowe", "hagezi_pro"),
+            listIds = listOf("easyprivacy", "adguard_tracking", "adguard_url_tracking", "ubo_privacy", "peter_lowe"),
         ),
         FilterCategoryDef(
             id = "uh_core_malware_fixes",
-            title = "Threat Intelligence & Malware",
-            description = "Live phishing, malware, scam & malvertising feeds",
+            title = "Malware, Miners & Quick Fixes",
+            description = "Malvertising, crypto miners, ad-wall patches & exploit guard",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_cat_malware_24,
-            listIds = listOf("ubo_badware", "ubo_badware_risks", "urlhaus_malware", "hagezi_tif_medium"),
+            listIds = listOf("ubo_badware", "ubo_badware_risks", "ubo_resource_abuse", "urlhaus_malware"),
         ),
         FilterCategoryDef(
             id = "uh_core_cookies",
-            title = "Cookies, Overlays & Chat Widgets",
-            description = "Consent popups, app nags, modals & chat bubbles",
+            title = "Cookies, Popups & Overlays",
+            description = "Consent popups, app nags, modals & floating chat widgets",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_pg_cookie_banner_24,
             listIds = listOf("fanboy_cookies", "ubo_annoyances_cookies", "ubo_annoyances", "adguard_annoyances"),
         ),
 
-        // === 4 Extra Protection Packs ===
+        // === 5 Extra Protection Packs ===
         FilterCategoryDef(
             id = "uh_extra_streaming_regional",
             title = "Streaming & Regional Popunders",
@@ -308,6 +335,14 @@ internal object UhShieldCatalog {
             tier = FilterCategoryTier.EXTRA,
             iconRes = R.drawable.uh_ic_cat_regional_24,
             listIds = listOf("indian_list"),
+        ),
+        FilterCategoryDef(
+            id = "uh_extra_dns_threat",
+            title = "Extended DNS & Telemetry Pack",
+            description = "Large DNS-style domain lists for telemetry & phishing",
+            tier = FilterCategoryTier.EXTRA,
+            iconRes = R.drawable.uh_ic_cat_trackers_24,
+            listIds = listOf("hagezi_pro", "hagezi_tif_medium"),
         ),
         FilterCategoryDef(
             id = "uh_extra_nuclear",

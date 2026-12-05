@@ -18,13 +18,20 @@ import mozilla.components.concept.engine.Settings
 import mozilla.components.concept.engine.history.HistoryTrackingDelegate
 import mozilla.components.concept.engine.mediaquery.PreferredColorScheme
 
-enum class DohProvider(val code: Int, val label: String, val url: String) {
-    OFF(0, "Off (System DNS)", ""),
-    CLOUDFLARE(1, "Cloudflare (1.1.1.1)", "https://mozilla.cloudflare-dns.com/dns-query"),
-    QUAD9(2, "Quad9 (Malware Blocking)", "https://dns.quad9.net/dns-query"),
-    ADGUARD(3, "AdGuard DNS (Ad & Tracker)", "https://dns.adguard-dns.com/dns-query"),
-    NEXTDNS(4, "NextDNS", "https://dns.nextdns.io/dns-query"),
-    CUSTOM(5, "Custom DoH Server", "");
+enum class DohProvider(
+    val code: Int,
+    val label: String,
+    val summary: String,
+    val url: String,
+) {
+    OFF(0, "Off (System DNS)", "Use your device or network DNS", ""),
+    CLOUDFLARE(1, "Cloudflare", "Fast privacy-focused resolver", "https://cloudflare-dns.com/dns-query"),
+    CLOUDFLARE_SECURITY(6, "Cloudflare Security", "Fast resolver with malware protection", "https://security.cloudflare-dns.com/dns-query"),
+    ADGUARD(3, "AdGuard DNS", "Blocks ads, trackers & malicious domains", "https://dns.adguard-dns.com/dns-query"),
+    QUAD9(2, "Quad9", "Blocks malware & phishing domains", "https://dns.quad9.net/dns-query"),
+    CONTROL_D(4, "Control D (Ads & Malware)", "Blocks ads, trackers & malware", "https://freedns.controld.com/p2"),
+    GOOGLE(7, "Google Public DNS", "Global high-reliability resolver", "https://dns.google/dns-query"),
+    CUSTOM(5, "Custom DoH Server", "Use your own HTTPS DNS endpoint", "");
 
     companion object {
         fun fromCode(code: Int): DohProvider = entries.firstOrNull { it.code == code } ?: OFF
@@ -58,9 +65,9 @@ enum class WebRtcPolicy(val code: Int, val label: String, val summary: String, v
 }
 
 /**
- * GeckoEngine & GeckoRuntime configuration builder and live synchronizer extracted from [UhPrivacyController].
- * Keeps GeckoView's RFP strict in Private Browsing while relying on uh_bridge hybrid farbling
- * on normal tabs so Cloudflare Turnstile & verification challenges never enter infinite loops.
+ * Engine & runtime privacy configuration builder and live synchronizer.
+ * Keeps strict engine RFP in Private Browsing while relying on per-origin session farbling
+ * on normal tabs so verification challenges never loop.
  */
 internal object UhGeckoEngineSettings {
 
@@ -160,9 +167,7 @@ internal object UhGeckoEngineSettings {
         val backgroundPlay = SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true)
         val gpc = SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_GPC, true)
 
-        // Normal tabs keep GeckoView's RFP disabled so Turnstile/anti-bot checks don't loop on
-        // timezone/window-size spoofing while uh_bridge handles hybrid per-origin anti-fingerprinting.
-        // Strict Gecko RFP stays enabled in Private Browsing.
+        // Normal tabs rely on per-origin session farbling while Private Browsing enables strict engine RFP.
         return DefaultSettings(
             remoteDebuggingEnabled = false,
             testingModeEnabled = false,
@@ -198,9 +203,7 @@ internal object UhGeckoEngineSettings {
     ) {
         val app = ctx.applicationContext
         val eng = engine ?: return
-        val host = UhShieldEngine.normalizeHost(url)
-        val autoCompat = !isPrivate && host.isNotBlank() && UhNavigationCompatState.isHostAutoCompat(host)
-        val paused = !isPrivate && (autoCompat || (url.isNotBlank() && UhShieldEngine.isSitePaused(url)))
+        val paused = !isPrivate && url.isNotBlank() && UhShieldEngine.isSitePaused(url)
         val shieldOff = !isPrivate && ShieldLevel.fromCode(
             SettingsPrefs.getInt(app, SettingsPrefs.K_PG_SHIELD_LEVEL, ShieldLevel.AGGRESSIVE.code)
         ) == ShieldLevel.OFF
@@ -302,9 +305,7 @@ internal object UhGeckoEngineSettings {
                     org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
                 }
                 s.dohSettingsMode = dohMode
-                if (dohUrl.isNotBlank()) {
-                    s.dohProviderUrl = dohUrl
-                }
+                s.dohProviderUrl = dohUrl
                 applyNativeCookieBannerModeIfSupported(s, cookieBanners)
                 applyNativeEchIfSupported(s, dohUrl.isNotBlank())
                 applyTextScale(app, eng, mainHandler)
@@ -388,11 +389,10 @@ internal object UhGeckoEngineSettings {
     }
 
     private fun applyNativeEchIfSupported(settings: Settings, dohActive: Boolean) {
-        if (!dohActive) return
         try {
             settings.javaClass.methods
                 .firstOrNull { it.name == "setEncryptedClientHelloEnabled" && it.parameterTypes.size == 1 }
-                ?.invoke(settings, true)
+                ?.invoke(settings, dohActive)
         } catch (_: Throwable) {}
     }
 }

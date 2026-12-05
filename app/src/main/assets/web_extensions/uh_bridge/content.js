@@ -178,35 +178,6 @@
             return Promise.resolve({ ok: true });
         } else if (msg.action === "START_ELEMENT_PICKER" && isTopFrame) {
             if (C.startElementPicker) C.startElementPicker();
-        } else if (msg.action === "APPLY_TAB_COMPAT_MODE") {
-            const compat = msg.compat === true;
-            if (compat) {
-                const prev = C.pageProtectState || {};
-                const userPaused = prev.paused === true;
-                const merged = Object.assign({}, prev, {
-                    shieldLevel: 0,
-                    paused: userPaused,
-                    compat: true,
-                    cosmetics: [],
-                    procedural: [],
-                    scriptlets: [],
-                    styleRules: [],
-                    removeSelectors: [],
-                    cookieBanners: false,
-                    annoyances: false,
-                    blockPopups: userPaused ? false : (prev.blockPopups !== false),
-                    antiFingerprint: false,
-                    strictFingerprint: false
-                });
-                C.applyPageProtectConfig(merged);
-            } else {
-                api.runtime.sendMessage({
-                    type: "UH_GET_PAGE_PROTECT",
-                    url: window.location.href
-                }).then((cfg) => {
-                    if (cfg) C.applyPageProtectConfig(cfg);
-                }).catch(() => {});
-            }
         } else if (msg.action === "APPLY_LIVE_PAGE_CONFIG") {
             const host = C.currentNormalizedHost();
             const paused = Array.isArray(msg.pausedHosts) && msg.pausedHosts.includes(host);
@@ -231,18 +202,18 @@
         }
     });
 
-    let skipInjectForCompat = false;
+    let skipInjectForPaused = false;
     try {
         const cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
         if (cached) {
             const parsed = JSON.parse(cached);
-            if (parsed && (parsed.compat === true || parsed.paused === true)) {
-                skipInjectForCompat = true;
+            if (parsed && parsed.paused === true) {
+                skipInjectForPaused = true;
             }
         }
     } catch (_e) {}
 
-    if (!skipInjectForCompat) {
+    if (!skipInjectForPaused) {
         const injectScript = document.createElement("script");
         injectScript.src = api.runtime.getURL("inject.js");
         (document.head || document.documentElement).appendChild(injectScript);

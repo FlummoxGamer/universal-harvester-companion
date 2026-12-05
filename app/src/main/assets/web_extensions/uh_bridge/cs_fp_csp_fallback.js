@@ -8,14 +8,25 @@
     function runStrictCspFallback(bootCfg, isCaptchaFn) {
         try {
             var pageWin = window.wrappedJSObject;
-            if (!pageWin || pageWin.__uhSyncArmed || typeof exportFunction !== "function") return;
+            if (!pageWin || typeof exportFunction !== "function") return;
+            var API_KEY = pageWin.Symbol && typeof pageWin.Symbol.for === "function"
+                ? pageWin.Symbol.for("uh.page.internal.api")
+                : null;
+            var S = API_KEY ? pageWin[API_KEY] : null;
+            if (S && (S.syncArmed || S.fpHardened)) return;
+            if (API_KEY && typeof cloneInto === "function") {
+                try {
+                    S = S || cloneInto({}, pageWin);
+                    S.syncArmed = true;
+                    pageWin[API_KEY] = S;
+                } catch (_e) {}
+            }
 
             var isCspCaptcha = typeof isCaptchaFn === "function" ? isCaptchaFn() : false;
-            pageWin.__uhSyncArmed = true;
-            if (isCspCaptcha || bootCfg.antiFingerprint === false || bootCfg.paused) return;
-
-            pageWin.__uhFpHardened = true;
-            pageWin.__uhStrictFpInstalled = true;
+            if (isCspCaptcha || bootCfg.antiFingerprint !== true || bootCfg.paused) return;
+            if (S) {
+                try { S.fpHardened = true; } catch (_e) {}
+            }
 
             var cspSalt = bootCfg.fpSessionSalt || "";
             if (!cspSalt) {
@@ -35,16 +46,33 @@
                 return h >>> 0;
             };
             var cspSeed = cspHash(cspSalt + "|" + (window.location.hostname || "local"));
+            var CORES = [2, 4, 8];
+            var MEMS = [4, 8];
+            var GPUS = [
+                { vendor: "Qualcomm", renderer: "Adreno (TM) 640", maxTex: 16384 },
+                { vendor: "Qualcomm", renderer: "Adreno (TM) 650", maxTex: 16384 },
+                { vendor: "Qualcomm", renderer: "Adreno (TM) 660", maxTex: 16384 },
+                { vendor: "ARM", renderer: "Mali-G76", maxTex: 8192 },
+                { vendor: "ARM", renderer: "Mali-G78", maxTex: 16384 }
+            ];
+            var cores = CORES[cspHash(cspSeed + ":hw_cores") % CORES.length];
+            var mem = MEMS[cspHash(cspSeed + ":dev_mem") % MEMS.length];
+            var gpu = GPUS[cspHash(cspSeed + ":gpu_profile") % GPUS.length];
             var cspNavProto = pageWin.Navigator && pageWin.Navigator.prototype;
             if (cspNavProto) {
                 try {
                     Object.defineProperty(cspNavProto, "doNotTrack", {
-                        get: exportFunction(function () { return "unspecified"; }, pageWin),
+                        get: exportFunction(function () { return null; }, pageWin),
                         enumerable: true,
                         configurable: true
                     });
                     Object.defineProperty(cspNavProto, "hardwareConcurrency", {
-                        get: exportFunction(function () { return 4; }, pageWin),
+                        get: exportFunction(function () { return cores; }, pageWin),
+                        enumerable: true,
+                        configurable: true
+                    });
+                    Object.defineProperty(cspNavProto, "deviceMemory", {
+                        get: exportFunction(function () { return mem; }, pageWin),
                         enumerable: true,
                         configurable: true
                     });
@@ -110,7 +138,9 @@
                 var origP = proto.getParameter;
                 if (typeof origP === "function") {
                     proto.getParameter = exportFunction(function (p) {
-                        if (p === 37445 || p === 37446 || p === 7936 || p === 7937) return "Mozilla";
+                        if (p === 37445 || p === 7936) return gpu.vendor;
+                        if (p === 37446 || p === 7937) return gpu.renderer;
+                        if (p === 3379 || p === 34024) return gpu.maxTex;
                         return origP.apply(this, arguments);
                     }, pageWin);
                 }

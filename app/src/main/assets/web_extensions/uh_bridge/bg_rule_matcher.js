@@ -1,18 +1,72 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Background Module 1B: Smart JS Resolver, Rule Compiler & Indexer
+// UH Bridge Background Module 1B: Smart JS Resolver, Rule Compiler, Shims & CSP
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
+
+    function toDataUrl(mime, src) {
+        try {
+            return "data:" + mime + ";base64," + btoa(src);
+        } catch (_e) {
+            return "data:" + mime + ";charset=utf-8," + encodeURIComponent(src);
+        }
+    }
+
+    // Complete Google IMA SDK shim: fires AD_ERROR asynchronously so HTML5 video
+    // players (JWPlayer, VideoJS, Plyr, HLS) resume content playback immediately.
+    const IMA_SHIM_JS = "(function(){var g=window.google=window.google||{};if(g.ima&&g.ima.AdsLoader)return;" +
+        "var noop=function(){};var AdErr=function(){this.getErrorCode=function(){return 1009};this.getMessage=function(){return ''};this.getType=function(){return 'adLoadError'}};" +
+        "var AdErrEv=function(){this.getError=function(){return new AdErr()};this.getUserRequestContext=function(){return null}};" +
+        "var AdsLoader=function(){this._l={};};" +
+        "AdsLoader.prototype.addEventListener=function(t,fn){(this._l[t]=this._l[t]||[]).push(fn)};" +
+        "AdsLoader.prototype.removeEventListener=noop;AdsLoader.prototype.contentComplete=noop;AdsLoader.prototype.destroy=noop;" +
+        "AdsLoader.prototype.getSettings=function(){return g.ima.settings};" +
+        "AdsLoader.prototype.requestAds=function(){var self=this;setTimeout(function(){var fns=self._l['adError']||[];for(var i=0;i<fns.length;i++){try{fns[i](new AdErrEv())}catch(e){}}},10)};" +
+        "var AdDisplayContainer=function(){};AdDisplayContainer.prototype.initialize=noop;AdDisplayContainer.prototype.destroy=noop;" +
+        "var AdsRequest=function(){};AdsRequest.prototype.setAdWillAutoPlay=noop;AdsRequest.prototype.setAdWillPlayMuted=noop;" +
+        "var AdsRenderingSettings=function(){};" +
+        "g.ima={VERSION:'3.0',AdsLoader:AdsLoader,AdDisplayContainer:AdDisplayContainer,AdsRequest:AdsRequest,AdsRenderingSettings:AdsRenderingSettings," +
+        "ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'}," +
+        "AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}}," +
+        "AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',SKIPPED:'skipped',STARTED:'started'}}," +
+        "ImaSdkSettings:{VpaidMode:{DISABLED:0,ENABLED:1,INSECURE:2}}," +
+        "settings:{setVpaidMode:noop,setLocale:noop,setPlayerType:noop,setPlayerVersion:noop,setDisableCustomPlaybackForIOS10Plus:noop,setAutoPlayAdBreaks:noop,setNumRedirects:noop}};" +
+        "})();";
+
+    const GPT_SHIM_JS = "(function(){var g=window.googletag=window.googletag||{};g.cmd=g.cmd||[];g.apiReady=true;" +
+        "var noop=function(){return slot};var slot={addService:noop,setTargeting:noop,clearTargeting:noop,defineSizeMapping:noop,setCollapseEmptyDiv:noop,setCategoryExclusion:noop,getSlotElementId:function(){return ''}};" +
+        "var ps={addEventListener:function(){return ps},enableSingleRequest:function(){return ps},collapseEmptyDivs:function(){return ps},setTargeting:function(){return ps},refresh:function(){},disableInitialLoad:function(){},enableAsyncRendering:function(){},setCentering:function(){}};" +
+        "g.pubads=function(){return ps};g.defineSlot=function(){return slot};g.defineOutOfPageSlot=function(){return slot};g.enableServices=function(){};g.display=function(){};g.destroySlots=function(){return true};" +
+        "var q=g.cmd.slice();g.cmd={push:function(fn){if(typeof fn==='function'){try{fn()}catch(e){}}}};for(var i=0;i<q.length;i++){g.cmd.push(q[i])}})();";
+
+    const GA_SHIM_JS = "(function(){var n=window.GoogleAnalyticsObject||'ga';var fn=window[n]=window[n]||function(){var a=arguments;var last=a[a.length-1];if(typeof last==='function')setTimeout(last,1);else if(last&&typeof last.hitCallback==='function')setTimeout(last.hitCallback,1)};fn.l=Date.now();fn.q=fn.q||[];fn.create=function(){};fn.getAll=function(){return[]};window._gaq=window._gaq||{push:function(x){if(typeof x==='function')setTimeout(x,1)}}})();";
+    const GTM_SHIM_JS = "(function(){var dl=window.dataLayer=window.dataLayer||[];var orig=dl.push.bind(dl);dl.push=function(o){if(o&&typeof o.eventCallback==='function')setTimeout(o.eventCallback,1);return orig(o)};for(var i=0;i<dl.length;i++){if(dl[i]&&typeof dl[i].eventCallback==='function')setTimeout(dl[i].eventCallback,1)}})();";
+    const PREBID_SHIM_JS = "(function(){var p=window.pbjs=window.pbjs||{};p.que=p.que||[];p.addAdUnits=function(){};p.requestBids=function(o){if(o&&typeof o.bidsBackHandler==='function')setTimeout(o.bidsBackHandler,1)};p.setTargetingForGPTAsync=function(){};p.que.push=function(fn){if(typeof fn==='function'){try{fn()}catch(e){}}}})();";
+    const APSTAG_SHIM_JS = "(function(){window.apstag={init:function(){},fetchBids:function(_c,cb){if(typeof cb==='function')setTimeout(function(){cb([])},1)},setDisplayBids:function(){},targetingKeys:function(){return[]}}})();";
+    const BAB_SHIM_JS = "(function(){var b={onDetected:function(){return b},onNotDetected:function(fn){if(typeof fn==='function')setTimeout(fn,1);return b},on:function(d,fn){if(!d&&typeof fn==='function')setTimeout(fn,1);return b},check:function(){return false},setOption:function(){return b},clearEvent:function(){return b}};var C=function(){return b};window.blockAdBlock=b;window.fuckAdBlock=b;window.BlockAdBlock=C;window.FuckAdBlock=C;window.canRunAds=true;window.isAdBlockActive=false})();";
+
+    // Minimal valid silent MP4 container & silent MP3 frame so blocked video/audio pre-rolls finish immediately
+    const NOOP_MP4_DATA_URL = "data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAAIZnJlZQAAAu1tZGF0AAACrgYF//+q3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE1NSByMjkwMSAwYThmOWQ5IC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlyaWdodCAyMDAzLTIwMTggLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0xIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDM6MHgxMTMgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTEgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MyBiX3B5cmFtaWQ9MiBiX2FkYXB0PTEgYl9iaWFzPTAgZGlyZWN0PTEgd2VpZ2h0Yj0xIG9wZW5fZ29wPTAgd2VpZ2h0cD0yIGtleWludD0yNTAga2V5aW50X21pbj0yNSBzY2VuZWN1dD00MCBpbnRyYV9yZWZyZXNoPTAgcmNfLWxvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAARZWiI";
+    const NOOP_MP3_DATA_URL = "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4LjI5LjEwMAAAAAAAAAAAAAAA//tQxAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7v/////////////////////////////////";
 
     const REDIRECT_DATA_URLS = {
         js: "data:application/javascript;base64,KGZ1bmN0aW9uKCl7fSkoKTs=",
         noopjs: "data:application/javascript;base64,KGZ1bmN0aW9uKCl7fSkoKTs=",
         adsbygoogle: "data:application/javascript;base64,KHdpbmRvdy5hZHNieWdvb2dsZT13aW5kb3cuYWRzYnlnb29nbGV8fFtdKS5wdXNoPWZ1bmN0aW9uKCl7fTs=",
-        gpt: "data:application/javascript;base64,KHdpbmRvdy5nb29nbGV0YWc9d2luZG93Lmdvb2dsZXRhZ3x8e2NtZDpbXX0pLmFwaVJlYWR5PXRydWU7",
+        gpt: toDataUrl("application/javascript", GPT_SHIM_JS),
+        ga: toDataUrl("application/javascript", GA_SHIM_JS),
+        gtm: toDataUrl("application/javascript", GTM_SHIM_JS),
+        prebid: toDataUrl("application/javascript", PREBID_SHIM_JS),
+        apstag: toDataUrl("application/javascript", APSTAG_SHIM_JS),
+        outbrain: "data:application/javascript;base64,KHdpbmRvdy5PQlI9d2luZG93Lk9CUnx8e2V4dGVybmFsOnt9fSk7",
+        chartbeat: "data:application/javascript;base64,KGZ1bmN0aW9uKCl7fSkoKTs=",
         popads: "data:application/javascript;base64,KGZ1bmN0aW9uKCl7fSkoKTs=",
+        bab: toDataUrl("application/javascript", BAB_SHIM_JS),
+        ima: toDataUrl("application/javascript", IMA_SHIM_JS),
         vast: "data:application/xml;base64,PFZBU1QgdmVyc2lvbj0iMy4wIi8+",
         vmap: "data:application/xml;base64,PHZtYXA6Vk1BUCB4bWxuczp2bWFwPSJodHRwOi8vd3d3LmlhYi5uZXQvdm1hcC0xLjAiIHZlcnNpb249IjEuMCIvPg==",
-        ima: "data:application/javascript;base64,KGZ1bmN0aW9uKCl7d2luZG93Lmdvb2dsZT13aW5kb3cuZ29vZ2xlfHx7fTt3aW5kb3cuZ29vZ2xlLmltYT13aW5kb3cuZ29vZ2xlLmltYXx8e0Fkc0xvYWRlcjpmdW5jdGlvbigpe3RoaXMuYWRkRXZlbnRMaXN0ZW5lcj1mdW5jdGlvbigpe307dGhpcy5yZXF1ZXN0QWRzPWZ1bmN0aW9uKCl7fTt9fTt9KSgpOw==",
+        mp4: NOOP_MP4_DATA_URL,
+        mp3: NOOP_MP3_DATA_URL,
         gif: "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==",
         html: "data:text/html;base64,PCFET0NUWVBFIGh0bWw+PGh0bWw+PGhlYWQ+PC9oZWFkPjxib2R5PjwvYm9keT48L2h0bWw+",
         css: "data:text/css;base64,Lyogbm9vcCAqLw==",
@@ -111,7 +165,7 @@
 
         if (rules && rules.popupRules && rules.popupRules.length > 0) {
             for (let i = 0; i < rules.popupRules.length; i++) {
-                if (matchesStructuredRule(rules.popupRules[i], lower, sourceHost || "", true, B.TYPE_POPUP)) {
+                if (matchesStructuredRule(rules.popupRules[i], reqHost, lower, sourceHost || "", true, B.TYPE_POPUP)) {
                     return true;
                 }
             }
@@ -222,6 +276,7 @@
         const includeDomains = Array.isArray(wire[5]) ? wire[5] : null;
         const excludeDomains = Array.isArray(wire[6]) ? wire[6] : null;
         const redirect = wire[7] || "";
+        const denyAllowDomains = Array.isArray(wire[8]) ? wire[8] : null;
 
         const isRegex = (flags & B.FLAG_REGEX) !== 0;
         const isException = (flags & B.FLAG_EXCEPTION) !== 0;
@@ -233,14 +288,18 @@
 
         let substring = null;
         let needsRegex = false;
-        if (isRegex || pattern.includes("*") || pattern.includes("^") || pattern.includes("|")) {
-            needsRegex = true;
-        } else {
-            substring = pattern.toLowerCase();
+        const matchAllWildcard = !isRegex && (pattern === "*" || pattern === "/*");
+        if (!matchAllWildcard) {
+            if (isRegex || pattern.includes("*") || pattern.includes("^") || pattern.includes("|")) {
+                needsRegex = true;
+            } else {
+                substring = pattern.toLowerCase();
+            }
         }
 
         const rule = {
             rawPattern: needsRegex ? pattern : null,
+            matchAllWildcard,
             isRegex,
             regex: undefined,
             substring,
@@ -252,6 +311,7 @@
             excludeTypes,
             includeDomains,
             excludeDomains,
+            denyAllowDomains,
             isPopup,
             important,
             redirect
@@ -270,7 +330,7 @@
         if (anchorDomain) {
             addToMapArray(domainMap, anchorDomain, rule);
         } else {
-            const tok = extractBestToken(pattern, isRegex);
+            const tok = matchAllWildcard ? null : extractBestToken(pattern, isRegex);
             if (tok) addToMapArray(tokenMap, tok, rule);
             else genericArr.push(rule);
         }
@@ -290,13 +350,15 @@
         return rule.regex;
     }
 
-    function matchesStructuredRule(rule, lowerUrl, pageHost, isThirdParty, typeBit) {
+    function matchesStructuredRule(rule, reqHost, lowerUrl, pageHost, isThirdParty, typeBit) {
         if (rule.thirdPartyOnly && !isThirdParty) return false;
         if (rule.firstPartyOnly && isThirdParty) return false;
         if (rule.includeTypes !== 0 && (rule.includeTypes & typeBit) === 0) return false;
         if (rule.excludeTypes !== 0 && (rule.excludeTypes & typeBit) !== 0) return false;
         if (rule.includeDomains && !B.matchesDomainList(pageHost, rule.includeDomains)) return false;
         if (rule.excludeDomains && B.matchesDomainList(pageHost, rule.excludeDomains)) return false;
+        if (rule.denyAllowDomains && reqHost && B.matchesDomainList(reqHost, rule.denyAllowDomains)) return false;
+        if (rule.matchAllWildcard) return true;
         if (rule.substring !== null) return lowerUrl.includes(rule.substring);
         const re = getOrCompileRegex(rule);
         return re !== null ? re.test(lowerUrl) : false;
@@ -309,7 +371,7 @@
                 const list = domainMap.get(cur);
                 if (list) {
                     for (let i = 0; i < list.length; i++) {
-                        if (matchesStructuredRule(list[i], lowerUrl, pageHost, isThirdParty, typeBit)) return list[i];
+                        if (matchesStructuredRule(list[i], reqHost, lowerUrl, pageHost, isThirdParty, typeBit)) return list[i];
                     }
                 }
                 const dot = cur.indexOf(".");
@@ -322,14 +384,47 @@
                 const list = tokenMap.get(tok);
                 if (!list) continue;
                 for (let i = 0; i < list.length; i++) {
-                    if (matchesStructuredRule(list[i], lowerUrl, pageHost, isThirdParty, typeBit)) return list[i];
+                    if (matchesStructuredRule(list[i], reqHost, lowerUrl, pageHost, isThirdParty, typeBit)) return list[i];
                 }
             }
         }
         for (let i = 0; i < genericArr.length; i++) {
-            if (matchesStructuredRule(genericArr[i], lowerUrl, pageHost, isThirdParty, typeBit)) return genericArr[i];
+            if (matchesStructuredRule(genericArr[i], reqHost, lowerUrl, pageHost, isThirdParty, typeBit)) return genericArr[i];
         }
         return null;
+    }
+
+    function matchCspRules(cspRules, reqHost, lowerUrl, pageHost) {
+        if (!cspRules || cspRules.length === 0 || !reqHost) return null;
+        const directives = [];
+        const exceptions = new Set();
+        let allowAllCsp = false;
+
+        for (let i = 0; i < cspRules.length; i++) {
+            const r = cspRules[i];
+            if (r.anchorDomain && reqHost !== r.anchorDomain && !reqHost.endsWith("." + r.anchorDomain)) continue;
+            if (r.includeDomains && !B.matchesDomainList(pageHost || reqHost, r.includeDomains)) continue;
+            if (r.excludeDomains && B.matchesDomainList(pageHost || reqHost, r.excludeDomains)) continue;
+            if (r.pattern) {
+                if (r.patternRe === undefined) r.patternRe = compileAbpPatternToRegex(r.pattern);
+                if (r.patternRe && !r.patternRe.test(lowerUrl)) continue;
+            }
+            if (r.isException) {
+                if (!r.cspValue) { allowAllCsp = true; break; }
+                exceptions.add(r.cspValue);
+            } else if (r.cspValue) {
+                directives.push(r.cspValue);
+            }
+        }
+
+        if (allowAllCsp || directives.length === 0) return null;
+        const active = [];
+        for (let i = 0; i < directives.length; i++) {
+            if (!exceptions.has(directives[i]) && !active.includes(directives[i])) {
+                active.push(directives[i]);
+            }
+        }
+        return active.length > 0 ? active : null;
     }
 
     function resolveSmartRedirect(rule, details, lowerUrl) {
@@ -338,10 +433,19 @@
             if (lowerUrl.includes("adsbygoogle.js")) return REDIRECT_DATA_URLS.adsbygoogle;
             if (lowerUrl.includes("gpt.js") || lowerUrl.includes("pubads_impl")) return REDIRECT_DATA_URLS.gpt;
             if (lowerUrl.includes("imasdk.googleapis.com") || lowerUrl.includes("/ima3.js")) return REDIRECT_DATA_URLS.ima;
+            if (lowerUrl.includes("googletagmanager.com/gtm.js")) return REDIRECT_DATA_URLS.gtm;
+            if (lowerUrl.includes("google-analytics.com/analytics.js") || lowerUrl.includes("google-analytics.com/ga.js")) return REDIRECT_DATA_URLS.ga;
+            if (lowerUrl.includes("prebid") && lowerUrl.includes(".js")) return REDIRECT_DATA_URLS.prebid;
+            if (lowerUrl.includes("apstag.js")) return REDIRECT_DATA_URLS.apstag;
+            if (lowerUrl.includes("fuckadblock") || lowerUrl.includes("blockadblock")) return REDIRECT_DATA_URLS.bab;
         }
         if (details.type === "xmlhttprequest" || details.type === "fetch" || details.type === "other") {
             if (lowerUrl.includes("vmap")) return REDIRECT_DATA_URLS.vmap;
             if (lowerUrl.includes("vast") || lowerUrl.includes("/gampad/ads")) return REDIRECT_DATA_URLS.vast;
+        }
+        if (details.type === "media") {
+            if (lowerUrl.includes(".mp3")) return REDIRECT_DATA_URLS.mp3;
+            if (lowerUrl.includes(".mp4")) return REDIRECT_DATA_URLS.mp4;
         }
         return null;
     }
@@ -377,6 +481,7 @@
     B.indexWireRule = indexWireRule;
     B.matchesStructuredRule = matchesStructuredRule;
     B.findMatchingRuleInIndex = findMatchingRuleInIndex;
+    B.matchCspRules = matchCspRules;
     B.resolveSmartRedirect = resolveSmartRedirect;
     B.isPrivateOrLanHost = isPrivateOrLanHost;
     B.FIRST_PARTY_TRACKER_PATH_RE = FIRST_PARTY_TRACKER_PATH_RE;

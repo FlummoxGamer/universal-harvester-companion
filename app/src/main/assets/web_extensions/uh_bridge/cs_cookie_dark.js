@@ -152,18 +152,17 @@
     function applyPageProtectConfig(cfg) {
         if (!cfg) return;
         C.pageProtectState = cfg;
-        const compatOrPaused = cfg.paused === true || cfg.compat === true;
+        const paused = cfg.paused === true;
         const bootSnapshot = JSON.stringify({
-            shieldLevel: compatOrPaused ? 0 : (cfg.shieldLevel || 0),
-            paused: cfg.paused === true,
-            compat: cfg.compat === true,
-            blockPopups: cfg.paused === true ? false : cfg.blockPopups === true,
+            shieldLevel: paused ? 0 : (cfg.shieldLevel || 0),
+            paused: paused,
+            blockPopups: paused ? false : cfg.blockPopups === true,
             backgroundPlay: cfg.backgroundPlay === true,
-            webrtcPolicy: compatOrPaused ? 0 : (cfg.webrtcPolicy || 0),
-            antiFingerprint: compatOrPaused ? false : cfg.antiFingerprint === true,
+            webrtcPolicy: paused ? 0 : (cfg.webrtcPolicy || 0),
+            antiFingerprint: paused ? false : cfg.antiFingerprint === true,
             strictFingerprint: cfg.strictFingerprint === true,
             dnt: cfg.dnt === true,
-            annoyances: !compatOrPaused && cfg.annoyances !== false,
+            annoyances: !paused && cfg.annoyances !== false,
             fpSessionSalt: cfg.fpSessionSalt || "",
             forceDarkWeb: cfg.forceDarkWeb === true,
             enhanceDark: cfg.enhanceDark === true,
@@ -182,11 +181,12 @@
                 darkBypassed: cfg.darkBypassed === true
             }));
         } catch (_e) {}
-        const shieldOn = (cfg.shieldLevel || 0) > 0 && !compatOrPaused;
-        C.applyCosmeticStyle(cfg.cosmetics || [], shieldOn);
-        if (C.applyCustomStyleRules) C.applyCustomStyleRules(cfg.styleRules || [], shieldOn);
-        if (C.applyRemoveSelectors) C.applyRemoveSelectors(cfg.removeSelectors || [], shieldOn);
-        C.setupProceduralCosmetics(cfg.procedural || [], shieldOn);
+        const shieldOn = (cfg.shieldLevel || 0) > 0 && !paused;
+        const elemhide = cfg.elemhide === true;
+        C.applyCosmeticStyle(elemhide ? [] : (cfg.cosmetics || []), shieldOn && !elemhide);
+        if (C.applyCustomStyleRules) C.applyCustomStyleRules(elemhide ? [] : (cfg.styleRules || []), shieldOn && !elemhide);
+        if (C.applyRemoveSelectors) C.applyRemoveSelectors(elemhide ? [] : (cfg.removeSelectors || []), shieldOn && !elemhide);
+        C.setupProceduralCosmetics(elemhide ? [] : (cfg.procedural || []), shieldOn && !elemhide);
         if (C.applySmartDarkMode) {
             C.applySmartDarkMode(cfg.forceDarkWeb === true, cfg.enhanceDark === true, cfg.darkBypassed === true);
         }

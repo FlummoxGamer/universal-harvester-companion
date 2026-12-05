@@ -41,9 +41,9 @@
         return Boolean(st && st.paused === true);
     }
 
-    function isCompatOrPaused() {
+    function isShieldPaused() {
         const st = C.pageProtectState;
-        return Boolean(st && (st.paused === true || st.compat === true || (st.shieldLevel || 0) === 0));
+        return Boolean(st && (st.paused === true || (st.shieldLevel || 0) === 0));
     }
 
     let proceduralObserver = null;
@@ -54,22 +54,18 @@
     function dispatchScriptletConfig(cfg) {
         if (!cfg) return;
         const userPaused = cfg.paused === true;
-        const isCompat = cfg.compat === true;
         try {
             document.dispatchEvent(new CustomEvent("UH_APPLY_SCRIPTLET_CONFIG", {
                 detail: {
-                    shieldLevel: isCompat ? 0 : (cfg.shieldLevel || 0),
+                    shieldLevel: userPaused ? 0 : (cfg.shieldLevel || 0),
                     paused: userPaused,
-                    compat: isCompat,
                     blockPopups: userPaused ? false : (cfg.blockPopups === true),
                     backgroundPlay: cfg.backgroundPlay === true,
-                    webrtcPolicy: isCompat ? 0 : (cfg.webrtcPolicy || 0),
-                    antiFingerprint: isCompat ? false : cfg.antiFingerprint === true,
+                    webrtcPolicy: userPaused ? 0 : (cfg.webrtcPolicy || 0),
+                    antiFingerprint: userPaused ? false : cfg.antiFingerprint === true,
                     strictFingerprint: false,
                     fpSessionSalt: cfg.fpSessionSalt || "",
-                    scriptlets: (userPaused || isCompat)
-                        ? []
-                        : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
+                    scriptlets: userPaused ? [] : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
                 }
             }));
         } catch (_e) {}
@@ -99,9 +95,6 @@
     function shouldLoadScriptlets(cfg) {
         if (!cfg || typeof cfg !== "object") return false;
         if (cfg.paused === true) return false;
-        if (cfg.compat === true) {
-            return cfg.blockPopups === true || cfg.backgroundPlay === true;
-        }
         const shieldOn = (cfg.shieldLevel || 0) > 0;
         const fpOn = cfg.antiFingerprint === true;
         const webrtcBlock = cfg.webrtcPolicy === 3;
@@ -112,27 +105,33 @@
     function ensureScriptletsLoaded(cfg) {
         if (scriptletsInjected || !shouldLoadScriptlets(cfg)) return;
         scriptletsInjected = true;
-        const isCompat = cfg.compat === true;
         try {
             if (document.documentElement) {
                 document.documentElement.dataset.uhBoot = JSON.stringify({
-                    shieldLevel: isCompat ? 0 : (cfg.shieldLevel || 0),
+                    shieldLevel: cfg.shieldLevel || 0,
                     paused: false,
-                    compat: isCompat,
                     blockPopups: cfg.blockPopups === true,
                     backgroundPlay: cfg.backgroundPlay === true,
-                    webrtcPolicy: isCompat ? 0 : (cfg.webrtcPolicy || 0),
-                    antiFingerprint: isCompat ? false : (cfg.antiFingerprint === true),
-                    strictFingerprint: isCompat ? false : (cfg.strictFingerprint === true),
-                    annoyances: !isCompat && cfg.annoyances !== false,
-                    dnt: !isCompat && cfg.dnt === true,
+                    webrtcPolicy: cfg.webrtcPolicy || 0,
+                    antiFingerprint: cfg.antiFingerprint === true,
+                    strictFingerprint: cfg.strictFingerprint === true,
+                    annoyances: cfg.annoyances !== false,
+                    dnt: cfg.dnt === true,
                     fpSessionSalt: cfg.fpSessionSalt || "",
-                    scriptlets: isCompat ? [] : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
+                    scriptlets: Array.isArray(cfg.scriptlets) ? cfg.scriptlets : []
                 });
             }
             const parent = document.head || document.documentElement;
             if (!parent) return;
-            const files = ["scriptlets_fp.js", "scriptlets_pruner.js", "scriptlets.js"];
+            const files = [
+                "fp_core.js",
+                "fp_graphics.js",
+                "fp_audio_fonts.js",
+                "fp_surfaces.js",
+                "scriptlets_pruner.js",
+                "scriptlets_extra.js",
+                "scriptlets.js"
+            ];
             for (let i = 0; i < files.length; i++) {
                 const s = document.createElement("script");
                 s.async = false;
@@ -224,7 +223,7 @@
     }
 
     function runRemoveSelectors() {
-        if (!activeRemoveSelectors.length || isCompatOrPaused()) return;
+        if (!activeRemoveSelectors.length || isShieldPaused()) return;
         for (let i = 0; i < activeRemoveSelectors.length; i++) {
             try {
                 const nodes = document.querySelectorAll(activeRemoveSelectors[i]);
@@ -238,7 +237,7 @@
     }
 
     function runProceduralCosmetics(rules) {
-        if (!Array.isArray(rules) || rules.length === 0 || isCompatOrPaused()) return;
+        if (!Array.isArray(rules) || rules.length === 0 || isShieldPaused()) return;
         const targetsToHide = [];
         const budgetStart = performance.now();
         for (let i = 0; i < rules.length; i++) {
@@ -288,13 +287,13 @@
             clearTimeout(proceduralRaf);
             proceduralRaf = 0;
         }
-        if (!enabled || isCompatOrPaused()) return;
+        if (!enabled || isShieldPaused()) return;
 
         let lastRun = 0;
         let pendingSignificantOverlay = false;
         const runSweep = () => {
             proceduralRaf = 0;
-            if (isCompatOrPaused()) return;
+            if (isShieldPaused()) return;
             const now = performance.now();
             if (C.getLastUserScrollAt && (now - C.getLastUserScrollAt()) < 180) {
                 trigger(pendingSignificantOverlay);
@@ -350,7 +349,8 @@
         proceduralObserver.observe(document.documentElement || document, { childList: true, subtree: true });
     }
 
-    C.isCompatOrPaused = isCompatOrPaused;
+    C.isShieldPaused = isShieldPaused;
+    C.isCompatOrPaused = isShieldPaused;
     C.dispatchScriptletConfig = dispatchScriptletConfig;
     C.ensureScriptletsLoaded = ensureScriptletsLoaded;
     C.applyCosmeticStyle = applyCosmeticStyle;

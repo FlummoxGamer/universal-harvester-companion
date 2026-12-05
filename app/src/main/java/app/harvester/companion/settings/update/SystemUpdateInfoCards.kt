@@ -5,9 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -32,7 +30,6 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.update.UpdateChannel
 import app.harvester.companion.update.UpdateManifestInfo
-import app.harvester.companion.update.UpdateMirrorResolver
 
 @Composable
 internal fun ExpandableChangelogCard(manifest: UpdateManifestInfo?) {
@@ -64,16 +61,12 @@ internal fun ExpandableChangelogCard(manifest: UpdateManifestInfo?) {
             )
         }
         AnimatedVisibility(visible = expanded) {
-            Column(modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
-                CategorizedChangelogView(rawNotes = manifest?.changelog)
-                if (!manifest?.builtAt.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = "Built: ${manifest?.builtAt}",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                        fontSize = 11.sp,
-                    )
-                }
+            Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 14.dp)) {
+                ScrollableChangelogBox(
+                    rawNotes = manifest?.changelog,
+                    maxHeight = 280.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
             }
         }
     }
@@ -81,23 +74,14 @@ internal fun ExpandableChangelogCard(manifest: UpdateManifestInfo?) {
 
 @Composable
 internal fun BuildDetailsCard(channel: UpdateChannel) {
-    val buildFlavor = if (UpdateMirrorResolver.isFlavorDev()) "Dev" else "Stable"
-    val buildType = if (BuildConfig.DEBUG) "Debug" else "Release"
     val engineVersion = remember { resolveBrowserEngineVersion() }
-    val abi = remember { UpdateMirrorResolver.primaryAbi() }
 
     UhSettingsCardGroup {
         DetailKeyValueRow("Version", "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
         UhSettingsDivider()
-        DetailKeyValueRow("Flavor & Build Type", "$buildFlavor • $buildType")
+        DetailKeyValueRow("Channel", channel.label)
         UhSettingsDivider()
-        DetailKeyValueRow("Active Channel", channel.label)
-        UhSettingsDivider()
-        DetailKeyValueRow("Device ABI", abi)
-        UhSettingsDivider()
-        DetailKeyValueRow("Browser Engine", engineVersion)
-        UhSettingsDivider()
-        DetailKeyValueRow("Package ID", BuildConfig.APPLICATION_ID)
+        DetailKeyValueRow("Engine", engineVersion)
     }
 }
 

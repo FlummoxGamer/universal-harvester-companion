@@ -4,7 +4,7 @@ import java.util.Locale
 
 /**
  * Parses CSS cosmetic selectors, exceptions, :style()/:remove() transforms,
- * procedural :has-text() rules, and domain-scoped ##+js() scriptlet rules.
+ * procedural :has-text() rules, and domain-scoped ##+js() / #%#//scriptlet() rules.
  */
 internal object UhAdblockCosmeticParser {
 
@@ -21,30 +21,54 @@ internal object UhAdblockCosmeticParser {
         "no-settimeout-if" to "no-setTimeout-if",
         "nostif" to "no-setTimeout-if",
         "settimeout-defuser" to "no-setTimeout-if",
+        "prevent-settimeout" to "no-setTimeout-if",
         "no-setinterval-if" to "no-setInterval-if",
         "nosiif" to "no-setInterval-if",
         "setinterval-defuser" to "no-setInterval-if",
+        "prevent-setinterval" to "no-setInterval-if",
         "no-window-open-if" to "window.open-defuser",
         "nowoif" to "window.open-defuser",
         "window.open-defuser" to "window.open-defuser",
+        "prevent-window-open" to "window.open-defuser",
         "json-prune" to "json-prune",
+        "json-prune-fetch-response" to "json-prune-fetch-response",
+        "json-prune-xhr-response" to "json-prune-xhr-response",
+        "xml-prune" to "xml-prune",
         "no-fetch-if" to "noop-fetch",
         "noop-fetch" to "noop-fetch",
+        "prevent-fetch" to "noop-fetch",
+        "no-xhr-if" to "no-xhr-if",
+        "prevent-xhr" to "no-xhr-if",
         "bab-defuser" to "bab-defuser",
         "nofab" to "bab-defuser",
+        "prevent-bab" to "bab-defuser",
+        "prevent-fab-3.2.0" to "bab-defuser",
         "fuckadblock.js-3.2.0" to "bab-defuser",
-        "addEventListener-defuser" to "addEventListener-defuser",
         "addeventlistener-defuser" to "addEventListener-defuser",
+        "prevent-addeventlistener" to "addEventListener-defuser",
         "aeld" to "addEventListener-defuser",
         "remove-attr" to "remove-attr",
         "ra" to "remove-attr",
+        "remove-class" to "remove-class",
+        "rc" to "remove-class",
         "set-attr" to "set-attr",
+        "set-local-storage-item" to "set-local-storage-item",
+        "set-session-storage-item" to "set-session-storage-item",
+        "remove-node-text" to "remove-node-text",
+        "rmnt" to "remove-node-text",
+        "noeval-if" to "noeval-if",
+        "noeval" to "noeval-if",
+        "prevent-eval-if" to "noeval-if",
+        "disable-newtab-links" to "disable-newtab-links",
+        "cookie-remover" to "cookie-remover",
+        "remove-cookie" to "cookie-remover",
+        "trusted-click-element" to "trusted-click-element",
+        "window-close-if" to "window-close-if",
         "overlay-buster" to "overlay-buster",
     )
 
     fun parseStandardCosmetic(domainsPart: String, selector: String, builder: AdblockFilterSetBuilder) {
         if (selector.length !in 2..200) return
-        // Reject non-standard extended pseudo-selectors unsupported by native CSS (:has(...) is native)
         if (selector.contains("{") || selector.contains("}") ||
             selector.contains(":style(") || selector.contains(":remove(") ||
             selector.contains(":upward(") || selector.contains(":xpath(") ||
@@ -202,12 +226,24 @@ internal object UhAdblockCosmeticParser {
         if (domainsPart.isBlank()) return
         val inner = body.substring(4, body.length - 1).trim()
         if (inner.isBlank()) return
+        addParsedScriptlet(domainsPart, inner, builder)
+    }
 
+    fun parseExtendedScriptletRule(domainsPart: String, body: String, builder: AdblockFilterSetBuilder) {
+        if (domainsPart.isBlank()) return
+        val prefix = "//scriptlet("
+        if (!body.startsWith(prefix) || !body.endsWith(")")) return
+        val inner = body.substring(prefix.length, body.length - 1).trim()
+        if (inner.isBlank()) return
+        addParsedScriptlet(domainsPart, inner, builder)
+    }
+
+    private fun addParsedScriptlet(domainsPart: String, inner: String, builder: AdblockFilterSetBuilder) {
         val parts = splitScriptletArgs(inner)
         if (parts.isEmpty()) return
-        val rawName = parts[0].trim().lowercase(Locale.ROOT).removeSuffix(".js")
+        val rawName = parts[0].trim().trim('\'', '"').lowercase(Locale.ROOT).removeSuffix(".js")
         val canonical = SUPPORTED_SCRIPTLET_ALIASES[rawName] ?: return
-        val args = parts.drop(1).map { it.trim() }
+        val args = parts.drop(1).map { it.trim().trim('\'', '"') }
         val scriptlet = ScriptletRule(canonical, args)
 
         for (raw in domainsPart.split(',')) {

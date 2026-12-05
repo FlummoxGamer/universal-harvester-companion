@@ -160,9 +160,6 @@ object GeckoWebExtensionBridge {
     fun pushPrivacyRuntimeConfig(config: JSONObject) =
         privacyDelegate.pushPrivacyRuntimeConfig(activeBridgePort, config)
 
-    fun setTabCompatMode(urlOrHost: String, enabled: Boolean) =
-        privacyDelegate.setTabCompatMode(activeBridgePort, urlOrHost, enabled)
-
     fun startElementPicker(): Boolean =
         privacyDelegate.startElementPicker(activeBridgePort)
 

@@ -159,30 +159,50 @@ private fun SegmentedChoiceChip(
 internal fun SecurityAndIntegrityCard(
     installedFingerprint: String,
     downloadState: UpdateDownloadState,
-    cacheSizeBytes: Long,
 ) {
-    val context = LocalContext.current
-    val cacheLabel = if (cacheSizeBytes <= 0L) "Clean" else formatUpdateBytes(context, cacheSizeBytes)
     val integrityStatus = when (downloadState) {
-        is UpdateDownloadState.ReadyToInstall -> {
-            if (downloadState.sha256Digest.isNotBlank()) {
-                "Verified • ${downloadState.sha256Digest.take(12).uppercase()}…"
-            } else {
-                "Verified SHA-256 & Signing Cert"
-            }
-        }
-        is UpdateDownloadState.Verifying -> "Checking SHA-256 & Cert…"
-        else -> "Automatic on Download"
+        is UpdateDownloadState.ReadyToInstall -> "Verified"
+        is UpdateDownloadState.Verifying -> "Verifying…"
+        else -> "Automatic"
     }
 
     UhSettingsCardGroup {
         DetailKeyValueRow("Package Integrity", integrityStatus)
         if (installedFingerprint.isNotBlank()) {
             UhSettingsDivider()
-            DetailKeyValueRow("Signing Cert (SHA-256)", installedFingerprint)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Signing Certificate",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(end = 12.dp),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    UpdateBadgePill(
+                        label = "Verified",
+                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = formatShortFingerprint(installedFingerprint),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
-        UhSettingsDivider()
-        DetailKeyValueRow("Update Cache", "$cacheLabel • Auto-cleans")
     }
 }
 

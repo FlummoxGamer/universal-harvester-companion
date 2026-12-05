@@ -1,10 +1,13 @@
 (function () {
     "use strict";
-    if (window.__uhScriptletsLoaded) return;
-    window.__uhScriptletsLoaded = true;
+    const API_KEY = Symbol.for("uh.page.internal.api");
+    const S = window[API_KEY] || (window[API_KEY] = {});
+    if (S.scriptletsHostReady) return;
+    S.scriptletsHostReady = true;
 
-    const S = window.__uhScriptletApi || {};
     const executedScriptlets = new Set();
+    let abortErrFiltered = false;
+    let antiAdblockInstalled = false;
 
     function makeMatcher(needle) {
         if (!needle) return () => true;
@@ -53,11 +56,11 @@
         try { Object.defineProperty(owner, leaf, descriptorFactory(owner[leaf])); } catch (_e) {}
     }
 
-    const ABORT_TOKEN = "__uh_abort_" + Math.random().toString(36).slice(2, 10);
+    const ABORT_TOKEN = "__abort_" + Math.random().toString(36).slice(2, 10);
 
     function installAbortErrorFilter() {
-        if (window.__uhAbortErrFiltered) return;
-        window.__uhAbortErrFiltered = true;
+        if (abortErrFiltered) return;
+        abortErrFiltered = true;
         const origOnError = window.onerror;
         window.onerror = function (msg) {
             if (typeof msg === "string" && msg.includes(ABORT_TOKEN)) return true;
@@ -75,6 +78,9 @@
         const a2 = (args && args[2]) || "";
 
         try {
+            if (S.runExtraScriptlet && S.runExtraScriptlet(name, args, makeMatcher)) {
+                return;
+            }
             switch (name) {
                 case "abort-on-property-read":
                 case "aopr":
@@ -267,8 +273,8 @@
     }
 
     function installAntiAdblockCompat() {
-        if (window.__uhAntiAdblockInstalled) return;
-        window.__uhAntiAdblockInstalled = true;
+        if (antiAdblockInstalled) return;
+        antiAdblockInstalled = true;
         runScriptlet("bab-defuser", []);
         try {
             if (typeof window.showAds === "undefined") window.showAds = true;
@@ -280,14 +286,13 @@
 
     function applyConfig(cfg) {
         if (!cfg || typeof cfg !== "object") return;
-        if (S.isCloudflareChallengePage && S.isCloudflareChallengePage()) return;
+        if (S.isVerificationChallengePage && S.isVerificationChallengePage()) return;
 
         if (S.sanitizeCrossSiteWindowName) S.sanitizeCrossSiteWindowName();
         if (cfg.backgroundPlay === true && S.installBackgroundPlay) S.installBackgroundPlay();
         if (cfg.webrtcPolicy === 3 && S.installWebRtcBlock) S.installWebRtcBlock();
 
-        const isCompat = cfg.compat === true;
-        const shieldActive = !cfg.paused && !isCompat && (cfg.shieldLevel || 0) > 0;
+        const shieldActive = !cfg.paused && (cfg.shieldLevel || 0) > 0;
         const popupDefenseActive = !cfg.paused && cfg.blockPopups === true;
 
         if (shieldActive) installAntiAdblockCompat();
@@ -296,11 +301,8 @@
             if (S.installSpamNotificationGuard) S.installSpamNotificationGuard();
         }
         if (shieldActive && S.installVideoAdPruner) S.installVideoAdPruner();
-        if (cfg.antiFingerprint === true && !cfg.paused && !isCompat && S.installFingerprintHardening) {
+        if (cfg.antiFingerprint === true && !cfg.paused && S.installFingerprintHardening) {
             S.installFingerprintHardening(cfg.fpSessionSalt || "");
-            if (cfg.strictFingerprint === true && S.installStrictFingerprintHardening) {
-                S.installStrictFingerprintHardening();
-            }
         }
         if (Array.isArray(cfg.scriptlets) && shieldActive) {
             for (let i = 0; i < cfg.scriptlets.length; i++) {

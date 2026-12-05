@@ -54,9 +54,13 @@ data class ReleaseHistoryItem(
     val isPrerelease: Boolean,
     val apkUrlArm64: String,
     val apkUrlArm32: String,
+    val apkUrlUniversal: String = "",
     val apkSizeBytes: Long,
     val sha256: String = "",
-)
+) {
+    fun hasDownloadableApk(): Boolean =
+        apkUrlArm64.isNotBlank() || apkUrlArm32.isNotBlank() || apkUrlUniversal.isNotBlank()
+}
 
 sealed class UpdateDownloadState {
     data object Idle : UpdateDownloadState()

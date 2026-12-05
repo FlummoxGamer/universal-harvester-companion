@@ -72,7 +72,17 @@ object UhAdblockRuleCompiler {
                 continue
             }
 
-            if (line.contains("#$#") || line.contains("#%#") || line.contains("$$") || line.contains("$@#")) {
+            val extScriptIdx = line.indexOf("#%#")
+            if (extScriptIdx >= 0) {
+                val domainsPart = line.substring(0, extScriptIdx)
+                val body = line.substring(extScriptIdx + 3).trim()
+                if (body.startsWith("//scriptlet(") && body.endsWith(")")) {
+                    UhAdblockCosmeticParser.parseExtendedScriptletRule(domainsPart, body, builder)
+                }
+                continue
+            }
+
+            if (line.contains("#$#") || line.contains("$$") || line.contains("$@#")) {
                 continue
             }
 

@@ -97,6 +97,71 @@
             }
         } catch (_e) {}
         syncDarkPrepaintBoot();
+        syncFpBootScript();
+    }
+
+    let registeredFpBoot = null;
+    let lastFpBootSig = "";
+
+    function syncFpBootScript() {
+        if (!api.contentScripts || !api.contentScripts.register) return;
+        const pausedArr = Array.from(shieldState.pausedHosts || []);
+        const payload = {
+            shieldLevel: shieldState.shieldLevel || 0,
+            blockPopups: shieldState.blockPopups === true,
+            antiFingerprint: shieldState.antiFingerprint === true,
+            strictFingerprint: false,
+            dnt: shieldState.dnt === true && !shieldState.antiFingerprint,
+            fpSessionSalt: shieldState.fpSessionSalt || "",
+            pausedHosts: pausedArr
+        };
+        const sig = JSON.stringify(payload);
+        if (sig === lastFpBootSig) return;
+        lastFpBootSig = sig;
+
+        if (registeredFpBoot) {
+            try { registeredFpBoot.unregister(); } catch (_e) {}
+            registeredFpBoot = null;
+        }
+        if (!payload.antiFingerprint && !(payload.blockPopups && payload.shieldLevel > 0)) {
+            return;
+        }
+
+        const excludeMatches = [];
+        for (let i = 0; i < pausedArr.length && excludeMatches.length < 64; i++) {
+            const h = String(pausedArr[i] || "").trim().toLowerCase();
+            if (h && /^[a-z0-9.-]+$/.test(h)) {
+                excludeMatches.push("*://" + h + "/*");
+                excludeMatches.push("*://*." + h + "/*");
+            }
+        }
+        const bootPayload = {
+            shieldLevel: payload.shieldLevel,
+            paused: false,
+            blockPopups: payload.blockPopups,
+            antiFingerprint: payload.antiFingerprint,
+            strictFingerprint: false,
+            dnt: payload.dnt,
+            fpSessionSalt: payload.fpSessionSalt
+        };
+        const regOpts = {
+            matches: ["http://*/*", "https://*/*"],
+            allFrames: true,
+            runAt: "document_start",
+            js: [{
+                code: "globalThis.__uhFpBoot=" + JSON.stringify(bootPayload) + ";"
+            }]
+        };
+        if (excludeMatches.length > 0) {
+            regOpts.excludeMatches = excludeMatches;
+        }
+        api.contentScripts.register(regOpts).then((handle) => {
+            if (lastFpBootSig === sig) {
+                registeredFpBoot = handle;
+            } else {
+                try { handle.unregister(); } catch (_e) {}
+            }
+        }).catch(() => {});
     }
 
     let registeredDarkPrepaint = null;
@@ -239,6 +304,21 @@
                             paramRe: undefined,
                             includeDomains: Array.isArray(w[3]) ? w[3] : null,
                             excludeDomains: Array.isArray(w[4]) ? w[4] : null
+                        });
+                    }
+                    break;
+                case "cspRules":
+                    for (let i = 0; i < items.length; i++) {
+                        const w = items[i];
+                        if (!Array.isArray(w) || w.length < 4) continue;
+                        stagingRules.cspRules.push({
+                            pattern: w[0] || "",
+                            patternRe: undefined,
+                            anchorDomain: w[1] || "",
+                            cspValue: w[2] || "",
+                            isException: w[3] === 1,
+                            includeDomains: Array.isArray(w[4]) ? w[4] : null,
+                            excludeDomains: Array.isArray(w[5]) ? w[5] : null
                         });
                     }
                     break;

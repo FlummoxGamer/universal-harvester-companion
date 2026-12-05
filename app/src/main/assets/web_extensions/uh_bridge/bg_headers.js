@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Background Module 3C: HTTP Privacy & Anti-Fingerprinting Headers
-// Preserves genuine Gecko UA (zero Turnstile/DataDome mismatch), strips WebView/CH leaks,
+// Preserves genuine engine UA (zero verification mismatch), strips WebView/CH leaks,
 // auto-suppresses DNT during Anti-Fingerprinting, sets GPC & trims cross-site Referer.
 // -----------------------------------------------------------------------------
 (function (B) {
@@ -45,14 +45,14 @@
                     const reqHost = B.normalizeHost(details.url || "");
                     const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
                     const pageHost = details.type === "main_frame" ? reqHost : (B.normalizeHost(tabUrl) || B.activeMainHost || reqHost);
-                    const isPaused = B.isTabCompatOrPaused(typeof details.tabId === "number" ? details.tabId : -1, pageHost);
-                    // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF, compat is active, or site is paused
+                    const isPaused = B.isTabPaused(typeof details.tabId === "number" ? details.tabId : -1, pageHost);
+                    // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF or site is paused
                     if (shieldState.shieldLevel === 0 || isPaused) return {};
 
                     const isCaptcha = B.isCaptchaOrChallengeUrl(details.url, reqHost);
                     const preserveReferer = isCaptcha || isVideoOrEmbedRequest(details);
                     const fpActive = shieldState.antiFingerprint && !isPaused;
-                    // Force DNT off when Anti-Fingerprinting is active so we never leak the +2.02 bit DNT flag
+                    // Force DNT off when Anti-Fingerprinting is active so we never leak the DNT entropy bit
                     const effectiveDnt = !fpActive && shieldState.dnt === true;
 
                     if (!fpActive && !effectiveDnt && !shieldState.gpc && !shieldState.refererTrim) return {};
@@ -67,15 +67,15 @@
                         const h = rawHeaders[i];
                         const lname = h.name.toLowerCase();
 
-                        // Strip any Chromium Client Hints or WebView X-Requested-With leaks
+                        // Strip client hint and WebView headers
                         if (fpActive && CLIENT_HINT_HEADERS_TO_STRIP.has(lname)) {
                             modified = true;
                             continue;
                         }
 
-                        // Keep genuine GeckoView User-Agent (identical on host & captcha frames); strip "; wv" only if present
+                        // Keep genuine engine User-Agent; strip "; wv" token only if present
                         if (lname === "user-agent" && fpActive && h.value) {
-                            const cleanedUa = B.sanitizeGeckoUserAgent(h.value);
+                            const cleanedUa = B.sanitizeUserAgent(h.value);
                             if (cleanedUa && cleanedUa !== h.value) {
                                 headers.push({ name: h.name, value: cleanedUa });
                                 modified = true;

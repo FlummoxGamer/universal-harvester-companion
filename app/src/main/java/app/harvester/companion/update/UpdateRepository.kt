@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
 import app.harvester.companion.BuildConfig
-import app.harvester.companion.DebugPrefs
-import app.harvester.companion.InstallReceiver
 import app.harvester.companion.UHLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -19,12 +17,12 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Single source of truth for update availability, GitHub release history, badge visibility,
- * background APK caching, and download/install lifecycle coordination.
+ * Slim coordinator for update availability, release history, badge visibility,
+ * and download/install lifecycle transitions.
  */
 internal object UpdateRepository {
 
-    const val UPDATES_SUBDIR = "updates"
+    const val UPDATES_SUBDIR = UpdateCacheManager.UPDATES_SUBDIR
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val checkInFlight = AtomicBoolean(false)
@@ -63,9 +61,12 @@ internal object UpdateRepository {
         if (_installedFingerprint.value.isBlank()) {
             _installedFingerprint.value = UpdateIntegrityVerifier.getInstalledSigningFingerprint(appCtx)
         }
-        cleanStaleApkAfterUpgrade(appCtx)
+        UpdateCacheManager.cleanStaleApkAfterUpgrade(appCtx)
         refreshCacheSize(appCtx)
-        restoreExistingReadyOrPartialState(appCtx)
+        UpdateCacheManager.restoreVerifiedReadyState(appCtx)?.let { ready ->
+            _downloadState.value = ready
+            _updateBadgeVisible.value = true
+        }
     }
 
     fun checkForUpdatesOnLaunch(context: Context) {
@@ -98,7 +99,7 @@ internal object UpdateRepository {
 
         scope.launch {
             try {
-                val fetchedReleases = UpdateManifestClient.fetchReleaseHistory()
+                val fetchedReleases = UpdateManifestClient.fetchReleaseHistory(appCtx)
                 if (fetchedReleases.isNotEmpty()) {
                     _releaseHistory.value = fetchedReleases
                 }
@@ -161,7 +162,7 @@ internal object UpdateRepository {
             return
         }
 
-        val existingApk = findCachedApkForVersion(context, info.versionName)
+        val existingApk = UpdateCacheManager.findCachedApkForVersion(context, info.versionName)
         if (existingApk != null && UpdateIntegrityVerifier.isValidZipHeader(existingApk)) {
             val verified = UpdateIntegrityVerifier.verifyApk(context, existingApk, info.sha256)
             if (verified.isValid) {
@@ -212,10 +213,11 @@ internal object UpdateRepository {
                 UpdateGuards.networkBlockReason(appCtx, policy)
             }
             if (blocked != null) {
+                val copied = UpdateCacheManager.partialBytesForVersion(appCtx, info.versionName)
                 _downloadState.value = UpdateDownloadState.Paused(
                     versionName = info.versionName,
                     versionCode = info.versionCode,
-                    bytesDownloaded = partialBytesForVersion(appCtx, info.versionName),
+                    bytesDownloaded = copied,
                     totalBytes = info.apkSizeBytes.coerceAtLeast(-1L),
                     reason = blocked,
                     waitingForPolicy = true,
@@ -225,7 +227,7 @@ internal object UpdateRepository {
                     UhUpdateNotification.createPausedNotification(
                         context = appCtx,
                         versionName = info.versionName,
-                        bytesDownloaded = partialBytesForVersion(appCtx, info.versionName),
+                        bytesDownloaded = copied,
                         totalBytes = info.apkSizeBytes.coerceAtLeast(-1L),
                         reason = blocked,
                     ),
@@ -256,10 +258,9 @@ internal object UpdateRepository {
 
     fun pauseDownload(context: Context) {
         val appCtx = context.applicationContext
-        val intent = Intent(appCtx, UhUpdateService::class.java).apply {
+        appCtx.startService(Intent(appCtx, UhUpdateService::class.java).apply {
             action = UhUpdateService.ACTION_PAUSE
-        }
-        appCtx.startService(intent)
+        })
     }
 
     fun resumeDownload(context: Context, ignoreNetworkPolicy: Boolean = false) {
@@ -273,7 +274,7 @@ internal object UpdateRepository {
                 _downloadState.value = UpdateDownloadState.Paused(
                     versionName = activeName,
                     versionCode = activeCode,
-                    bytesDownloaded = partialBytesForVersion(appCtx, activeName),
+                    bytesDownloaded = UpdateCacheManager.partialBytesForVersion(appCtx, activeName),
                     totalBytes = _manifest.value?.apkSizeBytes ?: -1L,
                     reason = blocked,
                     waitingForPolicy = true,
@@ -281,26 +282,22 @@ internal object UpdateRepository {
                 return
             }
         }
-        val intent = Intent(appCtx, UhUpdateService::class.java).apply {
-            action = UhUpdateService.ACTION_RESUME
-        }
-        ContextCompat.startForegroundService(appCtx, intent)
+        ContextCompat.startForegroundService(
+            appCtx,
+            Intent(appCtx, UhUpdateService::class.java).apply { action = UhUpdateService.ACTION_RESUME },
+        )
     }
 
     fun cancelDownload(context: Context) {
         val appCtx = context.applicationContext
-        val intent = Intent(appCtx, UhUpdateService::class.java).apply {
-            action = UhUpdateService.ACTION_CANCEL
+        runCatching {
+            appCtx.startService(Intent(appCtx, UhUpdateService::class.java).apply {
+                action = UhUpdateService.ACTION_CANCEL
+            })
         }
-        runCatching { appCtx.startService(intent) }
         UpdatePrefs.clearActiveDownloadMeta(appCtx)
         UhUpdateNotification.cancelAll(appCtx)
-        val dir = updatesDir(appCtx)
-        dir.listFiles()?.forEach { f ->
-            if (f.name.endsWith(".part") || f.name.endsWith(".meta")) {
-                f.delete()
-            }
-        }
+        UpdateCacheManager.deletePartialFiles(appCtx)
         _downloadState.value = UpdateDownloadState.Idle
         refreshCacheSize(appCtx)
     }
@@ -336,21 +333,7 @@ internal object UpdateRepository {
 
     fun clearUpdateCache(context: Context) {
         val appCtx = context.applicationContext
-        UhUpdateNotification.cancelAll(appCtx)
-        runCatching {
-            PackageInstallerStager.abandonStaleSessions(appCtx.packageManager.packageInstaller)
-        }
-        runCatching {
-            val dir = updatesDir(appCtx)
-            if (dir.exists()) {
-                dir.listFiles()?.forEach { f ->
-                    if (f.isFile) f.delete()
-                }
-            }
-        }
-        UpdatePrefs.clearActiveDownloadMeta(appCtx)
-        DebugPrefs.setPendingApk(appCtx, null)
-        PackageInstallerStager.clearPending()
+        UpdateCacheManager.clearAllCachedFiles(appCtx)
         if (_downloadState.value is UpdateDownloadState.ReadyToInstall ||
             _downloadState.value is UpdateDownloadState.Paused
         ) {
@@ -361,93 +344,18 @@ internal object UpdateRepository {
 
     suspend fun verifyCachedApk(context: Context): ApkVerificationResult? = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
-        val apk = latestCachedApk(appCtx) ?: return@withContext null
+        val apk = UpdateCacheManager.latestCachedApk(appCtx) ?: return@withContext null
         val expectedSha = _manifest.value?.sha256.orEmpty().ifBlank { UpdatePrefs.activeSha256(appCtx) }
         UpdateIntegrityVerifier.verifyApk(appCtx, apk, expectedSha)
     }
 
     fun refreshCacheSize(context: Context) {
-        val dir = updatesDir(context.applicationContext)
-        val bytes = dir.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-        _cacheSizeBytes.value = bytes
+        _cacheSizeBytes.value = UpdateCacheManager.computeCacheSizeBytes(context)
     }
 
-    fun updatesDir(context: Context): File =
-        File(context.applicationContext.cacheDir, UPDATES_SUBDIR).apply { mkdirs() }
+    fun updatesDir(context: Context): File = UpdateCacheManager.updatesDir(context)
 
-    fun safeVersionTag(versionName: String): String =
-        versionName.replace(Regex("""[^A-Za-z0-9._-]"""), "_").ifBlank { "latest" }
-
-    private fun findCachedApkForVersion(context: Context, versionName: String): File? {
-        val safe = safeVersionTag(versionName)
-        val file = File(updatesDir(context), "uh_update_$safe.apk")
-        return file.takeIf { it.exists() && it.length() > 0L }
-    }
-
-    private fun latestCachedApk(context: Context): File? {
-        return updatesDir(context)
-            .listFiles()
-            ?.filter { it.isFile && it.name.endsWith(".apk") }
-            ?.maxByOrNull { it.lastModified() }
-    }
-
-    private fun partialBytesForVersion(context: Context, versionName: String): Long {
-        if (versionName.isBlank()) return 0L
-        val safe = safeVersionTag(versionName)
-        val part = File(updatesDir(context), "uh_update_$safe.apk.part")
-        return if (part.exists()) part.length() else 0L
-    }
-
-    private fun restoreExistingReadyOrPartialState(context: Context) {
-        val activeCode = UpdatePrefs.activeVersionCode(context)
-        val activeName = UpdatePrefs.activeVersionName(context)
-        if (activeCode > BuildConfig.VERSION_CODE && activeName.isNotBlank()) {
-            val cachedApk = findCachedApkForVersion(context, activeName)
-            if (cachedApk != null && UpdateIntegrityVerifier.isValidZipHeader(cachedApk)) {
-                val res = UpdateIntegrityVerifier.verifyApk(context, cachedApk, UpdatePrefs.activeSha256(context))
-                if (res.isValid) {
-                    _downloadState.value = UpdateDownloadState.ReadyToInstall(
-                        versionName = activeName,
-                        versionCode = activeCode,
-                        apkPath = cachedApk.absolutePath,
-                        sha256Verified = res.sha256Checked,
-                        sha256Digest = res.sha256Hex,
-                        signatureVerified = res.signatureVerified,
-                        stagedSessionId = null,
-                    )
-                    _updateBadgeVisible.value = true
-                }
-            }
-        }
-    }
-
-    private fun cleanStaleApkAfterUpgrade(context: Context) {
-        val activeCode = UpdatePrefs.activeVersionCode(context)
-        if (activeCode in 1..BuildConfig.VERSION_CODE) {
-            clearUpdateCache(context)
-            UpdatePrefs.clearSkippedVersion(context)
-            InstallReceiver.cleanLegacyDownloadApks(context)
-            return
-        }
-        // Clean orphaned APKs whose versionCode <= installed BuildConfig.VERSION_CODE
-        val pm = context.packageManager
-        runCatching {
-            updatesDir(context).listFiles()?.forEach { f ->
-                if (f.isFile && f.name.endsWith(".apk")) {
-                    val pkgInfo = pm.getPackageArchiveInfo(f.absolutePath, 0)
-                    val code = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-                        pkgInfo?.longVersionCode ?: 0L
-                    } else {
-                        @Suppress("DEPRECATION")
-                        (pkgInfo?.versionCode ?: 0).toLong()
-                    }
-                    if (pkgInfo == null || code <= BuildConfig.VERSION_CODE.toLong()) {
-                        f.delete()
-                    }
-                }
-            }
-        }
-    }
+    fun safeVersionTag(versionName: String): String = UpdateCacheManager.safeVersionTag(versionName)
 
     private fun recomputeBadge(context: Context, info: UpdateManifestInfo?) {
         val ready = _downloadState.value is UpdateDownloadState.ReadyToInstall

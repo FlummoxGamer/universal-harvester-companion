@@ -1,5 +1,6 @@
 package app.harvester.companion.update
 
+import android.content.Context
 import app.harvester.companion.UHLog
 import app.harvester.companion.core.network.UhHttpClient
 import okhttp3.Request
@@ -8,8 +9,8 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
 /**
- * Fetches channel update manifests (`version.json` / `version-dev.json`) with mirror failover,
- * GitHub Releases history, and optional HEAD size probing.
+ * Fetches channel update manifests with mirror failover, ETag-cached release history
+ * with guaranteed Stable pagination, and optional HEAD size probing.
  */
 internal object UpdateManifestClient {
 
@@ -26,7 +27,7 @@ internal object UpdateManifestClient {
             try {
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "Harvester-Updater/2.0 (Android)")
+                    .header("User-Agent", "Harvester-Updater/2.1 (Android)")
                     .header("Cache-Control", "no-cache")
                     .build()
                 apiClient.newCall(req).execute().use { resp ->
@@ -63,70 +64,42 @@ internal object UpdateManifestClient {
         return null
     }
 
-    fun fetchReleaseHistory(): List<ReleaseHistoryItem> {
-        return try {
-            val req = Request.Builder()
-                .url(UpdateMirrorResolver.releasesApiUrl())
-                .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "Harvester-Updater/2.0 (Android)")
-                .build()
-            apiClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return emptyList()
-                val arr = JSONArray(resp.body?.string().orEmpty())
-                val items = ArrayList<ReleaseHistoryItem>(arr.length())
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val tag = obj.optString("tag_name", "")
-                    val parsed = parseTagParts(tag)
-                    val assets = obj.optJSONArray("assets")
-                    var arm64Url = ""
-                    var arm32Url = ""
-                    var apkSize = 0L
-                    var sha = ""
-                    if (assets != null) {
-                        for (j in 0 until assets.length()) {
-                            val asset = assets.optJSONObject(j) ?: continue
-                            val assetName = asset.optString("name", "")
-                            val dlUrl = asset.optString("browser_download_url", "")
-                            val sz = asset.optLong("size", 0L)
-                            val digest = asset.optString("digest", "").removePrefix("sha256:")
-                            if (assetName.contains("arm64-v8a", ignoreCase = true) && assetName.endsWith(".apk")) {
-                                arm64Url = dlUrl
-                                if (UpdateMirrorResolver.primaryAbi().startsWith("arm64")) {
-                                    apkSize = sz
-                                    if (digest.length == 64) sha = digest
-                                }
-                            } else if (assetName.contains("armeabi-v7a", ignoreCase = true) && assetName.endsWith(".apk")) {
-                                arm32Url = dlUrl
-                                if (!UpdateMirrorResolver.primaryAbi().startsWith("arm64") && apkSize <= 0L) {
-                                    apkSize = sz
-                                    if (digest.length == 64) sha = digest
-                                }
-                            }
-                        }
-                    }
-                    items.add(
-                        ReleaseHistoryItem(
-                            tagName = tag,
-                            title = obj.optString("name", tag).ifBlank { tag },
-                            versionName = parsed.first,
-                            versionCode = parsed.second,
-                            notes = obj.optString("body", "").trim(),
-                            publishedAt = obj.optString("published_at", "").take(10),
-                            isPrerelease = obj.optBoolean("prerelease", false),
-                            apkUrlArm64 = arm64Url,
-                            apkUrlArm32 = arm32Url,
-                            apkSizeBytes = apkSize,
-                            sha256 = sha,
-                        )
-                    )
-                }
-                items
+    fun fetchReleaseHistory(context: Context? = null): List<ReleaseHistoryItem> {
+        val merged = linkedMapOf<String, ReleaseHistoryItem>()
+        try {
+            val page1Body = UpdateReleaseCache.fetchWithEtag(
+                context = context,
+                client = apiClient,
+                cacheKey = "releases_p1",
+                url = UpdateMirrorResolver.releasesApiUrl(perPage = 100, page = 1),
+            )
+            parseReleasesArray(page1Body).forEach { merged[it.tagName] = it }
+
+            val hasStable = merged.values.any { !it.isPrerelease }
+            if (!hasStable) {
+                val latestBody = UpdateReleaseCache.fetchWithEtag(
+                    context = context,
+                    client = apiClient,
+                    cacheKey = "releases_latest",
+                    url = UpdateMirrorResolver.latestReleaseApiUrl(),
+                )
+                parseSingleRelease(latestBody)?.let { merged.putIfAbsent(it.tagName, it) }
+
+                val page2Body = UpdateReleaseCache.fetchWithEtag(
+                    context = context,
+                    client = apiClient,
+                    cacheKey = "releases_p2",
+                    url = UpdateMirrorResolver.releasesApiUrl(perPage = 100, page = 2),
+                )
+                parseReleasesArray(page2Body).forEach { merged.putIfAbsent(it.tagName, it) }
             }
         } catch (e: Exception) {
             UHLog.w("update", "Release history fetch failed: ${e.message}")
-            emptyList()
         }
+        return merged.values.sortedWith(
+            compareByDescending<ReleaseHistoryItem> { it.publishedAt }
+                .thenByDescending { it.versionCode },
+        )
     }
 
     fun enrichManifestFromReleases(
@@ -152,7 +125,7 @@ internal object UpdateManifestClient {
                 val req = Request.Builder()
                     .url(candidate)
                     .head()
-                    .header("User-Agent", "Harvester-Updater/2.0 (Android)")
+                    .header("User-Agent", "Harvester-Updater/2.1 (Android)")
                     .build()
                 apiClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
@@ -163,6 +136,87 @@ internal object UpdateManifestClient {
             } catch (_: Exception) {}
         }
         return 0L
+    }
+
+    private fun parseReleasesArray(rawJson: String?): List<ReleaseHistoryItem> {
+        val trimmed = rawJson.orEmpty().trim()
+        if (!trimmed.startsWith("[")) return emptyList()
+        val arr = runCatching { JSONArray(trimmed) }.getOrNull() ?: return emptyList()
+        val items = ArrayList<ReleaseHistoryItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            parseReleaseObject(obj)?.let { items.add(it) }
+        }
+        return items
+    }
+
+    private fun parseSingleRelease(rawJson: String?): ReleaseHistoryItem? {
+        val trimmed = rawJson.orEmpty().trim()
+        if (!trimmed.startsWith("{")) return null
+        val obj = runCatching { JSONObject(trimmed) }.getOrNull() ?: return null
+        return parseReleaseObject(obj)
+    }
+
+    private fun parseReleaseObject(obj: JSONObject): ReleaseHistoryItem? {
+        if (obj.optBoolean("draft", false)) return null
+        val tag = obj.optString("tag_name", "").trim()
+        if (tag.isBlank()) return null
+        val parsed = parseTagParts(tag)
+        val assets = obj.optJSONArray("assets")
+        var arm64Url = ""
+        var arm32Url = ""
+        var universalUrl = ""
+        var apkSize = 0L
+        var sha = ""
+        val prefersArm64 = UpdateMirrorResolver.primaryAbi().startsWith("arm64", ignoreCase = true)
+
+        if (assets != null) {
+            for (j in 0 until assets.length()) {
+                val asset = assets.optJSONObject(j) ?: continue
+                val assetName = asset.optString("name", "")
+                if (!assetName.endsWith(".apk", ignoreCase = true)) continue
+                val dlUrl = asset.optString("browser_download_url", "")
+                val sz = asset.optLong("size", 0L)
+                val digest = asset.optString("digest", "").removePrefix("sha256:")
+                when {
+                    assetName.contains("arm64-v8a", ignoreCase = true) -> {
+                        arm64Url = dlUrl
+                        if (prefersArm64) {
+                            apkSize = sz
+                            if (digest.length == 64) sha = digest
+                        }
+                    }
+                    assetName.contains("armeabi-v7a", ignoreCase = true) -> {
+                        arm32Url = dlUrl
+                        if (!prefersArm64 && apkSize <= 0L) {
+                            apkSize = sz
+                            if (digest.length == 64) sha = digest
+                        }
+                    }
+                    else -> {
+                        if (universalUrl.isBlank()) universalUrl = dlUrl
+                        if (apkSize <= 0L) {
+                            apkSize = sz
+                            if (digest.length == 64 && sha.isBlank()) sha = digest
+                        }
+                    }
+                }
+            }
+        }
+        return ReleaseHistoryItem(
+            tagName = tag,
+            title = obj.optString("name", tag).ifBlank { tag },
+            versionName = parsed.first,
+            versionCode = parsed.second,
+            notes = obj.optString("body", "").trim(),
+            publishedAt = obj.optString("published_at", "").take(10),
+            isPrerelease = obj.optBoolean("prerelease", false),
+            apkUrlArm64 = arm64Url,
+            apkUrlArm32 = arm32Url,
+            apkUrlUniversal = universalUrl,
+            apkSizeBytes = apkSize,
+            sha256 = sha,
+        )
     }
 
     private fun parseTagParts(tag: String): Pair<String, Int> {

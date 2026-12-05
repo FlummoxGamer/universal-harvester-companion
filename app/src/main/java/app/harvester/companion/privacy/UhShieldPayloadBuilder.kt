@@ -191,6 +191,21 @@ internal object UhShieldPayloadBuilder {
             )
         }
 
+        if (compiledSet.cspRules.isNotEmpty()) {
+            val cspArr = JSONArray()
+            for (csp in compiledSet.cspRules) {
+                cspArr.put(csp.toWireJson())
+            }
+            messages.add(
+                JSONObject().apply {
+                    put("action", "SHIELD_CONFIG_CHUNK")
+                    put("syncId", syncId)
+                    put("kind", "cspRules")
+                    put("itemsJson", cspArr.toString())
+                }
+            )
+        }
+
         messages.add(
             JSONObject().apply {
                 put("action", "SHIELD_CONFIG_COMMIT")
@@ -202,9 +217,8 @@ internal object UhShieldPayloadBuilder {
         return messages
     }
 
-    private fun isPausedOrCompat(host: String, pausedHosts: Set<String>): Boolean {
+    private fun isHostPaused(host: String, pausedHosts: Set<String>): Boolean {
         if (host.isBlank()) return false
-        if (UhNavigationCompatState.isHostAutoCompat(host)) return true
         return UhShieldUrlCleaner.matchesDomainSet(host, pausedHosts)
     }
 
@@ -215,9 +229,13 @@ internal object UhShieldPayloadBuilder {
     ): List<String> {
         if (state.level == ShieldLevel.OFF) return emptyList()
         val host = UhShieldUrlCleaner.normalizeHost(pageUrl)
-        if (isPausedOrCompat(host, state.pausedHosts)) return emptyList()
+        if (isHostPaused(host, state.pausedHosts)) return emptyList()
 
         if (compiledSet.totalRules == 0) return emptyList()
+        if (host.isNotBlank() && UhShieldUrlCleaner.matchesDomainSet(host, compiledSet.elemhideHosts)) {
+            return emptyList()
+        }
+        val genericHidden = host.isNotBlank() && UhShieldUrlCleaner.matchesDomainSet(host, compiledSet.generichideHosts)
 
         val hostExceptions = HashSet<String>()
         val hostExcludedGlobals = HashSet<String>()
@@ -235,10 +253,14 @@ internal object UhShieldPayloadBuilder {
             }
         }
 
-        val result = ArrayList<String>(compiledSet.globalCosmetics.size + domainMatches.size)
-        for (sel in compiledSet.globalCosmetics) {
-            if (sel !in hostExceptions && sel !in hostExcludedGlobals) {
-                result.add(sel)
+        val result = ArrayList<String>(
+            (if (genericHidden) 0 else compiledSet.globalCosmetics.size) + domainMatches.size
+        )
+        if (!genericHidden) {
+            for (sel in compiledSet.globalCosmetics) {
+                if (sel !in hostExceptions && sel !in hostExcludedGlobals) {
+                    result.add(sel)
+                }
             }
         }
         for (sel in domainMatches) {
@@ -258,9 +280,11 @@ internal object UhShieldPayloadBuilder {
     ): JSONObject {
         val host = UhShieldUrlCleaner.normalizeHost(pageUrl)
         val userPaused = host.isNotBlank() && UhShieldUrlCleaner.matchesDomainSet(host, state.pausedHosts)
-        val compatActive = !userPaused && host.isNotBlank() && UhNavigationCompatState.isHostAutoCompat(host)
-        val pausedOrCompat = userPaused || compatActive
-        val shieldActive = state.level != ShieldLevel.OFF && !pausedOrCompat
+        val shieldActive = state.level != ShieldLevel.OFF && !userPaused
+        val elemhide = shieldActive && host.isNotBlank() &&
+            UhShieldUrlCleaner.matchesDomainSet(host, compiledSet.elemhideHosts)
+        val generichide = shieldActive && !elemhide && host.isNotBlank() &&
+            UhShieldUrlCleaner.matchesDomainSet(host, compiledSet.generichideHosts)
 
         val selArr = JSONArray()
         val procArr = JSONArray()
@@ -269,16 +293,21 @@ internal object UhShieldPayloadBuilder {
         val removeSelArr = JSONArray()
 
         if (shieldActive && compiledSet.totalRules > 0) {
-            getCosmeticSelectorsForHost(pageUrl, state, compiledSet).forEach { selArr.put(it) }
-
-            compiledSet.globalProcedural.forEach { procArr.put(it.toWireJson()) }
+            if (!elemhide) {
+                getCosmeticSelectorsForHost(pageUrl, state, compiledSet).forEach { selArr.put(it) }
+                if (!generichide) {
+                    compiledSet.globalProcedural.forEach { procArr.put(it.toWireJson()) }
+                }
+            }
             if (host.isNotBlank()) {
                 var candidate = host
                 while (true) {
-                    compiledSet.domainProcedural[candidate]?.forEach { procArr.put(it.toWireJson()) }
+                    if (!elemhide) {
+                        compiledSet.domainProcedural[candidate]?.forEach { procArr.put(it.toWireJson()) }
+                        compiledSet.domainStyleRules[candidate]?.forEach { styleRulesArr.put(it.toWireJson()) }
+                        compiledSet.domainRemoveRules[candidate]?.forEach { removeSelArr.put(it) }
+                    }
                     compiledSet.domainScriptlets[candidate]?.forEach { scriptletsArr.put(it.toWireJson()) }
-                    compiledSet.domainStyleRules[candidate]?.forEach { styleRulesArr.put(it.toWireJson()) }
-                    compiledSet.domainRemoveRules[candidate]?.forEach { removeSelArr.put(it) }
                     val dot = candidate.indexOf('.')
                     if (dot < 0 || dot >= candidate.length - 1) break
                     candidate = candidate.substring(dot + 1)
@@ -287,28 +316,29 @@ internal object UhShieldPayloadBuilder {
         }
 
         val antiFingerprintPref = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_FINGERPRINT, true)
-        val antiFpActive = antiFingerprintPref && !pausedOrCompat
+        val antiFpActive = antiFingerprintPref && !userPaused
         val effectiveDnt = !antiFpActive && SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DNT, false)
         val blockPopupsActive = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true) && !userPaused
 
         return JSONObject().apply {
-            put("shieldLevel", if (compatActive) 0 else state.level.code)
+            put("shieldLevel", state.level.code)
             put("paused", userPaused)
-            put("compat", compatActive)
+            put("elemhide", elemhide)
+            put("generichide", generichide)
             put("cosmetics", selArr)
             put("procedural", procArr)
             put("scriptlets", scriptletsArr)
             put("styleRules", styleRulesArr)
             put("removeSelectors", removeSelArr)
-            put("annoyances", shieldActive)
-            put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true) && !pausedOrCompat)
+            put("annoyances", shieldActive && !elemhide)
+            put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true) && !userPaused)
             put("blockPopups", blockPopupsActive)
             put("antiFingerprint", antiFpActive)
             put("strictFingerprint", false)
             put("dnt", effectiveDnt)
             put("fpSessionSalt", fpSessionSalt)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))
-            put("webrtcPolicy", if (compatActive) 0 else SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_WEBRTC_POLICY, 1))
+            put("webrtcPolicy", SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_WEBRTC_POLICY, 1))
             val darkActive = UhPrivacyController.isDarkModeActive(ctx)
             put("forceDarkWeb", darkActive)
             put("enhanceDark", darkActive && ThemePrefs.isAmoled(ctx))

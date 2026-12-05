@@ -71,7 +71,6 @@ class SystemUpdateActivity : AppCompatActivity() {
                 val downloadState by UpdateRepository.downloadState.collectAsState()
                 val releaseHistory by UpdateRepository.releaseHistory.collectAsState()
                 val lastCheckedMs by UpdateRepository.lastCheckedMs.collectAsState()
-                val cacheSizeBytes by UpdateRepository.cacheSizeBytes.collectAsState()
                 val installedFingerprint by UpdateRepository.installedFingerprint.collectAsState()
 
                 val channel by UpdatePrefs.channelFlow(this).collectAsState()
@@ -81,7 +80,7 @@ class SystemUpdateActivity : AppCompatActivity() {
                 val filteredReleases = remember(releaseHistory, channel) {
                     releaseHistory
                         .filter { it.isPrerelease == (channel == UpdateChannel.DEV) }
-                        .take(4)
+                        .take(8)
                 }
 
                 var selectedHistoryItem by remember { mutableStateOf<ReleaseHistoryItem?>(null) }
@@ -180,11 +179,10 @@ class SystemUpdateActivity : AppCompatActivity() {
                         },
                     )
 
-                    SettingsCategory("Package Security")
+                    SettingsCategory("Security")
                     SecurityAndIntegrityCard(
                         installedFingerprint = installedFingerprint,
                         downloadState = downloadState,
-                        cacheSizeBytes = cacheSizeBytes,
                     )
 
                     SettingsCategory("Recent ${channel.label} Releases")
@@ -206,7 +204,8 @@ class SystemUpdateActivity : AppCompatActivity() {
                             val selectedUrl = UpdateMirrorResolver.selectAbiApkUrl(
                                 apkUrlArm64 = item.apkUrlArm64,
                                 apkUrlArm32 = item.apkUrlArm32,
-                                fallbackApkUrl = item.apkUrlArm64.ifBlank { item.apkUrlArm32 },
+                                fallbackApkUrl = item.apkUrlUniversal
+                                    .ifBlank { item.apkUrlArm64.ifBlank { item.apkUrlArm32 } },
                             )
                             if (selectedUrl.isNotBlank()) {
                                 val targetInfo = UpdateManifestInfo(
@@ -292,14 +291,6 @@ private fun ReleaseDetailDialog(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                if (item.sha256.isNotBlank()) {
-                    Text(
-                        text = "SHA-256: ${item.sha256.take(18)}…",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.5.sp,
-                    )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
                 CategorizedChangelogView(
@@ -312,7 +303,7 @@ private fun ReleaseDetailDialog(
             TextButton(onClick = onDismiss) { Text("Close") }
         },
         confirmButton = {
-            if (item.apkUrlArm64.isNotBlank() || item.apkUrlArm32.isNotBlank()) {
+            if (item.hasDownloadableApk()) {
                 Button(onClick = onDownload) {
                     Text("Download & Install")
                 }

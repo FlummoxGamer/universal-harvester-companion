@@ -15,6 +15,14 @@ class AdblockFilterSetBuilder {
     val networkRules = ArrayList<CompiledNetworkRule>(4096)
     private val networkRuleDedup = HashSet<String>(4096)
 
+    val cspRules = ArrayList<CspNetworkRule>(256)
+    private val cspDedup = HashSet<String>(256)
+
+    val badFilterSignatures = HashSet<String>(256)
+    val badFilterDomains = HashSet<String>(256)
+    val generichideHosts = HashSet<String>(512)
+    val elemhideHosts = HashSet<String>(256)
+
     val globalCosmetics = LinkedHashSet<String>(512)
     val globalCosmeticExceptions = HashSet<String>(128)
     val domainCosmetics = HashMap<String, MutableList<String>>(2048)
@@ -30,6 +38,14 @@ class AdblockFilterSetBuilder {
     val removeParamRules = ArrayList<RemoveParamRule>(256)
     private val removeParamDedup = HashSet<String>(256)
 
+    fun addCspRule(rule: CspNetworkRule) {
+        if (cspRules.size >= UhAdblockRuleCaps.MAX_CSP_RULES && !rule.isException) return
+        val key = "${rule.isException}|${rule.pattern}|${rule.anchorDomain}|${rule.cspValue}|${rule.includeDomains}"
+        if (cspDedup.add(key)) {
+            cspRules.add(rule)
+        }
+    }
+
     fun addRemoveParamRule(rule: RemoveParamRule) {
         if (removeParamRules.size >= UhAdblockRuleCaps.MAX_REMOVE_PARAM_RULES) return
         val key = "${rule.pattern}|${rule.param}|${rule.isRegexParam}|${rule.includeDomains}"
@@ -40,13 +56,26 @@ class AdblockFilterSetBuilder {
 
     fun addNetworkRule(rule: CompiledNetworkRule) {
         if (networkRules.size >= UhAdblockRuleCaps.MAX_STRUCTURED_RULES && !rule.isException && !rule.important) return
-        val key = "${rule.isException}|${rule.pattern}|${rule.anchorDomain}|${rule.includeTypes}|${rule.excludeTypes}|${rule.thirdPartyOnly}|${rule.firstPartyOnly}|${rule.includeDomains}|${rule.redirect}"
+        val key = "${rule.isException}|${rule.pattern}|${rule.anchorDomain}|${rule.includeTypes}|${rule.excludeTypes}|${rule.thirdPartyOnly}|${rule.firstPartyOnly}|${rule.includeDomains}|${rule.denyAllowDomains}|${rule.redirect}"
         if (networkRuleDedup.add(key)) {
             networkRules.add(rule)
         }
     }
 
     fun build(): CompiledFilterSet {
+        if (badFilterDomains.isNotEmpty()) {
+            adDomains.removeAll(badFilterDomains)
+            trackerDomains.removeAll(badFilterDomains)
+            thirdPartyAdDomains.removeAll(badFilterDomains)
+            thirdPartyTrackerDomains.removeAll(badFilterDomains)
+            popupDomains.removeAll(badFilterDomains)
+        }
+        val filteredNetwork = if (badFilterSignatures.isNotEmpty()) {
+            networkRules.filterNot { !it.isException && it.badFilterSignature() in badFilterSignatures }
+        } else {
+            networkRules
+        }
+
         adDomains.removeAll(exceptionDomains)
         trackerDomains.removeAll(exceptionDomains)
         thirdPartyAdDomains.removeAll(exceptionDomains)
@@ -55,7 +84,6 @@ class AdblockFilterSetBuilder {
         thirdPartyTrackerDomains.removeAll(thirdPartyExceptionDomains)
         popupDomains.removeAll(exceptionDomains)
 
-        // All-party supersedes third-party, and Ads take priority over Trackers
         thirdPartyAdDomains.removeAll(adDomains)
         trackerDomains.removeAll(adDomains)
         thirdPartyTrackerDomains.removeAll(adDomains)
@@ -71,7 +99,8 @@ class AdblockFilterSetBuilder {
             popupDomains.size +
             exceptionDomains.size +
             thirdPartyExceptionDomains.size +
-            networkRules.size +
+            filteredNetwork.size +
+            cspRules.size +
             globalCosmetics.size +
             domainCosmetics.values.sumOf { it.size } +
             globalProcedural.size +
@@ -89,7 +118,12 @@ class AdblockFilterSetBuilder {
             popupDomains = popupDomains,
             exceptionDomains = exceptionDomains,
             thirdPartyExceptionDomains = thirdPartyExceptionDomains,
-            networkRules = networkRules,
+            networkRules = filteredNetwork,
+            cspRules = cspRules,
+            badFilterSignatures = badFilterSignatures,
+            badFilterDomains = badFilterDomains,
+            generichideHosts = generichideHosts,
+            elemhideHosts = elemhideHosts,
             globalCosmetics = globalCosmetics.toList(),
             globalCosmeticExceptions = globalCosmeticExceptions,
             domainCosmetics = domainCosmetics,
@@ -120,10 +154,23 @@ internal object UhAdblockRuleSetMerger {
         val exceptionDomains = HashSet<String>(sets.sumOf { it.exceptionDomains.size }.coerceAtLeast(16))
         val thirdPartyExceptionDomains = HashSet<String>(sets.sumOf { it.thirdPartyExceptionDomains.size }.coerceAtLeast(16))
 
+        val badFilterSignatures = HashSet<String>(256)
+        val badFilterDomains = HashSet<String>(256)
+        val generichideHosts = HashSet<String>(512)
+        val elemhideHosts = HashSet<String>(256)
+        for (set in sets) {
+            badFilterSignatures.addAll(set.badFilterSignatures)
+            badFilterDomains.addAll(set.badFilterDomains)
+            generichideHosts.addAll(set.generichideHosts)
+            elemhideHosts.addAll(set.elemhideHosts)
+        }
+
         val networkRules = ArrayList<CompiledNetworkRule>(
             sets.sumOf { it.networkRules.size }.coerceAtMost(UhAdblockRuleCaps.MAX_STRUCTURED_RULES)
         )
         val networkDedup = HashSet<String>(4096)
+        val cspRules = ArrayList<CspNetworkRule>(256)
+        val cspDedup = HashSet<String>(256)
 
         val globalCosmetics = LinkedHashSet<String>(UhAdblockRuleCaps.MAX_GLOBAL_COSMETICS)
         val globalCosmeticExceptions = HashSet<String>(128)
@@ -149,11 +196,20 @@ internal object UhAdblockRuleSetMerger {
             thirdPartyExceptionDomains.addAll(set.thirdPartyExceptionDomains)
 
             for (rule in set.networkRules) {
+                if (!rule.isException && badFilterSignatures.isNotEmpty() && rule.badFilterSignature() in badFilterSignatures) {
+                    continue
+                }
                 if (networkRules.size >= UhAdblockRuleCaps.MAX_STRUCTURED_RULES && !rule.isException && !rule.important) continue
-                val key = "${rule.isException}|${rule.pattern}|${rule.anchorDomain}|${rule.includeTypes}|${rule.excludeTypes}|${rule.thirdPartyOnly}|${rule.firstPartyOnly}|${rule.includeDomains}|${rule.redirect}"
+                val key = "${rule.isException}|${rule.pattern}|${rule.anchorDomain}|${rule.includeTypes}|${rule.excludeTypes}|${rule.thirdPartyOnly}|${rule.firstPartyOnly}|${rule.includeDomains}|${rule.denyAllowDomains}|${rule.redirect}"
                 if (networkDedup.add(key)) {
                     networkRules.add(rule)
                 }
+            }
+
+            for (csp in set.cspRules) {
+                if (cspRules.size >= UhAdblockRuleCaps.MAX_CSP_RULES && !csp.isException) continue
+                val key = "${csp.isException}|${csp.pattern}|${csp.anchorDomain}|${csp.cspValue}|${csp.includeDomains}"
+                if (cspDedup.add(key)) cspRules.add(csp)
             }
 
             for (sel in set.globalCosmetics) {
@@ -208,6 +264,14 @@ internal object UhAdblockRuleSetMerger {
             }
         }
 
+        if (badFilterDomains.isNotEmpty()) {
+            adDomains.removeAll(badFilterDomains)
+            trackerDomains.removeAll(badFilterDomains)
+            thirdPartyAdDomains.removeAll(badFilterDomains)
+            thirdPartyTrackerDomains.removeAll(badFilterDomains)
+            popupDomains.removeAll(badFilterDomains)
+        }
+
         adDomains.removeAll(exceptionDomains)
         trackerDomains.removeAll(exceptionDomains)
         thirdPartyAdDomains.removeAll(exceptionDomains)
@@ -230,6 +294,7 @@ internal object UhAdblockRuleSetMerger {
             exceptionDomains.size +
             thirdPartyExceptionDomains.size +
             networkRules.size +
+            cspRules.size +
             globalCosmetics.size +
             domainCosmetics.values.sumOf { it.size } +
             globalProcedural.size +
@@ -248,6 +313,11 @@ internal object UhAdblockRuleSetMerger {
             exceptionDomains = exceptionDomains,
             thirdPartyExceptionDomains = thirdPartyExceptionDomains,
             networkRules = networkRules,
+            cspRules = cspRules,
+            badFilterSignatures = badFilterSignatures,
+            badFilterDomains = badFilterDomains,
+            generichideHosts = generichideHosts,
+            elemhideHosts = elemhideHosts,
             globalCosmetics = globalCosmetics.toList(),
             globalCosmeticExceptions = globalCosmeticExceptions,
             domainCosmetics = domainCosmetics,

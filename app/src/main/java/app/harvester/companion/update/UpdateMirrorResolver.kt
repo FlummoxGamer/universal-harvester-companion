@@ -32,8 +32,11 @@ internal object UpdateMirrorResolver {
         )
     }
 
-    fun releasesApiUrl(perPage: Int = 30): String =
-        "https://api.github.com/repos/$REPO_PATH/releases?per_page=$perPage"
+    fun releasesApiUrl(perPage: Int = 100, page: Int = 1): String =
+        "https://api.github.com/repos/$REPO_PATH/releases?per_page=$perPage&page=$page"
+
+    fun latestReleaseApiUrl(): String =
+        "https://api.github.com/repos/$REPO_PATH/releases/latest"
 
     fun primaryAbi(): String =
         Build.SUPPORTED_ABIS.orEmpty().firstOrNull() ?: "arm64-v8a"

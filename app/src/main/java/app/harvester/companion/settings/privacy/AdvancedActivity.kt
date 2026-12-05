@@ -13,9 +13,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -89,11 +92,17 @@ class AdvancedActivity : AppCompatActivity() {
                         onDismissRequest = { showDohDialog = false },
                         title = { Text("Secure DNS (DoH)", color = MaterialTheme.colorScheme.onSurface) },
                         text = {
-                            Column {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 380.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
                                 dohProviders.forEach { provider ->
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
                                             .clickable { selectedCode = provider.code }
                                             .padding(vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -110,11 +119,11 @@ class AdvancedActivity : AppCompatActivity() {
                                                 fontSize = 14.sp,
                                                 fontWeight = FontWeight.Medium,
                                             )
-                                            if (provider.url.isNotBlank()) {
+                                            if (provider.summary.isNotBlank()) {
                                                 Text(
-                                                    text = provider.url,
+                                                    text = provider.summary,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 11.sp,
+                                                    fontSize = 11.5.sp,
                                                 )
                                             }
                                         }
@@ -180,11 +189,7 @@ class AdvancedActivity : AppCompatActivity() {
                 }
 
                 val currentDoh = DohProvider.fromCode(dohCode)
-                val dohSubtitle = if (currentDoh == DohProvider.CUSTOM && customDohUrl.isNotBlank()) {
-                    "Custom: $customDohUrl"
-                } else {
-                    currentDoh.label
-                }
+                val dohSubtitle = currentDoh.label
                 val currentWebRtc = WebRtcPolicy.fromCode(webrtcCode)
 
                 UhSettingsScaffold(

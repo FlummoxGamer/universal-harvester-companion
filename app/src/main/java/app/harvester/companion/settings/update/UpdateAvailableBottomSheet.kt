@@ -115,7 +115,7 @@ internal fun UpdateAvailableBottomSheet(
                         " • ${formatUpdateBytes(context, manifest.apkSizeBytes)}"
                     } else ""
                     Text(
-                        text = "v${BuildConfig.VERSION_NAME} → v${manifest.versionName} (${manifest.versionCode})$sizeText",
+                        text = "v${BuildConfig.VERSION_NAME} → v${manifest.versionName}$sizeText",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -125,17 +125,12 @@ internal fun UpdateAvailableBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp, max = 210.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-            ) {
-                CategorizedChangelogView(rawNotes = manifest.changelog)
-            }
+            ScrollableChangelogBox(
+                rawNotes = manifest.changelog,
+                minHeight = 72.dp,
+                maxHeight = 260.dp,
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            )
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -301,9 +296,9 @@ internal fun UpdateAvailableBottomSheet(
                         ) {
                             Text(
                                 text = if (state is UpdateDownloadState.Installing) {
-                                    "Staging verified update for installation…"
+                                    "Preparing verified update for install…"
                                 } else {
-                                    "Verifying APK integrity and signature…"
+                                    "Verifying update…"
                                 },
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 13.sp,

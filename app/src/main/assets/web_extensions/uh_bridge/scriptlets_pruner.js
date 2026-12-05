@@ -1,17 +1,26 @@
 (function () {
     "use strict";
-    const S = window.__uhScriptletApi;
-    if (!S || S.prunersReady) return;
+    const API_KEY = Symbol.for("uh.page.internal.api");
+    const S = window[API_KEY] || (window[API_KEY] = {});
+    if (S.prunersReady) return;
     S.prunersReady = true;
 
     const POPUNDER_REGEX = /(jaya9|babu88|krikya|baji(?:live|999|88)|bj88|crickex|jeebet|jeetbuzz|jeetwin|mcw\d+|casinomcw|nagad88|popads|popcash|propellerads|propellerclick|exoclick|exosrv|realsrv|magsrv|pemsrv|juicyads|trafficjunky|trafficstars|adsterra|hilltopads|clickadu|monetag|pushame|popunder|afu\.php|adclick\.php|admaven|galaksion|richads|evadav|onclickalgo|highperformanceformat|profitablecpmrate|acscdn|effectivegatecpm|topcreativeformat|directlink|smartlink|1xbet|melbet|mostbet|betwinner|parimatch)/i;
     const PUSH_SPAM_SW_REGEX = /(pushame|monetag|propeller|evadav|richads|galaksion|admaven|popads|sw-check-permissions|\/push\/sw|\/sw-push)/i;
 
+    let gestureTracked = false;
+    let windowNameCleaned = false;
+    let bgPlayInstalled = false;
+    let webRtcBlocked = false;
+    let notifGuardInstalled = false;
+    let popupGuardInstalled = false;
+    let videoAdPrunerInstalled = false;
+
     let lastUserTap = 0;
     let lastTapTarget = null;
     function installUserGestureTracker() {
-        if (window.__uhGestureTracked) return;
-        window.__uhGestureTracked = true;
+        if (gestureTracked) return;
+        gestureTracked = true;
         const markTap = (ev) => {
             if (ev && ev.isTrusted) {
                 lastUserTap = Date.now();
@@ -24,8 +33,8 @@
     }
 
     function sanitizeCrossSiteWindowName() {
-        if (window.__uhWindowNameCleaned) return;
-        window.__uhWindowNameCleaned = true;
+        if (windowNameCleaned) return;
+        windowNameCleaned = true;
         try {
             if (window.self === window.top && window.name && document.referrer) {
                 const refHost = new URL(document.referrer).hostname;
@@ -37,9 +46,9 @@
     }
 
     function installBackgroundPlay() {
-        if (window.__uhBgPlayInstalled) return;
-        if (S.isCloudflareChallengePage()) return;
-        window.__uhBgPlayInstalled = true;
+        if (bgPlayInstalled) return;
+        if (S.isVerificationChallengePage && S.isVerificationChallengePage()) return;
+        bgPlayInstalled = true;
         try {
             Object.defineProperty(document, "hidden", { get: () => false, configurable: true });
             Object.defineProperty(document, "visibilityState", { get: () => "visible", configurable: true });
@@ -49,10 +58,10 @@
     }
 
     function installWebRtcBlock() {
-        if (window.__uhWebRtcBlocked) return;
-        window.__uhWebRtcBlocked = true;
+        if (webRtcBlocked) return;
+        webRtcBlocked = true;
         try {
-            const noop = function () { throw new Error("WebRTC disabled by UH Privacy Guard"); };
+            const noop = function () { throw new Error("WebRTC disabled by Privacy Guard"); };
             window.RTCPeerConnection = noop;
             window.webkitRTCPeerConnection = noop;
             window.mozRTCPeerConnection = noop;
@@ -60,9 +69,9 @@
     }
 
     function installSpamNotificationGuard() {
-        if (window.__uhNotifGuardInstalled) return;
-        if (S.isCloudflareChallengePage()) return;
-        window.__uhNotifGuardInstalled = true;
+        if (notifGuardInstalled) return;
+        if (S.isVerificationChallengePage && S.isVerificationChallengePage()) return;
+        notifGuardInstalled = true;
         installUserGestureTracker();
         try {
             if (typeof window.Notification !== "undefined" && typeof window.Notification.requestPermission === "function") {
@@ -96,9 +105,9 @@
     }
 
     function installPopunderDefuser() {
-        if (window.__uhPopupGuardInstalled) return;
-        if (S.isCloudflareChallengePage()) return;
-        window.__uhPopupGuardInstalled = true;
+        if (popupGuardInstalled) return;
+        if (S.isVerificationChallengePage && S.isVerificationChallengePage()) return;
+        popupGuardInstalled = true;
         installUserGestureTracker();
 
         const isSuspiciousPopupUrl = (urlStr) => Boolean(urlStr && POPUNDER_REGEX.test(String(urlStr)));
@@ -250,10 +259,10 @@
     }
 
     function installVideoAdPruner() {
-        if (window.__uhVideoAdPrunerInstalled) return;
+        if (videoAdPrunerInstalled) return;
         const host = (window.location.hostname || "").toLowerCase();
         if (host !== "youtube.com" && !host.endsWith(".youtube.com")) return;
-        window.__uhVideoAdPrunerInstalled = true;
+        videoAdPrunerInstalled = true;
 
         const AD_KEYS = ["adPlacements", "playerAds", "adSlots", "adBreakHeartbeatParams"];
         const pruneAdJson = (obj) => {

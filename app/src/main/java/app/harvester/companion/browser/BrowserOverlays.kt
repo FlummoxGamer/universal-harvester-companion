@@ -20,25 +20,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.harvester.companion.SearchEnginePrefs
-import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.browser.menu.ContextMenuDialog
 import app.harvester.companion.browser.menu.OcrResultDialog
 import app.harvester.companion.browser.privacy.BlockedRedirectToast
-import app.harvester.companion.browser.privacy.CompatibilityModeBanner
 import app.harvester.companion.browser.privacy.HomographWarningBanner
-import app.harvester.companion.browser.privacy.LoadRecoveryCard
 import app.harvester.companion.browser.reader.ReaderControlsSheet
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
-import app.harvester.companion.privacy.DohProvider
 import app.harvester.companion.privacy.UhHomographDetector
 import app.harvester.companion.privacy.UhNavigationCompatState
-import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import mozilla.components.browser.state.selector.selectedTab
-import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.HitResult
 
 private data class ActiveHitMenu(
@@ -50,8 +44,8 @@ private data class ActiveHitMenu(
 
 /**
  * Modular Compose overlay host mounted over the BrowserFragment viewport:
- * 1) Smart URL-archetype pre-paint loading canvas
- * 2) Compatibility Mode banner with 1-tap Revert, Homograph warning banner & Blocked-redirect toast
+ * 1) Smart pre-paint loading canvas
+ * 2) Homograph warning banner & blocked-redirect toast
  * 3) Long-Press Context Menu dialog, OCR Result dialog, Reader Sheet & Download prompts
  */
 @Composable
@@ -70,7 +64,6 @@ fun BrowserOverlays(
     val isBarBottom by isBarBottomFlow.collectAsState()
     val pendingUrl by (pendingUrlFlow?.collectAsState() ?: remember { mutableStateOf("") })
     val liveNavTarget by UhNavigationCompatState.liveNavigationTarget.collectAsState()
-    val compatEvent by UhNavigationCompatState.compatibilityEvent.collectAsState()
     val blockedRedirect by UhShieldEngine.blockedRedirectEvent.collectAsState()
     val readerState by ReaderModeManager.state.collectAsState()
     val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
@@ -94,7 +87,6 @@ fun BrowserOverlays(
         ReaderModeManager.onActiveTabChanged(rawUrl)
     }
 
-    // 1. Capture and immediately consume HitResult so rotation/resume never re-opens the menu
     var activeHitMenu by remember { mutableStateOf<ActiveHitMenu?>(null) }
     var ocrResultText by remember { mutableStateOf<String?>(null) }
 
@@ -111,19 +103,12 @@ fun BrowserOverlays(
         }
     }
 
-    // 2. Auto-dismiss Compatibility Mode banner & blocked ad-redirect toast
-    LaunchedEffect(compatEvent?.id) {
-        val currentCompat = compatEvent ?: return@LaunchedEffect
-        delay(9000L)
-        UhNavigationCompatState.dismissCompatibilityMode(currentCompat.id)
-    }
     LaunchedEffect(blockedRedirect?.id) {
         val currentEvent = blockedRedirect ?: return@LaunchedEffect
         delay(4500L)
         UhShieldEngine.dismissBlockedRedirect(currentEvent.id)
     }
 
-    // 3. Punycode / IDN Homograph spoofing detection
     var dismissedHomographHosts by remember { mutableStateOf<Set<String>>(emptySet()) }
     val inspectUrl = rawUrl.ifBlank { effectiveUrl }
     val homographWarning = remember(inspectUrl) {
@@ -131,9 +116,6 @@ fun BrowserOverlays(
     }
     val showHomographBanner = homographWarning != null &&
         homographWarning.asciiHost !in dismissedHomographHosts
-
-    val failedTarget = liveNavTarget?.takeIf { !it.failedError.isNullOrBlank() }
-    val showRecoveryCard = failedTarget != null && !isLoading && tabId.isNotBlank()
 
     Box(modifier = Modifier.fillMaxSize()) {
         BrowserLoadingCanvas(
@@ -144,101 +126,12 @@ fun BrowserOverlays(
             readerActive = readerState.isActive,
         )
 
-        AnimatedVisibility(
-            visible = showRecoveryCard && failedTarget != null,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            failedTarget?.let { failed ->
-                val showEnableDoh = SettingsPrefs.getInt(
-                    context,
-                    SettingsPrefs.K_ADV_DOH_PROVIDER,
-                    DohProvider.OFF.code,
-                ) == DohProvider.OFF.code
-                val retryWithCompat: (Boolean) -> Unit = { enableDoh ->
-                    if (enableDoh) {
-                        SettingsPrefs.setInt(
-                            context,
-                            SettingsPrefs.K_ADV_DOH_PROVIDER,
-                            DohProvider.CLOUDFLARE.code,
-                        )
-                        SettingsPrefs.setBool(context, SettingsPrefs.K_ADV_SECURE_DNS, true)
-                        UhPrivacyController.applyAllToEngine(context)
-                    }
-                    val allowHttp = UhPrivacyController.buildHttpsOnlyMode(context) ==
-                        Engine.HttpsOnlyMode.ENABLED &&
-                        !UhShieldEngine.isHttpException(failed.url)
-                    UhPrivacyController.enableTabCompatibilityMode(
-                        ctx = context,
-                        components = components,
-                        tabId = tabId,
-                        urlOrHost = failed.url,
-                        pauseShield = false,
-                        allowHttp = allowHttp,
-                    )
-                    UhNavigationCompatState.onMainFrameNavigating(failed.url, failed.host)
-                    onBeforeNavigation()
-                    components.useCases.sessionUseCases.loadUrl(failed.url, tabId)
-                }
-                LoadRecoveryCard(
-                    targetUrl = failed.url,
-                    host = failed.host,
-                    errorCode = failed.failedError.orEmpty(),
-                    showEnableDoh = showEnableDoh,
-                    onRetry = { retryWithCompat(false) },
-                    onEnableSecureDnsAndRetry = { retryWithCompat(true) },
-                    onDismiss = { UhNavigationCompatState.clearNavigationError() },
-                )
-            }
-        }
-
-        // Slim in-page banners dock cleanly near the toolbar edge
         val bannerAlignment = if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(bannerAlignment),
         ) {
-            AnimatedVisibility(
-                visible = compatEvent != null,
-                enter = fadeIn() + slideInVertically { if (isBarBottom) it / 2 else -it / 2 },
-                exit = fadeOut() + slideOutVertically { if (isBarBottom) it / 2 else -it / 2 },
-            ) {
-                compatEvent?.let { ev ->
-                    CompatibilityModeBanner(
-                        event = ev,
-                        onRevert = {
-                            val targetTabId = ev.tabId.takeIf { it.isNotBlank() } ?: tabId
-                            UhPrivacyController.revertCompatibilityModeForSite(
-                                ctx = context,
-                                hostOrUrl = ev.url.ifBlank { ev.host },
-                                pausedShield = ev.pausedShield,
-                                allowedHttp = ev.allowedHttp,
-                                components = components,
-                                tabId = targetTabId,
-                            )
-                            if (targetTabId.isNotBlank()) {
-                                val reloadUrl = ev.url.takeIf {
-                                    it.startsWith("http://", ignoreCase = true) ||
-                                        it.startsWith("https://", ignoreCase = true)
-                                }
-                                val latestHost = UhShieldEngine.normalizeHost(
-                                    components.store.state.selectedTab?.content?.url.orEmpty()
-                                )
-                                if (reloadUrl != null && latestHost != ev.host) {
-                                    components.useCases.sessionUseCases.loadUrl(reloadUrl, targetTabId)
-                                } else {
-                                    components.useCases.sessionUseCases.reload(targetTabId)
-                                }
-                            }
-                        },
-                        onDismiss = {
-                            UhNavigationCompatState.dismissCompatibilityMode(ev.id)
-                        },
-                    )
-                }
-            }
-
             AnimatedVisibility(
                 visible = showHomographBanner && homographWarning != null,
                 enter = fadeIn() + slideInVertically { if (isBarBottom) it / 2 else -it / 2 },
@@ -285,7 +178,6 @@ fun BrowserOverlays(
             }
         }
 
-        // Centered floating Material 3 Long-Press Context Menu
         activeHitMenu?.let { menu ->
             ContextMenuDialog(
                 hitResult = menu.hitResult,
@@ -297,7 +189,6 @@ fun BrowserOverlays(
             )
         }
 
-        // Extracted Text OCR Result Dialog
         ocrResultText?.let { text ->
             OcrResultDialog(
                 extractedText = text,
@@ -313,7 +204,6 @@ fun BrowserOverlays(
             )
         }
 
-        // Reader Mode Appearance & Read Aloud Controls Sheet
         if (readerState.controlsSheetVisible && readerState.isActive) {
             ReaderControlsSheet(
                 state = readerState,
@@ -321,13 +211,11 @@ fun BrowserOverlays(
             )
         }
 
-        // Pure Compose Ask-Before-Download Prompt (instant-close on Confirm/Cancel)
         BrowserRenameDownloadDialog(
             state = renamePrompt,
             onDismiss = onDismissRenamePrompt,
         )
 
-        // Compose Download Confirmation & Insufficient Storage Alerts
         BrowserDownloadAlertDialog(
             state = downloadAlert,
             onDismiss = onDismissDownloadAlert,

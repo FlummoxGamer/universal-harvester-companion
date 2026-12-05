@@ -264,19 +264,33 @@ internal object PackageInstallerStager {
         }
         val activeName = UpdatePrefs.activeVersionName(activity).ifBlank { pendingVersionName }
         val activeCode = UpdatePrefs.activeVersionCode(activity)
+        val expectedSha = UpdatePrefs.activeSha256(activity)
         val state = UpdateRepository.downloadState.value
         if (state is UpdateDownloadState.ReadyToInstall && state.stagedSessionId != null) {
             launchFileProviderInstaller(activity, apk)
         } else {
-            stageApk(
-                context = activity,
-                apkFile = apk,
-                versionName = activeName,
-                versionCode = activeCode,
-                sha256Verified = true,
-                sha256Digest = "",
-                signatureVerified = true,
-            )
+            val appCtx = activity.applicationContext
+            CoroutineScope(Dispatchers.IO).launch {
+                val verified = UpdateIntegrityVerifier.verifyApk(appCtx, apk, expectedSha)
+                if (!verified.isValid) {
+                    runCatching { apk.delete() }
+                    DebugPrefs.setPendingApk(appCtx, null)
+                    UpdateRepository.onInstallError(
+                        appCtx,
+                        verified.errorReason ?: "Package verification failed",
+                    )
+                    return@launch
+                }
+                stageApk(
+                    context = appCtx,
+                    apkFile = apk,
+                    versionName = activeName,
+                    versionCode = activeCode,
+                    sha256Verified = verified.sha256Checked,
+                    sha256Digest = verified.sha256Hex,
+                    signatureVerified = verified.signatureVerified,
+                )
+            }
         }
     }
 

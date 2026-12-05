@@ -151,36 +151,6 @@
         });
     }
 
-    function handleSetTabCompat(msg) {
-        const enabled = msg.enabled === true;
-        const url = String(msg.url || "");
-        const host = (String(msg.host || "") || B.normalizeHost(url)).toLowerCase().replace(/^www\./, "");
-        const applyToTab = (tid) => {
-            B.setTabCompatEntry(tid, host, url, enabled);
-            api.tabs.sendMessage(tid, {
-                action: "APPLY_TAB_COMPAT_MODE",
-                compat: enabled,
-                host: host,
-                url: url
-            }).catch(() => {});
-        };
-        if (activeTabId >= 0) {
-            applyToTab(activeTabId);
-        }
-        if (host) {
-            for (const [tid, tUrl] of B.tabUrlMap.entries()) {
-                const th = B.normalizeHost(tUrl);
-                if (th && (th === host || B.getRegistrableBase(th) === B.getRegistrableBase(host))) {
-                    applyToTab(tid);
-                }
-            }
-        }
-        api.tabs.query({ active: true }).then((tabs) => {
-            if (!tabs) return;
-            for (const t of tabs) applyToTab(t.id);
-        }).catch(() => {});
-    }
-
     function ensureNativePort() {
         if (nativePort) return nativePort;
         try {
@@ -188,10 +158,6 @@
             nativePort.onMessage.addListener((msg) => {
                 if (!msg || !msg.action) return;
                 if (B.handleChunkedConfigMessage(msg)) {
-                    return;
-                }
-                if (msg.action === "SET_TAB_COMPAT") {
-                    handleSetTabCompat(msg);
                     return;
                 }
                 if (msg.action === "APPLY_PRIVACY_CONFIG" && msg.config) {
