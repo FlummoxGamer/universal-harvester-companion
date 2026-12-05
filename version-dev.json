@@ -1,0 +1,11 @@
+{
+  "versionCode": 227,
+  "versionName": "2.4.157",
+  "apkUrlArm64": "https://gh-proxy.com/https://github.com/FlummoxGamer/universal-harvester-companion/releases/download/v2.4.157-227-dev/uh-companion-2.4.157-arm64-v8a.apk",
+  "apkUrl": "https://gh-proxy.com/https://github.com/FlummoxGamer/universal-harvester-companion/releases/download/v2.4.157-227-dev/uh-companion-2.4.157-arm64-v8a.apk",
+  "sha256": "1c871b7ed908d4201e5bb96c02f39e867d36db12a0567cc799fd1509ccd70249",
+  "apkSizeBytes": 309912736,
+  "changelog": "### Performance & Stability\n• Refine browser bridge logic — Improve request header handling for video/embed content, adjust compatibility/pause checks in the bridge, and update popup blocking logic to rely o...",
+  "builtAt": "2026-12-05T10:43:48Z",
+  "apkUrlArm32": "https://gh-proxy.com/https://github.com/FlummoxGamer/universal-harvester-companion/releases/download/v2.4.157-227-dev/uh-companion-2.4.157-armeabi-v7a.apk"
+}
