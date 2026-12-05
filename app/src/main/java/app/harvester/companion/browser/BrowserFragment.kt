@@ -151,17 +151,6 @@ class BrowserFragment : Fragment() {
             }
         }
 
-        val syncRootBackground = {
-            _binding?.let { b ->
-                compositor.syncBackground(
-                    context = context,
-                    root = b.root,
-                    browserLayout = b.browserLayout,
-                    swipeRefresh = b.swipeRefresh,
-                    selectedTab = components.store.state.selectedTab,
-                )
-            }
-        }
         syncRootBackground()
 
         BrowserTabObserver.observe(
@@ -262,6 +251,20 @@ class BrowserFragment : Fragment() {
         }
     }
 
+    private fun syncRootBackground() {
+        val ctx = context ?: return
+        val b = _binding ?: return
+        val compositor = compositorHelper ?: return
+        val components = (ctx.applicationContext as? UHApp)?.components ?: return
+        compositor.syncBackground(
+            context = ctx,
+            root = b.root,
+            browserLayout = b.browserLayout,
+            swipeRefresh = b.swipeRefresh,
+            selectedTab = components.store.state.selectedTab,
+        )
+    }
+
     private fun schedulePreviewCapture(delayMs: Long) {
         loadCaptureJob?.cancel()
         loadCaptureJob = viewLifecycleOwner.lifecycleScope.launch {
@@ -321,6 +324,7 @@ class BrowserFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        syncRootBackground()
         _binding?.let { b ->
             b.tabPreviewOverlay.animate().cancel()
             b.tabPreviewOverlay.setImageDrawable(null)
@@ -338,6 +342,7 @@ class BrowserFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
+        syncRootBackground()
         downloadCoordinator.onStart()
     }
 

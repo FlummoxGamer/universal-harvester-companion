@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Background Host: Runtime Message Dispatcher
-// Delegates native port routing to bg_port_router.js and CSS fetching to
-// bg_css_fetch.js. Online translation executes strictly in native Kotlin.
+// Delegates native port routing to bg_port_router.js, CSS fetching to
+// bg_css_fetch.js, and translation racing to bg_translate.js.
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
@@ -14,11 +14,24 @@
         .then((cfg) => { if (cfg) B.applySettingsObject(cfg); })
         .catch(() => {});
 
-    api.runtime.onMessage.addListener((message) => {
+    api.runtime.onMessage.addListener((message, sender) => {
         if (!message) return undefined;
         B.ensureNativePort();
 
+        const senderTabId = (sender && sender.tab && typeof sender.tab.id === "number") ? sender.tab.id : -1;
+        const msgHost = B.normalizeHost(message.url || "");
+        const tabCompat = B.isTabInCompat(senderTabId) || B.isHostPaused(msgHost);
+
         if (message.type === "UH_GET_SCRIPTS") {
+            if (tabCompat) {
+                return Promise.resolve({
+                    packets: [],
+                    bootPayload: "",
+                    globalZoomPercent: 100,
+                    compat: true,
+                    paused: true
+                });
+            }
             return api.runtime.sendNativeMessage("uhApp", {
                 type: "GET_SCRIPTS",
                 url: message.url || "",
@@ -29,6 +42,23 @@
             return api.runtime.sendNativeMessage("uhApp", {
                 type: "GET_PAGE_PROTECT",
                 url: message.url || ""
+            }).then((cfg) => {
+                if (!cfg || !tabCompat) return cfg;
+                return Object.assign({}, cfg, {
+                    shieldLevel: 0,
+                    paused: true,
+                    compat: true,
+                    cosmetics: [],
+                    procedural: [],
+                    scriptlets: [],
+                    styleRules: [],
+                    removeSelectors: [],
+                    annoyances: false,
+                    cookieBanners: false,
+                    blockPopups: false,
+                    antiFingerprint: false,
+                    strictFingerprint: false
+                });
             }).catch(() => null);
         }
         if (message.type === "UH_CHECK_POPUP_URL") {
@@ -77,6 +107,20 @@
         }
         if (message.type === "UH_FETCH_CSS" && message.url) {
             return B.fetchStylesheetText(String(message.url));
+        }
+        if (message.type === "UH_BG_TRANSLATE_BATCH") {
+            return B.bgTranslateBatch
+                ? B.bgTranslateBatch(message)
+                : Promise.resolve({ ok: false, error: "Background translator unavailable" });
+        }
+        if (message.type === "UH_TRANSLATE_STAGE") {
+            api.runtime.sendNativeMessage("uhApp", {
+                type: "ONLINE_TRANSLATE_STAGE",
+                sessionId: Number(message.sessionId) || 0,
+                stage: String(message.stage || ""),
+                detail: String(message.detail || "")
+            }).catch(() => {});
+            return Promise.resolve(true);
         }
         if (message.type === "UH_NATIVE_CALL") {
             const payload = Object.assign({}, message.payload || {}, {

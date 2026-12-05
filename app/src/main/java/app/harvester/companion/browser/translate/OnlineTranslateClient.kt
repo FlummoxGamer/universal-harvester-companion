@@ -3,12 +3,19 @@ package app.harvester.companion.browser.translate
 import app.harvester.companion.UHLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Slim host facade for paced, sequentially-dispatched online translation backed by Google
- * and Yandex with single-hop failover, concise UI diagnostics, and instant session cancellation.
+ * Slim host facade for parallel online translation with multi-provider racing,
+ * concise UI diagnostics, and instant session cancellation.
  */
 object OnlineTranslateClient {
 
@@ -83,22 +90,32 @@ object OnlineTranslateClient {
         }
         if (current.isNotEmpty()) chunks.add(current)
 
-        val chunkResults = ArrayList<Pair<List<Int>, BatchResult>>(chunks.size)
-        for (chunkUniqueIndices in chunks) {
-            if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
-                throw CancellationException("Translation cancelled")
-            }
-            val texts = chunkUniqueIndices.map { uniqueUncachedTexts[it] }
-            val res = withTimeoutOrNull(OnlineTranslateCore.CHUNK_HARD_TIMEOUT_MS) {
-                executeChunk(texts, sl, tl, provider, sessionId)
-            } ?: run {
-                val diag = OnlineTranslateCallRegistry.getLastDiagnostic(sessionId)
-                val msg = if (!diag.isNullOrBlank()) "Timed out ($diag)" else "Request timed out"
-                BatchResult(texts, null, ok = false, errorMessage = msg)
-            }
-            chunkResults.add(chunkUniqueIndices to res)
-            if (!res.ok) break
+        val startedMs = System.currentTimeMillis()
+        val semaphore = Semaphore(OnlineTranslateCore.MAX_CONCURRENT_CHUNKS)
+        val chunkResults = coroutineScope {
+            chunks.map { chunkUniqueIndices ->
+                async {
+                    semaphore.withPermit {
+                        if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
+                            throw CancellationException("Translation cancelled")
+                        }
+                        val texts = chunkUniqueIndices.map { uniqueUncachedTexts[it] }
+                        val res = withTimeoutOrNull(OnlineTranslateCore.CHUNK_HARD_TIMEOUT_MS) {
+                            executeChunk(texts, sl, tl, provider, sessionId)
+                        } ?: run {
+                            val diag = OnlineTranslateCallRegistry.getLastDiagnostic(sessionId)
+                            val msg = if (!diag.isNullOrBlank()) "Timed out ($diag)" else "Request timed out"
+                            BatchResult(texts, null, ok = false, errorMessage = msg)
+                        }
+                        chunkUniqueIndices to res
+                    }
+                }
+            }.awaitAll()
         }
+        UHLog.d(
+            "translate_online",
+            "[sid=$sessionId] native batch chunks=${chunks.size} uncached=${uniqueUncachedTexts.size} elapsed=${System.currentTimeMillis() - startedMs}ms",
+        )
 
         var detectedLang: String? = null
         var anySuccess = false
@@ -169,16 +186,51 @@ object OnlineTranslateClient {
                 if (yFallback.ok && yFallback.translations.size == texts.size) return yFallback
                 combineFailure("Google", gRes.errorMessage, "Yandex", yFallback.errorMessage, sessionId, texts)
             }
-            OnlineTranslateProvider.AUTO -> {
-                val gRes = OnlineTranslateProviders.executeGoogleBatch(
+            OnlineTranslateProvider.AUTO -> raceGoogleAndYandex(texts, sl, tl, sessionId)
+        }
+    }
+
+    private suspend fun raceGoogleAndYandex(
+        texts: List<String>,
+        sl: String,
+        tl: String,
+        sessionId: Long,
+    ): BatchResult = coroutineScope {
+        val ch = Channel<Pair<String, BatchResult>>(2)
+        val googleJob = launch {
+            val res = runCatching {
+                OnlineTranslateProviders.executeGoogleBatch(
                     texts, sl, tl, sessionId, skipIfAllInCooldown = true
                 )
-                if (gRes.ok && gRes.translations.size == texts.size) return gRes
-                val yFallback = OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
-                if (yFallback.ok && yFallback.translations.size == texts.size) return yFallback
-                combineFailure("Google", gRes.errorMessage, "Yandex", yFallback.errorMessage, sessionId, texts)
-            }
+            }.getOrElse { BatchResult(texts, null, ok = false, errorMessage = it.message) }
+            ch.trySend("Google" to res)
         }
+        val yandexJob = launch {
+            val res = runCatching {
+                OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
+            }.getOrElse { BatchResult(texts, null, ok = false, errorMessage = it.message) }
+            ch.trySend("Yandex" to res)
+        }
+
+        val first = ch.receive()
+        if (first.second.ok && first.second.translations.size == texts.size) {
+            googleJob.cancel()
+            yandexJob.cancel()
+            ch.close()
+            return@coroutineScope first.second
+        }
+
+        val second = ch.receive()
+        googleJob.cancel()
+        yandexJob.cancel()
+        ch.close()
+        if (second.second.ok && second.second.translations.size == texts.size) {
+            return@coroutineScope second.second
+        }
+
+        val gErr = if (first.first == "Google") first.second.errorMessage else second.second.errorMessage
+        val yErr = if (first.first == "Yandex") first.second.errorMessage else second.second.errorMessage
+        combineFailure("Google", gErr, "Yandex", yErr, sessionId, texts)
     }
 
     private fun combineFailure(

@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           path: src
+          fetch-depth: 0
 
       - uses: actions/setup-java@v5
         with:
@@ -148,6 +149,40 @@ jobs:
             echo "exists=false" >> $GITHUB_OUTPUT
           fi
 
+      - name: Generate Changelog and Checksums
+        id: changelog
+        if: steps.check_release.outputs.exists == 'false'
+        working-directory: src
+        run: |
+          FLAVOR="${{ steps.vars.outputs.FLAVOR }}"
+          git fetch --tags --quiet || true
+          PREV_TAG=$(git tag --sort=-creatordate | grep -E "\-$FLAVOR$" | head -n 1 || true)
+          if [ -n "$PREV_TAG" ]; then
+            COMMITS=$(git log --no-merges --pretty=format:"• %s" "$PREV_TAG..HEAD" | head -n 30)
+          else
+            COMMITS=$(git log --no-merges --pretty=format:"• %s" -n 15)
+          fi
+          if [ -z "$COMMITS" ]; then
+            COMMITS="• Performance improvements and stability fixes"
+          fi
+          {
+            echo "${{ steps.vars.outputs.RELEASE_NOTES }}"
+            echo ""
+            echo "Changes:"
+            echo "$COMMITS"
+          } > /tmp/release_notes.txt
+          echo "$COMMITS" > /tmp/changelog_bullets.txt
+
+          VN="${{ steps.ver.outputs.name }}"
+          ARM64_FILE="${{ github.workspace }}/out/uh-companion-$VN-arm64-v8a.apk"
+          if [ -f "$ARM64_FILE" ]; then
+            echo "sha256_arm64=$(sha256sum "$ARM64_FILE" | awk '{print $1}')" >> $GITHUB_OUTPUT
+            echo "size_arm64=$(stat -c%s "$ARM64_FILE")" >> $GITHUB_OUTPUT
+          else
+            echo "sha256_arm64=" >> $GITHUB_OUTPUT
+            echo "size_arm64=0" >> $GITHUB_OUTPUT
+          fi
+
       - name: Publish APKs to GitHub Release
         if: steps.check_release.outputs.exists == 'false'
         env:
@@ -170,7 +205,7 @@ jobs:
             --repo "$REPO" \
             --target "${{ github.sha }}" \
             --title "${{ steps.vars.outputs.RELEASE_PREFIX }}Build $VN ($VC)" \
-            --notes "${{ steps.vars.outputs.RELEASE_NOTES }}" \
+            --notes-file /tmp/release_notes.txt \
             $RELEASE_FLAGS \
             out/*.apk
 
@@ -185,27 +220,38 @@ jobs:
           TAG="v$VN-$VC-${{ steps.vars.outputs.FLAVOR }}"
           TARGET_BRANCH="${{ steps.vars.outputs.TARGET_BRANCH }}"
           VERSION_FILE="${{ steps.vars.outputs.VERSION_FILE }}"
-          
+          SHA256_ARM64="${{ steps.changelog.outputs.sha256_arm64 }}"
+          SIZE_ARM64="${{ steps.changelog.outputs.size_arm64 }}"
+          CHANGELOG_TEXT=$(cat /tmp/changelog_bullets.txt)
+
           ARM64="uh-companion-$VN-arm64-v8a.apk"
           ARM32="uh-companion-$VN-armeabi-v7a.apk"
-          mkdir -p /tmp/publish
-
-          ARM32_LINE=""
+          ARM64_URL="https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ARM64"
+          ARM32_URL=""
           if [ -f "out/$ARM32" ]; then
-            ARM32_LINE="\"apkUrlArm32\": \"https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ARM32\","
+            ARM32_URL="https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ARM32"
           fi
 
-          cat > /tmp/publish/$VERSION_FILE <<EOF
-          {
-            "versionCode": $VC,
-            "versionName": "$VN",
-            "apkUrlArm64": "https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ARM64",
-            $ARM32_LINE
-            "apkUrl": "https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ARM64",
-            "changelog": "",
-            "builtAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          }
-          EOF
+          mkdir -p /tmp/publish
+          jq -n \
+            --argjson vc "$VC" \
+            --arg vn "$VN" \
+            --arg arm64Url "$ARM64_URL" \
+            --arg arm32Url "$ARM32_URL" \
+            --arg sha256 "$SHA256_ARM64" \
+            --argjson apkSizeBytes "${SIZE_ARM64:-0}" \
+            --arg changelog "$CHANGELOG_TEXT" \
+            --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{
+              versionCode: $vc,
+              versionName: $vn,
+              apkUrlArm64: $arm64Url,
+              apkUrl: $arm64Url,
+              sha256: $sha256,
+              apkSizeBytes: $apkSizeBytes,
+              changelog: $changelog,
+              builtAt: $builtAt
+            } + (if $arm32Url != "" then { apkUrlArm32: $arm32Url } else {} end)' > /tmp/publish/$VERSION_FILE
           
           cd /tmp/publish
           git init -q -b $TARGET_BRANCH

@@ -82,6 +82,7 @@
             android:exported="false" />
 
         <activity android:name=".settings.SettingsActivity" android:exported="false" android:label="Settings" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
+        <activity android:name=".settings.update.SystemUpdateActivity" android:exported="false" android:label="System Update" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.UHSearchSettingsActivity" android:exported="false" android:label="Search Engine" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.appearance.AppearanceActivity" android:exported="false" android:label="Appearance" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.appearance.TabSettingsActivity" android:exported="false" android:label="Tabs" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
@@ -106,6 +107,7 @@
 
         <service android:name=".SessionService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync" />
         <service android:name=".core.downloads.UhDownloadService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <service android:name=".update.UhUpdateService" android:exported="false" android:foregroundServiceType="dataSync" />
         <service android:name=".media.UhMediaSessionService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
         <service android:name=".browser.reader.ReaderTtsMediaService" android:exported="false" android:foregroundServiceType="mediaPlayback" />
 
@@ -137,9 +139,7 @@
             android:authorities="${applicationId}.mlkitinitprovider"
             tools:node="remove" />
 
-        <receiver android:name=".UpdateReceiver" android:exported="true">
-            <intent-filter><action android:name="android.intent.action.DOWNLOAD_COMPLETE" /></intent-filter>
-        </receiver>
+        <receiver android:name=".update.UpdateInstallStatusReceiver" android:exported="false" />
         <receiver android:name=".InstallReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>

@@ -3,13 +3,16 @@ package app.harvester.companion.settings.components
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,23 +38,28 @@ fun SettingsRow(
     iconTint: Color? = null,
     titleColor: Color? = null,
     showChevron: Boolean = false,
+    showBadgeDot: Boolean = false,
     insideCard: Boolean = false,
+    testTagName: String? = null,
     onClick: () -> Unit,
 ) {
-    val containerModifier = if (insideCard) {
+    val baseModifier = if (insideCard) {
         Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp)
     } else {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable { onClick() }
             .padding(horizontal = 16.dp, vertical = 14.dp)
     }
+    val containerModifier = if (!testTagName.isNullOrBlank()) baseModifier.testTag(testTagName) else baseModifier
 
     Row(
         modifier = containerModifier,
@@ -84,6 +93,16 @@ fun SettingsRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+        }
+
+        if (showBadgeDot) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+            )
         }
 
         if (showChevron) {

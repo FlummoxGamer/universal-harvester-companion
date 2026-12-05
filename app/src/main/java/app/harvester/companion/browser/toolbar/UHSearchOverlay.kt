@@ -50,6 +50,7 @@ fun UHSearchOverlay(
                 onSubmit = {
                     val target = viewModel.normalize(it)
                     if (target.isNotBlank()) {
+                        viewModel.setPendingUrl(target)
                         components.useCases.sessionUseCases.loadUrl(target)
                         viewModel.exitEditMode()
                     }
@@ -71,6 +72,7 @@ fun UHSearchOverlay(
         onSubmit = { query ->
             val target = viewModel.normalize(query)
             if (target.isNotBlank()) {
+                viewModel.setPendingUrl(target)
                 components.useCases.sessionUseCases.loadUrl(target)
                 viewModel.exitEditMode()
             }

@@ -251,7 +251,10 @@ internal fun MenuFooterActionButton(
 }
 
 @Composable
-internal fun MenuSettingsPillFooter(onClick: () -> Unit) {
+internal fun MenuSettingsPillFooter(
+    showUpdateBadge: Boolean = false,
+    onClick: () -> Unit,
+) {
     val pillShape = RoundedCornerShape(24.dp)
     Surface(
         shape = pillShape,
@@ -290,6 +293,15 @@ internal fun MenuSettingsPillFooter(onClick: () -> Unit) {
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )
+            if (showUpdateBadge) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
             Icon(
                 painter = painterResource(id = R.drawable.ic_forward),
                 contentDescription = null,

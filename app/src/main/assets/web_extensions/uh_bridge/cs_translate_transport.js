@@ -1,20 +1,54 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module 6b: Paced Native-Only Translation Transport
-// Dispatches deduplicated HTML-batch-sized chunks exclusively to Kotlin
-// OnlineTranslateClient with true progress reporting and instant cancel.
+// UH Bridge Content Module 6b: Parallel Viewport-First Translation Transport
+// Races extension background fetch against OkHttp native bridge fallback with
+// instant session cancellation and stage telemetry.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.isTopFrame || !C._translateDom) return;
 
+    const api = C.api;
     const D = C._translateDom;
-    const FIRST_BATCH_SIZE = 20;
-    const BATCH_SIZE = 28;
-    const DEFAULT_WORKERS = 1;
-    const MAX_WORKERS = 1;
+    const FIRST_BATCH_SIZE = 24;
+    const BATCH_SIZE = 32;
+    const DEFAULT_WORKERS = 3;
+    const MAX_WORKERS = 3;
+
+    function logStage(nSessionId, stage, detail) {
+        try {
+            api.runtime.sendMessage({
+                type: "UH_TRANSLATE_STAGE",
+                sessionId: nSessionId || 0,
+                stage: stage,
+                detail: detail || ""
+            }).catch(() => {});
+        } catch (_e) {}
+    }
 
     function createTranslateTransport(getSessionState) {
         function isSessionAlive(sessionId) {
             return sessionId === getSessionState().activeSessionId;
+        }
+
+        function requestBackgroundBatch(texts, effFrom, effTo, effProvider, nSessionId) {
+            return api.runtime.sendMessage({
+                type: "UH_BG_TRANSLATE_BATCH",
+                sessionId: nSessionId || 0,
+                fromLang: effFrom,
+                toLang: effTo,
+                provider: effProvider,
+                texts: texts
+            }).catch((err) => ({ ok: false, error: (err && err.message) || "BG IPC failed" }));
+        }
+
+        function requestNativeBatch(texts, effFrom, effTo, effProvider, nSessionId) {
+            return C.sendNativeCall({
+                type: "ONLINE_TRANSLATE_BATCH",
+                sessionId: nSessionId || 0,
+                fromLang: effFrom,
+                toLang: effTo,
+                provider: effProvider,
+                texts: texts
+            }).catch((err) => ({ ok: false, error: (err && err.message) || "Native IPC failed" }));
         }
 
         async function requestBatch(texts, fromLang, toLang, sessionId, nSessionId, provider) {
@@ -24,23 +58,64 @@
             const effFrom = fromLang || "auto";
             const effTo = toLang || "en";
             const effProvider = provider || getSessionState().activeProvider || "auto";
+            const t0 = Date.now();
 
-            const resp = await C.sendNativeCall({
-                type: "ONLINE_TRANSLATE_BATCH",
-                sessionId: nSessionId || 0,
-                fromLang: effFrom,
-                toLang: effTo,
-                provider: effProvider,
-                texts: texts
-            });
+            // Race background Gecko fetch first; launch native OkHttp fallback in parallel if bg fails or >1.8s
+            let winner = null;
+            const bgPromise = requestBackgroundBatch(texts, effFrom, effTo, effProvider, nSessionId);
+            const quickBg = await Promise.race([
+                bgPromise,
+                new Promise((resolve) => setTimeout(() => resolve({ __bgSlow: true }), 1800))
+            ]);
 
-            if (!isSessionAlive(sessionId) || (resp && resp.canceled)) {
+            if (!isSessionAlive(sessionId)) {
                 return { ok: false, canceled: true, error: "Cancelled" };
             }
-            if (resp && resp.ok && Array.isArray(resp.translations) && resp.translations.length === texts.length) {
-                return resp;
+
+            if (quickBg && !quickBg.__bgSlow && quickBg.ok && Array.isArray(quickBg.translations) && quickBg.translations.length === texts.length) {
+                winner = quickBg;
+                logStage(nSessionId, "BATCH_WIN_BG", `items=${texts.length} ${quickBg.providerUsed || "bg"} ${Date.now() - t0}ms`);
+            } else {
+                const bgReason = (quickBg && !quickBg.__bgSlow) ? (quickBg.error || "bg_fail") : "bg_slow>1800ms";
+                logStage(nSessionId, "BATCH_RACE_NATIVE", `items=${texts.length} reason=${bgReason}`);
+                const nativePromise = requestNativeBatch(texts, effFrom, effTo, effProvider, nSessionId);
+
+                if (quickBg && quickBg.__bgSlow) {
+                    // Race remainder of bgPromise against nativePromise; fallback if first finishes fails
+                    const first = await Promise.race([
+                        bgPromise.then((r) => ({ src: "bg", r })),
+                        nativePromise.then((r) => ({ src: "native", r }))
+                    ]);
+                    if (!isSessionAlive(sessionId)) return { ok: false, canceled: true, error: "Cancelled" };
+                    if (first.r && first.r.ok && Array.isArray(first.r.translations) && first.r.translations.length === texts.length) {
+                        winner = first.r;
+                        logStage(nSessionId, "BATCH_WIN_" + first.src.toUpperCase(), `items=${texts.length} ${Date.now() - t0}ms`);
+                    } else {
+                        const second = first.src === "bg" ? await nativePromise : await bgPromise;
+                        if (second && second.ok && Array.isArray(second.translations) && second.translations.length === texts.length) {
+                            winner = second;
+                            logStage(nSessionId, "BATCH_WIN_FALLBACK", `items=${texts.length} ${Date.now() - t0}ms`);
+                        } else {
+                            winner = second || first.r;
+                        }
+                    }
+                } else {
+                    winner = await nativePromise;
+                    if (winner && winner.ok) {
+                        logStage(nSessionId, "BATCH_WIN_NATIVE", `items=${texts.length} ${Date.now() - t0}ms`);
+                    }
+                }
             }
-            return resp || { ok: false, error: "Translation failed" };
+
+            if (!isSessionAlive(sessionId) || (winner && winner.canceled)) {
+                return { ok: false, canceled: true, error: "Cancelled" };
+            }
+            if (winner && winner.ok && Array.isArray(winner.translations) && winner.translations.length === texts.length) {
+                return winner;
+            }
+            const errMsg = (winner && winner.error) ? winner.error : "Translation failed";
+            logStage(nSessionId, "BATCH_FAIL", `items=${texts.length} err=${errMsg}`);
+            return winner || { ok: false, error: errMsg };
         }
 
         async function translateNodesParallel(nodes, fromLang, toLang, sessionId, nSessionId, onProgress, options) {
@@ -207,10 +282,6 @@
 
                     completedWork += rawBatch.length;
                     reportTrueProgress();
-
-                    if (!aborted && isSessionAlive(sessionId) && nextBatchIdx < batches.length) {
-                        await new Promise((r) => setTimeout(r, 100));
-                    }
                 }
             }
 

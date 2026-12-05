@@ -33,8 +33,8 @@
                     const reqHost = B.normalizeHost(details.url || "");
                     const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
                     const pageHost = details.type === "main_frame" ? reqHost : (B.normalizeHost(tabUrl) || B.activeMainHost || reqHost);
-                    const isPaused = !!(pageHost && shieldState.pausedHosts.has(pageHost));
-                    // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF or site is paused
+                    const isPaused = B.isTabCompatOrPaused(typeof details.tabId === "number" ? details.tabId : -1, pageHost);
+                    // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF, compat is active, or site is paused
                     if (shieldState.shieldLevel === 0 || isPaused) return {};
 
                     const isCaptcha = B.isCaptchaOrChallengeUrl(details.url, reqHost);

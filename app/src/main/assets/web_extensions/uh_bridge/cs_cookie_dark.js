@@ -152,16 +152,18 @@
     function applyPageProtectConfig(cfg) {
         if (!cfg) return;
         C.pageProtectState = cfg;
+        const compatOrPaused = cfg.paused === true || cfg.compat === true;
         const bootSnapshot = JSON.stringify({
-            shieldLevel: cfg.shieldLevel || 0,
+            shieldLevel: compatOrPaused ? 0 : (cfg.shieldLevel || 0),
             paused: cfg.paused === true,
-            blockPopups: cfg.blockPopups === true,
+            compat: cfg.compat === true,
+            blockPopups: compatOrPaused ? false : cfg.blockPopups === true,
             backgroundPlay: cfg.backgroundPlay === true,
-            webrtcPolicy: cfg.webrtcPolicy || 0,
-            antiFingerprint: cfg.antiFingerprint === true,
+            webrtcPolicy: compatOrPaused ? 0 : (cfg.webrtcPolicy || 0),
+            antiFingerprint: compatOrPaused ? false : cfg.antiFingerprint === true,
             strictFingerprint: cfg.strictFingerprint === true,
             dnt: cfg.dnt === true,
-            annoyances: cfg.annoyances !== false,
+            annoyances: !compatOrPaused && cfg.annoyances !== false,
             fpSessionSalt: cfg.fpSessionSalt || "",
             forceDarkWeb: cfg.forceDarkWeb === true,
             enhanceDark: cfg.enhanceDark === true,
@@ -180,7 +182,7 @@
                 darkBypassed: cfg.darkBypassed === true
             }));
         } catch (_e) {}
-        const shieldOn = (cfg.shieldLevel || 0) > 0 && !cfg.paused;
+        const shieldOn = (cfg.shieldLevel || 0) > 0 && !compatOrPaused;
         C.applyCosmeticStyle(cfg.cosmetics || [], shieldOn);
         if (C.applyCustomStyleRules) C.applyCustomStyleRules(cfg.styleRules || [], shieldOn);
         if (C.applyRemoveSelectors) C.applyRemoveSelectors(cfg.removeSelectors || [], shieldOn);

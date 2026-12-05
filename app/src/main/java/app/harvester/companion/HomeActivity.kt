@@ -32,11 +32,14 @@ import app.harvester.companion.home.host.HomeBackNavigator
 import app.harvester.companion.home.host.HomeStartupController
 import app.harvester.companion.home.host.HomeToolbarGestureTracker
 import app.harvester.companion.home.host.HomeWindowController
+import app.harvester.companion.settings.update.UpdateAvailableBottomSheet
 import app.harvester.companion.splash.ComposeSplashScreen
 import app.harvester.companion.startup.InstantHomeToolbarShell
 import app.harvester.companion.startup.StartupSessionState
 import app.harvester.companion.startup.StartupWarmupCoordinator
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.update.PackageInstallerStager
+import app.harvester.companion.update.UpdateRepository
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
 
@@ -62,6 +65,7 @@ class HomeActivity : AppCompatActivity() {
     private var showComposeSplash by mutableStateOf(false)
     private var pendingStartupIntent by mutableStateOf<Intent?>(null)
     private var isInPipMode by mutableStateOf(false)
+    private var launchUpdateChecked = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemePrefs.applyNightModeOnly(this)
@@ -155,6 +159,13 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
 
+            LaunchedEffect(mountNavHost) {
+                if (mountNavHost && !launchUpdateChecked) {
+                    launchUpdateChecked = true
+                    UpdateRepository.checkForUpdatesOnLaunch(this@HomeActivity)
+                }
+            }
+
             LaunchedEffect(isCoreReady, controller, pendingStartupIntent) {
                 val pending = pendingStartupIntent
                 if (isCoreReady && controller != null && pending != null) {
@@ -162,6 +173,10 @@ class HomeActivity : AppCompatActivity() {
                     HomeIntentRouter.handleIntent(this@HomeActivity, pending, controller, browserViewModel)
                 }
             }
+
+            val showLaunchUpdateSheet by UpdateRepository.showLaunchSheet.collectAsState()
+            val updateManifest by UpdateRepository.manifest.collectAsState()
+            val updateDownloadState by UpdateRepository.downloadState.collectAsState()
 
             UHTheme(
                 lightStatusBarOverride = lightStatusOverride,
@@ -229,6 +244,16 @@ class HomeActivity : AppCompatActivity() {
                             }
                         )
                     }
+
+                    val activeManifest = updateManifest
+                    if (showLaunchUpdateSheet && activeManifest != null && !showComposeSplash && !isInPipMode) {
+                        UpdateAvailableBottomSheet(
+                            manifest = activeManifest,
+                            downloadState = updateDownloadState,
+                            onDismissLater = { UpdateRepository.dismissLaunchSheet() },
+                            onSkipVersion = { UpdateRepository.skipCurrentVersion(this@HomeActivity) },
+                        )
+                    }
                 }
             }
         }
@@ -266,13 +291,22 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        PackageInstallerStager.resumePendingInstallIfPossible(this)
+        window?.setBackgroundDrawable(ColorDrawable(ThemePrefs.resolveBackgroundColorInt(this)))
         val app = application as? UHApp ?: return
         if (!app.isCoreInitialized() && !isCoreReady) return
+        ThemePrefs.syncEngineColorScheme(this)
         val components = app.components
         components.resumePendingNetworkDownloads()
         if (::windowController.isInitialized) {
             windowController.applyActiveTabSecureFlag(components.store.state.selectedTab?.content?.private == true)
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        window?.setBackgroundDrawable(ColorDrawable(ThemePrefs.resolveBackgroundColorInt(this)))
+        ThemePrefs.onSystemConfigurationChanged(this)
     }
 
     override fun onUserLeaveHint() {

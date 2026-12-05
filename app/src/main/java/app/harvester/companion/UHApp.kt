@@ -19,6 +19,7 @@ import app.harvester.companion.core.lifecycle.AppSleepManager
 import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.startup.MlKitLazyInit
 import app.harvester.companion.startup.VisualCompletenessQueue
+import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.utils.CrashChecker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -135,6 +136,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             return
         }
 
+        PackageInstallerStager.registerLifecycle(this)
         MlKitLazyInit.registerAppContext(this)
 
         // Crash-first gate runs ONCE before any browser or storage component initializes.

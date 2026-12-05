@@ -126,8 +126,9 @@ internal class OnlineTranslationCoordinator(
                 offerHost = null,
             )
         }
-        // Delivery watchdog (12s) extended to 20s once content script ACKs receipt
-        timers.scheduleTranslateWatchdog(12_000L)
+        // Delivery watchdog (14s) extended to 28s once content script ACKs receipt
+        UHLog.i("translate_online", "[sid=$sessionId] TRIGGER from=$fromLang to=$toLang provider=${state.value.preferredOnlineProvider.id} url=$tabUrl")
+        timers.scheduleTranslateWatchdog(14_000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
         val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(
@@ -137,6 +138,7 @@ internal class OnlineTranslationCoordinator(
             provider = state.value.preferredOnlineProvider.id
         )
         if (!dispatched) {
+            UHLog.w("translate_online", "[sid=$sessionId] DISPATCH_PORT_NULL bridge port unavailable")
             activeSessionId = 0L
             clearPending()
             timers.cancelTranslateWatchdog()
@@ -159,7 +161,8 @@ internal class OnlineTranslationCoordinator(
         if (sessionId > 0L && sessionId != activeSessionId) return
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        timers.scheduleTranslateWatchdog(20_000L)
+        UHLog.i("translate_online", "[sid=$sessionId] NATIVE_ACK_RECEIVED")
+        timers.scheduleTranslateWatchdog(28_000L)
         state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
@@ -173,7 +176,7 @@ internal class OnlineTranslationCoordinator(
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
         val clamped = progress.coerceIn(0.05f, 0.99f)
-        timers.scheduleTranslateWatchdog(20_000L)
+        timers.scheduleTranslateWatchdog(28_000L)
         val toLabel = displayNameProvider(lastRequestedTo)
         state.update {
             it.copy(
@@ -207,6 +210,7 @@ internal class OnlineTranslationCoordinator(
         activeSessionId = 0L
 
         if (restored) {
+            UHLog.i("translate_online", "[sid=$sessionId] RESTORED")
             state.update {
                 it.copy(
                     isBusy = false,
@@ -227,7 +231,7 @@ internal class OnlineTranslationCoordinator(
 
         if (!ok) {
             val msg = error?.ifBlank { null } ?: "Online translation failed — try Offline Mode"
-            UHLog.w("translate_online", "Online translation failed: $msg")
+            UHLog.w("translate_online", "[sid=$sessionId] DONE_ERROR: $msg")
             state.update {
                 it.copy(
                     isBusy = false,
@@ -245,6 +249,7 @@ internal class OnlineTranslationCoordinator(
         val elapsed = (System.currentTimeMillis() - translateStartedAtMs).coerceAtLeast(80L)
         val finalTo = toLang?.ifBlank { null } ?: lastRequestedTo
         val normalizedDetected = detectedLang?.trim()?.ifBlank { null }
+        UHLog.i("translate_online", "[sid=$sessionId] DONE_OK detected=$normalizedDetected to=$finalTo elapsed=${elapsed}ms")
         val msg = "Translated to ${TranslationLanguageHelpers.languageShortLabel(finalTo)} · ${
             TranslationLanguageHelpers.formatDurationShort(elapsed)
         }"

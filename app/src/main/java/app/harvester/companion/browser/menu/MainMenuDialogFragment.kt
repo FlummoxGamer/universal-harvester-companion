@@ -47,6 +47,7 @@ import app.harvester.companion.settings.addons.ExtensionsActivity
 import app.harvester.companion.settings.addons.ScriptsActivity
 import app.harvester.companion.settings.appearance.CustomizeHomeActivity
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.update.UpdateRepository
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -122,6 +123,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                     val isCaptureActive = SessionRecorder.isActive()
                     val readerState by ReaderModeManager.state.collectAsState()
                     val isPrivateTab = selectedTab?.content?.private == true
+                    val showUpdateBadge by UpdateRepository.updateBadgeVisible.collectAsState()
 
                     Box(
                         modifier = Modifier.fillMaxWidth(),
@@ -154,6 +156,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                                 if (isHome) {
                                     MainMenuHomeContent(
                                         isCaptureActive = isCaptureActive,
+                                        showUpdateBadge = showUpdateBadge,
                                         onHistory = { navigateSafe(R.id.historyFragment) },
                                         onDownloads = { navigateSafe(R.id.downloadsFragment) },
                                         onBookmarks = { navigateSafe(R.id.bookmarksFragment) },
@@ -196,6 +199,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                                         isCaptureActive = isCaptureActive,
                                         isReaderActive = readerState.isActive,
                                         zoomPercent = zoomPercent,
+                                        showUpdateBadge = showUpdateBadge,
                                         onBack = {
                                             browserViewModel.requestNativeGeckoCover()
                                             dismissAllowingStateLoss()

@@ -202,6 +202,12 @@ internal object UhShieldPayloadBuilder {
         return messages
     }
 
+    private fun isPausedOrCompat(host: String, pausedHosts: Set<String>): Boolean {
+        if (host.isBlank()) return false
+        if (UhNavigationCompatState.isHostAutoCompat(host)) return true
+        return UhShieldUrlCleaner.matchesDomainSet(host, pausedHosts)
+    }
+
     fun getCosmeticSelectorsForHost(
         pageUrl: String,
         state: UhShieldEngine.State,
@@ -209,7 +215,7 @@ internal object UhShieldPayloadBuilder {
     ): List<String> {
         if (state.level == ShieldLevel.OFF) return emptyList()
         val host = UhShieldUrlCleaner.normalizeHost(pageUrl)
-        if (host.isNotBlank() && host in state.pausedHosts) return emptyList()
+        if (isPausedOrCompat(host, state.pausedHosts)) return emptyList()
 
         if (compiledSet.totalRules == 0) return emptyList()
 
@@ -251,7 +257,7 @@ internal object UhShieldPayloadBuilder {
         fpSessionSalt: String = "",
     ): JSONObject {
         val host = UhShieldUrlCleaner.normalizeHost(pageUrl)
-        val paused = host.isNotBlank() && host in state.pausedHosts
+        val paused = isPausedOrCompat(host, state.pausedHosts)
         val shieldActive = state.level != ShieldLevel.OFF && !paused
 
         val selArr = JSONArray()

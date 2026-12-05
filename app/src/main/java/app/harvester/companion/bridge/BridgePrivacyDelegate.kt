@@ -2,6 +2,7 @@ package app.harvester.companion.bridge
 
 import android.content.Context
 import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import app.harvester.companion.UHLog
 import app.harvester.companion.privacy.RequestLogAction
@@ -54,6 +55,28 @@ internal class BridgePrivacyDelegate(
             } catch (e: Exception) {
                 UHLog.w("shield", "Failed pushing APPLY_PRIVACY_CONFIG: ${e.message}")
             }
+        }
+    }
+
+    fun setTabCompatMode(port: WebExtension.Port?, urlOrHost: String, enabled: Boolean) {
+        val activePort = port ?: return
+        val host = UhShieldEngine.normalizeHost(urlOrHost)
+        val postMsg = {
+            try {
+                activePort.postMessage(JSONObject().apply {
+                    put("action", "SET_TAB_COMPAT")
+                    put("enabled", enabled)
+                    put("host", host)
+                    put("url", urlOrHost)
+                })
+            } catch (e: Exception) {
+                UHLog.w("nav_compat", "Failed pushing SET_TAB_COMPAT: ${e.message}")
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            postMsg()
+        } else {
+            mainHandler.post { postMsg() }
         }
     }
 
@@ -255,6 +278,23 @@ internal class BridgePrivacyDelegate(
             val host = json.optString("host")
             if (host.isNotBlank()) {
                 UhPrivacyController.evictBounceTrackerHost(host)
+            }
+            GeckoResult.fromValue(true)
+        }
+
+        "NAV_DIAG_EVENT" -> {
+            val stage = json.optString("stage", "UNKNOWN")
+            val tabId = json.optInt("tabId", -1)
+            val url = json.optString("url", "")
+            val reqType = json.optString("reqType", "")
+            val error = json.optString("error", "")
+            val compat = json.optBoolean("compat", false)
+            val msg = "stage=$stage tab=$tabId compat=$compat type=$reqType url=$url" +
+                if (error.isNotBlank()) " info=$error" else ""
+            if (stage.contains("ERROR")) {
+                UHLog.w("nav_diag", msg)
+            } else {
+                UHLog.i("nav_diag", msg)
             }
             GeckoResult.fromValue(true)
         }

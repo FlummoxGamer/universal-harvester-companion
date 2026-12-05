@@ -16,6 +16,7 @@ import app.harvester.companion.R
 @Composable
 internal fun MainMenuHomeContent(
     isCaptureActive: Boolean,
+    showUpdateBadge: Boolean = false,
     onHistory: () -> Unit,
     onDownloads: () -> Unit,
     onBookmarks: () -> Unit,
@@ -77,6 +78,9 @@ internal fun MainMenuHomeContent(
             }
         }
 
-        MenuSettingsPillFooter(onClick = onSettings)
+        MenuSettingsPillFooter(
+            showUpdateBadge = showUpdateBadge,
+            onClick = onSettings,
+        )
     }
 }

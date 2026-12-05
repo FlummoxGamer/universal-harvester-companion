@@ -95,4 +95,13 @@ object ThemePrefs {
             UHLog.w("theme_warn", "Failed updating engine preferredColorScheme: ${e.message}")
         }
     }
+
+    fun onSystemConfigurationChanged(ctx: Context) {
+        val mode = getMode(ctx)
+        _modeFlow.value = mode
+        syncEngineColorScheme(ctx, mode)
+        try {
+            UhPrivacyController.applyAllToEngine(ctx)
+        } catch (_: Exception) {}
+    }
 }

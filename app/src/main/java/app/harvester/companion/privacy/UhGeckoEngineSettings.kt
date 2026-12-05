@@ -198,7 +198,9 @@ internal object UhGeckoEngineSettings {
     ) {
         val app = ctx.applicationContext
         val eng = engine ?: return
-        val paused = !isPrivate && url.isNotBlank() && UhShieldEngine.isSitePaused(url)
+        val host = UhShieldEngine.normalizeHost(url)
+        val autoCompat = !isPrivate && host.isNotBlank() && UhNavigationCompatState.isHostAutoCompat(host)
+        val paused = !isPrivate && (autoCompat || (url.isNotBlank() && UhShieldEngine.isSitePaused(url)))
         val shieldOff = !isPrivate && ShieldLevel.fromCode(
             SettingsPrefs.getInt(app, SettingsPrefs.K_PG_SHIELD_LEVEL, ShieldLevel.AGGRESSIVE.code)
         ) == ShieldLevel.OFF
@@ -221,7 +223,7 @@ internal object UhGeckoEngineSettings {
             else -> buildTrackingProtectionPolicy(app)
         }
 
-        mainHandler.post {
+        val applyNow = {
             try {
                 val s = eng.settings
                 if (s.fingerprintingProtection != targetFingerprint) {
@@ -239,6 +241,11 @@ internal object UhGeckoEngineSettings {
             } catch (e: Exception) {
                 UHLog.w("privacy", "Error syncing per-site engine protections: ${e.message}")
             }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            applyNow()
+        } else {
+            mainHandler.post { applyNow() }
         }
     }
 

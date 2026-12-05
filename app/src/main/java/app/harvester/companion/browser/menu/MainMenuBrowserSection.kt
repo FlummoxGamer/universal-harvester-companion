@@ -37,6 +37,7 @@ internal fun MainMenuBrowserContent(
     isCaptureActive: Boolean,
     isReaderActive: Boolean,
     zoomPercent: Int,
+    showUpdateBadge: Boolean = false,
     onBack: () -> Unit,
     onForward: () -> Unit,
     onReloadOrStop: () -> Unit,
@@ -282,6 +283,9 @@ internal fun MainMenuBrowserContent(
         }
 
         // Row 5: Full-Width Settings Pill
-        MenuSettingsPillFooter(onClick = onSettings)
+        MenuSettingsPillFooter(
+            showUpdateBadge = showUpdateBadge,
+            onClick = onSettings,
+        )
     }
 }

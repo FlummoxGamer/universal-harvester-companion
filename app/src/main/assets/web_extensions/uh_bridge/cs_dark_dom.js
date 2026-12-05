@@ -17,6 +17,7 @@
 
     function createDarkDomSweeper(ctx) {
         const processedShadowRoots = new WeakSet();
+        const processedShadowList = [];
         const checkedElements = new WeakSet();
         let chunkSweepGen = 0;
         let selfMutatingDepth = 0;
@@ -322,6 +323,7 @@
             });
             if (!processedShadowRoots.has(shadowRoot)) {
                 processedShadowRoots.add(shadowRoot);
+                processedShadowList.push(shadowRoot);
                 sweepDomLightIslands(shadowRoot);
             }
         }
@@ -460,6 +462,17 @@
                         el.removeAttribute(ctx.SVG_ATTR);
                         el.removeAttribute("data-uh-dk-pseudo-b");
                         el.removeAttribute("data-uh-dk-pseudo-a");
+                    }
+                    for (let j = processedShadowList.length - 1; j >= 0; j--) {
+                        const sr = processedShadowList[j];
+                        if (!sr || !sr.host || !sr.host.isConnected) {
+                            processedShadowList.splice(j, 1);
+                            continue;
+                        }
+                        try {
+                            const sh = sr.getElementById ? sr.getElementById("uh-shadow-dark") : sr.querySelector("#uh-shadow-dark");
+                            if (sh) sh.remove();
+                        } catch (_e) {}
                     }
                 });
             } catch (_e) {}

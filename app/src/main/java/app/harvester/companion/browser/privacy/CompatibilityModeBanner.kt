@@ -86,7 +86,11 @@ fun CompatibilityModeBanner(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = event.host.ifBlank { "This site" },
+                    text = if (event.allowedHttp) {
+                        "${event.host.ifBlank { "This site" }} • HTTP fallback"
+                    } else {
+                        event.host.ifBlank { "This site" }
+                    },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 11.5.sp,
                     maxLines = 1,

@@ -1,0 +1,182 @@
+package app.harvester.companion.update
+
+import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.Signature
+import app.harvester.companion.BuildConfig
+import java.io.File
+import java.security.MessageDigest
+
+internal data class ApkVerificationResult(
+    val isValid: Boolean,
+    val sha256Hex: String,
+    val sha256Checked: Boolean,
+    val signatureVerified: Boolean,
+    val archivePackageName: String,
+    val errorReason: String? = null,
+)
+
+/**
+ * Verifies APK binary header, streaming SHA-256 checksum (when provided by release metadata),
+ * archive metadata, and signing certificate continuity against the installed app.
+ */
+internal object UpdateIntegrityVerifier {
+
+    private const val MIN_VALID_APK_BYTES = 128 * 1024L
+
+    fun isValidZipHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < MIN_VALID_APK_BYTES) return false
+        return try {
+            val header = ByteArray(4)
+            file.inputStream().use { input ->
+                if (input.read(header) != 4) return false
+            }
+            header[0] == 0x50.toByte() &&
+                header[1] == 0x4B.toByte() &&
+                header[2] == 0x03.toByte() &&
+                header[3] == 0x04.toByte()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun computeSha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(64 * 1024)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buf)
+                if (read <= 0) break
+                digest.update(buf, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    fun verifyApk(
+        context: Context,
+        apkFile: File,
+        expectedSha256: String,
+    ): ApkVerificationResult {
+        if (!apkFile.exists() || apkFile.length() < MIN_VALID_APK_BYTES) {
+            return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = "",
+                sha256Checked = false,
+                signatureVerified = false,
+                archivePackageName = "",
+                errorReason = "APK file is missing or incomplete",
+            )
+        }
+        if (!isValidZipHeader(apkFile)) {
+            return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = "",
+                sha256Checked = false,
+                signatureVerified = false,
+                archivePackageName = "",
+                errorReason = "Downloaded file is corrupted or not an APK",
+            )
+        }
+
+        val actualSha = runCatching { computeSha256(apkFile) }.getOrDefault("")
+        val cleanExpected = expectedSha256.trim().lowercase()
+        val shaChecked = cleanExpected.length == 64
+        if (shaChecked && actualSha != cleanExpected) {
+            return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = actualSha,
+                sha256Checked = true,
+                signatureVerified = false,
+                archivePackageName = "",
+                errorReason = "SHA-256 checksum mismatch — download may be corrupted",
+            )
+        }
+
+        val pm = context.packageManager
+        val archiveInfo = getArchivePackageInfo(pm, apkFile.absolutePath)
+            ?: return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = actualSha,
+                sha256Checked = shaChecked,
+                signatureVerified = false,
+                archivePackageName = "",
+                errorReason = "Could not parse APK package manifest",
+            )
+
+        val archivePkg = archiveInfo.packageName.orEmpty()
+        if (!archivePkg.startsWith("app.harvester.companion")) {
+            return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = actualSha,
+                sha256Checked = shaChecked,
+                signatureVerified = false,
+                archivePackageName = archivePkg,
+                errorReason = "Unexpected package identifier: $archivePkg",
+            )
+        }
+
+        val installedCerts = getInstalledCertDigests(pm, context.packageName)
+        val archiveCerts = extractCertDigests(archiveInfo)
+        val certMatched = installedCerts.isNotEmpty() &&
+            archiveCerts.isNotEmpty() &&
+            archiveCerts.any { it in installedCerts }
+
+        if (installedCerts.isNotEmpty() && archiveCerts.isNotEmpty() && !certMatched && !BuildConfig.DEBUG) {
+            return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = actualSha,
+                sha256Checked = shaChecked,
+                signatureVerified = false,
+                archivePackageName = archivePkg,
+                errorReason = "Signing certificate does not match installed app",
+            )
+        }
+
+        return ApkVerificationResult(
+            isValid = true,
+            sha256Hex = actualSha,
+            sha256Checked = shaChecked,
+            signatureVerified = certMatched,
+            archivePackageName = archivePkg,
+            errorReason = null,
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getArchivePackageInfo(pm: PackageManager, apkPath: String): PackageInfo? {
+        return try {
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            pm.getPackageArchiveInfo(apkPath, flags)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getInstalledCertDigests(pm: PackageManager, pkg: String): Set<String> {
+        return try {
+            val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            val info = pm.getPackageInfo(pkg, flags)
+            extractCertDigests(info)
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCertDigests(info: PackageInfo): Set<String> {
+        val signatures: Array<out Signature>? =
+            info.signingInfo?.apkContentsSigners
+                ?: info.signingInfo?.signingCertificateHistory
+                ?: info.signatures
+        if (signatures.isNullOrEmpty()) return emptySet()
+        return signatures.mapNotNull { sig ->
+            runCatching {
+                val md = MessageDigest.getInstance("SHA-256")
+                md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+            }.getOrNull()
+        }.toSet()
+    }
+}

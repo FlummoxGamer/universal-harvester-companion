@@ -10,11 +10,15 @@
     "background": {
         "scripts": [
             "bg_rules.js",
+            "bg_rule_matcher.js",
+            "bg_privacy_telemetry.js",
             "bg_privacy_sync.js",
             "bg_popup_tabs.js",
             "bg_webrequest.js",
             "bg_headers.js",
+            "bg_nav_diag.js",
             "bg_css_fetch.js",
+            "bg_translate.js",
             "bg_port_router.js",
             "background.js"
         ]
@@ -31,6 +35,7 @@
                 "cs_fp_csp_fallback.js",
                 "cs_fp_sync.js",
                 "cs_cosmetics.js",
+                "cs_ad_collapse.js",
                 "cs_dark_css.js",
                 "cs_dark_dom.js",
                 "cs_dark_detect.js",

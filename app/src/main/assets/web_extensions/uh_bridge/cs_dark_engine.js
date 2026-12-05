@@ -14,6 +14,7 @@
 
     const BASE_STYLE_ID = "uh-dyn-dark-base";
     const RULES_STYLE_ID = "uh-dyn-dark-rules";
+    const LIGHT_RESET_STYLE_ID = "uh-dark-light-reset";
     const ACTIVE_CLASS = "uh-dark-dyn";
     const CURTAIN_CLASS = "uh-dark-curtain";
     const READY_CLASS = "uh-dark-ready";
@@ -25,6 +26,7 @@
     const SVG_ATTR = "data-uh-dk-svg";
     const PROCESSED_SHEET_PROP = "__uhDarkProcessedSig";
     const SHELL_HOLD_MAX_CAP_MS = 700;
+    const LIGHT_RELOAD_GUARD_KEY = "__uh_dk_light_reload_ts";
 
     let enabled = false;
     let enhanceDark = false;
@@ -38,6 +40,7 @@
     let scrollDarkBound = false;
     let darkIntersectionObserver = null;
     let curtainFailSafeTimer = null;
+    let lightResetCheckTimer = null;
     let verifyTimers = [];
     const pendingSweepRoots = new Set();
     const observedIntersectRoots = new WeakSet();
@@ -64,6 +67,7 @@
     const sheetManager = C.darkSheets.createDarkSheetManager({
         BASE_STYLE_ID,
         RULES_STYLE_ID,
+        LIGHT_RESET_STYLE_ID,
         ACTIVE_CLASS,
         CURTAIN_CLASS,
         READY_CLASS,
@@ -76,6 +80,64 @@
             }
         }
     });
+
+    function isSerpUrl(rawUrl) {
+        try {
+            const u = new URL(rawUrl || window.location.href);
+            const host = (u.hostname || "").toLowerCase().replace(/^www\.|^m\./, "");
+            const path = (u.pathname || "").toLowerCase();
+            const q = u.search || "";
+            if (host.startsWith("google.") && (path.startsWith("/search") || q.includes("q="))) return true;
+            if (host === "bing.com" && (path.startsWith("/search") || q.includes("q="))) return true;
+            if (host === "duckduckgo.com" && (q.includes("q=") || path === "/")) return true;
+            if (host === "search.brave.com") return true;
+            if (host === "search.yahoo.com") return true;
+            if ((host === "yandex.com" || host === "yandex.ru") && (path.startsWith("/search") || q.includes("text="))) return true;
+            if (host === "startpage.com" || host === "www.startpage.com") return true;
+            if (host === "ecosia.org" || host === "kagi.com" || host === "qwant.com") return true;
+            if (host.includes("searx") && (path.startsWith("/search") || q.includes("q="))) return true;
+        } catch (_e) {}
+        return false;
+    }
+
+    function isElementRenderedDark(el) {
+        if (!el) return false;
+        try {
+            const bg = getComputedStyle(el).backgroundColor;
+            const p = DC.parseColorToken(bg);
+            return Boolean(p && p[3] >= 0.35 && DC.perceivedLum(p) < 0.42);
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    function scheduleSerpLightVerifyAndReload() {
+        if (!C.isTopFrame) return;
+        if (lightResetCheckTimer) clearTimeout(lightResetCheckTimer);
+        lightResetCheckTimer = setTimeout(() => {
+            lightResetCheckTimer = null;
+            if (enabled && !darkBypassed) return;
+            if (!isSerpUrl(window.location.href)) return;
+            const html = document.documentElement;
+            const body = document.body;
+            const serpMain = document.querySelector("#rcnt, #center_col, #search, #b_results, #links, .results, main, [role='main']");
+            const stillDark = isElementRenderedDark(html) ||
+                isElementRenderedDark(body) ||
+                isElementRenderedDark(serpMain) ||
+                DD.hasExplicitDarkMeta() ||
+                (html && (html.getAttribute("data-theme") === "dark" || html.getAttribute("data-color-mode") === "dark"));
+            if (!stillDark) return;
+            try {
+                const prevTs = Number(sessionStorage.getItem(LIGHT_RELOAD_GUARD_KEY) || "0");
+                const now = Date.now();
+                if (now - prevTs < 3000) return;
+                sessionStorage.setItem(LIGHT_RELOAD_GUARD_KEY, String(now));
+            } catch (_e) {}
+            try {
+                window.location.reload();
+            } catch (_e) {}
+        }, 160);
+    }
 
     function revealDarkShellNow() {
         if (curtainFailSafeTimer) {
@@ -189,11 +251,12 @@
             scrollDarkBound = false;
         }
         if (curtainFailSafeTimer) { clearTimeout(curtainFailSafeTimer); curtainFailSafeTimer = null; }
+        if (lightResetCheckTimer) { clearTimeout(lightResetCheckTimer); lightResetCheckTimer = null; }
         for (let i = 0; i < verifyTimers.length; i++) clearTimeout(verifyTimers[i]);
         verifyTimers = [];
     }
 
-    function clearAllDarkArtifacts() {
+    function clearAllDarkArtifacts(applyLightReset) {
         stopObservers();
         domSweeper.resetElementDarkCacheAttributes();
         sheetManager.removeStyleElements();
@@ -202,8 +265,12 @@
             html.classList.remove(ACTIVE_CLASS);
             html.classList.remove(CURTAIN_CLASS);
             html.classList.add(READY_CLASS);
-            if (darkBypassed) html.classList.add(BYPASS_CLASS);
-            else html.classList.remove(BYPASS_CLASS);
+            // Keep BYPASS_CLASS whenever disabled/bypassed so document_start prepaint CSS stays neutralized on open tabs.
+            html.classList.add(BYPASS_CLASS);
+            if (applyLightReset) {
+                html.style.setProperty("color-scheme", "light");
+                sheetManager.ensureLightResetStyle();
+            }
         }
     }
 
@@ -266,10 +333,14 @@
         if (!html) return;
 
         if (!enabled || darkBypassed) {
-            clearAllDarkArtifacts();
+            clearAllDarkArtifacts(false);
             return;
         }
 
+        sheetManager.removeLightResetStyle();
+        if (html.style.getPropertyValue("color-scheme") === "light") {
+            html.style.removeProperty("color-scheme");
+        }
         html.classList.remove(BYPASS_CLASS);
         html.classList.add(ACTIVE_CLASS);
 
@@ -307,6 +378,7 @@
     }
 
     function applySmartDarkMode(isEnabled, isEnhanceDark, isBypassed) {
+        const wasDarkActive = (enabled && !darkBypassed) || bootedFromLocalCache;
         const amoledChanged = enhanceDark !== (isEnhanceDark === true);
         enabled = isEnabled === true;
         enhanceDark = isEnhanceDark === true;
@@ -315,9 +387,19 @@
         DD.saveBootDarkConfig(enabled, enhanceDark, darkBypassed);
 
         if (!enabled || darkBypassed) {
-            clearAllDarkArtifacts();
+            bootedFromLocalCache = false;
+            clearAllDarkArtifacts(wasDarkActive);
+            if (wasDarkActive) {
+                scheduleSerpLightVerifyAndReload();
+            }
             return;
         }
+
+        if (lightResetCheckTimer) {
+            clearTimeout(lightResetCheckTimer);
+            lightResetCheckTimer = null;
+        }
+        sheetManager.removeLightResetStyle();
 
         if (amoledChanged) {
             domSweeper.resetElementDarkCacheAttributes();

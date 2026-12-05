@@ -169,6 +169,19 @@ internal class BridgeTranslationDelegate(
             GeckoResult.fromValue(true)
         }
 
+        "ONLINE_TRANSLATE_STAGE" -> {
+            val sid = json.optLong("sessionId", 0L)
+            val stage = json.optString("stage", "")
+            val detail = json.optString("detail", "")
+            val line = "[sid=$sid] $stage${if (detail.isNotBlank()) " · $detail" else ""}"
+            if (stage.contains("FAIL", ignoreCase = true) || stage.contains("ERROR", ignoreCase = true)) {
+                UHLog.w("translate_online", line)
+            } else {
+                UHLog.i("translate_online", line)
+            }
+            GeckoResult.fromValue(true)
+        }
+
         "ONLINE_TRANSLATE_DONE" -> {
             val sid = json.optLong("sessionId", 0L)
             val ok = json.optBoolean("ok", false)

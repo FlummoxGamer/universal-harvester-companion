@@ -13,6 +13,7 @@
         const {
             BASE_STYLE_ID,
             RULES_STYLE_ID,
+            LIGHT_RESET_STYLE_ID,
             ACTIVE_CLASS,
             CURTAIN_CLASS,
             READY_CLASS,
@@ -21,6 +22,7 @@
             getState,
             onAllSheetsSettled
         } = opts;
+        const lightResetId = LIGHT_RESET_STYLE_ID || "uh-dark-light-reset";
 
         const fetchedCssCache = new Map();
         const failedCssUrls = new Set();
@@ -311,6 +313,25 @@
             if (s2) s2.remove();
         }
 
+        function ensureLightResetStyle() {
+            const html = document.documentElement;
+            if (!html) return;
+            let style = document.getElementById(lightResetId);
+            if (!style) {
+                style = document.createElement("style");
+                style.id = lightResetId;
+                (document.head || html).appendChild(style);
+            }
+            style.textContent = C.isTopFrame
+                ? "html:not(.uh-reader-active), :root:not(.uh-reader-active) { color-scheme: light !important; }"
+                : "html:not(.uh-reader-active) { color-scheme: light !important; }";
+        }
+
+        function removeLightResetStyle() {
+            const s = document.getElementById(lightResetId);
+            if (s) s.remove();
+        }
+
         return {
             ensureBaseStyle,
             flushRulesNow,
@@ -318,7 +339,9 @@
             hasInFlightSheets,
             hasPendingLinkStylesheets,
             resetChunks,
-            removeStyleElements
+            removeStyleElements,
+            ensureLightResetStyle,
+            removeLightResetStyle
         };
     }
 

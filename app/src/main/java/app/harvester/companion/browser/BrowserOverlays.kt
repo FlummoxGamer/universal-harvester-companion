@@ -153,13 +153,15 @@ fun BrowserOverlays(
                     CompatibilityModeBanner(
                         event = ev,
                         onRevert = {
+                            val targetTabId = ev.tabId.takeIf { it.isNotBlank() } ?: tabId
                             UhPrivacyController.revertCompatibilityModeForSite(
                                 ctx = context,
                                 hostOrUrl = ev.url.ifBlank { ev.host },
                                 pausedShield = ev.pausedShield,
                                 allowedHttp = ev.allowedHttp,
+                                components = components,
+                                tabId = targetTabId,
                             )
-                            val targetTabId = ev.tabId.takeIf { it.isNotBlank() } ?: tabId
                             if (targetTabId.isNotBlank()) {
                                 val reloadUrl = ev.url.takeIf {
                                     it.startsWith("http://", ignoreCase = true) ||

@@ -4,7 +4,7 @@ import android.os.Build
 import app.harvester.companion.BuildConfig
 
 /**
- * Resolves ordered mirror URLs (direct GitHub primary -> gh-proxy -> ghfast) and ABI-matched
+ * Resolves ordered mirror URLs (direct primary -> proxy mirrors) and ABI-matched
  * APK release URLs for both stable and dev channels.
  */
 internal object UpdateMirrorResolver {
@@ -16,21 +16,27 @@ internal object UpdateMirrorResolver {
         "https://mirror.ghproxy.com/",
     )
 
-    fun isDevChannel(): Boolean =
+    fun isFlavorDev(): Boolean =
         BuildConfig.VERSION_NAME.contains("-dev", ignoreCase = true) ||
             BuildConfig.APPLICATION_ID.endsWith(".dev")
 
-    fun manifestCandidateUrls(): List<String> {
-        val dev = isDevChannel()
-        val branch = if (dev) "builds-dev" else "builds"
-        val file = if (dev) "version-dev.json" else "version.json"
-        val directRaw = "https://raw.githubusercontent.com/$REPO_PATH/$branch/$file"
+    fun defaultChannel(): UpdateChannel =
+        if (isFlavorDev()) UpdateChannel.DEV else UpdateChannel.STABLE
+
+    fun manifestCandidateUrls(channel: UpdateChannel = defaultChannel()): List<String> {
+        val directRaw = "https://raw.githubusercontent.com/$REPO_PATH/${channel.branch}/${channel.jsonFile}"
         return listOf(
             directRaw,
             "https://gh-proxy.com/$directRaw",
             "https://ghfast.top/$directRaw",
         )
     }
+
+    fun releasesApiUrl(perPage: Int = 20): String =
+        "https://api.github.com/repos/$REPO_PATH/releases?per_page=$perPage"
+
+    fun primaryAbi(): String =
+        Build.SUPPORTED_ABIS.orEmpty().firstOrNull() ?: "arm64-v8a"
 
     fun selectAbiApkUrl(
         apkUrlArm64: String,
@@ -63,6 +69,13 @@ internal object UpdateMirrorResolver {
             candidates.add(trimmed)
         }
         return candidates.toList()
+    }
+
+    fun mirrorLabelForUrl(url: String): String = when {
+        url.startsWith("https://gh-proxy.com/", ignoreCase = true) -> "Mirror 1"
+        url.startsWith("https://ghfast.top/", ignoreCase = true) -> "Mirror 2"
+        url.startsWith("https://mirror.ghproxy.com/", ignoreCase = true) -> "Mirror 3"
+        else -> "Direct"
     }
 
     private fun stripKnownProxyPrefix(url: String): String {

@@ -83,8 +83,8 @@
     }
 
     function bustInterstitialAdWalls() {
-        if (!C.isTopFrame || C.isCaptchaHost()) return;
-        const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0 && !C.pageProtectState.paused;
+        if (!C.isTopFrame || C.isCompatOrPaused() || C.isCaptchaHost()) return;
+        const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
         if (!shieldOn || !document.body) return;
         const vw = window.innerWidth || 0;
         const vh = window.innerHeight || 0;
@@ -139,9 +139,9 @@
     }
 
     function runAnnoyanceKillers() {
-        if (!C.isTopFrame || !document.body || C.isCaptchaHost()) return;
+        if (!C.isTopFrame || !document.body || C.isCompatOrPaused() || C.isCaptchaHost()) return;
         const st = C.pageProtectState;
-        const shieldOn = st && (st.shieldLevel || 0) > 0 && !st.paused;
+        const shieldOn = st && (st.shieldLevel || 0) > 0;
         if (!shieldOn || st.annoyances === false) return;
 
         let killed = 0;

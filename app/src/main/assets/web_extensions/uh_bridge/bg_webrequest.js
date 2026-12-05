@@ -16,9 +16,12 @@
                         const prevTabUrl = hasTab ? (B.tabUrlMap.get(details.tabId) || "") : "";
                         const prevHost = B.normalizeHost(prevTabUrl);
                         const nextHost = B.normalizeHost(details.url);
+                        const tabCompat = hasTab && B.isTabInCompat(details.tabId);
+                        const prevPaused = B.isHostPaused(prevHost);
+                        const nextPaused = B.isHostPaused(nextHost);
 
                         // A) Cancel newly opened popunder / betting hijack tab before it renders
-                        if (hasTab && shieldState.blockPopups && shieldState.shieldLevel !== 0) {
+                        if (hasTab && !tabCompat && !prevPaused && shieldState.blockPopups && shieldState.shieldLevel !== 0) {
                             const cand = B.recentPopupCandidates.get(details.tabId);
                             if (cand && (Date.now() - cand.createdAt) <= 6000) {
                                 if (B.checkAndClosePopupTab(details.tabId, details.url, cand.openerHost, cand.openerTabId)) {
@@ -30,10 +33,12 @@
                         // B) Cancel same-tab betting/popunder hijack so user stays smoothly on the parent page
                         if (
                             hasTab &&
+                            !tabCompat &&
                             shieldState.blockPopups &&
                             shieldState.shieldLevel !== 0 &&
                             prevHost &&
-                            !shieldState.pausedHosts.has(prevHost) &&
+                            !prevPaused &&
+                            !nextPaused &&
                             B.isMainFrameAdRedirect(details.url, prevHost)
                         ) {
                             B.queueBlockedStat(prevHost, false, nextHost, "main_frame_redirect");
@@ -42,8 +47,7 @@
                             return { cancel: true };
                         }
 
-                        const nextHostPaused = !!(nextHost && shieldState.pausedHosts.has(nextHost));
-                        const shieldDisabledForNav = shieldState.shieldLevel === 0 || nextHostPaused;
+                        const shieldDisabledForNav = shieldState.shieldLevel === 0 || tabCompat || nextPaused || prevPaused;
 
                         let finalNavUrl = details.url;
                         let finalHost = nextHost;
@@ -59,11 +63,13 @@
                             }
                         }
 
-                        const effectivePaused = !!(finalHost && shieldState.pausedHosts.has(finalHost));
-                        const effectiveDisabled = shieldState.shieldLevel === 0 || effectivePaused;
+                        const effectiveDisabled = shieldState.shieldLevel === 0 || tabCompat || B.isHostPaused(finalHost);
 
                         if (finalHost) B.activeMainHost = finalHost;
                         if (hasTab) {
+                            if (tabCompat && finalHost) {
+                                B.setTabCompatEntry(details.tabId, finalHost, finalNavUrl, true);
+                            }
                             if (!effectiveDisabled) {
                                 B.trackMainFrameHop(details.tabId, finalNavUrl);
                             }
@@ -83,12 +89,13 @@
                         return {};
                     }
 
-                    const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
+                    const hasTab = typeof details.tabId === "number" && details.tabId >= 0;
+                    const tabUrl = hasTab ? (B.tabUrlMap.get(details.tabId) || "") : "";
                     const pageUrl = tabUrl || details.documentUrl || details.originUrl || "";
                     const pageHost = B.normalizeHost(pageUrl) || B.activeMainHost;
-                    const isPaused = !!(pageHost && shieldState.pausedHosts.has(pageHost));
+                    const isPaused = B.isTabCompatOrPaused(hasTab ? details.tabId : -1, pageHost);
 
-                    // Hard bypass: when Privacy Guard is OFF or this site is paused, do not touch subresources
+                    // Hard bypass: when Privacy Guard is OFF, site is paused, or tab is in Compatibility Mode, do not touch subresources
                     if (shieldState.shieldLevel === 0 || isPaused) {
                         return {};
                     }

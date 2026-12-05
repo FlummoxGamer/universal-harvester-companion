@@ -7,6 +7,7 @@ import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHLog
+import app.harvester.companion.components.Components
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -144,7 +145,45 @@ object UhPrivacyController {
         syncPerSiteEngineProtections(app, urlOrHost)
     }
 
-    fun revertCompatibilityModeForSite(ctx: Context, hostOrUrl: String, pausedShield: Boolean, allowedHttp: Boolean) {
+    fun enableTabCompatibilityMode(
+        ctx: Context,
+        components: Components,
+        tabId: String,
+        urlOrHost: String,
+        pauseShield: Boolean,
+        allowHttp: Boolean,
+    ) {
+        val app = ctx.applicationContext
+        val cleanHost = UhShieldEngine.normalizeHost(urlOrHost)
+        if (cleanHost.isNotBlank()) {
+            UhNavigationCompatState.markHostAutoCompat(cleanHost)
+        }
+        if (pauseShield) {
+            UhShieldEngine.pauseSite(urlOrHost)
+        }
+        if (allowHttp) {
+            UhShieldEngine.addHttpException(urlOrHost)
+        }
+        if (tabId.isNotBlank()) {
+            try {
+                components.useCases.trackingProtectionUseCases.addException(tabId)
+            } catch (e: Exception) {
+                UHLog.w("nav_compat", "addException($tabId) failed: ${e.message}")
+            }
+        }
+        GeckoWebExtensionBridge.setTabCompatMode(urlOrHost, enabled = true)
+        syncPerSiteEngineProtections(app, urlOrHost, isPrivate = false)
+        pushLightweightSettingsToExtension()
+    }
+
+    fun revertCompatibilityModeForSite(
+        ctx: Context,
+        hostOrUrl: String,
+        pausedShield: Boolean,
+        allowedHttp: Boolean,
+        components: Components? = null,
+        tabId: String = "",
+    ) {
         val app = ctx.applicationContext
         val clean = UhShieldEngine.normalizeHost(hostOrUrl)
         if (clean.isBlank()) return
@@ -154,9 +193,18 @@ object UhPrivacyController {
         if (allowedHttp) {
             UhShieldEngine.removeHttpException(clean)
         }
+        if (components != null && tabId.isNotBlank()) {
+            try {
+                components.useCases.trackingProtectionUseCases.removeException(tabId)
+            } catch (e: Exception) {
+                UHLog.w("nav_compat", "removeException($tabId) failed: ${e.message}")
+            }
+        }
+        GeckoWebExtensionBridge.setTabCompatMode(hostOrUrl, enabled = false)
         UhNavigationCompatState.clearHostAutoCompat(clean)
         UhNavigationCompatState.dismissCompatibilityMode()
         syncPerSiteEngineProtections(app, hostOrUrl, isPrivate = false)
+        pushLightweightSettingsToExtension()
     }
 
     fun applyAllToEngine(ctx: Context) {

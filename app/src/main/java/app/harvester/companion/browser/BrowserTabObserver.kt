@@ -32,6 +32,7 @@ import mozilla.components.concept.engine.EngineView
  */
 internal object BrowserTabObserver {
 
+    private const val HTTPS_STALL_WATCHDOG_MS = 4_500L
     private const val STALL_WATCHDOG_MS = 10_000L
 
     fun observe(
@@ -49,9 +50,12 @@ internal object BrowserTabObserver {
         var lastTabPrivate: Boolean? = null
         var lastTabLoading = false
         var lastFullScreen = false
+        var lastProgressBucket = -1
         var hadSelectedTab = components.store.state.selectedTab != null
         var navigatedHomeOnEmpty = false
         var prevTabUrls = mapOf<String, String>()
+        var httpsStallWatchdogJob: Job? = null
+        var httpsStallWatchdogKey: String? = null
         var stallWatchdogJob: Job? = null
         var stallWatchdogKey: String? = null
 
@@ -79,6 +83,9 @@ internal object BrowserTabObserver {
 
                     val tab = state.selectedTab
                     if (tab == null) {
+                        httpsStallWatchdogJob?.cancel()
+                        httpsStallWatchdogJob = null
+                        httpsStallWatchdogKey = null
                         stallWatchdogJob?.cancel()
                         stallWatchdogJob = null
                         stallWatchdogKey = null
@@ -140,9 +147,16 @@ internal object BrowserTabObserver {
                         lastTabId = tab.id
                         lastNormalizedHost = effectiveHost
                         lastTabPrivate = tab.content.private
+                        lastProgressBucket = -1
                         UHLog.setPrivateModeActive(tab.content.private)
                         viewModel.setToolbarAutoHidden(false)
                         UhShieldEngine.onTabNavigated(tab.id, effectiveUrl)
+                        if (effectiveUrl.startsWith("http", ignoreCase = true)) {
+                            UHLog.i(
+                                "nav_diag",
+                                "tab=${tab.id} target=$effectiveUrl raw=${content.url} loading=${content.loading} prog=${content.progress}% compat=${UhNavigationCompatState.isHostAutoCompat(effectiveHost)}",
+                            )
+                        }
                         fragment.context?.let { ctx ->
                             UhPrivacyController.syncPerSiteEngineProtections(
                                 ctx = ctx,
@@ -162,6 +176,22 @@ internal object BrowserTabObserver {
                         }
                     }
 
+                    val progressBucket = when {
+                        !content.loading && content.progress >= 99 -> 100
+                        content.progress >= 80 -> 80
+                        content.progress >= 50 -> 50
+                        content.progress >= 20 -> 25
+                        content.loading -> 0
+                        else -> -1
+                    }
+                    if (progressBucket >= 0 && progressBucket != lastProgressBucket && effectiveUrl.startsWith("http", ignoreCase = true)) {
+                        lastProgressBucket = progressBucket
+                        UHLog.i(
+                            "nav_diag",
+                            "progress=${content.progress}% loading=${content.loading} host=$effectiveHost raw=${content.url}",
+                        )
+                    }
+
                     if (!lastTabLoading && content.loading && content.progress < 25) {
                         compositorHelper.applyNativeCover(
                             context = fragment.context,
@@ -175,16 +205,80 @@ internal object BrowserTabObserver {
                     }
                     lastTabLoading = content.loading
 
-                    // Automatic 10s target-host stall detection & reversible Compatibility Mode recovery
                     val isWebUrl = effectiveUrl.startsWith("http://", ignoreCase = true) ||
                         effectiveUrl.startsWith("https://", ignoreCase = true)
                     if (!content.loading || content.progress >= 90 || !isWebUrl || effectiveHost.isBlank() || content.private) {
+                        if (httpsStallWatchdogJob != null) {
+                            httpsStallWatchdogJob?.cancel()
+                            httpsStallWatchdogJob = null
+                            httpsStallWatchdogKey = null
+                        }
                         if (stallWatchdogJob != null) {
                             stallWatchdogJob?.cancel()
                             stallWatchdogJob = null
                             stallWatchdogKey = null
                         }
                     } else {
+                        // A) 25% HTTPS stall detection (TLS/HTTPS-Only hang) -> fast HTTP + Clean Compatibility Mode fallback
+                        val isHttps = effectiveUrl.startsWith("https://", ignoreCase = true)
+                        if (isHttps && content.progress <= 40 && !UhShieldEngine.isHttpException(effectiveUrl)) {
+                            val httpsKey = "${tab.id}|$effectiveHost|https"
+                            if (httpsKey != httpsStallWatchdogKey) {
+                                httpsStallWatchdogJob?.cancel()
+                                httpsStallWatchdogKey = httpsKey
+                                val watchedTabId = tab.id
+                                val watchedHost = effectiveHost
+                                val watchedUrl = effectiveUrl
+                                httpsStallWatchdogJob = launch {
+                                    delay(HTTPS_STALL_WATCHDOG_MS)
+                                    val ctx = fragment.context ?: return@launch
+                                    val latestTab = components.store.state.selectedTab ?: return@launch
+                                    if (latestTab.id != watchedTabId) return@launch
+                                    val latestEffectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
+                                        rawTabUrl = latestTab.content.url,
+                                        isPageLoading = latestTab.content.loading,
+                                        pendingUrl = viewModel.pendingUrl.value,
+                                        liveTarget = UhNavigationCompatState.liveNavigationTarget.value,
+                                    )
+                                    val latestEffectiveHost = UhShieldEngine.normalizeHost(latestEffectiveUrl)
+                                    if (latestEffectiveHost != watchedHost) return@launch
+                                    if (!latestTab.content.loading || latestTab.content.progress > 40) return@launch
+                                    if (!latestEffectiveUrl.startsWith("https://", ignoreCase = true)) return@launch
+
+                                    val httpUrl = "http://" + latestEffectiveUrl.substring(8)
+                                    val shieldActive = UhShieldEngine.state.value.level != ShieldLevel.OFF &&
+                                        !UhShieldEngine.isSitePaused(httpUrl)
+                                    UhPrivacyController.enableTabCompatibilityMode(
+                                        ctx = ctx,
+                                        components = components,
+                                        tabId = watchedTabId,
+                                        urlOrHost = httpUrl,
+                                        pauseShield = shieldActive,
+                                        allowHttp = true,
+                                    )
+                                    UHLog.w(
+                                        "nav_diag",
+                                        "HTTPS stall at ${latestTab.content.progress}% for $watchedHost after ${HTTPS_STALL_WATCHDOG_MS}ms; switching to $httpUrl with Clean Compatibility Mode",
+                                    )
+                                    UhNavigationCompatState.showCompatibilityMode(
+                                        tabId = watchedTabId,
+                                        host = watchedHost,
+                                        url = httpUrl,
+                                        pausedShield = shieldActive,
+                                        allowedHttp = true,
+                                    )
+                                    viewModel.setPendingUrl(httpUrl)
+                                    UhNavigationCompatState.onMainFrameNavigating(httpUrl, watchedHost)
+                                    components.useCases.sessionUseCases.loadUrl(httpUrl, watchedTabId)
+                                }
+                            }
+                        } else if (httpsStallWatchdogJob != null) {
+                            httpsStallWatchdogJob?.cancel()
+                            httpsStallWatchdogJob = null
+                            httpsStallWatchdogKey = null
+                        }
+
+                        // B) General 10s target-host stall recovery into reversible Clean Compatibility Mode
                         val key = "${tab.id}|$effectiveHost"
                         if (key != stallWatchdogKey && !UhNavigationCompatState.isHostAutoCompat(effectiveHost)) {
                             stallWatchdogJob?.cancel()
@@ -211,39 +305,36 @@ internal object BrowserTabObserver {
                                     !UhShieldEngine.isSitePaused(watchedUrl)
                                 val httpsOnlyActive = UhPrivacyController.buildHttpsOnlyMode(ctx) == Engine.HttpsOnlyMode.ENABLED &&
                                     !UhShieldEngine.isHttpException(watchedUrl)
-                                if (!shieldActive && !httpsOnlyActive) {
-                                    UHLog.i("nav_compat", "Stall detected (${STALL_WATCHDOG_MS}ms) for $watchedHost, but protections already disabled")
-                                    return@launch
-                                }
+                                UHLog.w(
+                                    "nav_diag",
+                                    "10s stall detected host=$watchedHost prog=${latestTab.content.progress}% raw=${latestTab.content.url} target=$latestEffectiveUrl shieldActive=$shieldActive httpsOnly=$httpsOnlyActive etpTrackers=${latestTab.trackingProtection.blockedTrackers.size}",
+                                )
 
-                                UhNavigationCompatState.markHostAutoCompat(watchedHost)
-                                if (shieldActive) {
-                                    UhShieldEngine.pauseSite(watchedUrl)
-                                }
-                                if (httpsOnlyActive) {
-                                    UhPrivacyController.allowHttpFallbackForSite(ctx, watchedUrl)
-                                }
-                                UhPrivacyController.syncPerSiteEngineProtections(
+                                UhPrivacyController.enableTabCompatibilityMode(
                                     ctx = ctx,
-                                    url = watchedUrl,
-                                    isPrivate = false,
+                                    components = components,
+                                    tabId = watchedTabId,
+                                    urlOrHost = latestEffectiveUrl,
+                                    pauseShield = shieldActive,
+                                    allowHttp = httpsOnlyActive,
                                 )
                                 UHLog.i(
                                     "nav_compat",
-                                    "Auto-recovering stalled host=$watchedHost progress=${latestTab.content.progress}% pausedShield=$shieldActive allowedHttp=$httpsOnlyActive url=$watchedUrl",
+                                    "Auto-recovering stalled host=$watchedHost progress=${latestTab.content.progress}% pausedShield=$shieldActive allowedHttp=$httpsOnlyActive url=$latestEffectiveUrl",
                                 )
                                 UhNavigationCompatState.showCompatibilityMode(
                                     tabId = watchedTabId,
                                     host = watchedHost,
-                                    url = watchedUrl,
+                                    url = latestEffectiveUrl,
                                     pausedShield = shieldActive,
                                     allowedHttp = httpsOnlyActive,
                                 )
+                                viewModel.setPendingUrl(latestEffectiveUrl)
                                 val latestCommittedHost = UhShieldEngine.normalizeHost(latestTab.content.url)
                                 if (latestCommittedHost == watchedHost) {
                                     components.useCases.sessionUseCases.reload(watchedTabId)
                                 } else {
-                                    components.useCases.sessionUseCases.loadUrl(watchedUrl, watchedTabId)
+                                    components.useCases.sessionUseCases.loadUrl(latestEffectiveUrl, watchedTabId)
                                 }
                             }
                         }

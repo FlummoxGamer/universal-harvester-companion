@@ -14,8 +14,8 @@ import java.util.concurrent.TimeUnit
 internal object OnlineTranslateCore {
 
     const val MAX_CACHE_ENTRIES = 8000
-    const val MAX_CONCURRENT_CHUNKS = 1
-    const val CHUNK_HARD_TIMEOUT_MS = 12_000L
+    const val MAX_CONCURRENT_CHUNKS = 3
+    const val CHUNK_HARD_TIMEOUT_MS = 11_000L
 
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
@@ -26,10 +26,10 @@ internal object OnlineTranslateCore {
 
     val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(4000, TimeUnit.MILLISECONDS)
-            .readTimeout(8500, TimeUnit.MILLISECONDS)
-            .writeTimeout(4000, TimeUnit.MILLISECONDS)
-            .callTimeout(11_000, TimeUnit.MILLISECONDS)
+            .connectTimeout(3500, TimeUnit.MILLISECONDS)
+            .readTimeout(7000, TimeUnit.MILLISECONDS)
+            .writeTimeout(3500, TimeUnit.MILLISECONDS)
+            .callTimeout(9500, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }

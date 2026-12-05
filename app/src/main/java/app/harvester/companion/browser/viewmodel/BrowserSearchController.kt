@@ -9,6 +9,7 @@ import app.harvester.companion.browser.browsingmode.UhBrowsingModeManager
 import app.harvester.companion.browser.search.SearchSuggestionClient
 import app.harvester.companion.components.Components
 import app.harvester.companion.components.appstate.AppAction
+import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -73,7 +74,10 @@ internal class BrowserSearchController(
         if (t.startsWith("http://") || t.startsWith("https://") || t.startsWith("about:") || t.startsWith("file:")) {
             return t
         }
-        if (t.contains(".") && !t.contains(" ")) return "https://$t"
+        if (t.contains(".") && !t.contains(" ")) {
+            val scheme = if (UhShieldEngine.isHttpException(t)) "http" else "https"
+            return "$scheme://$t"
+        }
         return SearchEnginePrefs.getSearchUrl(context, t)
     }
 

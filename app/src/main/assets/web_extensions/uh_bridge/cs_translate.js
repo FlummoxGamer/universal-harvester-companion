@@ -22,6 +22,17 @@
         return C.sendNativeCall(payload);
     }
 
+    function logStage(nSid, stage, detail) {
+        try {
+            C.api.runtime.sendMessage({
+                type: "UH_TRANSLATE_STAGE",
+                sessionId: nSid || 0,
+                stage: stage,
+                detail: detail || ""
+            }).catch(() => {});
+        } catch (_e) {}
+    }
+
     function setReaderTranslatingIndicator(active) {
         if (C.setReaderTranslatingState) {
             try { C.setReaderTranslatingState(active === true); } catch (_e) {}
@@ -105,7 +116,7 @@
             null,
             {
                 provider: effProvider,
-                maxWorkers: 1,
+                maxWorkers: 3,
                 onChunkApplied: () => {
                     if (sessionId === activeSessionId && C.onReaderLiveTranslationUpdated) {
                         try { C.onReaderLiveTranslationUpdated(effTo); } catch (_e) {}
@@ -133,9 +144,11 @@
         }
 
         callNativeBridge({ type: "ONLINE_TRANSLATE_ACK", sessionId: nativeSessionId });
+        logStage(nativeSessionId, "CONTENT_ACK", `from=${activeFromLang} to=${activeToLang} provider=${activeProvider}`);
 
         const rootEl = document.body || document.documentElement;
         if (!rootEl) {
+            logStage(nativeSessionId, "ABORT", "No document body");
             callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
                 sessionId: nativeSessionId,
@@ -174,6 +187,7 @@
         if (isReaderOpen) {
             setReaderTranslatingIndicator(true);
             const readerNodes = D.collectTextNodes(readerArticle, true, false).slice(0, MAX_PAGE_NODES);
+            logStage(nativeSessionId, "DOM_COLLECTED", `readerNodes=${readerNodes.length}`);
             const readerRes = await transport.translateNodesParallel(
                 readerNodes,
                 activeFromLang,
@@ -183,7 +197,7 @@
                 (p) => emitProgress(Math.min(0.96, p)),
                 {
                     provider: activeProvider,
-                    maxWorkers: 1,
+                    maxWorkers: 3,
                     onChunkApplied: () => {
                         if (sessionId === activeSessionId && C.onReaderLiveTranslationUpdated) {
                             try { C.onReaderLiveTranslationUpdated(activeToLang); } catch (_e) {}
@@ -236,6 +250,7 @@
         }
 
         const { viewportNodes, offscreenNodes } = D.collectTextNodesSplit(rootEl, false, false);
+        logStage(nativeSessionId, "DOM_COLLECTED", `viewport=${viewportNodes.length} offscreen=${offscreenNodes.length}`);
         if (viewportNodes.length + offscreenNodes.length === 0) {
             callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
@@ -246,13 +261,14 @@
             return;
         }
 
-        let phase1Nodes = viewportNodes.slice(0, 48);
-        let phase2Nodes = viewportNodes.slice(48).concat(offscreenNodes).slice(0, MAX_PAGE_NODES);
+        let phase1Nodes = viewportNodes.slice(0, 64);
+        let phase2Nodes = viewportNodes.slice(64).concat(offscreenNodes).slice(0, MAX_PAGE_NODES);
         if (phase1Nodes.length === 0) {
-            phase1Nodes = phase2Nodes.slice(0, 32);
-            phase2Nodes = phase2Nodes.slice(32);
+            phase1Nodes = phase2Nodes.slice(0, 40);
+            phase2Nodes = phase2Nodes.slice(40);
         }
 
+        const p1Start = Date.now();
         const phase1Result = await transport.translateNodesParallel(
             phase1Nodes,
             activeFromLang,
@@ -260,11 +276,12 @@
             sessionId,
             nativeSessionId,
             emitProgress,
-            { maxWorkers: 1 }
+            { maxWorkers: 3 }
         );
         if (sessionId !== activeSessionId || phase1Result.canceled) return;
 
         if (!phase1Result.ok) {
+            logStage(nativeSessionId, "PHASE1_ERROR", `${phase1Result.error || "failed"} (${Date.now() - p1Start}ms)`);
             restoreOnlinePageTranslation(true);
             callNativeBridge({
                 type: "ONLINE_TRANSLATE_DONE",
@@ -275,6 +292,11 @@
             return;
         }
 
+        logStage(
+            nativeSessionId,
+            "PHASE1_DONE",
+            `count=${phase1Result.count} lang=${phase1Result.detectedLang || ""} ${Date.now() - p1Start}ms`
+        );
         isPageTranslated = true;
         observers.startObservers(sessionId, nativeSessionId);
 
@@ -303,16 +325,19 @@
 
         if (phase2Nodes.length > 0) {
             (async () => {
-                const BG_CHUNK = 40;
+                const BG_CHUNK = 80;
                 for (let i = 0; i < phase2Nodes.length; i += BG_CHUNK) {
                     if (!isPageTranslated || sessionId !== activeSessionId) break;
                     const chunk = phase2Nodes.slice(i, i + BG_CHUNK).filter((n) => n && n.isConnected && !D.originalTextMap.has(n));
                     if (chunk.length > 0) {
                         await transport.translateNodesParallel(
-                            chunk, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 1 }
+                            chunk, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 2 }
                         );
                     }
-                    await new Promise((r) => setTimeout(r, 180));
+                    await new Promise((r) => setTimeout(r, 40));
+                }
+                if (sessionId === activeSessionId) {
+                    logStage(nativeSessionId, "PHASE2_DONE", `offscreen=${phase2Nodes.length}`);
                 }
             })().catch(() => {});
         }

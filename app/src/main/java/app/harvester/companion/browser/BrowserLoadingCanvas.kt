@@ -22,13 +22,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,9 +39,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.harvester.companion.SettingsPrefs
+import app.harvester.companion.ThemePrefs
+import app.harvester.companion.theme.UH_Amoled_Bg
+import app.harvester.companion.theme.UH_Amoled_Surface2
+import app.harvester.companion.theme.UH_Dark_Bg
+import app.harvester.companion.theme.UH_Dark_Surface2
+import app.harvester.companion.theme.UH_Light_Bg
+import app.harvester.companion.theme.UH_Light_Surface2
 import kotlinx.coroutines.delay
 import java.net.URI
 import java.util.Locale
@@ -166,6 +178,16 @@ internal fun BrowserLoadingCanvas(
 
     val visible = rawShouldShow && !timedOut
     val (displayHost, archetype) = remember(url) { classifyUrlArchetype(url) }
+    val context = LocalContext.current
+    val themeMode by ThemePrefs.modeFlow(context).collectAsState()
+    val amoledEnabled by SettingsPrefs.enhanceDarkFlow(context).collectAsState()
+    val systemDark = isSystemInDarkTheme()
+    val isDark = when (themeMode) {
+        ThemePrefs.MODE_DARK -> true
+        ThemePrefs.MODE_LIGHT -> false
+        else -> systemDark
+    }
+    val isAmoled = isDark && amoledEnabled
 
     AnimatedVisibility(
         visible = visible,
@@ -173,48 +195,59 @@ internal fun BrowserLoadingCanvas(
         exit = fadeOut(animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing)),
         modifier = modifier.fillMaxSize(),
     ) {
-        val infinite = rememberInfiniteTransition(label = "browser_skeleton")
-        val shimmerAlpha by infinite.animateFloat(
-            initialValue = 0.24f,
-            targetValue = 0.56f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "skeleton_alpha",
-        )
+        key(isDark, isAmoled) {
+            val infinite = rememberInfiniteTransition(label = "browser_skeleton")
+            val shimmerAlpha by infinite.animateFloat(
+                initialValue = 0.24f,
+                targetValue = 0.56f,
+                animationSpec = infiniteRepeatable(
+                    animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "skeleton_alpha",
+            )
 
-        val bgColor = MaterialTheme.colorScheme.background
-        val blockColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha)
-        val subtleBlockColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = shimmerAlpha * 0.72f)
-        val accentSubtle = MaterialTheme.colorScheme.primary.copy(alpha = shimmerAlpha * 0.42f)
+            val bgColor = when {
+                isAmoled -> UH_Amoled_Bg
+                isDark -> UH_Dark_Bg
+                else -> UH_Light_Bg
+            }
+            val surfaceVariantColor = when {
+                isAmoled -> UH_Amoled_Surface2
+                isDark -> UH_Dark_Surface2
+                else -> UH_Light_Surface2
+            }
+            val blockColor = surfaceVariantColor.copy(alpha = shimmerAlpha)
+            val subtleBlockColor = surfaceVariantColor.copy(alpha = shimmerAlpha * 0.72f)
+            val accentSubtle = MaterialTheme.colorScheme.primary.copy(alpha = shimmerAlpha * 0.42f)
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(bgColor),
-        ) {
-            Column(
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .fillMaxSize()
+                    .background(bgColor),
             ) {
-                if (displayHost.isNotBlank()) {
-                    Text(
-                        text = displayHost,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp, vertical = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    if (displayHost.isNotBlank()) {
+                        Text(
+                            text = displayHost,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
 
-                when (archetype) {
-                    SkeletonArchetype.SEARCH -> SearchSkeletonBody(blockColor, subtleBlockColor, accentSubtle)
-                    SkeletonArchetype.VIDEO -> VideoSkeletonBody(blockColor, subtleBlockColor)
-                    SkeletonArchetype.ARTICLE -> ArticleSkeletonBody(blockColor, subtleBlockColor, accentSubtle)
-                    SkeletonArchetype.DEFAULT -> DefaultSkeletonBody(blockColor, subtleBlockColor)
+                    when (archetype) {
+                        SkeletonArchetype.SEARCH -> SearchSkeletonBody(blockColor, subtleBlockColor, accentSubtle)
+                        SkeletonArchetype.VIDEO -> VideoSkeletonBody(blockColor, subtleBlockColor)
+                        SkeletonArchetype.ARTICLE -> ArticleSkeletonBody(blockColor, subtleBlockColor, accentSubtle)
+                        SkeletonArchetype.DEFAULT -> DefaultSkeletonBody(blockColor, subtleBlockColor)
+                    }
                 }
             }
         }
