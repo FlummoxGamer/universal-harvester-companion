@@ -6,8 +6,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Full @match, @include, @exclude-match, and @exclude URL matcher.
- * Properly handles standard WebExtension match patterns (`*://*.example.com/*` matching apex
- * `https://example.com/`), `@include` `/regex/flags`, `.tld` wildcards, and glob wildcards.
+ * Handles WebExtension match patterns (including wildcard subdomain rules matching apex hosts),
+ * @include regex literals, .tld wildcards, and glob wildcards.
  */
 object UserscriptMatcher {
 
