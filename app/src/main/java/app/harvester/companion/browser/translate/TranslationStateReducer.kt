@@ -13,7 +13,7 @@ internal class TranslationStateReducer(
     private val timers: TranslationTimers,
     private val onOfferDismissed: (tabId: String, host: String?) -> Unit,
 ) {
-    fun applyLoadedPrefs(snapshot: TranslationPrefsStore.PrefsSnapshot) {
+    fun applyLoadedPrefs(snapshot: TranslationPrefsStore.Snapshot) {
         state.update {
             it.copy(
                 preferredTargetLang = snapshot.preferredTargetLang,
