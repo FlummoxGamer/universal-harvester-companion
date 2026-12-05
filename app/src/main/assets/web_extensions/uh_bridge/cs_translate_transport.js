@@ -1,15 +1,16 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module 6b: Single-Layer Translation Batch Transport
-// Handles deduplicated parallel batch dispatch to Kotlin OnlineTranslateClient
-// with a single bounded background Gecko fallback and smooth progress ticks.
+// UH Bridge Content Module 6b: Paced Native-Only Translation Transport
+// Dispatches deduplicated HTML-batch-sized chunks exclusively to Kotlin
+// OnlineTranslateClient with true progress reporting and instant cancel.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.isTopFrame || !C._translateDom) return;
 
     const D = C._translateDom;
-    const FIRST_BATCH_SIZE = 10;
-    const BATCH_SIZE = 16;
-    const PARALLEL_WORKERS = 3;
+    const FIRST_BATCH_SIZE = 16;
+    const BATCH_SIZE = 20;
+    const DEFAULT_WORKERS = 1;
+    const MAX_WORKERS = 2;
 
     function createTranslateTransport(getSessionState) {
         function isSessionAlive(sessionId) {
@@ -24,7 +25,6 @@
             const effTo = toLang || "en";
             const effProvider = provider || getSessionState().activeProvider || "auto";
 
-            // Primary: Native Kotlin OnlineTranslateClient (Google + Microsoft Edge failover)
             const resp = await C.sendNativeCall({
                 type: "ONLINE_TRANSLATE_BATCH",
                 sessionId: nSessionId || 0,
@@ -40,24 +40,6 @@
             if (resp && resp.ok && Array.isArray(resp.translations) && resp.translations.length === texts.length) {
                 return resp;
             }
-
-            // Single bounded fallback via background Gecko fetch only if native bridge failed
-            try {
-                const bgResp = await C.api.runtime.sendMessage({
-                    type: "UH_ONLINE_TRANSLATE_FETCH",
-                    sessionId: nSessionId || 0,
-                    fromLang: effFrom,
-                    toLang: effTo,
-                    texts: texts
-                });
-                if (!isSessionAlive(sessionId) || (bgResp && bgResp.canceled)) {
-                    return { ok: false, canceled: true, error: "Cancelled" };
-                }
-                if (bgResp && bgResp.ok && Array.isArray(bgResp.translations) && bgResp.translations.length === texts.length) {
-                    return bgResp;
-                }
-            } catch (_e) {}
-
             return resp || { ok: false, error: "Translation failed" };
         }
 
@@ -70,12 +52,17 @@
             const effectiveTo = toLang || "en";
             const effProvider = (options && options.provider) || getSessionState().activeProvider || "auto";
             const onChunkApplied = options && options.onChunkApplied;
+            const requestedWorkers = (options && options.maxWorkers) ? Number(options.maxWorkers) : DEFAULT_WORKERS;
+            const workerCap = Math.max(1, Math.min(MAX_WORKERS, requestedWorkers || DEFAULT_WORKERS));
 
             const uniqueTextList = [];
             const textToNodesMap = new Map();
             let cachedApplied = 0;
 
             for (let i = 0; i < nodes.length; i++) {
+                if (!isSessionAlive(sessionId)) {
+                    return { ok: false, canceled: true, count: cachedApplied, detectedLang: null };
+                }
                 const node = nodes[i];
                 if (!node || !node.isConnected) continue;
                 if (!D.originalTextMap.has(node)) {
@@ -106,12 +93,12 @@
                 }
             }
 
-            if (cachedApplied > 0 && onChunkApplied) {
+            if (cachedApplied > 0 && onChunkApplied && isSessionAlive(sessionId)) {
                 try { onChunkApplied(); } catch (_e) {}
             }
 
             if (!uniqueTextList.length) {
-                if (onProgress) onProgress(0.98);
+                if (onProgress && isSessionAlive(sessionId)) onProgress(0.98);
                 return { ok: true, count: cachedApplied, detectedLang: null };
             }
 
@@ -128,13 +115,14 @@
             const totalWork = Math.max(1, cachedApplied + uniqueTextList.length);
             let completedWork = cachedApplied;
             let inFlightBatches = 0;
-            const reportSmoothProgress = () => {
-                if (!onProgress) return;
-                const inflightBonus = Math.min(0.08, inFlightBatches * 0.025);
-                const frac = Math.min(0.96, Math.max(0.18, (completedWork / totalWork) + inflightBonus));
+            const reportTrueProgress = () => {
+                if (!onProgress || !isSessionAlive(sessionId)) return;
+                const inflightBonus = Math.min(0.04, inFlightBatches * 0.02);
+                const ratio = completedWork / totalWork;
+                const frac = Math.min(0.96, 0.06 + ratio * 0.88 + inflightBonus);
                 onProgress(frac);
             };
-            reportSmoothProgress();
+            reportTrueProgress();
 
             let nextBatchIdx = 0;
             let translatedCount = cachedApplied;
@@ -158,17 +146,18 @@
 
                     if (!texts.length) {
                         completedWork += rawBatch.length;
-                        reportSmoothProgress();
+                        reportTrueProgress();
                         continue;
                     }
 
                     inFlightBatches++;
-                    reportSmoothProgress();
+                    reportTrueProgress();
                     const resp = await requestBatch(
                         texts, effectiveFrom, effectiveTo, sessionId, nSessionId, effProvider
                     );
                     inFlightBatches = Math.max(0, inFlightBatches - 1);
 
+                    // Strictly abort before touching DOM if session was cancelled or timed out
                     if (!isSessionAlive(sessionId) || (resp && resp.canceled)) {
                         aborted = true;
                         canceled = true;
@@ -182,6 +171,11 @@
                             detectedLang = resp.detectedLang;
                         }
                         for (let j = 0; j < texts.length && j < resp.translations.length; j++) {
+                            if (!isSessionAlive(sessionId)) {
+                                aborted = true;
+                                canceled = true;
+                                break;
+                            }
                             const sourceText = texts[j];
                             const tr = resp.translations[j];
                             if (typeof tr === "string" && tr.trim()) {
@@ -197,7 +191,7 @@
                                 }
                             }
                         }
-                        if (onChunkApplied) {
+                        if (!canceled && onChunkApplied && isSessionAlive(sessionId)) {
                             try { onChunkApplied(detectedLang); } catch (_e) {}
                         }
                     } else {
@@ -212,11 +206,11 @@
                     }
 
                     completedWork += rawBatch.length;
-                    reportSmoothProgress();
+                    reportTrueProgress();
                 }
             }
 
-            const workerCount = Math.min(PARALLEL_WORKERS, batches.length);
+            const workerCount = Math.min(workerCap, batches.length);
             const workers = [];
             for (let w = 0; w < workerCount; w++) {
                 workers.push(runWorker());
@@ -239,10 +233,13 @@
                 const slice = attrItems.slice(i, i + BATCH_SIZE).filter((item) => item.el && item.el.isConnected);
                 if (!slice.length) continue;
                 const texts = slice.map((item) => item.orig.trim());
-                const resp = await requestBatch(texts, fromLang, toLang, sessionId, nSessionId, getSessionState().activeProvider);
+                const resp = await requestBatch(
+                    texts, fromLang, toLang, sessionId, nSessionId, getSessionState().activeProvider
+                );
                 if (!resp || resp.canceled || !isSessionAlive(sessionId)) return;
-                if (resp && resp.ok && Array.isArray(resp.translations)) {
+                if (resp.ok && Array.isArray(resp.translations)) {
                     for (let j = 0; j < slice.length && j < resp.translations.length; j++) {
+                        if (!isSessionAlive(sessionId)) return;
                         const item = slice[j];
                         const tr = resp.translations[j];
                         if (item.el.isConnected && typeof tr === "string" && tr.trim()) {

@@ -1,0 +1,65 @@
+# =============================================================================
+# Baseline Profile (HRF) — Critical Cold-Start & First-Frame Hot Paths
+# Compiled by AGP into assets/dexopt/baseline.prof and installed by
+# androidx.profileinstaller for near-instant ART AOT cold launch.
+# =============================================================================
+
+# Application bootstrap, crash gate, and staged warmup
+Lapp/harvester/companion/UHApp;
+HSPLapp/harvester/companion/UHApp;->**(**)**
+Lapp/harvester/companion/utils/CrashChecker;
+HSPLapp/harvester/companion/utils/CrashChecker;->**(**)**
+Lapp/harvester/companion/ThemePrefs;
+HSPLapp/harvester/companion/ThemePrefs;->**(**)**
+Lapp/harvester/companion/startup/VisualCompletenessQueue;
+HSPLapp/harvester/companion/startup/VisualCompletenessQueue;->**(**)**
+Lapp/harvester/companion/startup/StartupSessionState;
+HSPLapp/harvester/companion/startup/StartupSessionState;->**(**)**
+Lapp/harvester/companion/startup/StartupWarmupCoordinator;
+HSPLapp/harvester/companion/startup/StartupWarmupCoordinator;->**(**)**
+
+# Activity host and startup/window/gesture/back delegates
+Lapp/harvester/companion/HomeActivity;
+HSPLapp/harvester/companion/HomeActivity;->**(**)**
+Lapp/harvester/companion/home/host/HomeStartupController;
+HSPLapp/harvester/companion/home/host/HomeStartupController;->**(**)**
+Lapp/harvester/companion/home/host/HomeWindowController;
+HSPLapp/harvester/companion/home/host/HomeWindowController;->**(**)**
+Lapp/harvester/companion/home/host/HomeToolbarGestureTracker;
+HSPLapp/harvester/companion/home/host/HomeToolbarGestureTracker;->**(**)**
+Lapp/harvester/companion/home/host/HomeBackNavigator;
+HSPLapp/harvester/companion/home/host/HomeBackNavigator;->**(**)**
+
+# Custom Compose Splash & Theme
+Lapp/harvester/companion/splash/ComposeSplashScreenKt;
+HSPLapp/harvester/companion/splash/ComposeSplashScreenKt;->**(**)**
+Lapp/harvester/companion/theme/UHThemeKt;
+HSPLapp/harvester/companion/theme/UHThemeKt;->**(**)**
+Lapp/harvester/companion/theme/UHColorsKt;
+HSPLapp/harvester/companion/theme/UHColorsKt;->**(**)**
+
+# Home Fragment & Home Compose surface
+Lapp/harvester/companion/home/HomeFragment;
+HSPLapp/harvester/companion/home/HomeFragment;->**(**)**
+Lapp/harvester/companion/home/HomeScreenKt;
+HSPLapp/harvester/companion/home/HomeScreenKt;->**(**)**
+
+# Core Browser Components & Session Lifecycle
+Lapp/harvester/companion/components/Components;
+HSPLapp/harvester/companion/components/Components;->**(**)**
+Lapp/harvester/companion/core/lifecycle/AppSleepManager;
+HSPLapp/harvester/companion/core/lifecycle/AppSleepManager;->**(**)**
+Lapp/harvester/companion/core/lifecycle/SessionSnapshotManager;
+HSPLapp/harvester/companion/core/lifecycle/SessionSnapshotManager;->**(**)**
+Lapp/harvester/companion/browser/BrowserViewModel;
+HSPLapp/harvester/companion/browser/BrowserViewModel;->**(**)**
+
+# Jetpack Compose & AndroidX hot runtime paths
+Landroidx/compose/runtime/ComposerImpl;
+HSPLandroidx/compose/runtime/ComposerImpl;->**(**)**
+Landroidx/compose/ui/platform/AndroidComposeView;
+HSPLandroidx/compose/ui/platform/AndroidComposeView;->**(**)**
+Landroidx/fragment/app/FragmentManager;
+HSPLandroidx/fragment/app/FragmentManager;->**(**)**
+Landroidx/navigation/NavController;
+HSPLandroidx/navigation/NavController;->**(**)**

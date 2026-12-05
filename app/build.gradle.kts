@@ -12,8 +12,8 @@ android {
     applicationId = "app.harvester.companion"
     minSdk = 29
     targetSdk = 36
-    versionCode = 221
-    versionName = "2.4.151"
+    versionCode = 222
+    versionName = "2.4.152"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -113,7 +113,8 @@ android {
         }
         release {
             signingConfig = signingConfigs.getByName("shared")
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -134,6 +135,7 @@ dependencies {
     implementation("com.iqiyi.xcrash:xcrash-android-lib:3.1.0")
     
     implementation("androidx.core:core-splashscreen:1.0.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("org.mozilla.components:browser-engine-gecko:154.0.1")
     implementation("org.mozilla.components:browser-state:154.0.1")
     implementation("org.mozilla.components:browser-storage-sync:154.0.1")

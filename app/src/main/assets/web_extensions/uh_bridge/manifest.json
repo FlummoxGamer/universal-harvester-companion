@@ -12,6 +12,8 @@
             "bg_rules.js",
             "bg_privacy_sync.js",
             "bg_webrequest.js",
+            "bg_css_fetch.js",
+            "bg_port_router.js",
             "background.js"
         ]
     },
@@ -45,6 +47,7 @@
                 "cs_annoyances.js",
                 "cs_translate_dom.js",
                 "cs_translate_transport.js",
+                "cs_translate_observers.js",
                 "cs_translate.js",
                 "cs_element_picker.js",
                 "cs_reader_media.js",

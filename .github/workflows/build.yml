@@ -48,23 +48,29 @@ jobs:
         run: |
           if [ "${{ github.ref }}" == "refs/heads/dev" ]; then
             echo "FLAVOR=dev" >> $GITHUB_OUTPUT
+            echo "FLAVOR_CAP=Dev" >> $GITHUB_OUTPUT
+            echo "BUILD_TYPE=Debug" >> $GITHUB_OUTPUT
+            echo "APK_SUFFIX=debug" >> $GITHUB_OUTPUT
             echo "TARGET_BRANCH=builds-dev" >> $GITHUB_OUTPUT
             echo "VERSION_FILE=version-dev.json" >> $GITHUB_OUTPUT
             echo "RELEASE_PREFIX=[DEV ONLY] " >> $GITHUB_OUTPUT
             echo "RELEASE_NOTES=⚠️ WARNING: This is a DEV TESTING build." >> $GITHUB_OUTPUT
           else
             echo "FLAVOR=stable" >> $GITHUB_OUTPUT
+            echo "FLAVOR_CAP=Stable" >> $GITHUB_OUTPUT
+            echo "BUILD_TYPE=Release" >> $GITHUB_OUTPUT
+            echo "APK_SUFFIX=release" >> $GITHUB_OUTPUT
             echo "TARGET_BRANCH=builds" >> $GITHUB_OUTPUT
             echo "VERSION_FILE=version.json" >> $GITHUB_OUTPUT
             echo "RELEASE_PREFIX=" >> $GITHUB_OUTPUT
-            echo "RELEASE_NOTES=Automated Stable Build" >> $GITHUB_OUTPUT
+            echo "RELEASE_NOTES=Automated Stable Release Build" >> $GITHUB_OUTPUT
           fi
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: src
         run: |
           set -o pipefail
-          gradle assemble${{ steps.vars.outputs.FLAVOR }}Debug | tee build.log
+          gradle assemble${{ steps.vars.outputs.FLAVOR_CAP }}${{ steps.vars.outputs.BUILD_TYPE }} | tee build.log
           echo "=========================================================="
           echo "CACHE SUMMARY:"
           echo "Tasks from cache: $(grep -c 'FROM-CACHE' build.log || true)"
@@ -84,8 +90,8 @@ jobs:
         id: apks
         working-directory: src
         run: |
-          ARM64=$(find app/build/outputs/apk -name "*-arm64-v8a-debug.apk" | head -1)
-          ARM32=$(find app/build/outputs/apk -name "*-armeabi-v7a-debug.apk" | head -1)
+          ARM64=$(find app/build/outputs/apk -name "*-arm64-v8a-${{ steps.vars.outputs.APK_SUFFIX }}.apk" | head -1)
+          ARM32=$(find app/build/outputs/apk -name "*-armeabi-v7a-${{ steps.vars.outputs.APK_SUFFIX }}.apk" | head -1)
           echo "arm64=$ARM64" >> $GITHUB_OUTPUT
           echo "arm32=$ARM32" >> $GITHUB_OUTPUT
 
@@ -116,7 +122,7 @@ jobs:
         run: |
           mkdir -p out
           if [ -d "src/app/build/outputs/apk" ]; then
-            find src/app/build/outputs/apk -name "*.apk" -exec cp {} out/ \;
+            find src/app/build/outputs/apk -name "*-${{ steps.vars.outputs.APK_SUFFIX }}.apk" -exec cp {} out/ \;
           fi
           for f in out/*.apk; do
             if [[ "$f" == *"arm64-v8a"* ]]; then mv "$f" "out/uh-companion-${{ steps.ver.outputs.name }}-arm64-v8a.apk"; fi

@@ -187,7 +187,7 @@ class Components(val context: Context) {
 
     /**
      * Initializes non-critical browser subsystems after the first interactive frame so cold startup
-     * remains responsive like Firefox Fenix.
+     * remains fast and responsive.
      */
     fun initDeferredSubsystems() {
         if (!deferredSubsystemsStarted.compareAndSet(false, true)) return

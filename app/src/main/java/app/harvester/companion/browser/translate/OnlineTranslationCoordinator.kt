@@ -37,6 +37,16 @@ internal class OnlineTranslationCoordinator(
         pendingOnlineTabUrl = null
     }
 
+    /** Hard-cancels sockets, coroutines, and content-script workers on watchdog timeout without hiding the error pill. */
+    fun abortOnTimeout() {
+        val prevId = activeSessionId
+        activeSessionId = 0L
+        clearPending()
+        OnlineTranslateCallRegistry.cancelAllActive()
+        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+        GeckoWebExtensionBridge.cancelOnlinePageTranslation(prevId)
+    }
+
     fun cancelActive() {
         val prevId = activeSessionId
         activeSessionId = 0L
@@ -103,7 +113,7 @@ internal class OnlineTranslationCoordinator(
                 errorMessage = null,
                 pillPhase = TranslatePillPhase.TRANSLATING,
                 pillMessage = "Translating to $toLabel…",
-                pillProgress = 0.08f,
+                pillProgress = 0.05f,
                 pillTargetLang = TranslationLanguageHelpers.languageShortLabel(toLang),
                 pillCanRestore = false,
                 pillCanRetry = false,
@@ -113,8 +123,8 @@ internal class OnlineTranslationCoordinator(
                 offerHost = null,
             )
         }
-        // Delivery watchdog (14s) extended to 24s once content script ACKs receipt
-        timers.scheduleTranslateWatchdog(14_000L)
+        // Delivery watchdog (12s) extended to 20s once content script ACKs receipt
+        timers.scheduleTranslateWatchdog(12_000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
         val dispatched = GeckoWebExtensionBridge.triggerOnlinePageTranslation(
@@ -146,11 +156,11 @@ internal class OnlineTranslationCoordinator(
         if (sessionId > 0L && sessionId != activeSessionId) return
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        timers.scheduleTranslateWatchdog(24_000L)
+        timers.scheduleTranslateWatchdog(20_000L)
         state.update {
             it.copy(
                 pillPhase = TranslatePillPhase.TRANSLATING,
-                pillProgress = it.pillProgress.coerceAtLeast(0.10f),
+                pillProgress = it.pillProgress.coerceAtLeast(0.08f),
             )
         }
     }
@@ -159,8 +169,8 @@ internal class OnlineTranslationCoordinator(
         if (sessionId > 0L && sessionId != activeSessionId) return
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        val clamped = progress.coerceIn(0.08f, 0.98f)
-        timers.scheduleTranslateWatchdog(24_000L)
+        val clamped = progress.coerceIn(0.05f, 0.99f)
+        timers.scheduleTranslateWatchdog(20_000L)
         val toLabel = displayNameProvider(lastRequestedTo)
         state.update {
             it.copy(

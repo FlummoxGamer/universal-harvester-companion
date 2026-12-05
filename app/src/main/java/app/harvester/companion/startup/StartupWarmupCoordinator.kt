@@ -5,53 +5,78 @@ import app.harvester.companion.HomeActivity
 import app.harvester.companion.UHApp
 
 /**
- * Orchestrates staged first-frame-friendly startup so the Home shell renders immediately
- * while disk-backed stores preload on IO threads and GeckoRuntime/BrowserStore attach off-frame.
+ * Coordinates two-stage visual-completeness startup: Frame 1 paints the splash cleanly,
+ * then NavHost mounts, and finally engine/store/subsystems warm off the UI critical path.
  */
 class StartupWarmupCoordinator(
     private val activity: HomeActivity,
+    private val onFirstFramePainted: () -> Unit,
     private val onCoreReady: () -> Unit,
 ) {
     private var started = false
+    private var coreQueued = false
     private var readyNotified = false
 
     fun scheduleWarmupAfterFirstDraw() {
         if (started || activity.isFinishing || activity.isDestroyed) return
         started = true
         val app = activity.application as? UHApp ?: return
+
         app.preloadStartupCachesAsync()
 
         if (app.isCoreInitialized()) {
+            onFirstFramePainted()
             notifyReadyOnce()
+            app.visualCompletenessQueue.markVisuallyComplete()
             scheduleDeferredSubsystems(app)
             return
         }
+
+        enqueueCoreWarmup(app)
 
         Choreographer.getInstance().postFrameCallback {
             if (activity.isFinishing || activity.isDestroyed) return@postFrameCallback
             val decor = activity.window?.decorView
             if (decor != null) {
-                decor.postOnAnimation {
-                    if (activity.isFinishing || activity.isDestroyed) return@postOnAnimation
-                    app.ensureCoreInitialized(startedActivityCount = 1)
-                    notifyReadyOnce()
-                    scheduleDeferredSubsystems(app)
+                decor.post {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        onFirstFramePainted()
+                    }
                 }
             } else {
-                app.ensureCoreInitialized(startedActivityCount = 1)
-                notifyReadyOnce()
-                scheduleDeferredSubsystems(app)
+                onFirstFramePainted()
             }
         }
+    }
+
+    /** Signals that the Home surface is attached so queued engine and subsystem tasks can run. */
+    fun markHomeVisuallyReady() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val app = activity.application as? UHApp ?: return
+        enqueueCoreWarmup(app)
+        app.visualCompletenessQueue.markVisuallyComplete()
     }
 
     fun warmImmediatelyIfNeeded() {
         if (activity.isFinishing || activity.isDestroyed) return
         val app = activity.application as? UHApp ?: return
+        onFirstFramePainted()
         app.preloadStartupCachesAsync()
         app.ensureCoreInitialized(startedActivityCount = 1)
+        app.visualCompletenessQueue.markVisuallyComplete()
         app.runDeferredPostStartupInit()
         notifyReadyOnce()
+    }
+
+    private fun enqueueCoreWarmup(app: UHApp) {
+        if (coreQueued) return
+        coreQueued = true
+        app.visualCompletenessQueue.enqueue {
+            if (activity.isFinishing || activity.isDestroyed) return@enqueue
+            app.ensureCoreInitialized(startedActivityCount = 1)
+            notifyReadyOnce()
+            scheduleDeferredSubsystems(app)
+        }
     }
 
     private fun scheduleDeferredSubsystems(app: UHApp) {
@@ -61,7 +86,7 @@ class StartupWarmupCoordinator(
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     app.runDeferredPostStartupInit()
                 }
-            }, 120L)
+            }, 140L)
         } else {
             app.runDeferredPostStartupInit()
         }

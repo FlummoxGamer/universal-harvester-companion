@@ -5,6 +5,8 @@ import android.app.Application
 import android.content.Context
 import android.os.Build
 import android.os.Process
+import android.util.Log
+import androidx.work.Configuration
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -13,7 +15,10 @@ import app.harvester.companion.browser.tabs.TabHistoryStore
 import app.harvester.companion.browser.tabs.TabMetaStore
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
+import app.harvester.companion.core.lifecycle.AppSleepManager
 import app.harvester.companion.privacy.UhShieldEngine
+import app.harvester.companion.startup.VisualCompletenessQueue
+import app.harvester.companion.utils.CrashChecker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,43 +28,50 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import mozilla.components.browser.state.action.DownloadAction
 import xcrash.ICrashCallback
 import xcrash.XCrash
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-class UHApp : Application(), coil.ImageLoaderFactory {
+class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
 
-    private val coreInitStarted = AtomicBoolean(false)
+    private val coreInitLock = Any()
     private val cachesPreloadStarted = AtomicBoolean(false)
+    private val deferredPostInitStarted = AtomicBoolean(false)
+    private val xcrashInitStarted = AtomicBoolean(false)
     @Volatile
     private var coreInitialized = false
+
+    @Volatile
+    var safeModeEvaluated: Boolean = false
+        private set
+
+    @Volatile
+    var safeModeTriggeredOnLaunch: Boolean = false
+        private set
 
     private val _coreReadyFlow = MutableStateFlow(false)
     val coreReadyFlow: StateFlow<Boolean> = _coreReadyFlow.asStateFlow()
 
+    val visualCompletenessQueue = VisualCompletenessQueue()
     val components by lazy { Components(this) }
+
     val applicationScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
             UHLog.e("scope", "Unhandled coroutine error: ${throwable.message}")
         }
     )
 
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(base)
-        // Only arm XCrash in the primary browser process and never while safe_mode.flag is active.
-        val procName = resolveProcessName(base)
-        if (procName == base.packageName && !File(base.filesDir, "safe_mode.flag").exists()) {
-            initXCrash(base)
-        }
-    }
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(Log.ERROR)
+            .build()
 
     fun isCoreInitialized(): Boolean = coreInitialized
 
-    private val deferredPostInitStarted = AtomicBoolean(false)
-
-    /** Pre-warms disk-backed stores on IO threads while the Compose splash and Home shell render. */
+    /** Pre-warms disk-backed stores on IO threads off the UI critical path. */
     fun preloadStartupCachesAsync() {
         if (!cachesPreloadStarted.compareAndSet(false, true)) return
         applicationScope.launch {
@@ -75,33 +87,33 @@ class UHApp : Application(), coil.ImageLoaderFactory {
 
     fun ensureCoreInitialized(startedActivityCount: Int = 1) {
         if (coreInitialized) return
-        if (!coreInitStarted.compareAndSet(false, true)) return
-        val initStart = System.currentTimeMillis()
-        try {
-            ThemePrefs.syncEngineColorScheme(this)
-            // Touch store once to initialize essential Engine + BrowserStore + built-in bridge
-            components.store
-            app.harvester.companion.core.lifecycle.AppSleepManager.init(
-                application = this,
-                appComponents = components,
-                initialStartedActivities = startedActivityCount
-            )
-            coreInitialized = true
-            _coreReadyFlow.value = true
-            UHLog.d("perf", "Core initialized cleanly: ${System.currentTimeMillis() - initStart}ms")
-        } catch (t: Throwable) {
-            coreInitStarted.set(false)
-            UHLog.throwable("perf", "Lazy core initialization failed", t)
+        synchronized(coreInitLock) {
+            if (coreInitialized) return
+            val initStart = System.currentTimeMillis()
+            try {
+                ThemePrefs.syncEngineColorScheme(this)
+                components.store
+                AppSleepManager.init(
+                    application = this,
+                    appComponents = components,
+                    initialStartedActivities = startedActivityCount
+                )
+                coreInitialized = true
+                _coreReadyFlow.value = true
+                UHLog.d("perf", "Core initialized cleanly: ${System.currentTimeMillis() - initStart}ms")
+            } catch (t: Throwable) {
+                UHLog.throwable("perf", "Lazy core initialization failed", t)
+            }
         }
     }
 
-    /** Runs secondary subsystem registration after first interactive paint so launch stays fast. */
+    /** Runs secondary subsystem registration after first interactive paint. */
     fun runDeferredPostStartupInit() {
         if (!coreInitialized) return
         if (!deferredPostInitStarted.compareAndSet(false, true)) return
         try {
             components.initDeferredSubsystems()
-            components.store.dispatch(mozilla.components.browser.state.action.DownloadAction.RestoreDownloadsStateAction)
+            components.store.dispatch(DownloadAction.RestoreDownloadsStateAction)
             applicationScope.launch {
                 runCatching { components.initPlacesOnIo() }
             }
@@ -115,38 +127,52 @@ class UHApp : Application(), coil.ImageLoaderFactory {
         val start = System.currentTimeMillis()
         super.onCreate()
 
+        // Non-primary processes (:safemode, engine content/GPU) skip all browser startup work.
         val procName = resolveProcessName(this)
         if (procName != applicationContext.packageName) {
             return
         }
-        if (app.harvester.companion.utils.CrashChecker.shouldEnterSafeModeOnLaunch(this)) {
+
+        // Crash-first gate runs ONCE before any browser or storage component initializes.
+        val enterSafeMode = CrashChecker.shouldEnterSafeModeOnLaunch(this)
+        safeModeTriggeredOnLaunch = enterSafeMode
+        safeModeEvaluated = true
+        if (enterSafeMode) {
             return
         }
 
-        UHLog.init(this)
-        SessionRecorder.init(this)
         ThemePrefs.applyNightModeOnly(this)
-        movePendingCrashFile()
 
+        // Arm crash handler, logging, and housekeeping off the main thread so Frame 1 paints fast.
         applicationScope.launch {
-            // Delay periodic worker registration so cold launch UI frames remain uncontended.
-            delay(2_000L)
-            try {
+            armXCrashIfClean(this@UHApp)
+            runCatching { UHLog.init(this@UHApp) }
+            runCatching { SessionRecorder.init(this@UHApp) }
+            movePendingCrashFile()
+            UHLog.d("perf", "App onCreate main-thread cost: ${System.currentTimeMillis() - start}ms")
+        }
+
+        visualCompletenessQueue.enqueue {
+            if (BuildConfig.DEBUG) {
+                StrictModeManager.enableStrictMode(true)
+                LeakCanarySetup.setup(this)
+            }
+            schedulePeriodicCleanupWorker()
+        }
+    }
+
+    private fun schedulePeriodicCleanupWorker() {
+        applicationScope.launch {
+            delay(2_500L)
+            runCatching {
                 val req = PeriodicWorkRequestBuilder<CleanupWorker>(6, TimeUnit.HOURS).build()
                 WorkManager.getInstance(this@UHApp).enqueueUniquePeriodicWork(
                     "uh_cleanup",
                     ExistingPeriodicWorkPolicy.KEEP,
                     req,
                 )
-            } catch (_: Exception) {}
+            }
         }
-
-        if (BuildConfig.DEBUG) {
-            StrictModeManager.enableStrictMode(true)
-            LeakCanarySetup.setup(this)
-        }
-
-        UHLog.d("perf", "App onCreate: ${System.currentTimeMillis() - start}ms")
     }
 
     override fun newImageLoader(): coil.ImageLoader {
@@ -174,23 +200,25 @@ class UHApp : Application(), coil.ImageLoaderFactory {
     }
 
     private fun movePendingCrashFile() {
-        try {
+        runCatching {
             val crashFile = File(filesDir, "last_crash.txt")
             if (crashFile.exists()) {
                 val crashDir = File(filesDir, "crashes").apply { mkdirs() }
                 crashFile.renameTo(File(crashDir, "crash_${System.currentTimeMillis()}.txt"))
             }
-        } catch (_: Exception) {}
+        }
     }
 
-    private fun initXCrash(context: Context) {
+    private fun armXCrashIfClean(context: Context) {
+        if (!xcrashInitStarted.compareAndSet(false, true)) return
+        if (File(context.filesDir, "safe_mode.flag").exists()) return
         try {
             val params = XCrash.InitParameters()
             params.setAppVersion(BuildConfig.VERSION_NAME)
             params.setLogDir("${context.filesDir.absolutePath}/crashes")
 
             val callback = ICrashCallback { logPath, emergency ->
-                try {
+                runCatching {
                     val crashFile = File(context.filesDir, "last_crash.txt")
                     val content = if (!logPath.isNullOrBlank() && File(logPath).exists()) {
                         File(logPath).readText()
@@ -199,7 +227,7 @@ class UHApp : Application(), coil.ImageLoaderFactory {
                     }
                     crashFile.writeText(content)
                     File(context.filesDir, "safe_mode.flag").createNewFile()
-                } catch (_: Exception) {}
+                }
             }
 
             params.setJavaCallback(callback)

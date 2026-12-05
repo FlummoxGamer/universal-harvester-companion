@@ -1,9 +1,10 @@
 package app.harvester.companion.splash
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
@@ -33,9 +35,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,6 +55,10 @@ import app.harvester.companion.R
 import app.harvester.companion.ThemePrefs
 import kotlinx.coroutines.delay
 
+/**
+ * Single custom cold-start Compose splash featuring a fluid geometric emblem bloom
+ * with spring reveal and immediate crossfade dismissal once Home is ready.
+ */
 @Composable
 fun ComposeSplashScreen(
     isReadyToDismiss: Boolean,
@@ -60,71 +68,96 @@ fun ComposeSplashScreen(
     val isAmoled = remember(context) { ThemePrefs.isAmoled(context) }
 
     var entered by remember { mutableStateOf(false) }
-    var minBeatElapsed by remember { mutableStateOf(false) }
-    var hardCapElapsed by remember { mutableStateOf(false) }
+    var minSettleElapsed by remember { mutableStateOf(false) }
+    var failsafeElapsed by remember { mutableStateOf(false) }
     var isExiting by remember { mutableStateOf(false) }
     var dismissedSent by remember { mutableStateOf(false) }
     val currentOnFinished by rememberUpdatedState(onSplashFinished)
 
-    val infiniteTransition = rememberInfiniteTransition(label = "splash_ambient")
-    val glowScale by infiniteTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
+    val ambient = rememberInfiniteTransition(label = "splash_bloom_ambient")
+    val breathScale by ambient.animateFloat(
+        initialValue = 0.96f,
+        targetValue = 1.05f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
+            animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
         ),
-        label = "glow_scale"
+        label = "breath_scale",
     )
-    val orbitAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
+    val outerDrift by ambient.animateFloat(
+        initialValue = -10f,
+        targetValue = 10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
+            animation = tween(durationMillis = 2200, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
         ),
-        label = "orbit_angle"
+        label = "outer_drift",
     )
 
-    val logoEnterScale by animateFloatAsState(
-        targetValue = if (entered) 1f else 0.98f,
+    val emblemScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.84f,
         animationSpec = spring(
-            dampingRatio = 0.78f,
-            stiffness = Spring.StiffnessMedium
+            dampingRatio = 0.72f,
+            stiffness = Spring.StiffnessMediumLow,
         ),
-        label = "logo_enter_scale"
+        label = "emblem_spring_scale",
+    )
+    val emblemAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = LinearOutSlowInEasing),
+        label = "emblem_alpha",
+    )
+    val innerBloomScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.70f,
+        animationSpec = spring(
+            dampingRatio = 0.76f,
+            stiffness = Spring.StiffnessLow,
+        ),
+        label = "inner_bloom_scale",
+    )
+    val outerBloomScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.58f,
+        animationSpec = spring(
+            dampingRatio = 0.80f,
+            stiffness = Spring.StiffnessLow,
+        ),
+        label = "outer_bloom_scale",
+    )
+
+    val wordmarkAlpha by animateFloatAsState(
+        targetValue = if (entered && !isExiting) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, delayMillis = if (isExiting) 0 else 60, easing = FastOutSlowInEasing),
+        label = "wordmark_alpha",
+    )
+    val wordmarkOffsetY by animateDpAsState(
+        targetValue = if (entered) 0.dp else 8.dp,
+        animationSpec = tween(durationMillis = 240, delayMillis = 60, easing = FastOutSlowInEasing),
+        label = "wordmark_offset_y",
     )
 
     val exitScale by animateFloatAsState(
-        targetValue = if (isExiting) 1.05f else 1f,
-        animationSpec = tween(160, easing = FastOutSlowInEasing),
-        label = "logo_exit_scale"
+        targetValue = if (isExiting) 1.04f else 1f,
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "exit_bloom_scale",
     )
-
-    val textAlpha by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(200, delayMillis = 40, easing = FastOutSlowInEasing),
-        label = "text_alpha"
-    )
-
     val screenAlpha by animateFloatAsState(
         targetValue = if (isExiting) 0f else 1f,
-        animationSpec = tween(160, easing = FastOutSlowInEasing),
-        label = "screen_alpha"
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+        label = "screen_alpha",
     )
 
     LaunchedEffect(Unit) {
         entered = true
-        delay(220L)
-        minBeatElapsed = true
-        delay(1180L)
-        hardCapElapsed = true
+        delay(180L)
+        minSettleElapsed = true
+        delay(1020L)
+        failsafeElapsed = true
     }
 
-    LaunchedEffect(isReadyToDismiss, minBeatElapsed, hardCapElapsed) {
-        if (!isExiting && ((isReadyToDismiss && minBeatElapsed) || hardCapElapsed)) {
+    LaunchedEffect(isReadyToDismiss, minSettleElapsed, failsafeElapsed) {
+        if (!isExiting && ((isReadyToDismiss && minSettleElapsed) || failsafeElapsed)) {
             isExiting = true
-            delay(165L)
+            delay(185L)
             if (!dismissedSent) {
                 dismissedSent = true
                 currentOnFinished()
@@ -151,48 +184,66 @@ fun ComposeSplashScreen(
                         }
                     }
                 },
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
+            // Soft ambient radial bloom
             Box(
                 modifier = Modifier
-                    .size(216.dp)
-                    .scale(glowScale)
+                    .size(260.dp)
+                    .scale(outerBloomScale * breathScale * exitScale)
+                    .alpha(emblemAlpha)
                     .background(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                accentColor.copy(alpha = 0.22f),
-                                accentColor.copy(alpha = 0.05f),
-                                Color.Transparent
+                                accentColor.copy(alpha = 0.20f),
+                                accentColor.copy(alpha = 0.07f),
+                                Color.Transparent,
                             )
                         )
                     )
             )
 
+            // Layered fluid geometric bloom geometry (concentric soft squircle + halo)
             Canvas(
                 modifier = Modifier
-                    .size(144.dp)
-                    .scale(logoEnterScale * exitScale)
+                    .size(196.dp)
+                    .alpha(emblemAlpha)
+                    .scale(exitScale)
             ) {
-                val strokeWidth = 2.4.dp.toPx()
-                drawArc(
-                    color = accentColor.copy(alpha = 0.14f),
-                    startAngle = 0f,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    style = Stroke(width = strokeWidth)
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+
+                // Outer soft circle halo
+                val outerRadius = (size.minDimension * 0.46f) * outerBloomScale * breathScale
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.08f),
+                    radius = outerRadius,
+                    center = Offset(cx, cy),
+                    style = Stroke(width = 1.2.dp.toPx()),
                 )
-                rotate(orbitAngle) {
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            0.0f to Color.Transparent,
-                            0.55f to accentColor.copy(alpha = 0.85f),
-                            0.85f to Color.Transparent,
-                            1.0f to Color.Transparent
-                        ),
-                        startAngle = 0f,
-                        sweepAngle = 220f,
-                        useCenter = false,
-                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+
+                // Counter-rotated soft rounded geometric bloom petal (layer 1)
+                val squircleSize1 = (size.minDimension * 0.66f) * innerBloomScale
+                val half1 = squircleSize1 / 2f
+                rotate(degrees = 15f + outerDrift, pivot = Offset(cx, cy)) {
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.10f),
+                        topLeft = Offset(cx - half1, cy - half1),
+                        size = Size(squircleSize1, squircleSize1),
+                        cornerRadius = CornerRadius(squircleSize1 * 0.34f, squircleSize1 * 0.34f),
+                        style = Stroke(width = 1.5.dp.toPx()),
+                    )
+                }
+
+                // Counter-rotated soft rounded geometric bloom petal (layer 2)
+                val squircleSize2 = (size.minDimension * 0.62f) * innerBloomScale
+                val half2 = squircleSize2 / 2f
+                rotate(degrees = -15f - outerDrift * 0.7f, pivot = Offset(cx, cy)) {
+                    drawRoundRect(
+                        color = accentColor.copy(alpha = 0.06f),
+                        topLeft = Offset(cx - half2, cy - half2),
+                        size = Size(squircleSize2, squircleSize2),
+                        cornerRadius = CornerRadius(squircleSize2 * 0.36f, squircleSize2 * 0.36f),
                     )
                 }
             }
@@ -201,8 +252,9 @@ fun ComposeSplashScreen(
                 painter = painterResource(id = R.drawable.ic_launcher_foreground),
                 contentDescription = null,
                 modifier = Modifier
-                    .size(116.dp)
-                    .scale(logoEnterScale * exitScale)
+                    .size(112.dp)
+                    .alpha(emblemAlpha)
+                    .scale(emblemScale * exitScale),
             )
 
             Column(
@@ -210,14 +262,15 @@ fun ComposeSplashScreen(
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 36.dp)
-                    .alpha(textAlpha),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .offset(y = wordmarkOffsetY)
+                    .alpha(wordmarkAlpha),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = "from",
-                    color = subtextColor.copy(alpha = 0.82f),
+                    color = subtextColor.copy(alpha = 0.78f),
                     fontSize = 11.5.sp,
-                    letterSpacing = 0.4.sp
+                    letterSpacing = 0.6.sp,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
@@ -226,7 +279,7 @@ fun ComposeSplashScreen(
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = flummoxFamily,
-                    letterSpacing = 1.8.sp
+                    letterSpacing = 2.2.sp,
                 )
             }
         }

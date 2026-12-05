@@ -1,11 +1,11 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module 6c: UH Translate Host Orchestrator
-// Coordinates session lifecycle, cancellation, Reader Mode translation sync,
-// and live mutation/scroll observers, delegating batch transport to
-// cs_translate_transport.js and DOM walking to cs_translate_dom.js.
+// UH Bridge Content Module 6d: UH Translate Host Orchestrator
+// Coordinates session lifecycle, cancellation, viewport-first streaming, and
+// Reader Mode sync, delegating transport to cs_translate_transport.js, DOM
+// walking to cs_translate_dom.js, and observers/restore to cs_translate_observers.js.
 // -----------------------------------------------------------------------------
 (function (C) {
-    if (!C || !C.isTopFrame || !C._translateDom || !C._translateTransport) return;
+    if (!C || !C.isTopFrame || !C._translateDom || !C._translateTransport || !C._translateObservers) return;
 
     const D = C._translateDom;
     const MAX_PAGE_NODES = 12000;
@@ -16,18 +16,7 @@
     let activeFromLang = "auto";
     let activeToLang = "en";
     let activeProvider = "auto";
-    let mutationObserver = null;
-    let mutationTimer = null;
-    let scrollSweepTimer = null;
-    let scrollListenerBound = false;
-    const pendingMutationNodes = new Set();
     let originalTitle = null;
-
-    const transport = C._translateTransport.createTranslateTransport(() => ({
-        activeSessionId,
-        nativeSessionId,
-        activeProvider
-    }));
 
     function callNativeBridge(payload) {
         return C.sendNativeCall(payload);
@@ -39,168 +28,38 @@
         }
     }
 
-    function stopObservers() {
-        if (mutationTimer) {
-            clearTimeout(mutationTimer);
-            mutationTimer = null;
+    const transport = C._translateTransport.createTranslateTransport(() => ({
+        activeSessionId,
+        nativeSessionId,
+        activeProvider
+    }));
+
+    const observers = C._translateObservers.createTranslateObservers({
+        transport,
+        callNativeBridge,
+        setReaderTranslatingIndicator,
+        getState: () => ({
+            activeSessionId,
+            nativeSessionId,
+            isPageTranslated,
+            activeFromLang,
+            activeToLang,
+            activeProvider
+        }),
+        bumpSessionAndReset: () => {
+            activeSessionId++;
+            isPageTranslated = false;
+            return nativeSessionId;
+        },
+        consumeOriginalTitle: () => {
+            const title = originalTitle;
+            originalTitle = null;
+            return title;
         }
-        if (scrollSweepTimer) {
-            clearTimeout(scrollSweepTimer);
-            scrollSweepTimer = null;
-        }
-        pendingMutationNodes.clear();
-        if (mutationObserver) {
-            try { mutationObserver.disconnect(); } catch (_e) {}
-            mutationObserver = null;
-        }
-        if (scrollListenerBound) {
-            try { window.removeEventListener("scroll", onPageScrollSweep, true); } catch (_e) {}
-            scrollListenerBound = false;
-        }
-    }
-
-    function onPageScrollSweep() {
-        if (!isPageTranslated || scrollSweepTimer) return;
-        const sid = activeSessionId;
-        const nSid = nativeSessionId;
-        scrollSweepTimer = setTimeout(async () => {
-            scrollSweepTimer = null;
-            if (!isPageTranslated || sid !== activeSessionId) return;
-            const rootEl = document.body || document.documentElement;
-            if (!rootEl) return;
-            const { viewportNodes } = D.collectTextNodesSplit(rootEl, false, true);
-            const freshNodes = viewportNodes.slice(0, 180);
-            if (freshNodes.length > 0) {
-                await transport.translateNodesParallel(freshNodes, activeFromLang, activeToLang, sid, nSid, null);
-            }
-        }, 280);
-    }
-
-    function startObservers(sessionId, nSessionId) {
-        stopObservers();
-        if (!document.body || typeof MutationObserver === "undefined") return;
-
-        mutationObserver = new MutationObserver((mutations) => {
-            if (!isPageTranslated || sessionId !== activeSessionId) return;
-            for (let i = 0; i < mutations.length; i++) {
-                const m = mutations[i];
-                if (m.type === "childList" && m.addedNodes) {
-                    for (let j = 0; j < m.addedNodes.length; j++) {
-                        const added = m.addedNodes[j];
-                        if (added.nodeType === 3) {
-                            if (D.isNodeTranslatable(added, false) && !D.originalTextMap.has(added)) {
-                                pendingMutationNodes.add(added);
-                            }
-                        } else if (added.nodeType === 1 && !D.SKIP_TAGS.has(added.tagName)) {
-                            if (added.id === "uh-reader-overlay-root" || (added.closest && added.closest("#uh-reader-overlay-root"))) {
-                                continue;
-                            }
-                            const sub = D.collectTextNodes(added, false, true);
-                            for (let k = 0; k < sub.length; k++) {
-                                pendingMutationNodes.add(sub[k]);
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (pendingMutationNodes.size > 0 && !mutationTimer) {
-                mutationTimer = setTimeout(async () => {
-                    mutationTimer = null;
-                    if (!isPageTranslated || sessionId !== activeSessionId) {
-                        pendingMutationNodes.clear();
-                        return;
-                    }
-                    const batch = Array.from(pendingMutationNodes).slice(0, 200);
-                    pendingMutationNodes.clear();
-                    await transport.translateNodesParallel(batch, activeFromLang, activeToLang, sessionId, nSessionId, null);
-                }, 280);
-            }
-        });
-
-        try {
-            mutationObserver.observe(document.body, { childList: true, subtree: true });
-        } catch (_e) {}
-
-        try {
-            window.addEventListener("scroll", onPageScrollSweep, { passive: true, capture: true });
-            scrollListenerBound = true;
-        } catch (_e) {}
-    }
+    });
 
     function restoreOnlinePageTranslation(silent) {
-        activeSessionId++;
-        const nSid = nativeSessionId;
-        stopObservers();
-        setReaderTranslatingIndicator(false);
-
-        const readerTrack = document.getElementById("uh-r-book-track");
-        let restoredReaderNodes = 0;
-        let readerMissingOriginalCount = 0;
-
-        D.originalTextMap.forEach((origVal, node) => {
-            try {
-                if (node && node.isConnected) {
-                    node.nodeValue = origVal;
-                    if (readerTrack && readerTrack.contains(node)) {
-                        restoredReaderNodes++;
-                    }
-                }
-            } catch (_e) {}
-        });
-
-        if (readerTrack) {
-            const origEls = readerTrack.querySelectorAll("[data-uh-orig]");
-            origEls.forEach((el) => {
-                const orig = el.getAttribute("data-uh-orig");
-                if (orig && el.childNodes.length === 1 && el.firstChild.nodeType === 3) {
-                    el.firstChild.nodeValue = orig;
-                    restoredReaderNodes++;
-                }
-            });
-            if (restoredReaderNodes === 0) {
-                readerMissingOriginalCount = D.collectTextNodes(readerTrack, true, false).length;
-            }
-        }
-
-        D.originalTextMap.clear();
-
-        D.originalAttrMap.forEach((attrBucket, el) => {
-            try {
-                if (el && el.isConnected) {
-                    attrBucket.forEach((origVal, attrName) => {
-                        el.setAttribute(attrName, origVal);
-                    });
-                }
-            } catch (_e) {}
-        });
-        D.originalAttrMap.clear();
-
-        if (originalTitle !== null) {
-            try { document.title = originalTitle; } catch (_e) {}
-            originalTitle = null;
-        }
-        isPageTranslated = false;
-
-        if (readerTrack) {
-            if (readerMissingOriginalCount > 0 && C.onReaderNeedOriginalRebuild) {
-                try { C.onReaderNeedOriginalRebuild(); } catch (_e) {}
-            } else if (C.onReaderLiveTranslationUpdated) {
-                try { C.onReaderLiveTranslationUpdated(""); } catch (_e) {}
-            }
-        }
-
-        if (!silent) {
-            callNativeBridge({
-                type: "ONLINE_TRANSLATE_DONE",
-                sessionId: nSid,
-                ok: true,
-                restored: true,
-                translatedCount: 0,
-                toLang: "",
-                inReader: !!document.getElementById("uh-reader-overlay-root")
-            });
-        }
+        observers.restoreOnlinePageTranslation(silent);
     }
 
     function cancelOnlinePageTranslation(incomingSid) {
@@ -246,6 +105,7 @@
             null,
             {
                 provider: effProvider,
+                maxWorkers: 1,
                 onChunkApplied: () => {
                     if (sessionId === activeSessionId && C.onReaderLiveTranslationUpdated) {
                         try { C.onReaderLiveTranslationUpdated(effTo); } catch (_e) {}
@@ -294,12 +154,12 @@
         const isReaderOpen = !!(readerRoot && readerArticle);
 
         let lastProgressSent = 0;
-        let maxProgressSent = 0.08;
+        let maxProgressSent = 0.05;
         const emitProgress = (frac) => {
             if (sessionId !== activeSessionId) return;
             const now = Date.now();
             const clamped = Math.max(maxProgressSent, Math.min(0.98, frac));
-            if (now - lastProgressSent < 65 && clamped < 0.95) return;
+            if (now - lastProgressSent < 60 && clamped < 0.95) return;
             lastProgressSent = now;
             maxProgressSent = clamped;
             callNativeBridge({
@@ -309,7 +169,7 @@
             });
         };
 
-        emitProgress(0.14);
+        emitProgress(0.06);
 
         if (isReaderOpen) {
             setReaderTranslatingIndicator(true);
@@ -320,9 +180,10 @@
                 activeToLang,
                 sessionId,
                 nativeSessionId,
-                (p) => emitProgress(Math.max(0.18, p * 0.96)),
+                (p) => emitProgress(Math.min(0.96, p)),
                 {
                     provider: activeProvider,
+                    maxWorkers: 1,
                     onChunkApplied: () => {
                         if (sessionId === activeSessionId && C.onReaderLiveTranslationUpdated) {
                             try { C.onReaderLiveTranslationUpdated(activeToLang); } catch (_e) {}
@@ -363,11 +224,13 @@
 
             const pageNodes = D.collectTextNodes(rootEl, false, true).slice(0, MAX_PAGE_NODES);
             if (pageNodes.length > 0 && sessionId === activeSessionId) {
-                transport.translateNodesParallel(pageNodes, activeFromLang, activeToLang, sessionId, nativeSessionId, null).then(() => {
-                    if (sessionId === activeSessionId) startObservers(sessionId, nativeSessionId);
+                transport.translateNodesParallel(
+                    pageNodes, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 2 }
+                ).then(() => {
+                    if (sessionId === activeSessionId) observers.startObservers(sessionId, nativeSessionId);
                 }).catch(() => {});
             } else {
-                startObservers(sessionId, nativeSessionId);
+                observers.startObservers(sessionId, nativeSessionId);
             }
             return;
         }
@@ -383,11 +246,11 @@
             return;
         }
 
-        let phase1Nodes = viewportNodes.slice(0, 64);
-        let phase2Nodes = viewportNodes.slice(64).concat(offscreenNodes).slice(0, MAX_PAGE_NODES);
+        let phase1Nodes = viewportNodes.slice(0, 48);
+        let phase2Nodes = viewportNodes.slice(48).concat(offscreenNodes).slice(0, MAX_PAGE_NODES);
         if (phase1Nodes.length === 0) {
-            phase1Nodes = phase2Nodes.slice(0, 42);
-            phase2Nodes = phase2Nodes.slice(42);
+            phase1Nodes = phase2Nodes.slice(0, 32);
+            phase2Nodes = phase2Nodes.slice(32);
         }
 
         const phase1Result = await transport.translateNodesParallel(
@@ -396,7 +259,8 @@
             activeToLang,
             sessionId,
             nativeSessionId,
-            emitProgress
+            emitProgress,
+            { maxWorkers: 1 }
         );
         if (sessionId !== activeSessionId || phase1Result.canceled) return;
 
@@ -412,7 +276,7 @@
         }
 
         isPageTranslated = true;
-        startObservers(sessionId, nativeSessionId);
+        observers.startObservers(sessionId, nativeSessionId);
 
         callNativeBridge({
             type: "ONLINE_TRANSLATE_DONE",
@@ -439,14 +303,16 @@
 
         if (phase2Nodes.length > 0) {
             (async () => {
-                const BG_CHUNK = 54;
+                const BG_CHUNK = 40;
                 for (let i = 0; i < phase2Nodes.length; i += BG_CHUNK) {
                     if (!isPageTranslated || sessionId !== activeSessionId) break;
                     const chunk = phase2Nodes.slice(i, i + BG_CHUNK).filter((n) => n && n.isConnected && !D.originalTextMap.has(n));
                     if (chunk.length > 0) {
-                        await transport.translateNodesParallel(chunk, activeFromLang, activeToLang, sessionId, nativeSessionId, null);
+                        await transport.translateNodesParallel(
+                            chunk, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 2 }
+                        );
                     }
-                    await new Promise((r) => setTimeout(r, 45));
+                    await new Promise((r) => setTimeout(r, 80));
                 }
             })().catch(() => {});
         }

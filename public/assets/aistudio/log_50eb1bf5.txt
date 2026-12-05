@@ -1,0 +1,16 @@
+22:24:31.262 [boot] Harvester 2.4.150-dev (code 220)
+22:24:31.270 [boot] Android 10 · SDK 29
+22:24:31.271 [boot] Device OPPO RMX1801
+22:24:31.273 [boot] session=20261204_222431
+22:24:31.297 [perf] App onCreate: 274ms
+22:24:34.395 [perf] Core initialized cleanly: 14ms
+22:24:35.197 [lifecycle] Lazy-restored 5 normal tab(s) from SessionStorage.
+22:24:35.681 [ext] Installed built-in uh-bridge extension
+22:24:35.683 [ext] Installed built-in header-injector extension
+22:24:37.822 [ui_warn] WARN: Icon fetch failed (https://movienestbd.pagefavicon_dC8WLMx.png): Unable to resolve host "movienestbd.pagefavicon_dc8wlmx.png": No address associated with hostname
+22:24:47.025 [ui_warn] WARN: Icon fetch failed (https://movienestbd.click/apple-touch-icon.png): failed to connect to movienestbd.best/13.127.247.216 (port 443) from /192.168.1.2 (port 49351) after 5000ms
+22:24:52.292 [ui_warn] WARN: Icon fetch failed (https://movienestbd.click/apple-touch-icon-precomposed.png): failed to connect to movienestbd.best/13.127.247.216 (port 443) from /192.168.1.2 (port 49359) after 5000ms
+22:24:56.115 [wallpaper_warn] WARN: Download HTTP 403 for https://cdn.jsdelivr.net/gh/FlummoxGamer/universal-harvester-companion@wallpaper/Motion/motion_4.mp4
+22:24:57.538 [ui_warn] WARN: Icon fetch failed (https://movienestbd.click/favicon.png): failed to connect to movienestbd.best/13.127.247.216 (port 443) from /192.168.1.2 (port 49361) after 5000ms
+22:25:02.781 [ui_warn] WARN: Icon fetch failed (https://movienestbd.click/favicon.ico): failed to connect to movienestbd.best/13.127.247.216 (port 443) from /192.168.1.2 (port 49363) after 5000ms
+22:25:50.446 [session] stopped events=0

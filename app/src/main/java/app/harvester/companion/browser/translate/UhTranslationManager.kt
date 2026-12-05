@@ -20,7 +20,8 @@ import mozilla.components.concept.engine.translate.ModelOperation
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Host facade for UH Translate coordinating online full-page workers and private on-device packs.
+ * Slim host facade for UH Translate delegating state transitions, online HTML-batched workers,
+ * and on-device translation packs to focused modules.
  */
 object UhTranslationManager {
 
@@ -50,6 +51,7 @@ object UhTranslationManager {
     val state: StateFlow<State> = _state.asStateFlow()
 
     private lateinit var timers: TranslationTimers
+    private lateinit var reducer: TranslationStateReducer
     private lateinit var onlineCoordinator: OnlineTranslationCoordinator
     private lateinit var offlineCoordinator: OfflineTranslationCoordinator
 
@@ -59,8 +61,14 @@ object UhTranslationManager {
             state = _state,
             onWatchdogTimedOut = {
                 offlineCoordinator.clearPending()
-                onlineCoordinator.clearPending()
+                onlineCoordinator.abortOnTimeout()
             }
+        )
+        reducer = TranslationStateReducer(
+            state = _state,
+            contextProvider = { appContext },
+            timers = timers,
+            onOfferDismissed = { tabId, host -> offlineCoordinator.markOfferDismissed(tabId, host) },
         )
         onlineCoordinator = OnlineTranslationCoordinator(
             mainHandler = mainHandler,
@@ -100,128 +108,33 @@ object UhTranslationManager {
         appContext = context.applicationContext
         engineRef = engine
         storeRef = store
-
-        val prefsSnapshot = TranslationPrefsStore.load(context)
-        _state.update {
-            it.copy(
-                preferredTargetLang = prefsSnapshot.preferredTargetLang,
-                autoOfferEnabled = prefsSnapshot.autoOfferEnabled,
-                useOfflineEngine = prefsSnapshot.useOfflineEngine,
-                preferredOnlineProvider = prefsSnapshot.preferredOnlineProvider,
-            )
-        }
-
+        reducer.applyLoadedPrefs(TranslationPrefsStore.load(context))
         mainHandler.post { refreshEngineCapabilities() }
     }
 
     fun setUseOfflineEngine(offline: Boolean) {
-        TranslationPrefsStore.setUseOfflineEngine(appContext, offline)
-        _state.update { it.copy(useOfflineEngine = offline, errorMessage = null) }
-        if (offline) {
-            refreshEngineCapabilities()
-        }
+        reducer.setUseOfflineEngine(offline)
+        if (offline) refreshEngineCapabilities()
     }
 
-    fun setPreferredOnlineProvider(provider: OnlineTranslateProvider) {
-        TranslationPrefsStore.setPreferredOnlineProvider(appContext, provider)
-        _state.update { it.copy(preferredOnlineProvider = provider, errorMessage = null) }
-    }
+    fun setPreferredOnlineProvider(provider: OnlineTranslateProvider) =
+        reducer.setPreferredOnlineProvider(provider)
 
-    fun setAutoOfferEnabled(enabled: Boolean) {
-        TranslationPrefsStore.setAutoOfferEnabled(appContext, enabled)
-        _state.update { cur ->
-            val hideOffer = !enabled && cur.pillPhase == TranslatePillPhase.OFFER
-            cur.copy(
-                autoOfferEnabled = enabled,
-                pillPhase = if (hideOffer) TranslatePillPhase.HIDDEN else cur.pillPhase,
-                pillMessage = if (hideOffer) "" else cur.pillMessage,
-                offerTabId = if (hideOffer) null else cur.offerTabId,
-                offerFromLang = if (hideOffer) null else cur.offerFromLang,
-                offerToLang = if (hideOffer) null else cur.offerToLang,
-            )
-        }
-    }
+    fun setAutoOfferEnabled(enabled: Boolean) = reducer.setAutoOfferEnabled(enabled)
 
-    fun setSourceAutoDetect() {
-        _state.update {
-            it.copy(
-                isAutoDetect = true,
-                manualFromLang = null,
-                errorMessage = null
-            )
-        }
-    }
+    fun setSourceAutoDetect() = reducer.setSourceAutoDetect()
 
-    fun setManualSourceLanguage(langCode: String) {
-        val clean = langCode.trim()
-        if (clean.isBlank() || clean.equals("auto", ignoreCase = true)) {
-            setSourceAutoDetect()
-            return
-        }
-        _state.update {
-            it.copy(
-                isAutoDetect = false,
-                manualFromLang = clean,
-                errorMessage = null
-            )
-        }
-    }
+    fun setManualSourceLanguage(langCode: String) = reducer.setManualSourceLanguage(langCode)
 
-    fun setPreferredTargetLanguage(langCode: String) {
-        val clean = langCode.trim()
-        if (clean.isBlank()) return
-        TranslationPrefsStore.setPreferredTargetLanguage(appContext, clean)
-        _state.update { it.copy(preferredTargetLang = clean, errorMessage = null) }
-    }
+    fun setPreferredTargetLanguage(langCode: String) = reducer.setPreferredTargetLanguage(langCode)
 
-    fun swapLanguages() {
-        val cur = _state.value
-        val resolvedFrom = if (cur.isAutoDetect) {
-            cur.detectedDocLang?.ifBlank { null } ?: "en"
-        } else {
-            cur.manualFromLang?.ifBlank { null } ?: cur.detectedDocLang?.ifBlank { null } ?: "en"
-        }
-        val currentTo = cur.preferredTargetLang.ifBlank { "en" }
-        setManualSourceLanguage(currentTo)
-        setPreferredTargetLanguage(resolvedFrom)
-    }
+    fun swapLanguages() = reducer.swapLanguages()
 
-    fun showTranslateBar() {
-        _state.update { it.copy(barVisible = true) }
-    }
+    fun showTranslateBar() = reducer.showTranslateBar()
 
-    fun hideTranslateBar() {
-        timers.cancelPillAutoHide()
-        _state.update {
-            it.copy(
-                barVisible = false,
-                pillPhase = if (it.pillPhase == TranslatePillPhase.OFFER) it.pillPhase else TranslatePillPhase.HIDDEN,
-                pillMessage = "",
-            )
-        }
-    }
+    fun hideTranslateBar() = reducer.hideTranslateBar()
 
-    fun dismissPill() {
-        timers.cancelPillAutoHide()
-        val cur = _state.value
-        if (cur.pillPhase == TranslatePillPhase.OFFER && !cur.offerTabId.isNullOrBlank()) {
-            offlineCoordinator.markOfferDismissed(cur.offerTabId, cur.offerHost)
-        }
-        _state.update {
-            it.copy(
-                barVisible = false,
-                pillPhase = TranslatePillPhase.HIDDEN,
-                pillMessage = "",
-                pillProgress = 0f,
-                pillCanRestore = false,
-                pillCanRetry = false,
-                offerTabId = null,
-                offerFromLang = null,
-                offerToLang = null,
-                offerHost = null,
-            )
-        }
-    }
+    fun dismissPill() = reducer.dismissPill()
 
     fun acceptTranslateOffer() {
         val cur = _state.value
@@ -231,23 +144,18 @@ object UhTranslationManager {
         translateActiveTab(from, to)
     }
 
-    fun retryLastTranslation() {
-        translateActiveTab(lastRequestedFrom, lastRequestedTo)
-    }
+    fun retryLastTranslation() = translateActiveTab(lastRequestedFrom, lastRequestedTo)
 
     fun syncFromGeckoTabState(tabId: String?, tabUrl: String?, tabState: TranslationsState?) {
         onlineCoordinator.clearIfNavigated(tabId, tabUrl)
         offlineCoordinator.syncFromGeckoTabState(tabId, tabUrl, tabState)
     }
 
-    fun isModelDownloaded(langCode: String): Boolean =
-        offlineCoordinator.isModelDownloaded(langCode)
+    fun isModelDownloaded(langCode: String): Boolean = offlineCoordinator.isModelDownloaded(langCode)
 
-    fun refreshEngineCapabilities() =
-        offlineCoordinator.refreshEngineCapabilities()
+    fun refreshEngineCapabilities() = offlineCoordinator.refreshEngineCapabilities()
 
-    fun refreshCurrentTabSiteSetting() =
-        offlineCoordinator.refreshCurrentTabSiteSetting()
+    fun refreshCurrentTabSiteSetting() = offlineCoordinator.refreshCurrentTabSiteSetting()
 
     fun fetchPairDownloadSize(fromLang: String, toLang: String) =
         offlineCoordinator.fetchPairDownloadSize(fromLang, toLang)
@@ -314,8 +222,7 @@ object UhTranslationManager {
         }
     }
 
-    fun onOnlinePageTranslationAck(sessionId: Long = 0L) =
-        onlineCoordinator.onAck(sessionId)
+    fun onOnlinePageTranslationAck(sessionId: Long = 0L) = onlineCoordinator.onAck(sessionId)
 
     fun onOnlinePageTranslationProgress(sessionId: Long = 0L, progress: Float) =
         onlineCoordinator.onProgress(sessionId, progress, lastRequestedTo)
@@ -337,10 +244,8 @@ object UhTranslationManager {
 
         timers.cancelTranslateWatchdog()
         timers.cancelPillAutoHide()
-        OnlineTranslateCallRegistry.cancelAllActive()
-        GeckoWebExtensionBridge.sendReaderTranslatingState(false)
+        onlineCoordinator.abortOnTimeout()
         offlineCoordinator.clearPending()
-        onlineCoordinator.clearPending()
 
         val wasOnline = _state.value.onlineTranslatedTabId != null || !_state.value.useOfflineEngine
         if (wasOnline) {
@@ -395,6 +300,5 @@ object UhTranslationManager {
     fun languageDisplayName(langCode: String): String =
         TranslationLanguageHelpers.languageDisplayName(langCode, _state.value.fromLanguages, _state.value.toLanguages)
 
-    fun formatBytes(bytes: Long?): String =
-        TranslationLanguageHelpers.formatBytes(bytes)
+    fun formatBytes(bytes: Long?): String = TranslationLanguageHelpers.formatBytes(bytes)
 }

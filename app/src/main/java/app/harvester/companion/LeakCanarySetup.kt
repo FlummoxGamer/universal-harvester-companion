@@ -1,9 +1,6 @@
 package app.harvester.companion
 
 import android.app.Application
-import android.app.NotificationManager
-import android.content.Context
-import android.os.Build
 import java.util.concurrent.TimeUnit
 import leakcanary.AppWatcher
 import leakcanary.EventListener
@@ -24,16 +21,6 @@ object LeakCanarySetup {
         )
 
         LeakCanary.showLeakDisplayActivityLauncherIcon(false)
-
-        val nm = application.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancelAll()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channels = nm.notificationChannels
-            for (channel in channels) {
-                channel.importance = NotificationManager.IMPORTANCE_NONE
-                nm.createNotificationChannel(channel)
-            }
-        }
 
         val currentConfig = LeakCanary.config
         LeakCanary.config = currentConfig.copy(

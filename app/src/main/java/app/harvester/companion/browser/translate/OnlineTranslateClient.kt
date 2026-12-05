@@ -11,8 +11,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Host facade for fast online translation exclusively backed by Google Translate
- * and Microsoft Edge/Bing with flat, single-hop failover and strict session cancellation.
+ * Slim host facade for paced, HTML-batched online translation backed by Google and Microsoft
+ * with single-hop failover and immediate session cancellation.
  */
 object OnlineTranslateClient {
 
@@ -69,14 +69,14 @@ object OnlineTranslateClient {
             return@withContext BatchResult(out, null, ok = true)
         }
 
-        val maxChunkChars = if (provider == OnlineTranslateProvider.MICROSOFT) 2200 else 1900
-        val maxChunkCount = if (provider == OnlineTranslateProvider.MICROSOFT) 16 else 14
+        val maxChunkChars = if (provider == OnlineTranslateProvider.MICROSOFT) 3200 else 2800
+        val maxChunkCount = 22
 
         val chunks = mutableListOf<List<Int>>()
         var current = mutableListOf<Int>()
         var currentChars = 0
         for (uIdx in uniqueUncachedTexts.indices) {
-            val len = uniqueUncachedTexts[uIdx].length + 14
+            val len = uniqueUncachedTexts[uIdx].length + 18
             if (current.isNotEmpty() && (currentChars + len > maxChunkChars || current.size >= maxChunkCount)) {
                 chunks.add(current)
                 current = mutableListOf()
@@ -137,21 +137,17 @@ object OnlineTranslateClient {
                 translations = out,
                 detectedSourceLang = OnlineTranslateCore.normalizeDisplayCode(detectedLang),
                 ok = false,
-                errorMessage = lastError ?: "Could not reach translation service"
+                errorMessage = lastError ?: "Could not reach translation service",
             )
         }
 
         BatchResult(
             translations = out,
             detectedSourceLang = OnlineTranslateCore.normalizeDisplayCode(detectedLang),
-            ok = true
+            ok = true,
         )
     }
 
-    /**
-     * Flat, bounded execution path (max 1 failover hop) so batches never cascade into
-     * multi-layer timeout stalls.
-     */
     private suspend fun executeChunk(
         texts: List<String>,
         sl: String,
@@ -165,68 +161,20 @@ object OnlineTranslateClient {
 
         return when (provider) {
             OnlineTranslateProvider.MICROSOFT -> {
-                val msRes = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId = sessionId)
+                val msRes = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId)
                 if (msRes.ok && msRes.translations.size == texts.size) return msRes
-                // Clean single failover to Google
-                executeGoogleFast(texts, sl, tl, sessionId, msRes.errorMessage)
+                val gFallback = OnlineTranslateProviders.executeGoogleBatch(texts, sl, tl, sessionId)
+                if (gFallback.ok && gFallback.translations.size == texts.size) return gFallback
+                msRes
             }
-
-            OnlineTranslateProvider.GOOGLE -> {
-                val googleRes = executeGoogleFast(texts, sl, tl, sessionId, null)
-                if (googleRes.ok && googleRes.translations.size == texts.size) return googleRes
-                // Clean single failover to Microsoft Edge/Bing
-                val msFallback = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId = sessionId)
-                if (msFallback.ok && msFallback.translations.size == texts.size) return msFallback
-                googleRes
-            }
-
+            OnlineTranslateProvider.GOOGLE,
             OnlineTranslateProvider.AUTO -> {
-                // Fast primary: Google Multi-Q batch (single HTTP round-trip, ~200ms)
-                val multiQ = OnlineTranslateProviders.executeGoogleMultiQBatchHedged(texts, sl, tl, sessionId = sessionId)
-                if (multiQ.ok && multiQ.translations.size == texts.size) return multiQ
-
-                // Instant secondary failover: Microsoft Edge cognitive JSON batch (with Bing Web backup)
-                val msRes = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId = sessionId)
-                if (msRes.ok && msRes.translations.size == texts.size) return msRes
-
-                // Final Google single/anchored fallback if both multi-q and Edge were transiently throttled
-                executeGoogleSingleOrAnchored(texts, sl, tl, sessionId, msRes.errorMessage ?: multiQ.errorMessage)
+                val gRes = OnlineTranslateProviders.executeGoogleBatch(texts, sl, tl, sessionId)
+                if (gRes.ok && gRes.translations.size == texts.size) return gRes
+                val msFallback = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId)
+                if (msFallback.ok && msFallback.translations.size == texts.size) return msFallback
+                gRes
             }
         }
-    }
-
-    private suspend fun executeGoogleFast(
-        texts: List<String>,
-        sl: String,
-        tl: String,
-        sessionId: Long,
-        priorError: String?,
-    ): BatchResult {
-        val multiQ = OnlineTranslateProviders.executeGoogleMultiQBatchHedged(texts, sl, tl, sessionId = sessionId)
-        if (multiQ.ok && multiQ.translations.size == texts.size) return multiQ
-        return executeGoogleSingleOrAnchored(texts, sl, tl, sessionId, multiQ.errorMessage ?: priorError)
-    }
-
-    private suspend fun executeGoogleSingleOrAnchored(
-        texts: List<String>,
-        sl: String,
-        tl: String,
-        sessionId: Long,
-        priorError: String?,
-    ): BatchResult {
-        if (texts.size == 1) {
-            val (tr, det, err) = OnlineTranslateProviders.raceSingleTextHedged(texts[0], sl, tl, sessionId = sessionId)
-            return if (tr != null) {
-                BatchResult(listOf(tr), det, ok = true)
-            } else {
-                BatchResult(texts, null, ok = false, errorMessage = err ?: priorError ?: "Translation failed")
-            }
-        }
-
-        val anchored = OnlineTranslateProviders.postAnchoredBatchPartial(texts, sl, tl, sessionId = sessionId)
-        if (anchored.fullOk || anchored.missingIndices.size <= texts.size / 3) {
-            return BatchResult(anchored.translations, anchored.detectedLang, ok = true)
-        }
-        return BatchResult(texts, null, ok = false, errorMessage = anchored.error ?: priorError ?: "Translation failed")
     }
 }
