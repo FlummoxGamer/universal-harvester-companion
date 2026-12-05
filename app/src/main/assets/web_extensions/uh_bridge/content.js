@@ -39,7 +39,7 @@
     window.addEventListener("message", (event) => {
         if (!event.data) return;
         if (event.data.type === "UH_INJECT_READY") {
-            // Userscripts execute directly in cs_userscript_runner.js (CSP-proof sandbox).
+            // Userscripts execute natively via bg_userscript_injector.js + cs_userscript_gm.js (tabs.executeScript).
             // inject.js remains lightweight for DevTools and optional capture hooks.
         } else if (event.data.type === "UH_NATIVE_CALL") {
             api.runtime.sendMessage({

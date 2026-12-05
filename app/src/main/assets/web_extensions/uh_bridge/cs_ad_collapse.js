@@ -132,12 +132,14 @@
         }
     }
 
-    function sweepOrphanAdLabels() {
+    function sweepOrphanAdLabels(scopeRoot, budgetStart) {
         if (C.isCompatOrPaused() || !document.body || isCaptchaHost()) return;
+        const scope = scopeRoot && scopeRoot.querySelectorAll ? scopeRoot : document;
         try {
-            const candidates = document.querySelectorAll("span, p, div, small, label, strong, em, figcaption, h5, h6");
-            const limit = Math.min(candidates.length, 450);
+            const candidates = scope.querySelectorAll("span, p, div, small, label, strong, em, figcaption, h5, h6");
+            const limit = Math.min(candidates.length, scope === document ? 320 : 120);
             for (let i = 0; i < limit; i++) {
+                if ((i & 31) === 31 && budgetStart && (performance.now() - budgetStart) > 3.2) break;
                 const el = candidates[i];
                 if (!el || (el.dataset && el.dataset.uhCollapsed === "1")) continue;
                 if (el.children.length > 0) continue;
@@ -162,12 +164,14 @@
         } catch (_e) {}
     }
 
-    function sweepEmptyAdPlaceholders() {
+    function sweepEmptyAdPlaceholders(scopeRoot, budgetStart) {
         if (C.isCompatOrPaused() || !document.body || isCaptchaHost()) return;
+        const scope = scopeRoot && scopeRoot.querySelectorAll ? scopeRoot : document;
         try {
-            const slots = document.querySelectorAll(AD_SLOT_PLACEHOLDER_SELECTOR);
-            const limit = Math.min(slots.length, 220);
+            const slots = scope.querySelectorAll(AD_SLOT_PLACEHOLDER_SELECTOR);
+            const limit = Math.min(slots.length, scope === document ? 180 : 60);
             for (let i = 0; i < limit; i++) {
+                if ((i & 15) === 15 && budgetStart && (performance.now() - budgetStart) > 3.2) break;
                 const el = slots[i];
                 if (!el || el === document.body || el === document.documentElement) continue;
                 if (el.dataset && el.dataset.uhCollapsed === "1") {
@@ -186,7 +190,9 @@
                 }
                 if (!hasOtherVisibleContent(el)) collapseElement(el);
             }
-            sweepOrphanAdLabels();
+            if (!budgetStart || (performance.now() - budgetStart) <= 3.0) {
+                sweepOrphanAdLabels(scope, budgetStart);
+            }
         } catch (_e) {}
     }
 
@@ -206,11 +212,17 @@
     }
 
     let lastUserScrollAt = 0;
+    const markScroll = () => {
+        lastUserScrollAt = performance.now();
+    };
     try {
-        window.addEventListener("scroll", () => {
-            lastUserScrollAt = performance.now();
-        }, { passive: true, capture: true });
+        window.addEventListener("scroll", markScroll, { passive: true, capture: true });
+        window.addEventListener("touchmove", markScroll, { passive: true, capture: true });
     } catch (_e) {}
+
+    function isUserScrolling() {
+        return (performance.now() - lastUserScrollAt) < 240;
+    }
 
     function scanAndCollapseAdBanners(rootNode) {
         if (C.isCompatOrPaused()) return;
@@ -222,7 +234,7 @@
         try {
             const nodes = scope.querySelectorAll("img, iframe, object, embed, video, source");
             for (let i = 0; i < nodes.length; i++) {
-                if ((i & 31) === 31 && (performance.now() - budgetStart) > 4.0) break;
+                if ((i & 31) === 31 && (performance.now() - budgetStart) > 3.2) break;
                 const el = nodes[i];
                 if (el.dataset && el.dataset.uhCollapsed === "1") continue;
                 const src = el.currentSrc || el.src || el.getAttribute("src") || el.getAttribute("data-src") || el.getAttribute("data") || "";
@@ -241,7 +253,7 @@
                     }
                 }
             }
-            if ((performance.now() - budgetStart) <= 4.0) sweepEmptyAdPlaceholders();
+            if ((performance.now() - budgetStart) <= 3.2) sweepEmptyAdPlaceholders(scope, budgetStart);
         } catch (_e) {}
         if (collapsedCount > 0) {
             api.runtime.sendMessage({
@@ -256,8 +268,8 @@
         collapseRaf = requestAnimationFrame(() => {
             collapseRaf = 0;
             if (C.isCompatOrPaused()) return;
-            if ((performance.now() - lastUserScrollAt) < 180) {
-                setTimeout(scheduleCollapseSweep, 200);
+            if (isUserScrolling()) {
+                setTimeout(scheduleCollapseSweep, 240);
                 return;
             }
             if (C.runRemoveSelectors) C.runRemoveSelectors();
@@ -280,6 +292,7 @@
     }, true);
 
     C.getLastUserScrollAt = () => lastUserScrollAt;
+    C.isUserScrolling = isUserScrolling;
     C.scanAndCollapseAdBanners = scanAndCollapseAdBanners;
     C.scheduleCollapseSweep = scheduleCollapseSweep;
     C.collapseElement = collapseElement;

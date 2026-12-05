@@ -45,7 +45,7 @@ class AdvancedActivity : AppCompatActivity() {
                 var dohCode by remember {
                     SettingsPrefs.runDefaultsMigrationIfNeeded(context)
                     mutableIntStateOf(
-                        SettingsPrefs.getInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.ADGUARD.code)
+                        SettingsPrefs.getInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.OFF.code)
                     )
                 }
                 var customDohUrl by remember {

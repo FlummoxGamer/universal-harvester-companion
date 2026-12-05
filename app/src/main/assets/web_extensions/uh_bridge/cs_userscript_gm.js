@@ -1,12 +1,11 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module: CSP-Proof Userscript Sandbox & .user.js Interceptor
-// Executes userscripts directly inside the privileged WebExtension content-script
-// sandbox (immune to page CSP), provides full GM_*/GM.* APIs + unsafeWindow,
-// streams runtime errors to native UI, and intercepts .user.js installs.
+// UH Bridge Content Module: Userscript GM API Surface & Constructor-Safe Proxy
+// Exposes globalThis.__uhUsBridge for scripts injected natively via
+// browser.tabs.executeScript (zero eval/Function CSP failures) with full
+// GM_*/GM.* APIs, real unsafeWindow, and constructor-preserving window Proxy.
 // -----------------------------------------------------------------------------
 (function (C) {
-    if (!C || C.__uhUserscriptRunnerLoaded) return;
-    C.__uhUserscriptRunnerLoaded = true;
+    if (!C || globalThis.__uhUsBridge) return;
 
     const api = C.api;
     const isTopFrame = C.isTopFrame;
@@ -26,6 +25,13 @@
             pageUrl: window.location.href || pageUrl,
             payload: payload
         }).catch(() => null);
+    }
+
+    function formatError(err) {
+        if (!err) return "Unknown error";
+        if (err.stack) return String(err.stack);
+        if (err.message) return String(err.message);
+        return String(err);
     }
 
     function reportLog(scriptName, level, message) {
@@ -51,13 +57,6 @@
                 }
             }
         }
-    }
-
-    function formatError(err) {
-        if (!err) return "Unknown error";
-        if (err.stack) return String(err.stack);
-        if (err.message) return String(err.message);
-        return String(err);
     }
 
     function base64ToUint8Array(b64) {
@@ -112,7 +111,7 @@
     }
 
     function createGmApi(packet) {
-        const sn = packet.name;
+        const sn = packet.name || "userscript";
         const meta = packet.meta || { name: sn };
         const connects = Array.isArray(packet.connects) ? packet.connects : [];
 
@@ -191,7 +190,7 @@
             let tag = "";
             let attrs = null;
 
-            // Support both standard 2-arg GM_addElement(tag, attrs) and 3-arg GM_addElement(parent, tag, attrs)
+            // Support both 2-arg GM_addElement(tag, attrs) and 3-arg GM_addElement(parent, tag, attrs)
             if (typeof arg1 === "string" && (arg2 === undefined || arg2 === null || typeof arg2 === "object")) {
                 tag = arg1;
                 attrs = arg2 || null;
@@ -364,7 +363,7 @@
         function gmOpenInTab(url, opts) {
             const active = typeof opts === "boolean" ? !opts : (opts && typeof opts === "object" ? opts.active !== false : true);
             sendNative({ type: "GM_openInTab", script: sn, url: String(url || ""), active: active });
-            return { closed: false, close: function () {} };
+            return { closed: false, close: function () {}, onclose: null };
         }
 
         function gmSetClipboard(text) {
@@ -449,6 +448,35 @@
             }
         }
 
+        function gmGetTab(cb) {
+            return api.runtime.sendMessage({ type: "UH_GM_TAB", op: "get", script: sn })
+                .then((obj) => {
+                    const res = obj || {};
+                    if (typeof cb === "function") try { cb(res); } catch (_e) {}
+                    return res;
+                }).catch(() => {
+                    if (typeof cb === "function") try { cb({}); } catch (_e) {}
+                    return {};
+                });
+        }
+
+        function gmSaveTab(tabObj) {
+            return api.runtime.sendMessage({ type: "UH_GM_TAB", op: "save", script: sn, tabObj: tabObj || {} })
+                .catch(() => false);
+        }
+
+        function gmGetTabs(cb) {
+            return api.runtime.sendMessage({ type: "UH_GM_TAB", op: "getAll", script: sn })
+                .then((obj) => {
+                    const res = obj || {};
+                    if (typeof cb === "function") try { cb(res); } catch (_e) {}
+                    return res;
+                }).catch(() => {
+                    if (typeof cb === "function") try { cb({}); } catch (_e) {}
+                    return {};
+                });
+        }
+
         function gmLog() {
             const parts = [];
             for (let i = 0; i < arguments.length; i++) {
@@ -458,11 +486,10 @@
                     parts.push(String(arguments[i]));
                 }
             }
-            const msg = parts.join(" ");
-            reportLog(sn, "INFO", msg);
+            reportLog(sn, "INFO", parts.join(" "));
         }
 
-        // Preserve ecosystem compatibility values in GM_info
+        // Preserve ecosystem compatibility fields in GM_info
         const gmInfo = {
             script: meta,
             scriptMetaStr: "",
@@ -511,7 +538,10 @@
             unregisterMenuCommand: function (id) { gmUnregisterMenuCommand(id); return Promise.resolve(); },
             cookie: gmCookie,
             getResourceText: function (n) { return Promise.resolve(gmGetResourceText(n)); },
-            getResourceURL: function (n) { return Promise.resolve(gmGetResourceURL(n)); }
+            getResourceURL: function (n) { return Promise.resolve(gmGetResourceURL(n)); },
+            getTab: gmGetTab,
+            saveTab: gmSaveTab,
+            getTabs: gmGetTabs
         };
 
         return {
@@ -535,20 +565,29 @@
             GM_cookie: gmCookie,
             GM_getResourceText: gmGetResourceText,
             GM_getResourceURL: gmGetResourceURL,
+            GM_getTab: gmGetTab,
+            GM_saveTab: gmSaveTab,
+            GM_getTabs: gmGetTabs,
             GM_log: gmLog
         };
     }
 
-    function executePacketNow(packet, forceRerun) {
-        if (!packet || !packet.name || !packet.code) return;
-        if (!forceRerun && executedScripts.has(packet.name)) return;
-        executedScripts.add(packet.name);
+    function shouldBindWindowMethod(prop, fn) {
+        if (typeof fn !== "function") return false;
+        // NEVER bind constructors (MutationObserver, Event, URL, HTMLElement, Image, etc.)
+        if (fn.prototype) return false;
+        if (typeof prop === "string" && prop.length > 0 && prop.charCodeAt(0) >= 65 && prop.charCodeAt(0) <= 90) {
+            return false;
+        }
+        return true;
+    }
 
-        const gm = createGmApi(packet);
+    function createEnv(packet) {
+        const gm = createGmApi(packet || {});
         const unsafeWin = window.wrappedJSObject || window;
-
-        // Per-script sandboxed window proxy so globals defined on `window` don't collide across scripts
         const localGlobals = Object.create(null);
+        const boundCache = Object.create(null);
+
         const winProxy = new Proxy(window, {
             get(target, prop) {
                 if (prop === "unsafeWindow") return unsafeWin;
@@ -556,7 +595,14 @@
                 if (Object.prototype.hasOwnProperty.call(gm, prop)) return gm[prop];
                 if (prop in localGlobals) return localGlobals[prop];
                 const val = Reflect.get(target, prop);
-                return typeof val === "function" ? val.bind(target) : val;
+                if (shouldBindWindowMethod(prop, val)) {
+                    if (typeof prop === "string") {
+                        if (!boundCache[prop]) boundCache[prop] = val.bind(target);
+                        return boundCache[prop];
+                    }
+                    return val.bind(target);
+                }
+                return val;
             },
             set(target, prop, value) {
                 localGlobals[prop] = value;
@@ -567,111 +613,55 @@
             },
             has(target, prop) {
                 return (prop in localGlobals) || (prop in gm) || (prop in target);
+            },
+            deleteProperty(_target, prop) {
+                if (prop in localGlobals) {
+                    delete localGlobals[prop];
+                    return true;
+                }
+                return true;
             }
         });
 
-        const requiresList = Array.isArray(packet.requires) ? packet.requires : [];
-        const combinedSource = requiresList.join("\n;\n") + "\n;\n" + String(packet.code) + "\n//# sourceURL=uh-userscript://" + encodeURIComponent(packet.name) + ".user.js";
-
-        const paramNames = [
-            "window", "self", "globalThis", "unsafeWindow",
-            "GM", "GM_info",
-            "GM_getValue", "GM_setValue", "GM_deleteValue", "GM_listValues",
-            "GM_addValueChangeListener", "GM_removeValueChangeListener",
-            "GM_addStyle", "GM_addElement", "GM_xmlhttpRequest",
-            "GM_download", "GM_openInTab", "GM_setClipboard", "GM_notification",
-            "GM_registerMenuCommand", "GM_unregisterMenuCommand",
-            "GM_cookie", "GM_getResourceText", "GM_getResourceURL", "GM_log"
-        ];
-        const paramValues = [
-            winProxy, winProxy, winProxy, unsafeWin,
-            gm.GM, gm.GM_info,
-            gm.GM_getValue, gm.GM_setValue, gm.GM_deleteValue, gm.GM_listValues,
-            gm.GM_addValueChangeListener, gm.GM_removeValueChangeListener,
-            gm.GM_addStyle, gm.GM_addElement, gm.GM_xmlhttpRequest,
-            gm.GM_download, gm.GM_openInTab, gm.GM_setClipboard, gm.GM_notification,
-            gm.GM_registerMenuCommand, gm.GM_unregisterMenuCommand,
-            gm.GM_cookie, gm.GM_getResourceText, gm.GM_getResourceURL, gm.GM_log
-        ];
-
-        try {
-            const runner = new Function(...paramNames, combinedSource);
-            runner.apply(winProxy, paramValues);
-        } catch (err) {
-            reportLog(packet.name, "ERROR", formatError(err));
-        }
+        return { gm, winProxy, unsafeWindow: unsafeWin };
     }
 
-    function schedulePacket(packet, forceRerun) {
-        if (!packet) return;
-        const runAt = packet.runAt || "document-end";
-        const exec = () => executePacketNow(packet, forceRerun);
-
-        if (forceRerun || runAt === "document-start") {
-            exec();
-        } else if (runAt === "document-body") {
-            if (document.body) {
-                exec();
-            } else {
-                const obs = new MutationObserver(() => {
-                    if (document.body) {
-                        obs.disconnect();
-                        exec();
-                    }
-                });
-                obs.observe(document.documentElement || document, { childList: true, subtree: true });
-            }
-        } else if (runAt === "document-end") {
-            if (document.readyState === "interactive" || document.readyState === "complete") {
-                exec();
-            } else {
-                document.addEventListener("DOMContentLoaded", exec, { once: true });
-            }
-        } else {
-            if (document.readyState === "complete") {
-                setTimeout(exec, 0);
-            } else {
-                window.addEventListener("load", () => setTimeout(exec, 0), { once: true });
-            }
-        }
-    }
-
-    function mergePayloadStores(response) {
-        if (response.gmData && typeof response.gmData === "object") {
-            for (const scriptKey in response.gmData) {
-                gmDataStore[scriptKey] = Object.assign(
-                    gmDataStore[scriptKey] || Object.create(null),
-                    response.gmData[scriptKey]
-                );
-            }
-        }
-        if (response.resources && typeof response.resources === "object") {
-            for (const scriptKey in response.resources) {
-                resDataStore[scriptKey] = response.resources[scriptKey];
-            }
-        }
-    }
-
-    function fetchAndRunUserscripts(forceRerun) {
+    function requestFrameInjection(forceRerun) {
         return api.runtime.sendMessage({
-            type: "UH_GET_SCRIPTS",
+            type: "UH_USERSCRIPT_FRAME_READY",
             url: window.location.href || pageUrl,
-            isTop: isTopFrame
-        }).then((response) => {
-            if (!response) return;
-            mergePayloadStores(response);
-            if (Array.isArray(response.packets)) {
-                for (let i = 0; i < response.packets.length; i++) {
-                    schedulePacket(response.packets[i], forceRerun === true);
+            isTop: isTopFrame,
+            forceRerun: forceRerun === true
+        }).catch(() => false);
+    }
+
+    globalThis.__uhUsBridge = {
+        mergeStores: function (gmData, resources) {
+            if (gmData && typeof gmData === "object") {
+                for (const scriptKey in gmData) {
+                    gmDataStore[scriptKey] = Object.assign(
+                        gmDataStore[scriptKey] || Object.create(null),
+                        gmData[scriptKey]
+                    );
                 }
             }
-            if (response.bootPayload && isTopFrame) {
-                window.postMessage({ type: "UH_BOOT_DATA", bootPayload: response.bootPayload }, "*");
+            if (resources && typeof resources === "object") {
+                for (const scriptKey in resources) {
+                    resDataStore[scriptKey] = resources[scriptKey];
+                }
             }
-        }).catch(() => {});
-    }
+        },
+        claimExecution: function (scriptName, forceRerun) {
+            if (!forceRerun && executedScripts.has(scriptName)) return false;
+            executedScripts.add(scriptName);
+            return true;
+        },
+        createEnv: createEnv,
+        reportError: function (scriptName, err) {
+            reportLog(scriptName, "ERROR", formatError(err));
+        }
+    };
 
-    // Expose controls for content.js message router
     C.runMenuCommand = function (commandId) {
         const entry = menuHandlers[commandId];
         if (!entry || typeof entry.fn !== "function") return false;
@@ -686,74 +676,9 @@
 
     C.reloadUserscripts = function () {
         executedScripts.clear();
-        return fetchAndRunUserscripts(true);
+        return requestFrameInjection(true);
     };
 
-    // -------------------------------------------------------------------------
-    // One-Click .user.js Web Installation Interception (Top Frame)
-    // -------------------------------------------------------------------------
-    function looksLikeUserscriptUrl(href) {
-        if (!href || typeof href !== "string") return false;
-        try {
-            const u = new URL(href, window.location.href);
-            if (u.protocol !== "http:" && u.protocol !== "https:") return false;
-            return /\.user\.js$/i.test(u.pathname);
-        } catch (_e) {
-            return false;
-        }
-    }
-
-    function setupOneClickUserscriptInstall() {
-        if (!isTopFrame) return;
-
-        // 1. Direct navigation to a *.user.js raw file
-        if (looksLikeUserscriptUrl(window.location.href)) {
-            const checkDirectRaw = () => {
-                try {
-                    const text = (document.body && document.body.textContent) || "";
-                    if (text.includes("==UserScript==") && text.includes("==/UserScript==")) {
-                        sendNative({
-                            type: "USERSCRIPT_INSTALL_PROMPT",
-                            url: window.location.href,
-                            code: text
-                        });
-                    }
-                } catch (_e) {}
-            };
-            if (document.readyState === "interactive" || document.readyState === "complete") {
-                checkDirectRaw();
-            } else {
-                document.addEventListener("DOMContentLoaded", checkDirectRaw, { once: true });
-            }
-        }
-
-        // 2. Intercepting clicks on .user.js install links (GreasyFork, GitHub Raw, OpenUserJS, etc.)
-        document.addEventListener("click", (ev) => {
-            try {
-                if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
-                const target = ev.target;
-                const anchor = target && typeof target.closest === "function" ? target.closest("a[href]") : null;
-                if (!anchor) return;
-                const href = anchor.href || "";
-                if (!looksLikeUserscriptUrl(href)) return;
-
-                ev.preventDefault();
-                ev.stopPropagation();
-                api.runtime.sendMessage({
-                    type: "UH_USERSCRIPT_INSTALL_URL",
-                    url: href
-                }).then((res) => {
-                    if (!res || !res.ok) {
-                        window.location.assign(href);
-                    }
-                }).catch(() => {
-                    window.location.assign(href);
-                });
-            } catch (_e) {}
-        }, true);
-    }
-
-    // Boot immediately at document_start — independent of Shield pause state and page CSP
-    fetchAndRunUserscripts(false);
-    setupOneClickUserscriptInstall();
+    // Trigger native background tabs.executeScript injection immediately at document_start
+    requestFrameInjection(false);
 })(globalThis.__uhCs);

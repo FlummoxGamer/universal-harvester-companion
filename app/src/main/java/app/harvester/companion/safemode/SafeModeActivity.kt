@@ -52,6 +52,7 @@ import app.harvester.companion.ThemePrefs
 import app.harvester.companion.core.downloads.UhDownloadService
 import app.harvester.companion.theme.UHTheme
 import app.harvester.companion.utils.CrashChecker
+import app.harvester.companion.utils.CrashSanitizer
 import app.harvester.companion.utils.phoenix.ProcessPhoenix
 import java.io.File
 import java.text.SimpleDateFormat
@@ -116,7 +117,7 @@ class SafeModeActivity : AppCompatActivity() {
     private fun loadLatestCrashSummary(): String {
         val lastCrashFile = File(filesDir, "last_crash.txt")
         if (lastCrashFile.exists() && lastCrashFile.length() > 0L) {
-            val txt = runCatching { lastCrashFile.readText() }.getOrNull().orEmpty()
+            val txt = CrashSanitizer.sanitize(runCatching { lastCrashFile.readText() }.getOrNull().orEmpty())
             if (txt.isNotBlank()) {
                 return if (txt.length > 10_000) txt.take(10_000) + "\n\n... [Truncated]" else txt
             }
@@ -124,7 +125,7 @@ class SafeModeActivity : AppCompatActivity() {
         val crashDir = File(filesDir, "crashes")
         val latestCrash = crashDir.listFiles()?.maxByOrNull { it.lastModified() }
         return if (latestCrash != null && latestCrash.exists()) {
-            val fullText = runCatching { latestCrash.readText() }.getOrNull().orEmpty()
+            val fullText = CrashSanitizer.sanitize(runCatching { latestCrash.readText() }.getOrNull().orEmpty())
             if (fullText.length > 10_000) fullText.take(10_000) + "\n\n... [Truncated]" else fullText
         } else {
             "No crash trace was captured for the previous launch."
@@ -220,7 +221,7 @@ private fun SafeModeScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Isolated crash recovery",
+                    text = "UH Crash Guard · Isolated recovery",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp
                 )

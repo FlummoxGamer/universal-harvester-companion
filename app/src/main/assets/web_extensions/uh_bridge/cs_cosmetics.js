@@ -94,6 +94,13 @@
         } catch (_e) {}
     });
 
+    document.addEventListener("UH_PLAYER_INTERACTION", () => {
+        try {
+            if (isUserPaused()) return;
+            api.runtime.sendMessage({ type: "UH_PLAYER_INTERACTION" }).catch(() => {});
+        } catch (_e) {}
+    });
+
     let scriptletsInjected = false;
 
     function shouldLoadScriptlets(cfg) {
@@ -290,20 +297,43 @@
         if (!enabled || isShieldPaused()) return;
 
         let lastRun = 0;
+        let initialDone = false;
         let pendingSignificantOverlay = false;
+        const pendingAddedNodes = [];
+
         const runSweep = () => {
             proceduralRaf = 0;
             if (isShieldPaused()) return;
             const now = performance.now();
-            if (C.getLastUserScrollAt && (now - C.getLastUserScrollAt()) < 180) {
+            if ((C.isUserScrolling && C.isUserScrolling()) || (C.getLastUserScrollAt && (now - C.getLastUserScrollAt()) < 240)) {
                 trigger(pendingSignificantOverlay);
                 return;
             }
-            if (now - lastRun < 600) return;
+            if (now - lastRun < 600) {
+                if (pendingAddedNodes.length > 0) trigger(pendingSignificantOverlay);
+                return;
+            }
             lastRun = now;
             if (Array.isArray(rules) && rules.length > 0) runProceduralCosmetics(rules);
             runRemoveSelectors();
-            if (C.scanAndCollapseAdBanners) C.scanAndCollapseAdBanners(document);
+
+            if (!initialDone) {
+                initialDone = true;
+                pendingAddedNodes.length = 0;
+                if (C.scanAndCollapseAdBanners) C.scanAndCollapseAdBanners(document);
+            } else if (pendingAddedNodes.length > 0 && C.scanAndCollapseAdBanners) {
+                const batch = pendingAddedNodes.splice(0, 24);
+                const sliceStart = performance.now();
+                for (let i = 0; i < batch.length; i++) {
+                    if ((performance.now() - sliceStart) > 3.5) break;
+                    const node = batch[i];
+                    if (node && node.isConnected) {
+                        C.scanAndCollapseAdBanners(node);
+                    }
+                }
+                if (pendingAddedNodes.length > 0) trigger(false);
+            }
+
             if (isTopFrame && pendingSignificantOverlay) {
                 pendingSignificantOverlay = false;
                 if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
@@ -316,11 +346,11 @@
             if (proceduralRaf) return;
             proceduralRaf = setTimeout(() => {
                 if (typeof requestIdleCallback === "function") {
-                    requestIdleCallback(() => requestAnimationFrame(runSweep), { timeout: 300 });
+                    requestIdleCallback(() => requestAnimationFrame(runSweep), { timeout: 350 });
                 } else {
                     requestAnimationFrame(runSweep);
                 }
-            }, 220);
+            }, 240);
         };
 
         if (document.body) trigger(true);
@@ -336,13 +366,14 @@
                     const n = added[j];
                     if (n.nodeType !== 1) continue;
                     sawElement = true;
+                    if (pendingAddedNodes.length < 96) {
+                        pendingAddedNodes.push(n);
+                    }
                     const t = n.tagName;
                     if (t === "DIV" || t === "SECTION" || t === "ASIDE" || t === "DIALOG" || t === "IFRAME" || t === "SHREDDIT-AD-POST") {
                         sawContainer = true;
-                        break;
                     }
                 }
-                if (sawContainer) break;
             }
             if (sawElement) trigger(sawContainer);
         });

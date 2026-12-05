@@ -27,7 +27,7 @@ internal object UhShieldStorage {
     const val KEY_LAST_SYNC_MS = "last_sync_ms"
     const val KEY_LIST_META_JSON = "list_meta_json"
     const val KEY_CATALOG_VERSION = "list_catalog_version"
-    const val CURRENT_CATALOG_VERSION = 5
+    const val CURRENT_CATALOG_VERSION = 6
 
     fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -58,6 +58,10 @@ internal object UhShieldStorage {
                     if (savedVersion < 5) {
                         migrated.addAll(UhShieldCatalog.CATALOG_V5_NEW_DEFAULTS)
                         migrated.removeAll(UhShieldCatalog.CATALOG_V5_RETIRED_IDS)
+                    }
+                    if (savedVersion < 6) {
+                        migrated.addAll(UhShieldCatalog.CATALOG_V6_NEW_DEFAULTS)
+                        migrated.removeAll(UhShieldCatalog.CATALOG_V6_RETIRED_IDS)
                     }
                 }
                 p.edit()

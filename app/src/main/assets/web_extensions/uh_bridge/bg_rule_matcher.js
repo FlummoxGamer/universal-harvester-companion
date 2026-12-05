@@ -105,11 +105,12 @@
 
     const KNOWN_POPUNDER_PATH_HINTS = [
         "/popunder", "/afu.php", "/redirect/pop", "/pops/",
-        "/interstitial/ad", "/pop.php", "/jump/next.php", "/adclick.php",
-        "/directlink", "/smartlink", "/onclick.php", "/pop.html"
+        "/interstitial/ad", "/pop.php", "/pu.php", "/jump/next.php", "/adclick.php",
+        "/directlink", "/smartlink", "/onclick.php", "/pop.html", "/pop.js",
+        "/a/display.php", "/in/show", "/400/", "/401/", "/s/click", "/c/click"
     ];
 
-    const BETTING_POPUNDER_HOST_RE = /(?:^|[.-])(jaya9\w*|babu88\w*|krikya\w*|baji(?:live|999|88)?\w*|bj88\w*|crickex\w*|jeebet\w*|jeetbuzz\w*|jeetwin\w*|mcw\d+\w*|casinomcw\w*|nagad88\w*|1xbet\w*|1xbit\w*|melbet\w*|mostbet\w*|betwinner\w*|parimatch\w*|linebet\w*|megapari\w*|4rabet\w*|22bet\w*|1win\w*|popads\w*|popcash\w*|propeller(?:ads|click)\w*|adsterra\w*|monetag\w*|clickadu\w*|hilltopads\w*|exoclick\w*|exosrv\w*|realsrv\w*|magsrv\w*|pemsrv\w*|admaven\w*|galaksion\w*|evadav\w*|richads\w*|pushame\w*|highperformanceformat\w*|profitablecpmrate\w*|effectivegatecpm\w*|topcreativeformat\w*|onclickalgo\w*|onclickperformance\w*|onclkds\w*|go2affise\w*|offergate\w*|wpadmngr\w*)\./i;
+    const BETTING_POPUNDER_HOST_RE = /(?:^|[.-])(jaya9\w*|babu88\w*|krikya\w*|baji(?:live|999|88)?\w*|bj88\w*|crickex\w*|jeebet\w*|jeetbuzz\w*|jeetwin\w*|mcw\d+\w*|casinomcw\w*|nagad88\w*|1xbet\w*|1xbit\w*|melbet\w*|mostbet\w*|betwinner\w*|parimatch\w*|linebet\w*|megapari\w*|4rabet\w*|22bet\w*|1win\w*|popads\w*|popcash\w*|propeller(?:ads|click)\w*|adsterra\w*|monetag\w*|clickadu\w*|hilltopads\w*|exoclick\w*|exosrv\w*|realsrv\w*|magsrv\w*|pemsrv\w*|admaven\w*|galaksion\w*|evadav\w*|richads\w*|pushame\w*|highperformanceformat\w*|profitablecpmrate\w*|effectivegatecpm\w*|topcreativeformat\w*|onclickalgo\w*|onclickperformance\w*|onclkds\w*|go2affise\w*|offergate\w*|wpadmngr\w*|acscdn\w*|pippio\w*|alwingulla\w*|whugesto\w*|dolohen\w*|thaudray\w*|glizauvo\w*|bemobtrcks\w*|voluumtrk\w*)\./i;
     const AFFILIATE_TRAP_QUERY_RE = /[?&](?:af|aff|aff_id|btag|zoneid|subid|clickid|campaign_id)=[a-z0-9_-]{4,}/i;
     const GAMBLING_OR_REDIRECT_HOST_RE = /(casino|bet\d+|888|999|777|365|slot|spin|poker|ludo|rummy|bdt|cricketbet|jackpot|betway|1xbet|melbet|mostbet|(?:^|[.-])(?:pop|clk|trk|redir|bet|win)(?:[.-]|$))/i;
     const REDIRECT_PATH_RE = /^\/(?:click|go|out|track|visit|r|redir|redirect|offer|jump|link)\b/i;
@@ -427,21 +428,25 @@
         return active.length > 0 ? active : null;
     }
 
+    const VIDEO_AD_SCRIPT_NOOP_RE = /(?:vast|vpaid|googima|videojs[-.]?ima|videojs[-.]?ads|jwpsrv|fluidplayer.*ad|popads|popcash|popunder|adsterra|propeller|monetag|clickadu|exoclick|admaven|hilltopads|acscdn|highperformanceformat|profitablecpmrate|effectivegatecpm|invoke\.js|atoptions)/i;
+    const VAST_ENDPOINT_RE = /(?:vast|vpaid|\/gampad\/ads|adtag|ad_tag|preroll|midroll|postroll|xml_ad|get_vast)/i;
+
     function resolveSmartRedirect(rule, details, lowerUrl) {
         if (rule && rule.redirect && REDIRECT_DATA_URLS[rule.redirect]) return REDIRECT_DATA_URLS[rule.redirect];
         if (details.type === "script") {
             if (lowerUrl.includes("adsbygoogle.js")) return REDIRECT_DATA_URLS.adsbygoogle;
             if (lowerUrl.includes("gpt.js") || lowerUrl.includes("pubads_impl")) return REDIRECT_DATA_URLS.gpt;
-            if (lowerUrl.includes("imasdk.googleapis.com") || lowerUrl.includes("/ima3.js")) return REDIRECT_DATA_URLS.ima;
+            if (lowerUrl.includes("imasdk.googleapis.com") || lowerUrl.includes("/ima3")) return REDIRECT_DATA_URLS.ima;
             if (lowerUrl.includes("googletagmanager.com/gtm.js")) return REDIRECT_DATA_URLS.gtm;
             if (lowerUrl.includes("google-analytics.com/analytics.js") || lowerUrl.includes("google-analytics.com/ga.js")) return REDIRECT_DATA_URLS.ga;
             if (lowerUrl.includes("prebid") && lowerUrl.includes(".js")) return REDIRECT_DATA_URLS.prebid;
             if (lowerUrl.includes("apstag.js")) return REDIRECT_DATA_URLS.apstag;
             if (lowerUrl.includes("fuckadblock") || lowerUrl.includes("blockadblock")) return REDIRECT_DATA_URLS.bab;
+            if (VIDEO_AD_SCRIPT_NOOP_RE.test(lowerUrl)) return REDIRECT_DATA_URLS.noopjs;
         }
         if (details.type === "xmlhttprequest" || details.type === "fetch" || details.type === "other") {
             if (lowerUrl.includes("vmap")) return REDIRECT_DATA_URLS.vmap;
-            if (lowerUrl.includes("vast") || lowerUrl.includes("/gampad/ads")) return REDIRECT_DATA_URLS.vast;
+            if (VAST_ENDPOINT_RE.test(lowerUrl)) return REDIRECT_DATA_URLS.vast;
         }
         if (details.type === "media") {
             if (lowerUrl.includes(".mp3")) return REDIRECT_DATA_URLS.mp3;

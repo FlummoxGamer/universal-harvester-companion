@@ -33,13 +33,20 @@ enum class DohProvider(
     val tier: DohTier,
     val recommended: Boolean = false,
 ) {
-    ADGUARD(
-        code = 3,
-        label = "AdGuard DNS",
-        summary = "Best all-in-one: blocks ads, trackers & malware with zero setup",
+    SMART_AUTO(
+        code = 8,
+        label = "AdGuard DNS · Smart Auto",
+        summary = "VPN-safe: blocks ads/trackers & ISP blocks, auto-pauses when VPN is active",
         url = "https://dns.adguard-dns.com/dns-query",
         tier = DohTier.PRIVACY_ADBLOCK,
         recommended = true,
+    ),
+    ADGUARD(
+        code = 3,
+        label = "AdGuard DNS (Always On)",
+        summary = "Always-on encrypted DNS blocking ads, trackers & malware",
+        url = "https://dns.adguard-dns.com/dns-query",
+        tier = DohTier.PRIVACY_ADBLOCK,
     ),
     CONTROL_D(
         code = 4,
@@ -85,14 +92,14 @@ enum class DohProvider(
     ),
     OFF(
         code = 0,
-        label = "Off (System DNS)",
-        summary = "Use device or ISP DNS (ISP-blocked sites may fail to load)",
+        label = "Off (System DNS · Default)",
+        summary = "Respects device DNS, Private DNS & VPNs with zero conflict",
         url = "",
         tier = DohTier.OTHER,
     );
 
     companion object {
-        fun fromCode(code: Int): DohProvider = entries.firstOrNull { it.code == code } ?: ADGUARD
+        fun fromCode(code: Int): DohProvider = entries.firstOrNull { it.code == code } ?: OFF
     }
 }
 
@@ -202,9 +209,12 @@ internal object UhGeckoEngineSettings {
     fun buildDohConfig(ctx: Context): Pair<Engine.DohSettingsMode, String> {
         SettingsPrefs.runDefaultsMigrationIfNeeded(ctx)
         val provider = DohProvider.fromCode(
-            SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.ADGUARD.code)
+            SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.OFF.code)
         )
         if (provider == DohProvider.OFF) {
+            return Engine.DohSettingsMode.DEFAULT to ""
+        }
+        if (provider == DohProvider.SMART_AUTO && VpnNetworkMonitor.isVpnOrPrivateDnsActive(ctx)) {
             return Engine.DohSettingsMode.DEFAULT to ""
         }
         val url = if (provider == DohProvider.CUSTOM) {

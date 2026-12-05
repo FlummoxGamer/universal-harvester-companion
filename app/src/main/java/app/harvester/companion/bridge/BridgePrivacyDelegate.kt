@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import app.harvester.companion.UHLog
+import app.harvester.companion.privacy.IspBlockRecoveryState
 import app.harvester.companion.privacy.RequestLogAction
 import app.harvester.companion.privacy.RequestLogEntry
 import app.harvester.companion.privacy.UhNavigationCompatState
@@ -271,6 +272,7 @@ internal class BridgePrivacyDelegate(
                     val host = UhShieldEngine.normalizeHost(url)
                     if (url.isNotBlank() && host.isNotBlank()) {
                         UhNavigationCompatState.onMainFrameCommitted(url, host)
+                        IspBlockRecoveryState.onHostCommitted(host)
                     }
                 }
             }
@@ -278,6 +280,9 @@ internal class BridgePrivacyDelegate(
                 val msg = "stage=$stage tab=$tabId type=$reqType url=$url" +
                     if (error.isNotBlank()) " info=$error" else ""
                 UHLog.w("nav_diag", msg)
+                if (stage == "NAV_ERROR" || reqType == "main_frame") {
+                    IspBlockRecoveryState.onMainFrameError(ctx, url, error)
+                }
             }
             GeckoResult.fromValue(true)
         }

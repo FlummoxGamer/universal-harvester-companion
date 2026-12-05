@@ -79,13 +79,53 @@
                 if (cs.position !== "fixed" && cs.position !== "absolute") return false;
                 var z = parseInt(cs.zIndex, 10) || 0;
                 var rect = el.getBoundingClientRect();
-                var coversArea = rect.width > window.innerWidth * 0.45 && rect.height > window.innerHeight * 0.35;
                 var isTransparent = parseFloat(cs.opacity) < 0.08 || cs.backgroundColor === "rgba(0, 0, 0, 0)" || cs.backgroundColor === "transparent";
                 var empty = (el.textContent || "").trim().length === 0 && !el.querySelector("video, input, form, img, iframe");
-                return z >= 50 && coversArea && isTransparent && empty;
+                if (!isTransparent || !empty) return false;
+                var coversScreen = rect.width > window.innerWidth * 0.45 && rect.height > window.innerHeight * 0.35;
+                if (z >= 50 && coversScreen) return true;
+                // Catch transparent click-jacking shields layered directly over embedded video players
+                if (z >= 2 && rect.width >= 160 && rect.height >= 100) {
+                    var parent = el.parentElement;
+                    if (parent && parent.querySelector && parent.querySelector("video, .jwplayer, .video-js, .plyr, .artplayer-app, .dplayer")) {
+                        return true;
+                    }
+                    if (window !== window.top && document.querySelector("video")) {
+                        return true;
+                    }
+                }
+                return false;
             } catch (_e) {
                 return false;
             }
+        };
+
+        var PLAYER_SELECTOR = "video, .jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .vjs-tech, .jw-wrapper, [class*='player'], [id*='player'], iframe[src*='embed'], iframe[src*='player']";
+
+        var isPlayerElement = function (el) {
+            if (!el || el.nodeType !== 1) return false;
+            try {
+                if (el.tagName === "VIDEO" || el.tagName === "IFRAME") return true;
+                if (el.closest && el.closest(PLAYER_SELECTOR)) return true;
+                if (window !== window.top && document.querySelector("video")) return true;
+            } catch (_e) {}
+            return false;
+        };
+
+        var lastPlayerTapAt = 0;
+        var lastPlayerNotifyAt = 0;
+        var markPlayerTap = function () {
+            var now = Date.now();
+            lastPlayerTapAt = now;
+            if (now - lastPlayerNotifyAt > 450) {
+                lastPlayerNotifyAt = now;
+                try {
+                    document.dispatchEvent(new CustomEvent("UH_PLAYER_INTERACTION"));
+                } catch (_e) {}
+            }
+        };
+        var isRecentPlayerTap = function () {
+            return lastPlayerTapAt > 0 && (Date.now() - lastPlayerTapAt) <= 2500;
         };
 
         // Detects visible fake-close Play Store / app-install modals placed over video players
@@ -144,21 +184,24 @@
         var trackTap = function (ev) {
             if (ev && ev.isTrusted) {
                 lastTapTarget = ev.target || null;
+                if (lastTapTarget && isPlayerElement(lastTapTarget)) {
+                    markPlayerTap();
+                }
             }
         };
-        window.addEventListener("pointerdown", trackTap, true);
-        window.addEventListener("click", trackTap, true);
+        window.addEventListener("pointerdown", trackTap, { capture: true, passive: true });
+        window.addEventListener("click", trackTap, { capture: true, passive: true });
 
-        // A) Surgical window.open guard
+        // A) Surgical window.open guard (blocks popunders + cross-origin hijacks from video players)
         try {
             var origOpen = window.open;
-            var createBlankProxy = function (target, features) {
+            var createBlankProxy = function (target, features, blockCrossOrigin) {
                 var realWin = null;
                 var closed = false;
                 var handleNav = function (dest) {
                     var destStr = String(dest || "");
                     if (!destStr) return;
-                    if (isPopunderOrBettingUrl(destStr)) {
+                    if (isPopunderOrBettingUrl(destStr) || (blockCrossOrigin && isCrossOrigin(destStr))) {
                         closed = true;
                         reportBlocked(destStr, true);
                         return;
@@ -191,9 +234,11 @@
                     reportBlocked(urlStr, true);
                     return null;
                 }
-                if (lastTapTarget && findModalAncestor(lastTapTarget)) {
+                var fromPlayer = isRecentPlayerTap() || (window !== window.top && !!document.querySelector("video"));
+                var fromModal = !!(lastTapTarget && findModalAncestor(lastTapTarget));
+                if (fromModal || fromPlayer) {
                     if (!urlStr || urlStr === "about:blank") {
-                        return createBlankProxy(target, features);
+                        return createBlankProxy(target, features, true);
                     }
                     if (isCrossOrigin(urlStr) || isAppStoreHijack(urlStr)) {
                         reportBlocked(urlStr, true);
@@ -204,7 +249,7 @@
             }, "open");
         } catch (_e) {}
 
-        // B) Guard synthetic anchor.click() & form.submit() for confirmed popunder/app-install traps
+        // B) Guard synthetic anchor.click() & form.submit() for confirmed popunder/player traps
         try {
             var origAnchorClick = HTMLAnchorElement.prototype.click;
             HTMLAnchorElement.prototype.click = cloak(function click() {
@@ -212,6 +257,10 @@
                     var href = this.href || "";
                     if (isPopunderOrBettingUrl(href)) {
                         reportBlocked(href, (this.target || "").toLowerCase() === "_blank");
+                        return;
+                    }
+                    if ((isRecentPlayerTap() || (window !== window.top && !!document.querySelector("video"))) && isCrossOrigin(href)) {
+                        reportBlocked(href, true);
                         return;
                     }
                 } catch (_e) {}
@@ -225,6 +274,10 @@
                 try {
                     var action = this.action || "";
                     if (isPopunderOrBettingUrl(action)) {
+                        reportBlocked(action, (this.target || "").toLowerCase() === "_blank");
+                        return;
+                    }
+                    if (isRecentPlayerTap() && isCrossOrigin(action)) {
                         reportBlocked(action, (this.target || "").toLowerCase() === "_blank");
                         return;
                     }
@@ -259,40 +312,71 @@
             }, true);
         } catch (_e) {}
 
-        // D) Scrub injected fake Play Store / app-install modals over video players dynamically
+        // D) Scroll-paused incremental modal scrubber (zero full-DOM rescans during scroll)
         try {
+            var lastScrollAt = 0;
+            window.addEventListener("scroll", function () {
+                lastScrollAt = Date.now();
+            }, { capture: true, passive: true });
+
+            var pendingNodes = [];
             var scanTimer = 0;
-            var scrubAppModals = function () {
-                scanTimer = 0;
-                if (isOwnStoreHost() || !document.body) return;
-                var candidates = document.querySelectorAll("div, section, aside, dialog");
-                var limit = Math.min(candidates.length, 250);
-                for (var i = 0; i < limit; i++) {
-                    var node = candidates[i];
-                    if (isVisibleAppInstallModal(node)) {
-                        neutralizeOverlay(node);
-                    }
+            var inspectNode = function (node) {
+                if (!node || node.nodeType !== 1) return;
+                if (isVisibleAppInstallModal(node) || isOverlayTrap(node)) {
+                    neutralizeOverlay(node);
                 }
             };
-            var scheduleScrub = function () {
+            var drainPending = function () {
+                scanTimer = 0;
+                if (isOwnStoreHost() || !document.body) {
+                    pendingNodes.length = 0;
+                    return;
+                }
+                if (Date.now() - lastScrollAt < 220) {
+                    scanTimer = setTimeout(drainPending, 240);
+                    return;
+                }
+                var batch = pendingNodes.splice(0, 60);
+                for (var i = 0; i < batch.length; i++) {
+                    var el = batch[i];
+                    if (el && el.isConnected) inspectNode(el);
+                }
+                if (pendingNodes.length > 0) {
+                    scanTimer = setTimeout(drainPending, 120);
+                }
+            };
+            var scheduleDrain = function () {
                 if (scanTimer) return;
-                scanTimer = setTimeout(scrubAppModals, 180);
+                scanTimer = setTimeout(drainPending, 200);
             };
             document.addEventListener("DOMContentLoaded", function () {
-                scrubAppModals();
-                try {
-                    if (typeof MutationObserver === "function" && document.body) {
-                        var mo = new MutationObserver(function (muts) {
-                            for (var i = 0; i < muts.length; i++) {
-                                if (muts[i].addedNodes && muts[i].addedNodes.length > 0) {
-                                    scheduleScrub();
-                                    return;
-                                }
-                            }
-                        });
-                        mo.observe(document.body, { childList: true, subtree: true });
+                if (!isOwnStoreHost() && document.body) {
+                    var initial = document.body.children;
+                    for (var k = 0; k < initial.length && k < 80; k++) {
+                        inspectNode(initial[k]);
                     }
-                } catch (_e) {}
+                    try {
+                        if (typeof MutationObserver === "function") {
+                            var mo = new MutationObserver(function (muts) {
+                                var queued = false;
+                                for (var i = 0; i < muts.length; i++) {
+                                    var added = muts[i].addedNodes;
+                                    if (!added || added.length === 0) continue;
+                                    for (var j = 0; j < added.length; j++) {
+                                        var n = added[j];
+                                        if (n && n.nodeType === 1 && pendingNodes.length < 180) {
+                                            pendingNodes.push(n);
+                                            queued = true;
+                                        }
+                                    }
+                                }
+                                if (queued) scheduleDrain();
+                            });
+                            mo.observe(document.body, { childList: true, subtree: true });
+                        }
+                    } catch (_e) {}
+                }
             }, { once: true });
         } catch (_e) {}
 

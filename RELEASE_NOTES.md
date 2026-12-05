@@ -1,17 +1,16 @@
-## What's New in 2.4.159
+## What's New in 2.4.160
 
 ### Features & Improvements
-- **Default Secure DNS (DoH) + ECH**: Automatically enables Secure DNS with AdGuard DNS (Recommended) and Encrypted Client Hello (ECH) by default so ISP DNS-blocked sites load reliably out of the box, with a clean tiered DNS selector ranking providers by Privacy & Ad-Blocking, Security, Unfiltered Speed, and Custom.
-- **CSP-Proof Userscript Engine**: Rebuilt the userscript runtime inside the privileged WebExtension content-script sandbox so floating FABs, overlays, and scripts execute reliably even on strict-CSP websites and when Shield is paused, with full `unsafeWindow`, 2-arg & 3-arg `GM_addElement`, real `GM_cookie`, binary `GM_xmlhttpRequest`, and spec-compliant `@match`/`@include` regex matching.
-- **Enterprise Userscript Management**: Added one-click `.user.js` web installation prompts, automatic `@updateURL`/`@downloadURL` update checks, per-site script enable/disable toggles, a live per-script runtime console & error viewer, and strict APK-side safety guards around network URLs, downloads, and storage quotas.
-- **Stronger Anti-Fingerprinting Randomization**: Unified the anti-fingerprinting stack into a single race-free `document_start` pipeline with visible-pixel Canvas farbling, expanded WebGL/WebGPU/Audio/Font defenses, deterministic per-origin `navigator.plugins` & `mimeTypes` randomization, and synchronous child-iframe patching.
-- **Minimal Blocked-Redirect Chip**: Replaced the wide redirect toast with a compact icon-first floating chip that expands on tap with Allow Once, Don't show for this site, and Dismiss options.
-- **Address Bar Defaults**: Enabled Auto-hide Bar and Swipe for Fullscreen by default for new installs and migrated unconfigured existing installs.
+- **Native Userscript Execution Engine**: Rebuilt the userscript runtime using native `tabs.executeScript` injection paired with a modular GM API surface (`bg_userscript_injector.js`, `cs_userscript_gm.js`, `cs_userscript_install.js`) so floating FABs, overlays, and scripts execute reliably across strict-CSP sites with zero `EvalError` failures, full `unsafeWindow`, constructor-safe `window` Proxy, `GM_getTab`/`GM_saveTab`/`GM_getTabs`, and unrestricted public HTTP(S) `GM_xmlhttpRequest` backed by the Android APK security guard.
+- **VPN-Safe Default Secure DNS & 1-Tap ISP Recovery**: Set Secure DNS (DoH) to OFF by default to prevent VPN conflicts, added Android VPN/Private DNS detection with **Smart Auto (Recommended)** mode that automatically yields when a VPN is active, and added a 1-tap ISP Unblock recovery banner when ISP DNS-blocked sites fail to load.
+- **100% Live-Verified Modern Filter Catalog**: Replaced dead/404 filter feeds and added verified modern core packs (**Pop-Up & Redirect Ads Guard**, **Popups & Overlays Shield**, **Mobile App Banners Shield**, and **Anti-Malware & Scam Guard**) with automatic v6 catalog migration.
+- **Video Player Popup & Ad Defense**: Added video-player tap tracking to block unsolicited cross-origin popup tabs and ad-domain hijacks spawned by embedded players, stripped transparent player click-catcher overlays, and expanded VAST/IMA/ad-plugin noop shims so streams start smoothly without hanging.
+- **Universal Anti-Fingerprinting Parity**: Combined crowd-blended static traits (standard empty Android `plugins`/`mimeTypes`, normalized `Accept-Language` and frozen Android Mobile User-Agent token, consistent `platform`/`oscpu`/`buildID`/DPR/Worker navigator, local timezone preserved) with deterministic per-origin Canvas, WebGL, AudioContext, Font, and ClientRects farbling.
+- **UH Crash Guard Rebrand**: Rebranded native crash tombstones, Safe Mode UI, and crash log exports to **UH Crash Guard** while retaining full native C++ and ANR capture underneath.
 
 ### Bug Fixes
-- **Filter List Sync Reliability**: Replaced deprecated empty filter feeds with active modern equivalents, added multi-mirror failover across CDN mirrors, atomic temp-file writes, and cache preservation so transient network errors never wipe existing rule counts to zero.
-- **Video Player App-Install Overlay Blocking**: Blocked unclosable Play Store, `market://`, and `intent://` overlay popups and cross-origin redirect hijacks over embedded video players while restoring page scrolling.
-- **Userscript Install Stability**: Moved `@require` and `@resource` prefetching to background IO threads so pasting or importing scripts never fails on the main thread.
+- **Dev Build LeakCanary Crash Fix**: Hid the standalone LeakCanary launcher icon in dev builds and initialized `AppWatcher.manualInstall()` early in `Application.onCreate()` before configuring LeakCanary.
+- **Userscript Compilation & Runtime Fixes**: Fixed the KDoc nested-comment syntax error in `UserscriptMatcher.kt` and prevented `.bind()` from breaking DOM/JS constructors (`MutationObserver`, `Event`, `URL`, `HTMLElement`) inside userscript sandboxes.
 
 ### Performance & Stability
-- **Modular Codebase**: Removed four duplicated legacy fingerprinting files, split oversized Userscript manager, Scripts settings, and fingerprinting sensor modules into focused files hosted cleanly by slim facades.
+- **Butter-Smooth Heavy Grid Scrolling**: Added passive `scroll`/`touchmove` pause gates and converted ad-collapse, modal scrubbing, cosmetic observers, and dark-mode viewport flushes to time-sliced incremental `addedNodes` queues alongside GeckoView WebRender and async image-decode tuning.

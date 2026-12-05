@@ -12,7 +12,7 @@
         var cloak = utils.cloak;
         var defineProtoGetter = utils.defineProtoGetter;
 
-        var CORE_BUCKETS = [2, 4, 8];
+        var CORE_BUCKETS = [4, 8];
         var MEMORY_BUCKETS = [4, 8];
         var getCores = function () {
             return CORE_BUCKETS[fnv1a(fpState.seed + ":hw_cores") % CORE_BUCKETS.length];
@@ -21,7 +21,18 @@
             return MEMORY_BUCKETS[fnv1a(fpState.seed + ":dev_mem") % MEMORY_BUCKETS.length];
         };
 
-        // 1) Prototype-Level Navigator, Plugins/MimeTypes & Screen Farbling
+        var sanitizeUa = function (rawUa) {
+            if (!rawUa) return rawUa;
+            var ua = String(rawUa).replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
+            ua = ua.replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:(\d+)\.\d+\)/i, "(Android 10; Mobile; rv:$1.0)");
+            ua = ua.replace(/Gecko\/[\d.]+/i, "Gecko/109.0");
+            return ua;
+        };
+
+        // 1) Prototype-Level Navigator, Empty Android Plugins/MimeTypes & Screen Hardening
+        // Note: Local timezone is intentionally preserved untouched so messaging/banking timestamps never drift.
+        var crowdLang = "en-US";
+        var crowdLangs = Object.freeze(["en-US", "en"]);
         try {
             var navProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) || Object.getPrototypeOf(win.navigator);
             if (navProto) {
@@ -30,15 +41,37 @@
                     var origUaGetter = origUaDesc.get;
                     var rawUa = "";
                     try { rawUa = String(origUaGetter.call(win.navigator) || ""); } catch (_e) {}
-                    if (/;\s*wv\b/i.test(rawUa)) {
-                        var cleanUa = rawUa.replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
-                        defineProtoGetter(navProto, "userAgent", function () { return cleanUa; });
+                    var cleanUa = sanitizeUa(rawUa);
+                    if (cleanUa && cleanUa !== rawUa) {
+                        defineProtoGetter(navProto, "userAgent", function () {
+                            if (fpState.disabled) return origUaGetter.call(this);
+                            return cleanUa;
+                        });
                     }
                 }
+                var origLangDesc = Object.getOwnPropertyDescriptor(navProto, "language");
+                var origLangsDesc = Object.getOwnPropertyDescriptor(navProto, "languages");
+                try {
+                    var rawLang = (origLangDesc && origLangDesc.get ? origLangDesc.get.call(win.navigator) : win.navigator.language) || "en-US";
+                    var langMatch = String(rawLang).trim().match(/^([a-z]{2,3})/i);
+                    var baseLang = langMatch ? langMatch[1].toLowerCase() : "en";
+                    if (baseLang === "en") {
+                        crowdLang = "en-US";
+                        crowdLangs = Object.freeze(["en-US", "en"]);
+                    } else {
+                        crowdLang = baseLang;
+                        crowdLangs = Object.freeze([baseLang, "en-US", "en"]);
+                    }
+                } catch (_e) {}
+
                 var origCoresDesc = Object.getOwnPropertyDescriptor(navProto, "hardwareConcurrency");
                 var origMemDesc = Object.getOwnPropertyDescriptor(navProto, "deviceMemory");
                 var origDntDesc = Object.getOwnPropertyDescriptor(navProto, "doNotTrack");
-                var origLangsDesc = Object.getOwnPropertyDescriptor(navProto, "languages");
+                var origPlatformDesc = Object.getOwnPropertyDescriptor(navProto, "platform");
+                var origOscpuDesc = Object.getOwnPropertyDescriptor(navProto, "oscpu");
+                var origBuildDesc = Object.getOwnPropertyDescriptor(navProto, "buildID");
+                var origVendorDesc = Object.getOwnPropertyDescriptor(navProto, "vendor");
+                var origPdfDesc = Object.getOwnPropertyDescriptor(navProto, "pdfViewerEnabled");
 
                 defineProtoGetter(navProto, "doNotTrack", function () {
                     if (fpState.disabled && origDntDesc && origDntDesc.get) return origDntDesc.get.call(this);
@@ -52,132 +85,81 @@
                     if (fpState.disabled && origMemDesc && origMemDesc.get) return origMemDesc.get.call(this);
                     return getMem();
                 });
+                defineProtoGetter(navProto, "platform", function () {
+                    if (fpState.disabled && origPlatformDesc && origPlatformDesc.get) return origPlatformDesc.get.call(this);
+                    return "Linux aarch64";
+                });
+                defineProtoGetter(navProto, "oscpu", function () {
+                    if (fpState.disabled && origOscpuDesc && origOscpuDesc.get) return origOscpuDesc.get.call(this);
+                    return "Linux aarch64";
+                });
+                defineProtoGetter(navProto, "buildID", function () {
+                    if (fpState.disabled && origBuildDesc && origBuildDesc.get) return origBuildDesc.get.call(this);
+                    return "20181001000000";
+                });
+                defineProtoGetter(navProto, "vendor", function () {
+                    if (fpState.disabled && origVendorDesc && origVendorDesc.get) return origVendorDesc.get.call(this);
+                    return "";
+                });
+                defineProtoGetter(navProto, "pdfViewerEnabled", function () {
+                    if (fpState.disabled && origPdfDesc && origPdfDesc.get) return origPdfDesc.get.call(this);
+                    return false;
+                });
+                defineProtoGetter(navProto, "webdriver", function () { return false; });
                 defineProtoGetter(navProto, "maxTouchPoints", function () { return 5; });
+                defineProtoGetter(navProto, "language", function () {
+                    if (fpState.disabled && origLangDesc && origLangDesc.get) return origLangDesc.get.call(this);
+                    return crowdLang;
+                });
                 defineProtoGetter(navProto, "languages", function () {
                     if (fpState.disabled && origLangsDesc && origLangsDesc.get) return origLangsDesc.get.call(this);
-                    var primaryLang = win.navigator.language || "en-US";
-                    return Object.freeze([primaryLang]);
+                    return crowdLangs;
                 });
 
-                // Per-domain/per-session deterministic PluginArray & MimeTypeArray synthesis
+                // Standard empty Android PluginArray & MimeTypeArray (crowd-blended: avoids 0.00% unique fake .so names)
                 var origPluginsDesc = Object.getOwnPropertyDescriptor(navProto, "plugins");
                 var origMimesDesc = Object.getOwnPropertyDescriptor(navProto, "mimeTypes");
-                var cachedPluginSeed = null;
-                var cachedPlugins = null;
-                var cachedMimes = null;
-
-                var buildFarbledPluginsAndMimes = function () {
-                    if (cachedPluginSeed === fpState.seed && cachedPlugins && cachedMimes) {
-                        return { plugins: cachedPlugins, mimes: cachedMimes };
-                    }
-                    var rnd = createPrng(fnv1a(fpState.seed + ":plugins"));
-                    var randWord = function (len) {
-                        var chars = "abcdefghijklmnopqrstuvwxyz";
-                        var out = "";
-                        for (var i = 0; i < len; i++) out += chars[Math.floor(rnd() * chars.length)];
-                        return out.charAt(0).toUpperCase() + out.slice(1);
-                    };
-                    var makeFakePlugin = function (idx) {
-                        var pName = randWord(5 + (idx % 3)) + " " + randWord(6) + " Viewer";
-                        var pDesc = "Portable Document " + randWord(5);
-                        var pFile = "internal-" + randWord(6).toLowerCase() + ".so";
-                        var mType = "application/x-" + randWord(6).toLowerCase();
-                        var mSuffix = randWord(3).toLowerCase();
-                        var pluginObj = Object.create(
-                            (typeof win.Plugin !== "undefined" && win.Plugin.prototype) || Object.prototype
-                        );
-                        var mimeObj = Object.create(
-                            (typeof win.MimeType !== "undefined" && win.MimeType.prototype) || Object.prototype
-                        );
-                        Object.defineProperties(mimeObj, {
-                            type: { value: mType, enumerable: true },
-                            description: { value: pDesc, enumerable: true },
-                            suffixes: { value: mSuffix, enumerable: true },
-                            enabledPlugin: { value: pluginObj, enumerable: true }
-                        });
-                        Object.defineProperties(pluginObj, {
-                            name: { value: pName, enumerable: true },
-                            description: { value: pDesc, enumerable: true },
-                            filename: { value: pFile, enumerable: true },
-                            length: { value: 1, enumerable: true },
-                            0: { value: mimeObj, enumerable: true },
-                            item: { value: cloak(function item(i) { return i === 0 ? mimeObj : null; }, "item") },
-                            namedItem: { value: cloak(function namedItem(n) { return n === mType ? mimeObj : null; }, "namedItem") }
-                        });
-                        return { plugin: pluginObj, mime: mimeObj };
-                    };
-
-                    var pList = [];
-                    var mList = [];
-                    var fakeCount = 2 + (fnv1a(fpState.seed + ":pcnt") % 2);
-                    for (var c = 0; c < fakeCount; c++) {
-                        var pair = makeFakePlugin(c);
-                        pList.push(pair.plugin);
-                        mList.push(pair.mime);
-                    }
-                    // Shuffle order deterministically per eTLD+1
-                    for (var s = pList.length - 1; s > 0; s--) {
-                        var j = Math.floor(rnd() * (s + 1));
-                        var tp = pList[s]; pList[s] = pList[j]; pList[j] = tp;
-                        var tm = mList[s]; mList[s] = mList[j]; mList[j] = tm;
-                    }
-
-                    var pArr = Object.create(
-                        (typeof win.PluginArray !== "undefined" && win.PluginArray.prototype) || Object.prototype
-                    );
-                    var mArr = Object.create(
-                        (typeof win.MimeTypeArray !== "undefined" && win.MimeTypeArray.prototype) || Object.prototype
-                    );
-                    for (var pi = 0; pi < pList.length; pi++) {
-                        Object.defineProperty(pArr, pi, { value: pList[pi], enumerable: true });
-                        Object.defineProperty(pArr, pList[pi].name, { value: pList[pi], enumerable: false });
-                        Object.defineProperty(mArr, pi, { value: mList[pi], enumerable: true });
-                        Object.defineProperty(mArr, mList[pi].type, { value: mList[pi], enumerable: false });
-                    }
-                    Object.defineProperties(pArr, {
-                        length: { value: pList.length, enumerable: true },
-                        item: { value: cloak(function item(i) { return pList[i] || null; }, "item") },
-                        namedItem: { value: cloak(function namedItem(n) {
-                            for (var k = 0; k < pList.length; k++) if (pList[k].name === n) return pList[k];
-                            return null;
-                        }, "namedItem") },
-                        refresh: { value: cloak(function refresh() {}, "refresh") }
-                    });
-                    Object.defineProperties(mArr, {
-                        length: { value: mList.length, enumerable: true },
-                        item: { value: cloak(function item(i) { return mList[i] || null; }, "item") },
-                        namedItem: { value: cloak(function namedItem(n) {
-                            for (var k = 0; k < mList.length; k++) if (mList[k].type === n) return mList[k];
-                            return null;
-                        }, "namedItem") }
-                    });
-                    if (typeof Symbol !== "undefined" && Symbol.iterator) {
-                        Object.defineProperty(pArr, Symbol.iterator, { value: function () { return pList[Symbol.iterator](); } });
-                        Object.defineProperty(mArr, Symbol.iterator, { value: function () { return mList[Symbol.iterator](); } });
-                    }
-                    cachedPluginSeed = fpState.seed;
-                    cachedPlugins = pArr;
-                    cachedMimes = mArr;
-                    return { plugins: pArr, mimes: mArr };
-                };
+                var emptyPlugins = Object.create(
+                    (typeof win.PluginArray !== "undefined" && win.PluginArray.prototype) || Object.prototype
+                );
+                var emptyMimes = Object.create(
+                    (typeof win.MimeTypeArray !== "undefined" && win.MimeTypeArray.prototype) || Object.prototype
+                );
+                Object.defineProperties(emptyPlugins, {
+                    length: { value: 0, enumerable: true },
+                    item: { value: cloak(function item() { return null; }, "item") },
+                    namedItem: { value: cloak(function namedItem() { return null; }, "namedItem") },
+                    refresh: { value: cloak(function refresh() {}, "refresh") }
+                });
+                Object.defineProperties(emptyMimes, {
+                    length: { value: 0, enumerable: true },
+                    item: { value: cloak(function item() { return null; }, "item") },
+                    namedItem: { value: cloak(function namedItem() { return null; }, "namedItem") }
+                });
+                if (typeof Symbol !== "undefined" && Symbol.iterator) {
+                    Object.defineProperty(emptyPlugins, Symbol.iterator, { value: function () { return [][Symbol.iterator](); } });
+                    Object.defineProperty(emptyMimes, Symbol.iterator, { value: function () { return [][Symbol.iterator](); } });
+                }
 
                 defineProtoGetter(navProto, "plugins", function () {
                     if (fpState.disabled && origPluginsDesc && origPluginsDesc.get) return origPluginsDesc.get.call(this);
-                    return buildFarbledPluginsAndMimes().plugins;
+                    return emptyPlugins;
                 });
                 defineProtoGetter(navProto, "mimeTypes", function () {
                     if (fpState.disabled && origMimesDesc && origMimesDesc.get) return origMimesDesc.get.call(this);
-                    return buildFarbledPluginsAndMimes().mimes;
+                    return emptyMimes;
                 });
             }
         } catch (_e) {}
 
-        // 2) Screen & Viewport Hardening
+        // 2) Screen, DPR & Viewport Hardening (crowd-blended consistent geometry)
         try {
             var screenProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || Object.getPrototypeOf(win.screen);
             if (screenProto) {
                 defineProtoGetter(screenProto, "colorDepth", function () { return 24; });
                 defineProtoGetter(screenProto, "pixelDepth", function () { return 24; });
+                defineProtoGetter(screenProto, "availLeft", function () { return 0; });
+                defineProtoGetter(screenProto, "availTop", function () { return 0; });
                 var origSW = Object.getOwnPropertyDescriptor(screenProto, "width");
                 var origSH = Object.getOwnPropertyDescriptor(screenProto, "height");
                 if (origSW && typeof origSW.get === "function") {
@@ -189,6 +171,15 @@
             }
             defineProtoGetter(win, "outerWidth", function () { return win.innerWidth; });
             defineProtoGetter(win, "outerHeight", function () { return win.innerHeight; });
+            var origDprDesc = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
+            if (origDprDesc && (typeof origDprDesc.get === "function" || typeof origDprDesc.value === "number")) {
+                var rawDpr = typeof origDprDesc.get === "function" ? origDprDesc.get.call(win) : origDprDesc.value;
+                var snappedDpr = rawDpr >= 2.5 ? 3 : 2;
+                defineProtoGetter(win, "devicePixelRatio", function () {
+                    if (fpState.disabled) return rawDpr;
+                    return snappedDpr;
+                });
+            }
         } catch (_e) {}
 
         // 3) Battery, Network Connection, MediaDevices & SpeechSynthesis Hardening
@@ -248,7 +239,7 @@
             }
         } catch (_e) {}
 
-        // 4) Worker Navigator Consistency Shim
+        // 4) Worker Navigator Consistency Shim (prevents window vs Worker fingerprint mismatch)
         try {
             if (typeof win.Worker === "function") {
                 var OrigWorker = win.Worker;
@@ -258,11 +249,16 @@
                             var isModule = options && options.type === "module";
                             var urlStr = String(scriptURL || "");
                             if (!isModule && urlStr && (urlStr.indexOf("blob:") === 0 || urlStr.indexOf("/") === 0 || urlStr.indexOf(win.location.origin) === 0)) {
+                                var workerUa = sanitizeUa(win.navigator.userAgent || "");
                                 var workerPrelude =
                                     "(function(){try{" +
                                     "var p=Object.getPrototypeOf(self.navigator);" +
                                     "Object.defineProperty(p,'hardwareConcurrency',{get:function(){return " + getCores() + ";},configurable:true});" +
                                     "Object.defineProperty(p,'deviceMemory',{get:function(){return " + getMem() + ";},configurable:true});" +
+                                    "Object.defineProperty(p,'platform',{get:function(){return 'Linux aarch64';},configurable:true});" +
+                                    "Object.defineProperty(p,'language',{get:function(){return " + JSON.stringify(crowdLang) + ";},configurable:true});" +
+                                    "Object.defineProperty(p,'languages',{get:function(){return Object.freeze(" + JSON.stringify(Array.from(crowdLangs)) + ");},configurable:true});" +
+                                    (workerUa ? ("Object.defineProperty(p,'userAgent',{get:function(){return " + JSON.stringify(workerUa) + ";},configurable:true});") : "") +
                                     "}catch(_e){}})();\n";
                                 var absUrl = new URL(urlStr, win.location.href).href;
                                 var blob = new Blob([workerPrelude + "importScripts(" + JSON.stringify(absUrl) + ");"], { type: "application/javascript" });

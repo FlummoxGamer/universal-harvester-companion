@@ -127,9 +127,9 @@ internal object UhShieldCatalog {
             id = "peter_lowe",
             name = "Curated Ad & Tracking Hosts",
             description = "Lightweight curated domain blocklist for ad servers",
-            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/pgl.yoyo.org/as/serverlist",
+            url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
             fallbackUrls = listOf(
-                "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
+                "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext",
             ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
@@ -165,7 +165,7 @@ internal object UhShieldCatalog {
             id = "ubo_resource_abuse",
             name = "Resource Abuse & Crypto Miners",
             description = "Blocks browser miners, CPU-draining scripts & abuse hosts",
-            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/resource-abuse.min.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/resource-abuse.txt",
             fallbackUrls = listOf(
                 "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt",
                 "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
@@ -188,12 +188,36 @@ internal object UhShieldCatalog {
             isTrackerList = true,
         ),
         FilterListDef(
+            id = "dandelion_antimalware",
+            name = "Anti-Malware & Scam Guard",
+            description = "Blocks fake update alerts, tech-support scams & hijack domains",
+            url = "https://cdn.jsdelivr.net/gh/DandelionSprout/adfilt@master/Dandelion%20Sprout%27s%20Anti-Malware%20List.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/Dandelion%20Sprout%27s%20Anti-Malware%20List.txt",
+            ),
+            tier = FilterPackTier.CORE,
+            defaultEnabled = true,
+            isTrackerList = true,
+        ),
+        FilterListDef(
+            id = "hagezi_popupads",
+            name = "Pop-Up & Redirect Ads Guard",
+            description = "Dedicated blocklist for streaming popunders, ad redirects & click-hijack hosts",
+            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/popupads.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/popupads.txt",
+                "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/popupads.txt",
+            ),
+            tier = FilterPackTier.CORE,
+            defaultEnabled = true,
+            isTrackerList = false,
+        ),
+        FilterListDef(
             id = "fanboy_cookies",
             name = "Cookie Notice Removal",
             description = "Hides intrusive cookie banners & consent walls",
             url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/easylist-cookies.txt",
             fallbackUrls = listOf(
-                "https://easylist-downloads.adblockplus.org/easylist-cookie.txt",
                 "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
             ),
             tier = FilterPackTier.CORE,
@@ -204,8 +228,9 @@ internal object UhShieldCatalog {
             id = "ubo_annoyances_cookies",
             name = "Strict Cookie Consent Shield",
             description = "Blocks third-party consent managers & cookie modals",
-            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-cookies.min.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-cookies.txt",
             fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt",
                 "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
             ),
             tier = FilterPackTier.CORE,
@@ -213,12 +238,24 @@ internal object UhShieldCatalog {
             isTrackerList = false,
         ),
         FilterListDef(
-            id = "ubo_annoyances_overlays",
-            name = "App Nags & Popup Overlay Shield",
-            description = "Strips app-install banners, fake modals & newsletter overlays",
-            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-overlays.min.txt",
+            id = "adguard_popups",
+            name = "Popups & Overlays Shield",
+            description = "Strips fake modals, newsletter walls, age/subscribe popups & overlays",
+            url = "https://filters.adtidy.org/extension/ublock/filters/19.txt",
             fallbackUrls = listOf(
-                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-overlays.txt",
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_19_Annoyances_Popups/filter.txt",
+            ),
+            tier = FilterPackTier.CORE,
+            defaultEnabled = true,
+            isTrackerList = false,
+        ),
+        FilterListDef(
+            id = "adguard_mobile_app",
+            name = "Mobile App Banners Shield",
+            description = "Blocks Play Store nags, 'Open in App' modals & download prompts",
+            url = "https://filters.adtidy.org/extension/ublock/filters/20.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_20_Annoyances_MobileApp/filter.txt",
             ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
@@ -228,8 +265,9 @@ internal object UhShieldCatalog {
             id = "ubo_annoyances_others",
             name = "Mobile & Floating Annoyances Shield",
             description = "Blocks sticky app prompts, floating prompts & notification nags",
-            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-others.min.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-others.txt",
             fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/annoyances-others.txt",
                 "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt",
             ),
             tier = FilterPackTier.CORE,
@@ -254,8 +292,7 @@ internal object UhShieldCatalog {
             description = "Blocks regional streaming popunders & betting overlays",
             url = "https://easylist-downloads.adblockplus.org/indianlist.txt",
             fallbackUrls = listOf(
-                "https://cdn.jsdelivr.net/gh/mediumkreation/IndianList@master/IndianList/indianlist.txt",
-                "https://raw.githubusercontent.com/mediumkreation/IndianList/master/IndianList/indianlist.txt",
+                "https://easylist-downloads.adblockplus.org/indianlist+easylist.txt",
             ),
             tier = FilterPackTier.REGIONAL,
             defaultEnabled = true,
@@ -269,6 +306,7 @@ internal object UhShieldCatalog {
             description = "Broad DNS-level domain defense against telemetry & ad hosts",
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
             fallbackUrls = listOf(
+                "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/pro.txt",
                 "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt",
             ),
             tier = FilterPackTier.NUCLEAR,
@@ -281,6 +319,7 @@ internal object UhShieldCatalog {
             description = "Active phishing, malware, scam & cryptojacking domains",
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt",
             fallbackUrls = listOf(
+                "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/tif.medium.txt",
                 "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.medium.txt",
             ),
             tier = FilterPackTier.NUCLEAR,
@@ -291,8 +330,9 @@ internal object UhShieldCatalog {
             id = "hagezi_ultimate",
             name = "Maximum-Strength Threat Blocklist",
             description = "Aggressive blocking for trackers & ad networks",
-            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt",
+            url = "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/ultimate.txt",
             fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt",
                 "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/ultimate.txt",
             ),
             tier = FilterPackTier.NUCLEAR,
@@ -303,8 +343,9 @@ internal object UhShieldCatalog {
             id = "hagezi_tif_full",
             name = "Full Threat Intelligence Feed",
             description = "Complete threat feed for malware, phishing & C2 hosts",
-            url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
+            url = "https://gitlab.com/hagezi/mirror/-/raw/main/dns-blocklists/adblock/tif.txt",
             fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
                 "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt",
             ),
             tier = FilterPackTier.NUCLEAR,
@@ -387,7 +428,6 @@ internal object UhShieldCatalog {
     )
 
     val CATALOG_V5_NEW_DEFAULTS: Set<String> = setOf(
-        "ubo_annoyances_overlays",
         "ubo_annoyances_others",
     )
 
@@ -396,14 +436,25 @@ internal object UhShieldCatalog {
         "compat_unbreak",
     )
 
+    val CATALOG_V6_NEW_DEFAULTS: Set<String> = setOf(
+        "adguard_popups",
+        "adguard_mobile_app",
+        "hagezi_popupads",
+        "dandelion_antimalware",
+    )
+
+    val CATALOG_V6_RETIRED_IDS: Set<String> = setOf(
+        "ubo_annoyances_overlays",
+    )
+
     val FILTER_CATEGORIES: List<FilterCategoryDef> = listOf(
         FilterCategoryDef(
             id = "uh_core_ads",
             title = "Web & Mobile Ad Blocking",
-            description = "Banners, video ads, sticky footers & media unbreak rules",
+            description = "Banners, video ads, popunders, sticky footers & media unbreak rules",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_cat_ads_24,
-            listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "adguard_mobile"),
+            listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "adguard_mobile", "hagezi_popupads"),
         ),
         FilterCategoryDef(
             id = "uh_core_trackers",
@@ -416,10 +467,10 @@ internal object UhShieldCatalog {
         FilterCategoryDef(
             id = "uh_core_malware_fixes",
             title = "Malware, Miners & Quick Fixes",
-            description = "Malvertising, crypto miners, ad-wall patches & exploit guard",
+            description = "Malvertising, scams, crypto miners, ad-wall patches & exploit guard",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_cat_malware_24,
-            listIds = listOf("ubo_badware", "ubo_badware_risks", "ubo_resource_abuse", "urlhaus_malware"),
+            listIds = listOf("ubo_badware", "ubo_badware_risks", "ubo_resource_abuse", "urlhaus_malware", "dandelion_antimalware"),
         ),
         FilterCategoryDef(
             id = "uh_core_cookies",
@@ -430,7 +481,8 @@ internal object UhShieldCatalog {
             listIds = listOf(
                 "fanboy_cookies",
                 "ubo_annoyances_cookies",
-                "ubo_annoyances_overlays",
+                "adguard_popups",
+                "adguard_mobile_app",
                 "ubo_annoyances_others",
                 "adguard_annoyances",
             ),

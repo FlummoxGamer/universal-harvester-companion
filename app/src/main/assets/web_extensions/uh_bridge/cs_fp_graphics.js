@@ -12,13 +12,10 @@
         var cloak = utils.cloak;
 
         var GPU_PROFILES = [
-            { vendor: "Qualcomm", renderer: "Adreno (TM) 640", arch: "adreno", maxTex: 16384 },
             { vendor: "Qualcomm", renderer: "Adreno (TM) 650", arch: "adreno", maxTex: 16384 },
             { vendor: "Qualcomm", renderer: "Adreno (TM) 660", arch: "adreno", maxTex: 16384 },
             { vendor: "Qualcomm", renderer: "Adreno (TM) 730", arch: "adreno", maxTex: 16384 },
             { vendor: "Qualcomm", renderer: "Adreno (TM) 740", arch: "adreno", maxTex: 16384 },
-            { vendor: "ARM", renderer: "Mali-G76", arch: "mali", maxTex: 8192 },
-            { vendor: "ARM", renderer: "Mali-G77", arch: "mali", maxTex: 8192 },
             { vendor: "ARM", renderer: "Mali-G78", arch: "mali", maxTex: 16384 },
             { vendor: "ARM", renderer: "Mali-G710", arch: "mali", maxTex: 16384 }
         ];

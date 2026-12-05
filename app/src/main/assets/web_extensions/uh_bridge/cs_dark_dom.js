@@ -254,23 +254,36 @@
                             }
                         }
                     }
+                    const flushVisible = () => {
+                        visibleFlushScheduled = false;
+                        const cur = ctx.getState();
+                        if (!cur.enabled || cur.darkBypassed) {
+                            queuedVisible.clear();
+                            return;
+                        }
+                        if (C.isUserScrolling && C.isUserScrolling()) {
+                            visibleFlushScheduled = true;
+                            setTimeout(() => requestAnimationFrame(flushVisible), 180);
+                            return;
+                        }
+                        const writes = [];
+                        const sliceStart = performance.now();
+                        let processed = 0;
+                        for (const el of queuedVisible) {
+                            queuedVisible.delete(el);
+                            collectElementWrites(el, cur, true, writes);
+                            processed++;
+                            if (processed >= 40 || (performance.now() - sliceStart) > 3.5) break;
+                        }
+                        applyWriteBatch(writes);
+                        if (queuedVisible.size > 0 && !visibleFlushScheduled) {
+                            visibleFlushScheduled = true;
+                            requestAnimationFrame(flushVisible);
+                        }
+                    };
                     if (queuedVisible.size > 0 && !visibleFlushScheduled) {
                         visibleFlushScheduled = true;
-                        requestAnimationFrame(() => {
-                            visibleFlushScheduled = false;
-                            const cur = ctx.getState();
-                            if (!cur.enabled || cur.darkBypassed) {
-                                queuedVisible.clear();
-                                return;
-                            }
-                            const writes = [];
-                            const batch = Array.from(queuedVisible);
-                            queuedVisible.clear();
-                            for (let k = 0; k < batch.length; k++) {
-                                collectElementWrites(batch[k], cur, true, writes);
-                            }
-                            applyWriteBatch(writes);
-                        });
+                        requestAnimationFrame(flushVisible);
                     }
                 }, { rootMargin: "320px 0px" });
             } catch (_e) {

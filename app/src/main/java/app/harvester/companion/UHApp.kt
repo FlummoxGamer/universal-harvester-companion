@@ -17,11 +17,13 @@ import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
 import app.harvester.companion.core.lifecycle.AppSleepManager
 import app.harvester.companion.privacy.UhShieldEngine
+import app.harvester.companion.privacy.VpnNetworkMonitor
 import app.harvester.companion.startup.MlKitLazyInit
 import app.harvester.companion.startup.VisualCompletenessQueue
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.userscript.UserscriptUpdater
 import app.harvester.companion.utils.CrashChecker
+import app.harvester.companion.utils.CrashSanitizer
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,6 +120,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             components.initDeferredSubsystems()
             components.store.dispatch(DownloadAction.RestoreDownloadsStateAction)
             applicationScope.launch {
+                runCatching { VpnNetworkMonitor.init(this@UHApp) }
                 runCatching { components.initPlacesOnIo() }
                 runCatching { MlKitLazyInit.ensureInitialized(this@UHApp) }
                 delay(5_000L)
@@ -153,6 +156,11 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         ThemePrefs.applyNightModeOnly(this)
         SettingsPrefs.runDefaultsMigrationIfNeeded(this)
 
+        // Install LeakCanary early in dev builds so any Activity (even non-Home) sees an initialized AppWatcher.
+        if (BuildConfig.ENABLE_DEV_DIAGNOSTICS || BuildConfig.DEBUG) {
+            LeakCanarySetup.setup(this)
+        }
+
         // Arm crash handler, logging, and housekeeping off the main thread so Frame 1 paints fast.
         applicationScope.launch {
             armXCrashIfClean(this@UHApp)
@@ -165,7 +173,6 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         visualCompletenessQueue.enqueue {
             if (BuildConfig.ENABLE_DEV_DIAGNOSTICS || BuildConfig.DEBUG) {
                 StrictModeManager.enableStrictMode(true)
-                LeakCanarySetup.setup(this)
             }
             schedulePeriodicCleanupWorker()
         }
@@ -230,12 +237,19 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             val callback = ICrashCallback { logPath, emergency ->
                 runCatching {
                     val crashFile = File(context.filesDir, "last_crash.txt")
-                    val content = if (!logPath.isNullOrBlank() && File(logPath).exists()) {
+                    val rawContent = if (!logPath.isNullOrBlank() && File(logPath).exists()) {
                         File(logPath).readText()
                     } else {
                         emergency ?: "Unknown Crash"
                     }
-                    crashFile.writeText(content)
+                    val sanitized = CrashSanitizer.sanitize(rawContent)
+                    crashFile.writeText(sanitized)
+                    if (!logPath.isNullOrBlank()) {
+                        val rawFile = File(logPath)
+                        if (rawFile.exists()) {
+                            runCatching { rawFile.writeText(sanitized) }
+                        }
+                    }
                     File(context.filesDir, "safe_mode.flag").createNewFile()
                 }
             }

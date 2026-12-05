@@ -10,39 +10,84 @@
     // Precision popunder & gambling/betting hijack detector — NEVER blocks normal websites
     // by adDomains/trackerDomains so regular browsing and download links work on tap 1.
     const APP_STORE_HIJACK_RE = /(?:play\.google\.com\/store\/apps\/details|onelink\.me\/|app\.adjust\.com\/|app\.appsflyer\.com\/)/i;
+    const SAFE_PLAYER_POPUP_BASES = new Set([
+        "google.com", "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com",
+        "twitch.tv", "github.com", "paypal.com", "stripe.com", "apple.com",
+        "microsoft.com", "live.com", "discord.com", "telegram.org", "t.me",
+        "drive.google.com", "mega.nz", "mediafire.com", "1fichier.com",
+        "gofile.io", "pixeldrain.com", "dropbox.com"
+    ]);
 
-    function isMainFrameAdRedirect(urlStr, sourceHost) {
+    const tabPlayerClickMap = new Map();
+
+    function recordPlayerInteraction(tabId) {
+        if (typeof tabId === "number" && tabId >= 0) {
+            tabPlayerClickMap.set(tabId, Date.now());
+        }
+    }
+
+    function hadRecentPlayerInteraction(tabId) {
+        if (typeof tabId !== "number" || tabId < 0) return false;
+        const ts = tabPlayerClickMap.get(tabId) || 0;
+        return ts > 0 && (Date.now() - ts) <= 3200;
+    }
+
+    function isMainFrameAdRedirect(urlStr, sourceHost, opts) {
         if (!urlStr || (!urlStr.startsWith("http://") && !urlStr.startsWith("https://"))) return false;
         const reqHost = B.normalizeHost(urlStr);
         if (!reqHost || B.isCaptchaOrChallengeUrl(urlStr, reqHost)) return false;
         if (shieldState.redirectAllowOnceHosts && shieldState.redirectAllowOnceHosts.has(reqHost)) return false;
 
-        const isThirdParty = !sourceHost || B.getRegistrableBase(reqHost) !== B.getRegistrableBase(sourceHost);
+        const targetBase = B.getRegistrableBase(reqHost);
+        const sourceBase = sourceHost ? B.getRegistrableBase(sourceHost) : "";
+        const isThirdParty = !sourceBase || targetBase !== sourceBase;
         if (!isThirdParty) return false;
 
         const rules = B.activeRules;
         if (B.matchesDomainSet(reqHost, rules.exceptionDomains)) return false;
 
-        if (sourceHost && B.getRegistrableBase(sourceHost) !== "google.com" && APP_STORE_HIJACK_RE.test(urlStr)) {
+        if (sourceBase && sourceBase !== "google.com" && APP_STORE_HIJACK_RE.test(urlStr)) {
             return true;
         }
 
-        return B.isConfirmedPopunderOrBettingTrap(urlStr, reqHost, sourceHost, rules);
+        if (B.isConfirmedPopunderOrBettingTrap(urlStr, reqHost, sourceHost, rules)) {
+            return true;
+        }
+
+        // For newly spawned popup tabs (_blank / window.open), enforce loaded ad/popup
+        // blocklists (including HaGeZi Pop-Up Ads, EasyList, AdGuard) and video-player click guard.
+        if (opts && opts.isNewPopupTab) {
+            if (
+                B.matchesDomainSet(reqHost, rules.adDomains) ||
+                B.matchesDomainSet(reqHost, rules.thirdPartyAdDomains) ||
+                B.matchesDomainSet(reqHost, rules.trackerDomains) ||
+                B.matchesDomainSet(reqHost, rules.thirdPartyTrackerDomains)
+            ) {
+                return true;
+            }
+            if (opts.fromVideoPlayer && !SAFE_PLAYER_POPUP_BASES.has(targetBase)) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    function isBlockedPopunderUrl(urlStr, openerHost) {
-        return isMainFrameAdRedirect(urlStr, openerHost);
+    function isBlockedPopunderUrl(urlStr, openerHost, openerTabId) {
+        return isMainFrameAdRedirect(urlStr, openerHost, {
+            isNewPopupTab: true,
+            fromVideoPlayer: hadRecentPlayerInteraction(openerTabId)
+        });
     }
 
     function checkAndClosePopupTab(tabId, urlStr, openerHost, openerTabId) {
         if (!shieldState.blockPopups || shieldState.shieldLevel === 0) return false;
         if (B.isHostPaused(openerHost) || B.isHostPaused(B.normalizeHost(urlStr))) return false;
-        if (!isBlockedPopunderUrl(urlStr, openerHost)) return false;
+        if (!isBlockedPopunderUrl(urlStr, openerHost, openerTabId)) return false;
 
         B.recentPopupCandidates.delete(tabId);
         const targetHost = B.normalizeHost(urlStr);
         B.queueBlockedStat(openerHost || targetHost, false, targetHost, "popup_tab");
-        B.queueRequestLog(openerHost || targetHost, targetHost, urlStr, "popup", "BLOCKED_AD", "Popunder / Redirect Trap");
+        B.queueRequestLog(openerHost || targetHost, targetHost, urlStr, "popup", "BLOCKED_AD", "Popunder / Video Ad Tab");
         B.notifyBlockedRedirect(openerHost || B.activeMainHost, urlStr, true);
 
         const removeTab = () => {
@@ -129,6 +174,7 @@
             B.tabUrlMap.delete(tabId);
             B.tabJsBlockedMap.delete(tabId);
             B.recentPopupCandidates.delete(tabId);
+            tabPlayerClickMap.delete(tabId);
             B.clearTabHop(tabId);
         });
     }
@@ -149,6 +195,7 @@
         }).catch(() => {});
     }
 
+    B.recordPlayerInteraction = recordPlayerInteraction;
     B.isBlockedPopunderUrl = isBlockedPopunderUrl;
     B.isMainFrameAdRedirect = isMainFrameAdRedirect;
     B.checkAndClosePopupTab = checkAndClosePopupTab;

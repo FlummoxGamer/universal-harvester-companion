@@ -246,7 +246,7 @@ object UserscriptManager {
     }
 
     /**
-     * Builds the structured payload consumed by the CSP-proof `cs_userscript_runner.js` sandbox.
+     * Builds the structured payload consumed by `bg_userscript_injector.js` and `cs_userscript_gm.js`.
      * Runs on `Dispatchers.IO` via [app.harvester.companion.bridge.BridgeUserscriptDelegate].
      */
     fun buildGeckoScriptPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {

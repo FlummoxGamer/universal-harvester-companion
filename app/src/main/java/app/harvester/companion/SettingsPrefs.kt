@@ -53,19 +53,20 @@ object SettingsPrefs {
         val currentVer = prefs.getInt(K_DEFAULTS_MIGRATION_VER, 0)
         if (currentVer >= CURRENT_DEFAULTS_MIGRATION_VER) return
         val editor = prefs.edit()
-        if (!prefs.getBoolean(K_USER_TOUCHED_AUTO_HIDE, false)) {
-            editor.putBoolean(K_AUTO_HIDE_BAR, true)
-            _autoHideBarFlow.value = true
+        if (currentVer < 1) {
+            if (!prefs.getBoolean(K_USER_TOUCHED_AUTO_HIDE, false)) {
+                editor.putBoolean(K_AUTO_HIDE_BAR, true)
+                _autoHideBarFlow.value = true
+            }
+            if (!prefs.getBoolean(K_USER_TOUCHED_SWIPE_FULLSCREEN, false)) {
+                editor.putBoolean(K_SWIPE_FULLSCREEN, true)
+                _swipeFullscreenFlow.value = true
+            }
         }
-        if (!prefs.getBoolean(K_USER_TOUCHED_SWIPE_FULLSCREEN, false)) {
-            editor.putBoolean(K_SWIPE_FULLSCREEN, true)
-            _swipeFullscreenFlow.value = true
-        }
-        val existingDoh = prefs.getInt(K_ADV_DOH_PROVIDER, 0)
-        if (!prefs.getBoolean(K_USER_TOUCHED_DOH, false) && existingDoh == 0) {
-            // Default to AdGuard DNS (code 3) for encrypted ISP-block bypass & DNS-layer filtering
-            editor.putInt(K_ADV_DOH_PROVIDER, 3)
-            editor.putBoolean(K_ADV_SECURE_DNS, true)
+        if (currentVer < 2 && !prefs.getBoolean(K_USER_TOUCHED_DOH, false)) {
+            // Keep Secure DNS OFF by default so VPNs and custom DNS never break out of the box
+            editor.putInt(K_ADV_DOH_PROVIDER, 0)
+            editor.putBoolean(K_ADV_SECURE_DNS, false)
         }
         editor.putInt(K_DEFAULTS_MIGRATION_VER, CURRENT_DEFAULTS_MIGRATION_VER)
         editor.apply()
@@ -250,7 +251,7 @@ object SettingsPrefs {
     const val K_ADV_DEAMP = "adv_deamp"
     const val K_ADV_GPC = "adv_gpc"
     const val K_ADV_SECURE_DNS = "adv_secure_dns"
-    const val K_ADV_DOH_PROVIDER = "adv_doh_provider" // 0=Off, 1=Cloudflare, 2=Quad9, 3=AdGuard (default), 4=Control D, 5=Custom, 6=Cloudflare Security, 7=Google
+    const val K_ADV_DOH_PROVIDER = "adv_doh_provider" // 0=Off (default), 1=Cloudflare, 2=Quad9, 3=AdGuard, 4=Control D, 5=Custom, 6=Cloudflare Security, 7=Google, 8=Smart Auto (VPN-Safe AdGuard)
     const val K_ADV_DOH_CUSTOM_URL = "adv_doh_custom_url"
     const val K_ADV_WEBRTC_POLICY = "adv_webrtc_policy" // 0=Default, 1=Disable Non-Proxied UDP, 2=Relay Only, 3=Block WebRTC
 
@@ -259,7 +260,7 @@ object SettingsPrefs {
     const val K_SWIPE_FULLSCREEN = "swipe_fullscreen"
 
     const val K_DEFAULTS_MIGRATION_VER = "defaults_migration_ver"
-    const val CURRENT_DEFAULTS_MIGRATION_VER = 1
+    const val CURRENT_DEFAULTS_MIGRATION_VER = 2
     private const val K_USER_TOUCHED_AUTO_HIDE = "user_touched_auto_hide_bar"
     private const val K_USER_TOUCHED_SWIPE_FULLSCREEN = "user_touched_swipe_fullscreen"
     private const val K_USER_TOUCHED_DOH = "user_touched_doh"

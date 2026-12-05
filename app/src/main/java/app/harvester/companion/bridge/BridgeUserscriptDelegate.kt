@@ -29,7 +29,6 @@ import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
 import java.net.SocketTimeoutException
@@ -250,15 +249,16 @@ internal class BridgeUserscriptDelegate(
         val data = params.optString("data")
         val responseType = params.optString("responseType", "text").lowercase()
         val timeoutMs = params.optLong("timeout", 0L).coerceIn(0L, 60_000L)
-        val connects = jsonArrayToList(params.optJSONArray("connects"))
 
         val out = JSONObject()
         if (url.isBlank()) {
             out.put("error", "Blank URL")
             return out
         }
-        if (!UserscriptSecurityGuard.isAllowedByConnect(url, pageUrl, connects)) {
-            val reason = "Blocked by security/@connect policy: $url"
+        // Allow all public HTTP(S) destinations for full userscript power while strictly blocking
+        // file://, content://, intent://, and remote-to-LAN/loopback exfiltration to protect the APK.
+        if (!UserscriptSecurityGuard.isAllowedNetworkUrl(url, pageUrl)) {
+            val reason = "Blocked by APK security guard: $url"
             UserscriptLogStore.record(script, UserscriptLogLevel.WARN, reason, pageUrl)
             out.put("error", reason)
             return out
@@ -327,16 +327,6 @@ internal class BridgeUserscriptDelegate(
             out.put("error", e.message ?: "Request failed")
             out
         }
-    }
-
-    private fun jsonArrayToList(arr: JSONArray?): List<String> {
-        if (arr == null || arr.length() == 0) return emptyList()
-        val list = ArrayList<String>(arr.length())
-        for (i in 0 until arr.length()) {
-            val s = arr.optString(i).trim()
-            if (s.isNotEmpty()) list.add(s)
-        }
-        return list
     }
 
     private fun saveBase64Blob(ctx: Context, script: String, filename: String, mime: String, b64: String) {
