@@ -28,23 +28,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
-import app.harvester.companion.settings.components.SettingsRow
 import app.harvester.companion.settings.components.SettingsSwitchItem
 import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
-import app.harvester.companion.update.ApkVerificationResult
 import app.harvester.companion.update.ReleaseHistoryItem
 import app.harvester.companion.update.UpdateChannel
+import app.harvester.companion.update.UpdateDownloadState
 import app.harvester.companion.update.UpdateNetworkPolicy
 
 @Composable
 internal fun ChannelAndAutomationCard(
     channel: UpdateChannel,
-    autoCheck: Boolean,
     autoDownload: Boolean,
     networkPolicy: UpdateNetworkPolicy,
     onSelectChannel: (UpdateChannel) -> Unit,
-    onToggleAutoCheck: (Boolean) -> Unit,
     onToggleAutoDownload: (Boolean) -> Unit,
     onSelectPolicy: (UpdateNetworkPolicy) -> Unit,
 ) {
@@ -75,17 +72,8 @@ internal fun ChannelAndAutomationCard(
         }
         UhSettingsDivider()
         SettingsSwitchItem(
-            title = "Auto-check on launch",
-            subtitle = "Check for new releases every time app opens",
-            checked = autoCheck,
-            iconRes = R.drawable.uh_ic_reload_24,
-            insideCard = true,
-            onCheckedChange = onToggleAutoCheck,
-        )
-        UhSettingsDivider()
-        SettingsSwitchItem(
-            title = "Auto-download updates",
-            subtitle = "Stage updates automatically (pauses on low battery)",
+            title = "Auto-download & stage updates",
+            subtitle = "Automatically downloads & stages verified updates in background",
             checked = autoDownload,
             iconRes = R.drawable.fx_ic_downloads_24,
             insideCard = true,
@@ -137,8 +125,16 @@ private fun SegmentedChoiceChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val bg = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val fg = if (selected) {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     Box(
         modifier = modifier
             .heightIn(min = 42.dp)
@@ -160,40 +156,39 @@ private fun SegmentedChoiceChip(
 }
 
 @Composable
-internal fun IntegrityAndStorageCard(
+internal fun SecurityAndIntegrityCard(
+    installedFingerprint: String,
+    downloadState: UpdateDownloadState,
     cacheSizeBytes: Long,
-    verificationResult: ApkVerificationResult?,
-    onVerifyApk: () -> Unit,
-    onClearCache: () -> Unit,
 ) {
     val context = LocalContext.current
-    val cacheLabel = if (cacheSizeBytes <= 0L) "Empty" else formatUpdateBytes(context, cacheSizeBytes)
+    val cacheLabel = if (cacheSizeBytes <= 0L) "Clean" else formatUpdateBytes(context, cacheSizeBytes)
+    val integrityStatus = when (downloadState) {
+        is UpdateDownloadState.ReadyToInstall -> {
+            if (downloadState.sha256Digest.isNotBlank()) {
+                "Verified • ${downloadState.sha256Digest.take(12).uppercase()}…"
+            } else {
+                "Verified SHA-256 & Signing Cert"
+            }
+        }
+        is UpdateDownloadState.Verifying -> "Checking SHA-256 & Cert…"
+        else -> "Automatic on Download"
+    }
 
     UhSettingsCardGroup {
-        SettingsRow(
-            title = "Verify Cached APK",
-            subtitle = when {
-                verificationResult == null -> "Validate SHA-256 hash and signing certificate"
-                verificationResult.isValid -> "Verified • SHA-256 ${verificationResult.sha256Hex.take(12)}…"
-                else -> verificationResult.errorReason ?: "Verification failed"
-            },
-            iconRes = R.drawable.uh_ic_shield_checkmark_24,
-            insideCard = true,
-            onClick = onVerifyApk,
-        )
+        DetailKeyValueRow("Package Integrity", integrityStatus)
+        if (installedFingerprint.isNotBlank()) {
+            UhSettingsDivider()
+            DetailKeyValueRow("Signing Cert (SHA-256)", installedFingerprint)
+        }
         UhSettingsDivider()
-        SettingsRow(
-            title = "Clear Update Cache",
-            subtitle = "Cached files: $cacheLabel",
-            iconRes = R.drawable.fx_ic_delete_24,
-            insideCard = true,
-            onClick = onClearCache,
-        )
+        DetailKeyValueRow("Update Cache", "$cacheLabel • Auto-cleans")
     }
 }
 
 @Composable
 internal fun ReleaseHistorySection(
+    channel: UpdateChannel,
     releases: List<ReleaseHistoryItem>,
     onSelectRelease: (ReleaseHistoryItem) -> Unit,
 ) {
@@ -201,7 +196,7 @@ internal fun ReleaseHistorySection(
         if (releases.isEmpty()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "No release history loaded yet",
+                    text = "No ${channel.label} releases loaded yet",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                 )

@@ -56,7 +56,7 @@
             installAudioAndFontGuard(fpSeed, deltaSign, utils);
         }
 
-        var shieldActive = !cfg.paused && (cfg.shieldLevel === undefined || cfg.shieldLevel > 0);
+        var shieldActive = !cfg.paused && (cfg.compat === true || cfg.shieldLevel === undefined || cfg.shieldLevel > 0);
         if (cfg.blockPopups !== false && shieldActive) {
             installPopupGuard(utils);
         }
@@ -86,7 +86,7 @@
 
     // Hard early bailout: zero injections when site is paused or protections are OFF
     var shouldInstallFp = !bootCfg.paused && bootCfg.antiFingerprint === true;
-    var shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.shieldLevel || 0) > 0;
+    var shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.compat === true || (bootCfg.shieldLevel || 0) > 0);
     if (!shouldInstallFp && !shouldInstallPopups) {
         return;
     }

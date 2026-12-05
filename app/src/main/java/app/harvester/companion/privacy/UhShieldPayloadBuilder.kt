@@ -257,8 +257,10 @@ internal object UhShieldPayloadBuilder {
         fpSessionSalt: String = "",
     ): JSONObject {
         val host = UhShieldUrlCleaner.normalizeHost(pageUrl)
-        val paused = isPausedOrCompat(host, state.pausedHosts)
-        val shieldActive = state.level != ShieldLevel.OFF && !paused
+        val userPaused = host.isNotBlank() && UhShieldUrlCleaner.matchesDomainSet(host, state.pausedHosts)
+        val compatActive = !userPaused && host.isNotBlank() && UhNavigationCompatState.isHostAutoCompat(host)
+        val pausedOrCompat = userPaused || compatActive
+        val shieldActive = state.level != ShieldLevel.OFF && !pausedOrCompat
 
         val selArr = JSONArray()
         val procArr = JSONArray()
@@ -285,26 +287,28 @@ internal object UhShieldPayloadBuilder {
         }
 
         val antiFingerprintPref = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_FINGERPRINT, true)
-        val antiFpActive = antiFingerprintPref && !paused
+        val antiFpActive = antiFingerprintPref && !pausedOrCompat
         val effectiveDnt = !antiFpActive && SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DNT, false)
+        val blockPopupsActive = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true) && !userPaused
 
         return JSONObject().apply {
-            put("shieldLevel", state.level.code)
-            put("paused", paused)
+            put("shieldLevel", if (compatActive) 0 else state.level.code)
+            put("paused", userPaused)
+            put("compat", compatActive)
             put("cosmetics", selArr)
             put("procedural", procArr)
             put("scriptlets", scriptletsArr)
             put("styleRules", styleRulesArr)
             put("removeSelectors", removeSelArr)
             put("annoyances", shieldActive)
-            put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true) && !paused)
-            put("blockPopups", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true) && !paused)
+            put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true) && !pausedOrCompat)
+            put("blockPopups", blockPopupsActive)
             put("antiFingerprint", antiFpActive)
             put("strictFingerprint", false)
             put("dnt", effectiveDnt)
             put("fpSessionSalt", fpSessionSalt)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))
-            put("webrtcPolicy", SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_WEBRTC_POLICY, 1))
+            put("webrtcPolicy", if (compatActive) 0 else SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_WEBRTC_POLICY, 1))
             val darkActive = UhPrivacyController.isDarkModeActive(ctx)
             put("forceDarkWeb", darkActive)
             put("enhanceDark", darkActive && ThemePrefs.isAmoled(ctx))

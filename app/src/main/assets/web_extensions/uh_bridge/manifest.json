@@ -36,10 +36,12 @@
                 "cs_fp_sync.js",
                 "cs_cosmetics.js",
                 "cs_ad_collapse.js",
+                "cs_dark_colors.js",
                 "cs_dark_css.js",
                 "cs_dark_dom.js",
                 "cs_dark_detect.js",
                 "cs_dark_sheets.js",
+                "cs_dark_light_sync.js",
                 "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "cs_media_pip.js",
@@ -83,6 +85,8 @@
     ],
     "web_accessible_resources": [
         "inject.js",
+        "scriptlets_fp.js",
+        "scriptlets_pruner.js",
         "scriptlets.js",
         "devtools/eruda.min.js",
         "devtools/uh_devtools_pro.js"

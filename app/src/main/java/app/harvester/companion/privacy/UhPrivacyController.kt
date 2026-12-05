@@ -156,10 +156,11 @@ object UhPrivacyController {
         val app = ctx.applicationContext
         val cleanHost = UhShieldEngine.normalizeHost(urlOrHost)
         if (cleanHost.isNotBlank()) {
-            UhNavigationCompatState.markHostAutoCompat(cleanHost)
-        }
-        if (pauseShield) {
-            UhShieldEngine.pauseSite(urlOrHost)
+            if (tabId.isNotBlank()) {
+                UhNavigationCompatState.markTabAutoCompat(tabId, cleanHost)
+            } else {
+                UhNavigationCompatState.markHostAutoCompat(cleanHost)
+            }
         }
         if (allowHttp) {
             UhShieldEngine.addHttpException(urlOrHost)
@@ -201,6 +202,7 @@ object UhPrivacyController {
             }
         }
         GeckoWebExtensionBridge.setTabCompatMode(hostOrUrl, enabled = false)
+        UhNavigationCompatState.clearTabAutoCompat(tabId)
         UhNavigationCompatState.clearHostAutoCompat(clean)
         UhNavigationCompatState.dismissCompatibilityMode()
         syncPerSiteEngineProtections(app, hostOrUrl, isPrivate = false)

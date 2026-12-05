@@ -173,11 +173,13 @@ internal class BridgeTranslationDelegate(
             val sid = json.optLong("sessionId", 0L)
             val stage = json.optString("stage", "")
             val detail = json.optString("detail", "")
-            val line = "[sid=$sid] $stage${if (detail.isNotBlank()) " · $detail" else ""}"
-            if (stage.contains("FAIL", ignoreCase = true) || stage.contains("ERROR", ignoreCase = true)) {
+            if (stage.contains("FAIL", ignoreCase = true) ||
+                stage.contains("ERROR", ignoreCase = true) ||
+                stage.contains("TIMEOUT", ignoreCase = true) ||
+                stage.contains("WARN", ignoreCase = true)
+            ) {
+                val line = "[sid=$sid] $stage${if (detail.isNotBlank()) " · $detail" else ""}"
                 UHLog.w("translate_online", line)
-            } else {
-                UHLog.i("translate_online", line)
             }
             GeckoResult.fromValue(true)
         }

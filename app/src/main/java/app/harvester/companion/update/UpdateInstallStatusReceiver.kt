@@ -30,22 +30,25 @@ class UpdateInstallStatusReceiver : BroadcastReceiver() {
             }
 
             PackageInstaller.STATUS_SUCCESS -> {
-                UHLog.d("update", "PackageInstaller reported STATUS_SUCCESS for v$versionName")
                 UpdateRepository.clearUpdateCache(context)
                 PackageInstallerStager.clearPending()
             }
 
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                UhUpdateNotification.cancelProgress(context)
                 UHLog.w("update", "Update install cancelled by user")
                 val file = apkPath.takeIf { it.isNotBlank() }?.let { File(it) }
                 if (file != null && file.exists()) {
+                    val digest = runCatching { UpdateIntegrityVerifier.computeSha256(file) }.getOrDefault("")
+                    val expected = UpdatePrefs.activeSha256(context)
+                    val shaOk = expected.length == 64 && digest.equals(expected, ignoreCase = true)
                     UpdateRepository.onReadyStateUpdated(
                         UpdateDownloadState.ReadyToInstall(
                             versionName = versionName,
                             versionCode = UpdatePrefs.activeVersionCode(context),
                             apkPath = file.absolutePath,
-                            sha256Verified = true,
-                            sha256Digest = "",
+                            sha256Verified = shaOk,
+                            sha256Digest = digest,
                             signatureVerified = true,
                             stagedSessionId = null,
                         )
@@ -54,6 +57,7 @@ class UpdateInstallStatusReceiver : BroadcastReceiver() {
             }
 
             else -> {
+                UhUpdateNotification.cancelProgress(context)
                 UHLog.w("update", "PackageInstaller failed ($status): $statusMessage")
                 val err = statusMessage.ifBlank { "Package installation failed (code $status)" }
                 UpdateRepository.onInstallError(context, err)

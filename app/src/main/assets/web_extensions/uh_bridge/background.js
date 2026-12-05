@@ -20,16 +20,18 @@
 
         const senderTabId = (sender && sender.tab && typeof sender.tab.id === "number") ? sender.tab.id : -1;
         const msgHost = B.normalizeHost(message.url || "");
-        const tabCompat = B.isTabInCompat(senderTabId) || B.isHostPaused(msgHost);
+        const userPaused = B.isHostPaused(msgHost);
+        const inCompat = B.isTabInCompat(senderTabId);
+        const compatOrPaused = userPaused || inCompat;
 
         if (message.type === "UH_GET_SCRIPTS") {
-            if (tabCompat) {
+            if (compatOrPaused) {
                 return Promise.resolve({
                     packets: [],
                     bootPayload: "",
                     globalZoomPercent: 100,
-                    compat: true,
-                    paused: true
+                    compat: inCompat,
+                    paused: userPaused
                 });
             }
             return api.runtime.sendNativeMessage("uhApp", {
@@ -43,11 +45,12 @@
                 type: "GET_PAGE_PROTECT",
                 url: message.url || ""
             }).then((cfg) => {
-                if (!cfg || !tabCompat) return cfg;
+                if (!cfg || !compatOrPaused) return cfg;
+                const blockPopupsActive = !userPaused && B.shieldState.blockPopups === true && B.shieldState.shieldLevel !== 0;
                 return Object.assign({}, cfg, {
                     shieldLevel: 0,
-                    paused: true,
-                    compat: true,
+                    paused: userPaused,
+                    compat: inCompat,
                     cosmetics: [],
                     procedural: [],
                     scriptlets: [],
@@ -55,7 +58,7 @@
                     removeSelectors: [],
                     annoyances: false,
                     cookieBanners: false,
-                    blockPopups: false,
+                    blockPopups: blockPopupsActive,
                     antiFingerprint: false,
                     strictFingerprint: false
                 });

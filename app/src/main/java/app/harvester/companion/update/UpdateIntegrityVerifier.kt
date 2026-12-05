@@ -144,6 +144,12 @@ internal object UpdateIntegrityVerifier {
         )
     }
 
+    fun getInstalledSigningFingerprint(context: Context): String {
+        val digest = getInstalledCertDigests(context.packageManager, context.packageName).firstOrNull()
+            ?: return ""
+        return digest.take(16).uppercase().chunked(4).joinToString(":")
+    }
+
     @Suppress("DEPRECATION")
     private fun getArchivePackageInfo(pm: PackageManager, apkPath: String): PackageInfo? {
         return try {

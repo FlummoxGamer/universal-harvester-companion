@@ -8,12 +8,9 @@ import okhttp3.Request
 import org.json.JSONArray
 
 /**
- * Google Translate transport using:
- * 1) `clients5.google.com/translate_a/t?client=dict-chrome-ex` multi-`q` POST
- * 2) `translate.googleapis.com/translate_a/t?client=gtx` multi-`q` POST
- * 3) `translate.googleapis.com/translate_a/single?client=gtx&dt=t` delimited single POST
+ * Primary fast multi-query & batch cloud translation transport with rate-limit cooldown tracking.
  */
-internal object GoogleTranslateTransport {
+internal object PrimaryCloudTranslateTransport {
 
     private const val DELIMITER = "\n|||\n"
     private val SPLIT_RE = Regex("""\s*\|\|\|\s*""")
@@ -61,7 +58,7 @@ internal object GoogleTranslateTransport {
 
         val ready = ENDPOINTS.filter { OnlineTranslatePacer.isAvailable(it.key) }
         if (ready.isEmpty() && skipIfAllInCooldown) {
-            val msg = "Google cooled down (429)"
+            val msg = "Engine A cooled down (429)"
             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
             return BatchResult(texts, null, ok = false, errorMessage = msg)
         }
@@ -84,7 +81,7 @@ internal object GoogleTranslateTransport {
             lastError = res.errorMessage ?: lastError
         }
 
-        val finalErr = lastError ?: "Google unavailable"
+        val finalErr = lastError ?: "Engine A unavailable"
         OnlineTranslateCallRegistry.recordDiagnostic(sessionId, finalErr)
         return BatchResult(texts, null, ok = false, errorMessage = finalErr)
     }
@@ -113,19 +110,19 @@ internal object GoogleTranslateTransport {
                 if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
                     val retryAfter = OnlineTranslatePacer.parseRetryAfterSeconds(resp.header("Retry-After"))
                     OnlineTranslatePacer.recordFailure(spec.key, resp.code, retryAfter)
-                    val msg = "Google HTTP ${resp.code}"
+                    val msg = "Engine A HTTP ${resp.code}"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(originals, null, ok = false, errorMessage = msg)
                 }
                 if (!resp.isSuccessful) {
-                    val msg = "Google HTTP ${resp.code}"
+                    val msg = "Engine A HTTP ${resp.code}"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(originals, null, ok = false, errorMessage = msg)
                 }
 
                 val raw = resp.body?.string()?.trim().orEmpty()
                 if (raw.isEmpty() || !raw.startsWith("[")) {
-                    val msg = "Invalid Google payload"
+                    val msg = "Invalid Engine A payload"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(originals, null, ok = false, errorMessage = msg)
                 }
@@ -135,8 +132,8 @@ internal object GoogleTranslateTransport {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            val shortErr = "Google ${e.javaClass.simpleName}: ${e.message?.take(32) ?: "error"}"
-            UHLog.w("translate_online", "Google multi-q error (${spec.key}): ${e.message}")
+            val shortErr = "Engine A ${e.javaClass.simpleName}: ${e.message?.take(32) ?: "error"}"
+            UHLog.w("translate_online", "Engine A multi-q error (${spec.key}): ${e.message}")
             OnlineTranslatePacer.recordFailure(spec.key, httpCode = 0)
             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, shortErr)
             BatchResult(originals, null, ok = false, errorMessage = shortErr)
@@ -169,19 +166,19 @@ internal object GoogleTranslateTransport {
                 if (resp.code == 429 || resp.code == 403 || resp.code >= 500) {
                     val retryAfter = OnlineTranslatePacer.parseRetryAfterSeconds(resp.header("Retry-After"))
                     OnlineTranslatePacer.recordFailure(spec.key, resp.code, retryAfter)
-                    val msg = "Google HTTP ${resp.code}"
+                    val msg = "Engine A HTTP ${resp.code}"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(originals, null, ok = false, errorMessage = msg)
                 }
                 if (!resp.isSuccessful) {
-                    val msg = "Google HTTP ${resp.code}"
+                    val msg = "Engine A HTTP ${resp.code}"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(originals, null, ok = false, errorMessage = msg)
                 }
 
                 val raw = resp.body?.string()?.trim().orEmpty()
                 if (raw.isEmpty() || !raw.startsWith("[")) {
-                    val msg = "Invalid Google single payload"
+                    val msg = "Invalid Engine A single payload"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(originals, null, ok = false, errorMessage = msg)
                 }
@@ -191,24 +188,18 @@ internal object GoogleTranslateTransport {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            val shortErr = "Google ${e.javaClass.simpleName}: ${e.message?.take(32) ?: "error"}"
-            UHLog.w("translate_online", "Google single-post error (${spec.key}): ${e.message}")
+            val shortErr = "Engine A ${e.javaClass.simpleName}: ${e.message?.take(32) ?: "error"}"
+            UHLog.w("translate_online", "Engine A single-post error (${spec.key}): ${e.message}")
             OnlineTranslatePacer.recordFailure(spec.key, httpCode = 0)
             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, shortErr)
             BatchResult(originals, null, ok = false, errorMessage = shortErr)
         }
     }
 
-    /**
-     * Decodes exact 1-to-1 `translate_a/t` responses:
-     * - `sl=auto`: `[["tr1","lang1"], ["tr2","lang2"], ...]`
-     * - explicit `sl`: `["tr1", "tr2", ...]`
-     * - single-item compact variant: `["tr1", "lang1"]`
-     */
     private fun parseMultiQueryArray(raw: String, originals: List<String>): BatchResult {
         val root = JSONArray(raw)
         if (root.length() == 0) {
-            return BatchResult(originals, null, ok = false, errorMessage = "Empty Google response")
+            return BatchResult(originals, null, ok = false, errorMessage = "Empty Engine A response")
         }
 
         if (originals.size == 1 && root.length() == 2 && root.opt(0) is String && root.opt(1) is String) {
@@ -230,7 +221,7 @@ internal object GoogleTranslateTransport {
                 originals,
                 null,
                 ok = false,
-                errorMessage = "Google batch mismatch (${root.length()}/${originals.size})",
+                errorMessage = "Engine A batch mismatch (${root.length()}/${originals.size})",
             )
         }
 
@@ -245,12 +236,8 @@ internal object GoogleTranslateTransport {
                     }
                     results.add(tr.ifEmpty { originals[i] })
                 }
-                is String -> {
-                    results.add(item.trim().ifEmpty { originals[i] })
-                }
-                else -> {
-                    results.add(originals[i])
-                }
+                is String -> results.add(item.trim().ifEmpty { originals[i] })
+                else -> results.add(originals[i])
             }
         }
 
@@ -261,11 +248,10 @@ internal object GoogleTranslateTransport {
         )
     }
 
-    /** Decodes `translate_a/single?dt=t` nested array (`root[0][i][0]`, `root[2]` detected lang). */
     private fun parseSingleDelimitedArray(raw: String, originals: List<String>): BatchResult {
         val root = JSONArray(raw)
         val sentences = root.optJSONArray(0)
-            ?: return BatchResult(originals, null, ok = false, errorMessage = "Empty Google single response")
+            ?: return BatchResult(originals, null, ok = false, errorMessage = "Empty Engine A single response")
 
         val merged = buildString {
             for (i in 0 until sentences.length()) {
@@ -275,7 +261,7 @@ internal object GoogleTranslateTransport {
             }
         }
         if (merged.isBlank()) {
-            return BatchResult(originals, null, ok = false, errorMessage = "Empty Google single output")
+            return BatchResult(originals, null, ok = false, errorMessage = "Empty Engine A output")
         }
 
         val detected = root.optString(2, "").ifBlank { null }
@@ -295,7 +281,7 @@ internal object GoogleTranslateTransport {
                 originals,
                 null,
                 ok = false,
-                errorMessage = "Google delimiter mismatch (${parts.size}/${originals.size})",
+                errorMessage = "Engine A delimiter mismatch (${parts.size}/${originals.size})",
             )
         }
 

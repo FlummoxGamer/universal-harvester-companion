@@ -157,7 +157,7 @@
             shieldLevel: compatOrPaused ? 0 : (cfg.shieldLevel || 0),
             paused: cfg.paused === true,
             compat: cfg.compat === true,
-            blockPopups: compatOrPaused ? false : cfg.blockPopups === true,
+            blockPopups: cfg.paused === true ? false : cfg.blockPopups === true,
             backgroundPlay: cfg.backgroundPlay === true,
             webrtcPolicy: compatOrPaused ? 0 : (cfg.webrtcPolicy || 0),
             antiFingerprint: compatOrPaused ? false : cfg.antiFingerprint === true,

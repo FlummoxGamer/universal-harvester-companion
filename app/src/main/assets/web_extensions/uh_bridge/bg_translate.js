@@ -33,7 +33,7 @@
         return c;
     }
 
-    function toYandexLang(code) {
+    function toSecondaryLang(code) {
         const c = String(code || "").trim().toLowerCase();
         if (!c || c === "auto") return "";
         if (c.startsWith("zh")) return "zh";
@@ -92,7 +92,7 @@
         }
     }
 
-    async function callGoogleMultiQ(endpointKey, baseUrl, texts, sl, tl, parentSignal) {
+    async function callPrimaryMultiQ(endpointKey, baseUrl, texts, sl, tl, parentSignal) {
         if (isCooledDown(endpointKey)) throw new Error(endpointKey + ":cooldown");
         const params = new URLSearchParams();
         for (let i = 0; i < texts.length; i++) {
@@ -153,8 +153,8 @@
         };
     }
 
-    async function callGoogleSingleDelimited(texts, sl, tl, parentSignal) {
-        const key = "bg_g_single";
+    async function callPrimaryDelimited(texts, sl, tl, parentSignal) {
+        const key = "bg_a_single";
         if (isCooledDown(key)) throw new Error(key + ":cooldown");
         const safe = texts.map((t) => t.replace(/\r/g, "").replace(/\|\|\|/g, "｜").slice(0, 3000));
         const payload = safe.length === 1 ? safe[0] : safe.join(DELIM);
@@ -203,11 +203,11 @@
         return out;
     }
 
-    async function callYandex(texts, sl, tl, parentSignal) {
-        const key = "bg_yandex";
+    async function callSecondaryEndpoint(texts, sl, tl, parentSignal) {
+        const key = "bg_b";
         if (isCooledDown(key)) throw new Error(key + ":cooldown");
-        const fromCode = toYandexLang(sl);
-        const toCode = toYandexLang(tl) || "en";
+        const fromCode = toSecondaryLang(sl);
+        const toCode = toSecondaryLang(tl) || "en";
         const pair = (!fromCode || fromCode === toCode) ? toCode : `${fromCode}-${toCode}`;
         const safe = texts.map((t) => t.replace(/\r/g, "").replace(/\|\|\|/g, "｜").slice(0, 3000));
         const params = new URLSearchParams();
@@ -312,22 +312,23 @@
 
         const raceAbort = new AbortController();
         const tasks = [];
-        if (provider === "yandex") {
-            tasks.push(callYandex(uncached, sl, tl, raceAbort.signal));
+        const isSecondaryOnly = provider === "yandex" || provider === "secondary";
+        if (isSecondaryOnly) {
+            tasks.push(callSecondaryEndpoint(uncached, sl, tl, raceAbort.signal));
         } else {
             tasks.push(
-                callGoogleMultiQ("bg_g_dict", "https://clients5.google.com/translate_a/t?client=dict-chrome-ex", uncached, sl, tl, raceAbort.signal),
-                callGoogleMultiQ("bg_g_gtx", "https://translate.googleapis.com/translate_a/t?client=gtx", uncached, sl, tl, raceAbort.signal)
+                callPrimaryMultiQ("bg_a_dict", "https://clients5.google.com/translate_a/t?client=dict-chrome-ex", uncached, sl, tl, raceAbort.signal),
+                callPrimaryMultiQ("bg_a_gtx", "https://translate.googleapis.com/translate_a/t?client=gtx", uncached, sl, tl, raceAbort.signal)
             );
             if (provider === "auto") {
-                tasks.push(callYandex(uncached, sl, tl, raceAbort.signal));
+                tasks.push(callSecondaryEndpoint(uncached, sl, tl, raceAbort.signal));
             }
         }
 
         let res = await racePromises(tasks);
-        if (!res.ok && provider !== "yandex") {
+        if (!res.ok && !isSecondaryOnly) {
             try {
-                res = await callGoogleSingleDelimited(uncached, sl, tl, raceAbort.signal);
+                res = await callPrimaryDelimited(uncached, sl, tl, raceAbort.signal);
             } catch (e) {
                 res = { ok: false, error: `${res.error || ""} | ${e.message || e}` };
             }

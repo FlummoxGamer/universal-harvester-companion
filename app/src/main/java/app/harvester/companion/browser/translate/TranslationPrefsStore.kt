@@ -8,13 +8,15 @@ enum class OnlineTranslateProvider(
     val label: String,
     val subtitle: String,
 ) {
-    AUTO("auto", "Auto (Google + Yandex)", "Google Translate primary with Yandex failover"),
-    GOOGLE("google", "Google Translate", "Multi-query & POST endpoint router"),
-    YANDEX("yandex", "Yandex Translate", "Android mobile translator endpoint");
+    AUTO("auto", "Auto (Dual Cloud)", "Primary cloud translator with automatic failover"),
+    PRIMARY("google", "Cloud Engine A", "Multi-query & batch fast translator"),
+    SECONDARY("yandex", "Cloud Engine B", "Mobile JSON translator endpoint");
 
     companion object {
         fun fromId(id: String?): OnlineTranslateProvider {
             if (id.equals("microsoft", ignoreCase = true)) return AUTO
+            if (id.equals("primary", ignoreCase = true)) return PRIMARY
+            if (id.equals("secondary", ignoreCase = true)) return SECONDARY
             return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
         }
     }

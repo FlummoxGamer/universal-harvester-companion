@@ -32,6 +32,7 @@ import app.harvester.companion.home.host.HomeBackNavigator
 import app.harvester.companion.home.host.HomeStartupController
 import app.harvester.companion.home.host.HomeToolbarGestureTracker
 import app.harvester.companion.home.host.HomeWindowController
+import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.settings.update.UpdateAvailableBottomSheet
 import app.harvester.companion.splash.ComposeSplashScreen
 import app.harvester.companion.startup.InstantHomeToolbarShell
@@ -296,6 +297,7 @@ class HomeActivity : AppCompatActivity() {
         val app = application as? UHApp ?: return
         if (!app.isCoreInitialized() && !isCoreReady) return
         ThemePrefs.syncEngineColorScheme(this)
+        UhPrivacyController.pushLightweightSettingsToExtension()
         val components = app.components
         components.resumePendingNetworkDownloads()
         if (::windowController.isInitialized) {

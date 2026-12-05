@@ -90,7 +90,6 @@ object OnlineTranslateClient {
         }
         if (current.isNotEmpty()) chunks.add(current)
 
-        val startedMs = System.currentTimeMillis()
         val semaphore = Semaphore(OnlineTranslateCore.MAX_CONCURRENT_CHUNKS)
         val chunkResults = coroutineScope {
             chunks.map { chunkUniqueIndices ->
@@ -112,10 +111,6 @@ object OnlineTranslateClient {
                 }
             }.awaitAll()
         }
-        UHLog.d(
-            "translate_online",
-            "[sid=$sessionId] native batch chunks=${chunks.size} uncached=${uniqueUncachedTexts.size} elapsed=${System.currentTimeMillis() - startedMs}ms",
-        )
 
         var detectedLang: String? = null
         var anySuccess = false
@@ -172,65 +167,65 @@ object OnlineTranslateClient {
         }
 
         return when (provider) {
-            OnlineTranslateProvider.YANDEX -> {
-                val yRes = OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
-                if (yRes.ok && yRes.translations.size == texts.size) return yRes
-                val gFallback = OnlineTranslateProviders.executeGoogleBatch(texts, sl, tl, sessionId)
-                if (gFallback.ok && gFallback.translations.size == texts.size) return gFallback
-                combineFailure("Yandex", yRes.errorMessage, "Google", gFallback.errorMessage, sessionId, texts)
+            OnlineTranslateProvider.SECONDARY -> {
+                val secRes = OnlineTranslateProviders.executeSecondaryBatch(texts, sl, tl, sessionId)
+                if (secRes.ok && secRes.translations.size == texts.size) return secRes
+                val priFallback = OnlineTranslateProviders.executePrimaryBatch(texts, sl, tl, sessionId)
+                if (priFallback.ok && priFallback.translations.size == texts.size) return priFallback
+                combineFailure("Engine B", secRes.errorMessage, "Engine A", priFallback.errorMessage, sessionId, texts)
             }
-            OnlineTranslateProvider.GOOGLE -> {
-                val gRes = OnlineTranslateProviders.executeGoogleBatch(texts, sl, tl, sessionId)
-                if (gRes.ok && gRes.translations.size == texts.size) return gRes
-                val yFallback = OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
-                if (yFallback.ok && yFallback.translations.size == texts.size) return yFallback
-                combineFailure("Google", gRes.errorMessage, "Yandex", yFallback.errorMessage, sessionId, texts)
+            OnlineTranslateProvider.PRIMARY -> {
+                val priRes = OnlineTranslateProviders.executePrimaryBatch(texts, sl, tl, sessionId)
+                if (priRes.ok && priRes.translations.size == texts.size) return priRes
+                val secFallback = OnlineTranslateProviders.executeSecondaryBatch(texts, sl, tl, sessionId)
+                if (secFallback.ok && secFallback.translations.size == texts.size) return secFallback
+                combineFailure("Engine A", priRes.errorMessage, "Engine B", secFallback.errorMessage, sessionId, texts)
             }
-            OnlineTranslateProvider.AUTO -> raceGoogleAndYandex(texts, sl, tl, sessionId)
+            OnlineTranslateProvider.AUTO -> raceEngines(texts, sl, tl, sessionId)
         }
     }
 
-    private suspend fun raceGoogleAndYandex(
+    private suspend fun raceEngines(
         texts: List<String>,
         sl: String,
         tl: String,
         sessionId: Long,
     ): BatchResult = coroutineScope {
         val ch = Channel<Pair<String, BatchResult>>(2)
-        val googleJob = launch {
+        val primaryJob = launch {
             val res = runCatching {
-                OnlineTranslateProviders.executeGoogleBatch(
-                    texts, sl, tl, sessionId, skipIfAllInCooldown = true
+                OnlineTranslateProviders.executePrimaryBatch(
+                    texts, sl, tl, sessionId, skipIfAllInCooldown = true,
                 )
             }.getOrElse { BatchResult(texts, null, ok = false, errorMessage = it.message) }
-            ch.trySend("Google" to res)
+            ch.trySend("Engine A" to res)
         }
-        val yandexJob = launch {
+        val secondaryJob = launch {
             val res = runCatching {
-                OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
+                OnlineTranslateProviders.executeSecondaryBatch(texts, sl, tl, sessionId)
             }.getOrElse { BatchResult(texts, null, ok = false, errorMessage = it.message) }
-            ch.trySend("Yandex" to res)
+            ch.trySend("Engine B" to res)
         }
 
         val first = ch.receive()
         if (first.second.ok && first.second.translations.size == texts.size) {
-            googleJob.cancel()
-            yandexJob.cancel()
+            primaryJob.cancel()
+            secondaryJob.cancel()
             ch.close()
             return@coroutineScope first.second
         }
 
         val second = ch.receive()
-        googleJob.cancel()
-        yandexJob.cancel()
+        primaryJob.cancel()
+        secondaryJob.cancel()
         ch.close()
         if (second.second.ok && second.second.translations.size == texts.size) {
             return@coroutineScope second.second
         }
 
-        val gErr = if (first.first == "Google") first.second.errorMessage else second.second.errorMessage
-        val yErr = if (first.first == "Yandex") first.second.errorMessage else second.second.errorMessage
-        combineFailure("Google", gErr, "Yandex", yErr, sessionId, texts)
+        val pErr = if (first.first == "Engine A") first.second.errorMessage else second.second.errorMessage
+        val sErr = if (first.first == "Engine B") first.second.errorMessage else second.second.errorMessage
+        combineFailure("Engine A", pErr, "Engine B", sErr, sessionId, texts)
     }
 
     private fun combineFailure(
@@ -241,8 +236,8 @@ object OnlineTranslateClient {
         sessionId: Long,
         texts: List<String>,
     ): BatchResult {
-        val pShort = primaryErr?.removePrefix("$primaryLabel ")?.trim()?.take(36) ?: "failed"
-        val fShort = fallbackErr?.removePrefix("$fallbackLabel ")?.trim()?.take(36) ?: "failed"
+        val pShort = primaryErr?.removePrefix("$primaryLabel")?.trim()?.trimStart(':')?.trim()?.take(36) ?: "failed"
+        val fShort = fallbackErr?.removePrefix("$fallbackLabel")?.trim()?.trimStart(':')?.trim()?.take(36) ?: "failed"
         val combined = "$primaryLabel: $pShort · $fallbackLabel: $fShort"
         OnlineTranslateCallRegistry.recordDiagnostic(sessionId, combined)
         UHLog.w("translate_online", "All providers failed [$combined]")

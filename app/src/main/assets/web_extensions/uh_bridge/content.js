@@ -181,9 +181,11 @@
         } else if (msg.action === "APPLY_TAB_COMPAT_MODE") {
             const compat = msg.compat === true;
             if (compat) {
-                const merged = Object.assign({}, C.pageProtectState || {}, {
+                const prev = C.pageProtectState || {};
+                const userPaused = prev.paused === true;
+                const merged = Object.assign({}, prev, {
                     shieldLevel: 0,
-                    paused: true,
+                    paused: userPaused,
                     compat: true,
                     cosmetics: [],
                     procedural: [],
@@ -192,7 +194,7 @@
                     removeSelectors: [],
                     cookieBanners: false,
                     annoyances: false,
-                    blockPopups: false,
+                    blockPopups: userPaused ? false : (prev.blockPopups !== false),
                     antiFingerprint: false,
                     strictFingerprint: false
                 });

@@ -193,16 +193,8 @@
                 url: url || (existing ? existing.url : ""),
                 enabledAt: Date.now()
             });
-            if (cleanHost) shieldState.pausedHosts.add(cleanHost);
         } else {
-            const existing = compatTabIds.get(tabId);
             compatTabIds.delete(tabId);
-            if (cleanHost) shieldState.pausedHosts.delete(cleanHost);
-            if (existing && existing.hosts) {
-                for (const h of existing.hosts) {
-                    shieldState.pausedHosts.delete(h);
-                }
-            }
         }
     }
 

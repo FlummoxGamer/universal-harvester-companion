@@ -104,6 +104,12 @@ internal object PackageInstallerStager {
             return
         }
 
+        UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(versionName))
+        UhUpdateNotification.ensureChannels(appCtx).notify(
+            UhUpdateNotification.NOTIFICATION_ID,
+            UhUpdateNotification.createInstallingNotification(appCtx, versionName),
+        )
+
         CoroutineScope(Dispatchers.IO).launch {
             var session: PackageInstaller.Session? = null
             try {
@@ -147,10 +153,10 @@ internal object PackageInstallerStager {
                 val pi = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, flags)
                 session.commit(pi.intentSender)
                 session.close()
-                UHLog.d("update", "PackageInstaller session $sessionId committed for v$versionName")
             } catch (e: Exception) {
                 runCatching { session?.abandon() }
                 UHLog.throwable("update", "PackageInstaller staging failed; falling back to FileProvider", e)
+                UhUpdateNotification.cancelProgress(appCtx)
                 UpdateRepository.onReadyStateUpdated(
                     UpdateDownloadState.ReadyToInstall(
                         versionName = versionName,
@@ -173,6 +179,7 @@ internal object PackageInstallerStager {
 
     fun onPendingUserAction(context: Context, confirmIntent: Intent?, versionName: String, apkPath: String?) {
         val appCtx = context.applicationContext
+        UhUpdateNotification.cancelProgress(appCtx)
         pendingConfirmIntent = confirmIntent
         if (!apkPath.isNullOrBlank()) {
             pendingApkFile = File(apkPath)
@@ -183,7 +190,6 @@ internal object PackageInstallerStager {
             activeHost.runOnUiThread {
                 try {
                     activeHost.startActivity(confirmIntent)
-                    UHLog.d("update", "Launched instant PackageInstaller prompt for v$versionName")
                 } catch (e: Exception) {
                     UHLog.w("update", "Instant prompt launch failed (${e.message}), trying FileProvider fallback")
                     val fallbackFile = pendingApkFile ?: apkPath?.let { File(it) }
@@ -315,7 +321,6 @@ internal object PackageInstallerStager {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             activity.startActivity(intent)
-            UHLog.d("update", "Launched FileProvider package installer")
         } catch (e: Exception) {
             UHLog.throwable("update", "Installer launch failed", e)
             AlertDialog.Builder(activity)

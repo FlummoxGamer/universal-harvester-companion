@@ -168,8 +168,6 @@
             applyToTab(activeTabId);
         }
         if (host) {
-            if (enabled) B.shieldState.pausedHosts.add(host);
-            else B.shieldState.pausedHosts.delete(host);
             for (const [tid, tUrl] of B.tabUrlMap.entries()) {
                 const th = B.normalizeHost(tUrl);
                 if (th && (th === host || B.getRegistrableBase(th) === B.getRegistrableBase(host))) {

@@ -23,6 +23,18 @@
         "x-requested-with"
     ]);
 
+    const VIDEO_MEDIA_EXT_RE = /\.(m3u8|mpd|ts|m4s|mp4|webm|mkv)(\?|$)/i;
+    const VIDEO_EMBED_PATH_RE = /\/(embed|player|hls|stream)\b/i;
+
+    function isVideoOrEmbedRequest(details) {
+        const t = details && details.type;
+        if (t === "media" || t === "sub_frame" || t === "object" || t === "object_subrequest") {
+            return true;
+        }
+        const u = String((details && details.url) || "");
+        return VIDEO_MEDIA_EXT_RE.test(u) || VIDEO_EMBED_PATH_RE.test(u);
+    }
+
     if (api.webRequest && api.webRequest.onBeforeSendHeaders) {
         api.webRequest.onBeforeSendHeaders.addListener(
             (details) => {
@@ -38,6 +50,7 @@
                     if (shieldState.shieldLevel === 0 || isPaused) return {};
 
                     const isCaptcha = B.isCaptchaOrChallengeUrl(details.url, reqHost);
+                    const preserveReferer = isCaptcha || isVideoOrEmbedRequest(details);
                     const fpActive = shieldState.antiFingerprint && !isPaused;
                     // Force DNT off when Anti-Fingerprinting is active so we never leak the +2.02 bit DNT flag
                     const effectiveDnt = !fpActive && shieldState.dnt === true;
@@ -79,8 +92,8 @@
                         }
                         if (lname === "sec-gpc") hasGpc = true;
 
-                        // Trim cross-site Referer down to origin-only (never break captcha origin checks)
-                        if (lname === "referer" && shieldState.refererTrim && !isCaptcha && reqBase && h.value) {
+                        // Trim cross-site Referer down to origin-only (never break captcha or video/embed player hotlink checks)
+                        if (lname === "referer" && shieldState.refererTrim && !preserveReferer && reqBase && h.value) {
                             try {
                                 const refUrl = new URL(h.value);
                                 const refHost = refUrl.hostname.toLowerCase().replace(/^www\./, "");

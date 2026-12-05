@@ -296,6 +296,11 @@ internal object UhGeckoEngineSettings {
                 s.javascriptEnabled = true
                 s.suspendMediaWhenInactive = !backgroundPlay
                 s.preferredColorScheme = buildPreferredColorScheme(app)
+                (app as? UHApp)?.components?.runtime?.settings?.preferredColorScheme = if (ThemePrefs.isDark(app)) {
+                    org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_DARK
+                } else {
+                    org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
+                }
                 s.dohSettingsMode = dohMode
                 if (dohUrl.isNotBlank()) {
                     s.dohProviderUrl = dohUrl

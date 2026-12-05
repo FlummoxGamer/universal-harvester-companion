@@ -14,9 +14,14 @@ import app.harvester.companion.core.downloads.UhDefaultFileSizeFormatter
 import app.harvester.companion.core.downloads.formatShortEta
 import app.harvester.companion.settings.update.SystemUpdateActivity
 
+/**
+ * Rich, expanded update notifications matching our custom download notification layout:
+ * silent IMPORTANCE_DEFAULT progress channel so notifications stay expanded cleanly in the shade
+ * with live percentage, size, transfer speed, ETA, and Pause/Cancel/Resume/Install actions.
+ */
 internal object UhUpdateNotification {
 
-    private const val PROGRESS_CHANNEL_ID = "uh_updates_progress"
+    private const val PROGRESS_CHANNEL_ID = "uh_updates_progress_v2"
     private const val ALERT_CHANNEL_ID = "uh_updates"
     const val NOTIFICATION_ID = 9001
     const val READY_NOTIFICATION_ID = 9002
@@ -30,9 +35,11 @@ internal object UhUpdateNotification {
             val progressChannel = NotificationChannel(
                 PROGRESS_CHANNEL_ID,
                 "System Update Progress",
-                NotificationManager.IMPORTANCE_LOW,
+                NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Live progress while downloading application updates"
+                description = "Live progress while downloading and staging updates"
+                setSound(null, null)
+                enableVibration(false)
                 setShowBadge(false)
             }
             val alertChannel = NotificationChannel(
@@ -57,6 +64,7 @@ internal object UhUpdateNotification {
         speedBps: Long?,
         etaSeconds: Long?,
         mirrorLabel: String,
+        startedAtMs: Long = System.currentTimeMillis(),
     ): Notification {
         ensureChannels(context)
         val formatter = UhDefaultFileSizeFormatter(context)
@@ -67,26 +75,33 @@ internal object UhUpdateNotification {
         val speedPart = speedBps?.takeIf { it > 0L }?.let { "${formatter.formatSizeInBytes(it)}/s" }
         val etaPart = etaSeconds?.takeIf { it > 0L }?.let { formatShortEta(it) }
         val summary = listOfNotNull(
-            if (hasTotal) "$pct%" else null,
             sizePart,
             speedPart,
             etaPart,
             mirrorLabel.takeIf { it.isNotBlank() && it != "Direct" },
         ).joinToString(" • ")
 
-        val title = "Downloading v$versionName"
+        val title = "System Update v$versionName"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
-            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(summary))
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .setBigContentTitle(title)
+                    .bigText(summary)
+                    .setSummaryText(if (hasTotal) "$pct% downloaded" else "Downloading"),
+            )
             .setSmallIcon(R.drawable.ic_uh_download_ongoing)
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(summary)
+            .setSubText(if (hasTotal) "$pct%" else "Downloading")
+            .setWhen(startedAtMs)
+            .setShowWhen(true)
             .setContentIntent(openSystemUpdateIntent(context, triggerInstall = false))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setProgress(100, pct, !hasTotal)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .addAction(R.drawable.ic_uh_media_pause, "Pause", serviceActionIntent(context, UhUpdateService.ACTION_PAUSE))
             .addAction(R.drawable.ic_uh_close, "Cancel", serviceActionIntent(context, UhUpdateService.ACTION_CANCEL))
             .build()
@@ -101,7 +116,9 @@ internal object UhUpdateNotification {
     ): Notification {
         ensureChannels(context)
         val formatter = UhDefaultFileSizeFormatter(context)
-        val progressText = if (totalBytes > 0L) {
+        val hasTotal = totalBytes > 0L
+        val pct = if (hasTotal) ((bytesDownloaded * 100L) / totalBytes).toInt().coerceIn(0, 100) else 0
+        val progressText = if (hasTotal) {
             "${formatter.formatSizeInBytes(bytesDownloaded)} / ${formatter.formatSizeInBytes(totalBytes)}"
         } else {
             formatter.formatSizeInBytes(bytesDownloaded)
@@ -109,16 +126,20 @@ internal object UhUpdateNotification {
         val body = "$progressText • $reason"
         val title = "Update Paused (v$versionName)"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
-            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body).setSummaryText("Paused"))
             .setSmallIcon(R.drawable.ic_uh_file_download)
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
+            .setSubText(if (hasTotal) "$pct% • Paused" else "Paused")
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setContentIntent(openSystemUpdateIntent(context, triggerInstall = false))
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setProgress(100, pct, !hasTotal)
             .setOngoing(false)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .addAction(R.drawable.ic_uh_media_play, "Resume", serviceActionIntent(context, UhUpdateService.ACTION_RESUME, foreground = true))
             .addAction(R.drawable.ic_uh_close, "Cancel", serviceActionIntent(context, UhUpdateService.ACTION_CANCEL))
             .build()
@@ -126,33 +147,59 @@ internal object UhUpdateNotification {
 
     fun createVerifyingNotification(context: Context, versionName: String): Notification {
         ensureChannels(context)
+        val title = "Verifying Update v$versionName"
+        val body = "Checking APK SHA-256 checksum and signing certificate…"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
             .setSmallIcon(R.drawable.ic_uh_download_ongoing)
             .setColor(ContextCompat.getColor(context, R.color.accent))
-            .setContentTitle("Verifying v$versionName")
-            .setContentText("Checking APK signature and SHA-256 integrity…")
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSubText("Verifying")
             .setProgress(100, 0, true)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+    }
+
+    fun createInstallingNotification(context: Context, versionName: String): Notification {
+        ensureChannels(context)
+        val title = "Staging Update v$versionName"
+        val body = "Preparing verified package for installation…"
+        return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
+            .setSmallIcon(R.drawable.fx_ic_update_24)
+            .setColor(ContextCompat.getColor(context, R.color.accent))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSubText("Installing")
+            .setContentIntent(openSystemUpdateIntent(context, triggerInstall = true))
+            .setProgress(100, 0, true)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
     }
 
     fun createReadyNotification(context: Context, versionName: String): Notification {
         ensureChannels(context)
         val title = "Update Ready (v$versionName)"
-        val body = "Verified and staged. Tap to install UH now."
+        val body = "Verified SHA-256 & signature. Tap to finish installing update."
         return NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
-            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body).setSummaryText("Ready to install"))
             .setSmallIcon(R.drawable.ic_uh_download_complete)
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
+            .setSubText("Ready to install")
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setContentIntent(openSystemUpdateIntent(context, triggerInstall = true))
             .setAutoCancel(true)
             .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(R.drawable.fx_ic_update_24, "Install", openSystemUpdateIntent(context, triggerInstall = true))
+            .addAction(R.drawable.fx_ic_update_24, "Install Now", openSystemUpdateIntent(context, triggerInstall = true))
             .build()
     }
 
@@ -165,6 +212,8 @@ internal object UhUpdateNotification {
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(reason)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setContentIntent(openSystemUpdateIntent(context, triggerInstall = false))
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setAutoCancel(true)
@@ -173,6 +222,10 @@ internal object UhUpdateNotification {
             .addAction(R.drawable.ic_uh_retry, "Retry", serviceActionIntent(context, UhUpdateService.ACTION_RESUME, foreground = true))
             .addAction(R.drawable.ic_uh_close, "Cancel", serviceActionIntent(context, UhUpdateService.ACTION_CANCEL))
             .build()
+    }
+
+    fun cancelProgress(context: Context) {
+        ensureChannels(context).cancel(NOTIFICATION_ID)
     }
 
     fun cancelAll(context: Context) {

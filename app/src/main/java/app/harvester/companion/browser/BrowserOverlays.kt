@@ -20,14 +20,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.harvester.companion.SearchEnginePrefs
+import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.browser.menu.ContextMenuDialog
 import app.harvester.companion.browser.menu.OcrResultDialog
 import app.harvester.companion.browser.privacy.BlockedRedirectToast
 import app.harvester.companion.browser.privacy.CompatibilityModeBanner
 import app.harvester.companion.browser.privacy.HomographWarningBanner
+import app.harvester.companion.browser.privacy.LoadRecoveryCard
 import app.harvester.companion.browser.reader.ReaderControlsSheet
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
+import app.harvester.companion.privacy.DohProvider
 import app.harvester.companion.privacy.UhHomographDetector
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.privacy.UhPrivacyController
@@ -35,6 +38,7 @@ import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import mozilla.components.browser.state.selector.selectedTab
+import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.HitResult
 
 private data class ActiveHitMenu(
@@ -128,6 +132,9 @@ fun BrowserOverlays(
     val showHomographBanner = homographWarning != null &&
         homographWarning.asciiHost !in dismissedHomographHosts
 
+    val failedTarget = liveNavTarget?.takeIf { !it.failedError.isNullOrBlank() }
+    val showRecoveryCard = failedTarget != null && !isLoading && tabId.isNotBlank()
+
     Box(modifier = Modifier.fillMaxSize()) {
         BrowserLoadingCanvas(
             tabId = tabId,
@@ -136,6 +143,54 @@ fun BrowserOverlays(
             progress = selectedTab?.content?.progress ?: 0,
             readerActive = readerState.isActive,
         )
+
+        AnimatedVisibility(
+            visible = showRecoveryCard && failedTarget != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            failedTarget?.let { failed ->
+                val showEnableDoh = SettingsPrefs.getInt(
+                    context,
+                    SettingsPrefs.K_ADV_DOH_PROVIDER,
+                    DohProvider.OFF.code,
+                ) == DohProvider.OFF.code
+                val retryWithCompat: (Boolean) -> Unit = { enableDoh ->
+                    if (enableDoh) {
+                        SettingsPrefs.setInt(
+                            context,
+                            SettingsPrefs.K_ADV_DOH_PROVIDER,
+                            DohProvider.CLOUDFLARE.code,
+                        )
+                        SettingsPrefs.setBool(context, SettingsPrefs.K_ADV_SECURE_DNS, true)
+                        UhPrivacyController.applyAllToEngine(context)
+                    }
+                    val allowHttp = UhPrivacyController.buildHttpsOnlyMode(context) ==
+                        Engine.HttpsOnlyMode.ENABLED &&
+                        !UhShieldEngine.isHttpException(failed.url)
+                    UhPrivacyController.enableTabCompatibilityMode(
+                        ctx = context,
+                        components = components,
+                        tabId = tabId,
+                        urlOrHost = failed.url,
+                        pauseShield = false,
+                        allowHttp = allowHttp,
+                    )
+                    UhNavigationCompatState.onMainFrameNavigating(failed.url, failed.host)
+                    onBeforeNavigation()
+                    components.useCases.sessionUseCases.loadUrl(failed.url, tabId)
+                }
+                LoadRecoveryCard(
+                    targetUrl = failed.url,
+                    host = failed.host,
+                    errorCode = failed.failedError.orEmpty(),
+                    showEnableDoh = showEnableDoh,
+                    onRetry = { retryWithCompat(false) },
+                    onEnableSecureDnsAndRetry = { retryWithCompat(true) },
+                    onDismiss = { UhNavigationCompatState.clearNavigationError() },
+                )
+            }
+        }
 
         // Slim in-page banners dock cleanly near the toolbar edge
         val bannerAlignment = if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter

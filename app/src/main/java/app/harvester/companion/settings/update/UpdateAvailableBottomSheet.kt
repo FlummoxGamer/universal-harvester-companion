@@ -73,7 +73,7 @@ internal fun UpdateAvailableBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismissLater,
         sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
     ) {
         Column(
@@ -125,24 +125,16 @@ internal fun UpdateAvailableBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            val notes = manifest.changelog.ifBlank {
-                "Includes performance optimizations, stability fixes, and browser engine updates."
-            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp, max = 180.dp)
+                    .heightIn(min = 56.dp, max = 210.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
                     .verticalScroll(rememberScrollState())
                     .padding(14.dp),
             ) {
-                Text(
-                    text = notes,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
-                )
+                CategorizedChangelogView(rawNotes = manifest.changelog)
             }
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -155,6 +147,7 @@ internal fun UpdateAvailableBottomSheet(
                         is UpdateDownloadState.Downloading -> "dl"
                         is UpdateDownloadState.Paused -> "paused"
                         is UpdateDownloadState.Verifying -> "verify"
+                        is UpdateDownloadState.Installing -> "install"
                         is UpdateDownloadState.ReadyToInstall -> "ready"
                         is UpdateDownloadState.Error -> "err"
                         else -> "idle"
@@ -297,16 +290,21 @@ internal fun UpdateAvailableBottomSheet(
                         }
                     }
 
-                    is UpdateDownloadState.Verifying -> {
+                    is UpdateDownloadState.Verifying,
+                    is UpdateDownloadState.Installing -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(MaterialTheme.colorScheme.surface)
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
                                 .padding(14.dp),
                         ) {
                             Text(
-                                text = "Verifying APK integrity and signature…",
+                                text = if (state is UpdateDownloadState.Installing) {
+                                    "Staging verified update for installation…"
+                                } else {
+                                    "Verifying APK integrity and signature…"
+                                },
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,

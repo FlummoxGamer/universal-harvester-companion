@@ -3,22 +3,22 @@ package app.harvester.companion.browser.translate
 import app.harvester.companion.browser.translate.OnlineTranslateClient.BatchResult
 
 /**
- * Provider facade routing paced Google Translate and Yandex mobile failover.
+ * Provider facade routing paced multi-endpoint cloud translation with automatic failover.
  */
 internal object OnlineTranslateProviders {
 
-    suspend fun executeGoogleBatch(
+    suspend fun executePrimaryBatch(
         texts: List<String>,
         sl: String,
         tl: String,
         sessionId: Long = 0L,
         skipIfAllInCooldown: Boolean = false,
-    ): BatchResult = GoogleTranslateTransport.executeBatch(texts, sl, tl, sessionId, skipIfAllInCooldown)
+    ): BatchResult = PrimaryCloudTranslateTransport.executeBatch(texts, sl, tl, sessionId, skipIfAllInCooldown)
 
-    suspend fun executeYandexBatch(
+    suspend fun executeSecondaryBatch(
         texts: List<String>,
         sl: String,
         tl: String,
         sessionId: Long = 0L,
-    ): BatchResult = YandexTranslateTransport.executeBatch(texts, sl, tl, sessionId)
+    ): BatchResult = SecondaryCloudTranslateTransport.executeBatch(texts, sl, tl, sessionId)
 }

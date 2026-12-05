@@ -32,7 +32,7 @@ internal object UpdateMirrorResolver {
         )
     }
 
-    fun releasesApiUrl(perPage: Int = 20): String =
+    fun releasesApiUrl(perPage: Int = 30): String =
         "https://api.github.com/repos/$REPO_PATH/releases?per_page=$perPage"
 
     fun primaryAbi(): String =

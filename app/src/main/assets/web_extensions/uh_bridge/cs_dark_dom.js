@@ -124,7 +124,9 @@
                     if (bg && bg[3] >= 0.25) {
                         const lum = ctx.perceivedLum(bg);
                         const hsl = ctx.rgbToHsl(bg[0], bg[1], bg[2]);
-                        const isLightIsland = lum >= 0.40;
+                        const isLightIsland = state.enhanceDark
+                            ? lum >= 0.40
+                            : (lum >= 0.33 || (lum >= 0.24 && hsl[1] < 0.22 && bg[3] >= 0.55));
                         const isAmoledGraySurface = state.enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24;
                         if (isLightIsland || isAmoledGraySurface) {
                             const rect = el.getBoundingClientRect();
@@ -183,8 +185,14 @@
 
                 if (!el.hasAttribute(ctx.ISLAND_FG_ATTR) && tag !== "svg" && tag !== "path") {
                     const fg = ctx.parseColorToken(cs.color);
-                    if (fg && fg[3] >= 0.35 && ctx.perceivedLum(fg) < 0.32) {
-                        const remappedFg = ctx.remapRgba(fg, "text");
+                    if (fg && fg[3] >= 0.35) {
+                        let remappedFg = ctx.perceivedLum(fg) < (state.enhanceDark ? 0.32 : 0.36) ? ctx.remapRgba(fg, "text") : null;
+                        if (!remappedFg && !state.enhanceDark && ctx.resolveEffectiveBgRgba && ctx.contrastRatio && ctx.liftTextToMinContrast) {
+                            const effBg = ctx.resolveEffectiveBgRgba(el);
+                            if (effBg && ctx.perceivedLum(effBg) < 0.35 && ctx.contrastRatio(fg, effBg) < 4.55) {
+                                remappedFg = ctx.liftTextToMinContrast(fg, effBg, 4.6);
+                            }
+                        }
                         if (remappedFg) {
                             const prev = el.style.getPropertyValue("color") || "";
                             writes.push(() => {
@@ -219,7 +227,6 @@
                     }
                 }
             } catch (_e) {}
-
             checkedElements.add(el);
         }
 

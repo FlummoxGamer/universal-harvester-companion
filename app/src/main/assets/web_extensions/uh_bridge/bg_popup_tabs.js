@@ -30,7 +30,7 @@
 
     function checkAndClosePopupTab(tabId, urlStr, openerHost, openerTabId) {
         if (!shieldState.blockPopups || shieldState.shieldLevel === 0) return false;
-        if (B.isTabCompatOrPaused(tabId, openerHost) || B.isTabCompatOrPaused(openerTabId, openerHost)) return false;
+        if (B.isHostPaused(openerHost) || B.isHostPaused(B.normalizeHost(urlStr))) return false;
         if (!isBlockedPopunderUrl(urlStr, openerHost)) return false;
 
         B.recentPopupCandidates.delete(tabId);
@@ -65,7 +65,7 @@
                 if (!shieldState.blockPopups || shieldState.shieldLevel === 0) return;
                 const openerUrl = B.tabUrlMap.get(details.sourceTabId) || "";
                 const openerHost = B.normalizeHost(openerUrl);
-                if (B.isTabCompatOrPaused(details.sourceTabId, openerHost)) return;
+                if (B.isHostPaused(openerHost)) return;
                 B.recentPopupCandidates.set(details.tabId, {
                     openerTabId: details.sourceTabId,
                     openerHost,
@@ -85,7 +85,7 @@
                 if (typeof tab.openerTabId === "number" && tab.openerTabId >= 0) {
                     const openerUrl = B.tabUrlMap.get(tab.openerTabId) || "";
                     const openerHost = B.normalizeHost(openerUrl);
-                    if (B.isTabCompatOrPaused(tab.openerTabId, openerHost)) return;
+                    if (B.isHostPaused(openerHost)) return;
                     B.recentPopupCandidates.set(tab.id, {
                         openerTabId: tab.openerTabId,
                         openerHost,

@@ -274,9 +274,12 @@ class UhUpdateService : Service() {
             return
         }
 
-        UHLog.d("update", "Update v$versionName verified (sha256=${verification.sha256Checked}, sig=${verification.signatureVerified})")
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        UhUpdateNotification.ensureChannels(this).cancel(UhUpdateNotification.NOTIFICATION_ID)
+        stopForeground(STOP_FOREGROUND_DETACH)
+        UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(versionName))
+        UhUpdateNotification.ensureChannels(this).notify(
+            UhUpdateNotification.NOTIFICATION_ID,
+            UhUpdateNotification.createInstallingNotification(this, versionName),
+        )
         UpdateRepository.refreshCacheSize(this)
 
         PackageInstallerStager.stageApk(
@@ -369,7 +372,7 @@ class UhUpdateService : Service() {
                                 val eta = if (totalBytes > 0L) {
                                     estimator.estimatedRemainingTime(downloadId, startedAtMs, copied, totalBytes)
                                 } else null
-                                publishProgress(versionName, versionCode, copied, totalBytes, speed, eta, mirrorLabel, isAutoDownload)
+                                publishProgress(versionName, versionCode, copied, totalBytes, speed, eta, mirrorLabel, isAutoDownload, startedAtMs)
                             }
                         }
                         output.flush()
@@ -391,6 +394,7 @@ class UhUpdateService : Service() {
         etaSec: Long?,
         mirrorLabel: String,
         isAutoDownload: Boolean,
+        startedAtMs: Long,
     ) {
         UpdateRepository.onProgressUpdate(
             UpdateDownloadState.Downloading(
@@ -414,6 +418,7 @@ class UhUpdateService : Service() {
                 speedBps = speedBps,
                 etaSeconds = etaSec,
                 mirrorLabel = mirrorLabel,
+                startedAtMs = startedAtMs,
             ),
         )
     }

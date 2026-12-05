@@ -208,8 +208,12 @@ internal class BridgePrivacyDelegate(
         "PAGE_NAVIGATED" -> {
             val url = json.optString("url")
             val host = json.optString("host")
+            val compat = json.optBoolean("compat", false)
             if (url.isNotBlank() || host.isNotBlank()) {
                 UhNavigationCompatState.onMainFrameNavigating(url, host)
+            }
+            if (compat && host.isNotBlank()) {
+                UhNavigationCompatState.markHostAutoCompat(host)
             }
             if (host.isNotBlank()) {
                 UhShieldEngine.clearJsBlockedForHost(host)
@@ -289,12 +293,26 @@ internal class BridgePrivacyDelegate(
             val reqType = json.optString("reqType", "")
             val error = json.optString("error", "")
             val compat = json.optBoolean("compat", false)
-            val msg = "stage=$stage tab=$tabId compat=$compat type=$reqType url=$url" +
-                if (error.isNotBlank()) " info=$error" else ""
+            when (stage) {
+                "COMMITTED", "COMPLETED" -> {
+                    val host = UhShieldEngine.normalizeHost(url)
+                    if (url.isNotBlank() && host.isNotBlank()) {
+                        UhNavigationCompatState.onMainFrameCommitted(url, host)
+                    }
+                }
+                "NAV_ERROR" -> {
+                    UhNavigationCompatState.reportNavigationError(url, error)
+                }
+                "REQ_ERROR" -> {
+                    if (reqType == "main_frame") {
+                        UhNavigationCompatState.reportNavigationError(url, error)
+                    }
+                }
+            }
             if (stage.contains("ERROR")) {
+                val msg = "stage=$stage tab=$tabId compat=$compat type=$reqType url=$url" +
+                    if (error.isNotBlank()) " info=$error" else ""
                 UHLog.w("nav_diag", msg)
-            } else {
-                UHLog.i("nav_diag", msg)
             }
             GeckoResult.fromValue(true)
         }

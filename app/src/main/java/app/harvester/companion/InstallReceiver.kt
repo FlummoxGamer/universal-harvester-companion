@@ -9,7 +9,6 @@ import android.os.Environment
 import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.DebugPrefs
 import app.harvester.companion.SettingsPrefs
-import app.harvester.companion.UHLog
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UhUpdateNotification
 import app.harvester.companion.update.UpdatePrefs
@@ -19,7 +18,6 @@ import java.io.File
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            UHLog.d("update", "Post-upgrade cleanup triggered via MY_PACKAGE_REPLACED")
             UhUpdateNotification.cancelAll(context)
             runCatching {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

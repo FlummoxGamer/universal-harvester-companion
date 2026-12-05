@@ -36,6 +36,11 @@
         currentNormalizedHost
     });
 
+    function isUserPaused() {
+        const st = C.pageProtectState;
+        return Boolean(st && st.paused === true);
+    }
+
     function isCompatOrPaused() {
         const st = C.pageProtectState;
         return Boolean(st && (st.paused === true || st.compat === true || (st.shieldLevel || 0) === 0));
@@ -48,18 +53,21 @@
 
     function dispatchScriptletConfig(cfg) {
         if (!cfg) return;
+        const userPaused = cfg.paused === true;
+        const isCompat = cfg.compat === true;
         try {
             document.dispatchEvent(new CustomEvent("UH_APPLY_SCRIPTLET_CONFIG", {
                 detail: {
-                    shieldLevel: cfg.compat === true ? 0 : (cfg.shieldLevel || 0),
-                    paused: cfg.paused === true || cfg.compat === true,
-                    blockPopups: cfg.compat === true ? false : cfg.blockPopups === true,
+                    shieldLevel: isCompat ? 0 : (cfg.shieldLevel || 0),
+                    paused: userPaused,
+                    compat: isCompat,
+                    blockPopups: userPaused ? false : (cfg.blockPopups === true),
                     backgroundPlay: cfg.backgroundPlay === true,
-                    webrtcPolicy: cfg.compat === true ? 0 : (cfg.webrtcPolicy || 0),
-                    antiFingerprint: cfg.compat === true ? false : cfg.antiFingerprint === true,
+                    webrtcPolicy: isCompat ? 0 : (cfg.webrtcPolicy || 0),
+                    antiFingerprint: isCompat ? false : cfg.antiFingerprint === true,
                     strictFingerprint: false,
                     fpSessionSalt: cfg.fpSessionSalt || "",
-                    scriptlets: (cfg.paused === true || cfg.compat === true)
+                    scriptlets: (userPaused || isCompat)
                         ? []
                         : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
                 }
@@ -74,7 +82,7 @@
 
     document.addEventListener("UH_SCRIPTLET_BLOCKED_REDIRECT", (ev) => {
         try {
-            if (isCompatOrPaused()) return;
+            if (isUserPaused()) return;
             const d = ev && ev.detail;
             if (!d || !d.targetUrl) return;
             api.runtime.sendMessage({
@@ -90,38 +98,49 @@
 
     function shouldLoadScriptlets(cfg) {
         if (!cfg || typeof cfg !== "object") return false;
-        if (cfg.paused === true || cfg.compat === true) return false;
+        if (cfg.paused === true) return false;
+        if (cfg.compat === true) {
+            return cfg.blockPopups === true || cfg.backgroundPlay === true;
+        }
         const shieldOn = (cfg.shieldLevel || 0) > 0;
         const fpOn = cfg.antiFingerprint === true;
         const webrtcBlock = cfg.webrtcPolicy === 3;
         const hasScriptlets = Array.isArray(cfg.scriptlets) && cfg.scriptlets.length > 0 && shieldOn;
-        return shieldOn || fpOn || webrtcBlock || hasScriptlets;
+        return shieldOn || fpOn || webrtcBlock || hasScriptlets || cfg.blockPopups === true;
     }
 
     function ensureScriptletsLoaded(cfg) {
         if (scriptletsInjected || !shouldLoadScriptlets(cfg)) return;
         scriptletsInjected = true;
+        const isCompat = cfg.compat === true;
         try {
             if (document.documentElement) {
                 document.documentElement.dataset.uhBoot = JSON.stringify({
-                    shieldLevel: cfg.shieldLevel || 0,
+                    shieldLevel: isCompat ? 0 : (cfg.shieldLevel || 0),
                     paused: false,
+                    compat: isCompat,
                     blockPopups: cfg.blockPopups === true,
                     backgroundPlay: cfg.backgroundPlay === true,
-                    webrtcPolicy: cfg.webrtcPolicy || 0,
-                    antiFingerprint: cfg.antiFingerprint === true,
-                    strictFingerprint: cfg.strictFingerprint === true,
-                    annoyances: cfg.annoyances !== false,
-                    dnt: cfg.dnt === true,
+                    webrtcPolicy: isCompat ? 0 : (cfg.webrtcPolicy || 0),
+                    antiFingerprint: isCompat ? false : (cfg.antiFingerprint === true),
+                    strictFingerprint: isCompat ? false : (cfg.strictFingerprint === true),
+                    annoyances: !isCompat && cfg.annoyances !== false,
+                    dnt: !isCompat && cfg.dnt === true,
                     fpSessionSalt: cfg.fpSessionSalt || "",
-                    scriptlets: Array.isArray(cfg.scriptlets) ? cfg.scriptlets : []
+                    scriptlets: isCompat ? [] : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
                 });
             }
-            const s = document.createElement("script");
-            s.src = api.runtime.getURL("scriptlets.js");
-            s.onload = () => s.remove();
-            s.onerror = () => s.remove();
-            (document.head || document.documentElement).appendChild(s);
+            const parent = document.head || document.documentElement;
+            if (!parent) return;
+            const files = ["scriptlets_fp.js", "scriptlets_pruner.js", "scriptlets.js"];
+            for (let i = 0; i < files.length; i++) {
+                const s = document.createElement("script");
+                s.async = false;
+                s.src = api.runtime.getURL(files[i]);
+                s.onload = () => s.remove();
+                s.onerror = () => s.remove();
+                parent.appendChild(s);
+            }
         } catch (_e) {}
     }
 

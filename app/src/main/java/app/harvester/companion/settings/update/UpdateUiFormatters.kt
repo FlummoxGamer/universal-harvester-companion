@@ -78,11 +78,15 @@ internal fun UpdateChannelChip(
 ) {
     val isDev = channel == UpdateChannel.DEV
     val bgColor = if (isDev) {
-        Color(0xFFF59E0B).copy(alpha = 0.16f)
+        MaterialTheme.colorScheme.tertiaryContainer
     } else {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+        MaterialTheme.colorScheme.primaryContainer
     }
-    val fgColor = if (isDev) Color(0xFFF59E0B) else MaterialTheme.colorScheme.primary
+    val fgColor = if (isDev) {
+        MaterialTheme.colorScheme.onTertiaryContainer
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
 
     Box(
         modifier = modifier

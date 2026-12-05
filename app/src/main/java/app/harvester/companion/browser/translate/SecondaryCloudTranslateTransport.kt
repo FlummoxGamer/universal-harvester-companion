@@ -10,12 +10,12 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Yandex Translate transport using the lightweight Android mobile JSON endpoint
- * with delimiter-guarded batching and rate-limit cooldown tracking.
+ * Secondary mobile JSON cloud translation transport with delimiter-guarded batching
+ * and rate-limit cooldown tracking.
  */
-internal object YandexTranslateTransport {
+internal object SecondaryCloudTranslateTransport {
 
-    private const val HOST_KEY = "yandex_android"
+    private const val HOST_KEY = "cloud_b_mobile"
     private const val DELIMITER = "\n|||\n"
     private val SPLIT_RE = Regex("""\s*\|\|\|\s*""")
 
@@ -40,15 +40,15 @@ internal object YandexTranslateTransport {
             throw CancellationException("Translation cancelled")
         }
         if (!OnlineTranslatePacer.isAvailable(HOST_KEY)) {
-            val msg = "Yandex cooled down"
+            val msg = "Engine B cooled down"
             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
             return BatchResult(texts, null, ok = false, errorMessage = msg)
         }
 
         OnlineTranslatePacer.awaitSlot(HOST_KEY, sessionId, minSpacingMs = 150L)
 
-        val fromCode = OnlineTranslateCore.toYandexLang(sl)
-        val toCode = OnlineTranslateCore.toYandexLang(tl).ifBlank { "en" }
+        val fromCode = OnlineTranslateCore.toCompactLang(sl)
+        val toCode = OnlineTranslateCore.toCompactLang(tl).ifBlank { "en" }
         val langPair = if (fromCode.isBlank() || fromCode == toCode) toCode else "$fromCode-$toCode"
 
         val safeInputs = texts.map { seg ->
@@ -75,19 +75,19 @@ internal object YandexTranslateTransport {
                     val retryAfter = OnlineTranslatePacer.parseRetryAfterSeconds(resp.header("Retry-After"))
                     OnlineTranslatePacer.recordFailure(HOST_KEY, resp.code, retryAfter)
                     rotateUuid()
-                    val msg = "Yandex HTTP ${resp.code}"
+                    val msg = "Engine B HTTP ${resp.code}"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                 }
                 if (!resp.isSuccessful) {
-                    val msg = "Yandex HTTP ${resp.code}"
+                    val msg = "Engine B HTTP ${resp.code}"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                 }
 
                 val raw = resp.body?.string()?.trim().orEmpty()
                 if (raw.isEmpty() || !raw.startsWith("{")) {
-                    val msg = "Invalid Yandex payload"
+                    val msg = "Invalid Engine B payload"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                 }
@@ -100,14 +100,14 @@ internal object YandexTranslateTransport {
                         rotateUuid()
                     }
                     val apiMsg = root.optString("message", "").trim().take(32)
-                    val msg = if (apiMsg.isNotEmpty()) "Yandex $apiCode: $apiMsg" else "Yandex code $apiCode"
+                    val msg = if (apiMsg.isNotEmpty()) "Engine B $apiCode: $apiMsg" else "Engine B code $apiCode"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                 }
 
                 val textArr = root.optJSONArray("text")
                 if (textArr == null || textArr.length() == 0) {
-                    val msg = "Empty Yandex response"
+                    val msg = "Empty Engine B response"
                     OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                     return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                 }
@@ -125,7 +125,7 @@ internal object YandexTranslateTransport {
                     texts.size == 1 -> {
                         val single = (0 until textArr.length()).joinToString(" ") { textArr.optString(it, "") }.trim()
                         if (single.isEmpty()) {
-                            val msg = "Empty Yandex text"
+                            val msg = "Empty Engine B text"
                             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                             return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                         }
@@ -135,7 +135,7 @@ internal object YandexTranslateTransport {
                         val merged = textArr.optString(0, "")
                         val parts = merged.split(SPLIT_RE)
                         if (parts.size != texts.size) {
-                            val msg = "Yandex split mismatch (${parts.size}/${texts.size})"
+                            val msg = "Engine B split mismatch (${parts.size}/${texts.size})"
                             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, msg)
                             return@executeCancellable BatchResult(texts, null, ok = false, errorMessage = msg)
                         }
@@ -155,8 +155,8 @@ internal object YandexTranslateTransport {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
-            val shortErr = "Yandex ${(e.javaClass.simpleName)}: ${e.message?.take(36) ?: "error"}"
-            UHLog.w("translate_online", "Yandex transport error: ${e.message}")
+            val shortErr = "Engine B ${(e.javaClass.simpleName)}: ${e.message?.take(36) ?: "error"}"
+            UHLog.w("translate_online", "Engine B transport error: ${e.message}")
             OnlineTranslatePacer.recordFailure(HOST_KEY, httpCode = 0)
             OnlineTranslateCallRegistry.recordDiagnostic(sessionId, shortErr)
             BatchResult(texts, null, ok = false, errorMessage = shortErr)

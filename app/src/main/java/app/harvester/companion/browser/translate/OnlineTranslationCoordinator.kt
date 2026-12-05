@@ -127,7 +127,6 @@ internal class OnlineTranslationCoordinator(
             )
         }
         // Delivery watchdog (14s) extended to 28s once content script ACKs receipt
-        UHLog.i("translate_online", "[sid=$sessionId] TRIGGER from=$fromLang to=$toLang provider=${state.value.preferredOnlineProvider.id} url=$tabUrl")
         timers.scheduleTranslateWatchdog(14_000L)
         GeckoWebExtensionBridge.sendReaderTranslatingState(true)
 
@@ -161,7 +160,6 @@ internal class OnlineTranslationCoordinator(
         if (sessionId > 0L && sessionId != activeSessionId) return
         val cur = state.value
         if (!cur.isBusy && cur.pillPhase != TranslatePillPhase.TRANSLATING) return
-        UHLog.i("translate_online", "[sid=$sessionId] NATIVE_ACK_RECEIVED")
         timers.scheduleTranslateWatchdog(28_000L)
         state.update {
             it.copy(
@@ -210,7 +208,6 @@ internal class OnlineTranslationCoordinator(
         activeSessionId = 0L
 
         if (restored) {
-            UHLog.i("translate_online", "[sid=$sessionId] RESTORED")
             state.update {
                 it.copy(
                     isBusy = false,
@@ -249,7 +246,6 @@ internal class OnlineTranslationCoordinator(
         val elapsed = (System.currentTimeMillis() - translateStartedAtMs).coerceAtLeast(80L)
         val finalTo = toLang?.ifBlank { null } ?: lastRequestedTo
         val normalizedDetected = detectedLang?.trim()?.ifBlank { null }
-        UHLog.i("translate_online", "[sid=$sessionId] DONE_OK detected=$normalizedDetected to=$finalTo elapsed=${elapsed}ms")
         val msg = "Translated to ${TranslationLanguageHelpers.languageShortLabel(finalTo)} · ${
             TranslationLanguageHelpers.formatDurationShort(elapsed)
         }"

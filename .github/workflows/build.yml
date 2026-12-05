@@ -153,25 +153,148 @@ jobs:
         id: changelog
         if: steps.check_release.outputs.exists == 'false'
         working-directory: src
+        env:
+          FLAVOR_VAL: ${{ steps.vars.outputs.FLAVOR }}
+          RELEASE_BANNER: ${{ steps.vars.outputs.RELEASE_NOTES }}
         run: |
-          FLAVOR="${{ steps.vars.outputs.FLAVOR }}"
           git fetch --tags --quiet || true
-          PREV_TAG=$(git tag --sort=-creatordate | grep -E "\-$FLAVOR$" | head -n 1 || true)
-          if [ -n "$PREV_TAG" ]; then
-            COMMITS=$(git log --no-merges --pretty=format:"• %s" "$PREV_TAG..HEAD" | head -n 30)
-          else
-            COMMITS=$(git log --no-merges --pretty=format:"• %s" -n 15)
-          fi
-          if [ -z "$COMMITS" ]; then
-            COMMITS="• Performance improvements and stability fixes"
-          fi
-          {
-            echo "${{ steps.vars.outputs.RELEASE_NOTES }}"
-            echo ""
-            echo "Changes:"
-            echo "$COMMITS"
-          } > /tmp/release_notes.txt
-          echo "$COMMITS" > /tmp/changelog_bullets.txt
+          python3 - << 'PYEOF'
+          import os, re, subprocess
+
+          flavor = os.environ.get("FLAVOR_VAL", "stable").strip()
+          banner = os.environ.get("RELEASE_BANNER", "").strip()
+
+          def git_out(args):
+              return subprocess.check_output(["git"] + args, text=True, errors="replace").strip()
+
+          try:
+              tags = [t.strip() for t in git_out(["tag", "--sort=-creatordate"]).splitlines() if t.strip()]
+              prev_tag = next((t for t in tags if t.endswith(f"-{flavor}")), "")
+          except Exception:
+              prev_tag = ""
+
+          log_args = ["log", "--no-merges", "--pretty=format:---UH_COMMIT---%n%B"]
+          if prev_tag:
+              log_args.append(f"{prev_tag}..HEAD")
+          else:
+              log_args.extend(["-n", "25"])
+
+          try:
+              raw_log = git_out(log_args)
+          except Exception:
+              raw_log = ""
+
+          NOISE_RE = re.compile(
+              r"^(merge\s+(pull request|branch|tag)|bump\s+version|chore\(release\)|update\s+version(-dev)?\.json|\[skip ci\]|ci:\s*release|release\s+v\d|build\s+\d+\.\d+)",
+              re.IGNORECASE,
+          )
+          TRAILER_RE = re.compile(
+              r"^(signed-off-by|co-authored-by|reviewed-by|tested-by|acked-by|change-id):",
+              re.IGNORECASE,
+          )
+          CONV_RE = re.compile(r"^(feat|feature|fix|bugfix|hotfix|perf|refactor|style|ui|docs|chore|build|ci)(\([^)]+\))?:\s*", re.IGNORECASE)
+          BULLET_RE = re.compile(r"^([•\-\*]|\d+\.)\s*")
+          HEADER_RE = re.compile(r"^(features?(\s*&\s*improvements?)?|bug\s*fixes?|fixes?|performance(\s*&\s*stability)?|improvements?):?$", re.IGNORECASE)
+
+          SEC_FEAT = "Features & Improvements"
+          SEC_FIX = "Bug Fixes"
+          SEC_PERF = "Performance & Stability"
+          buckets = {SEC_FEAT: [], SEC_FIX: [], SEC_PERF: []}
+          seen = set()
+
+          def classify(text, fallback=SEC_FEAT):
+              low = text.lower()
+              if any(k in low for k in ("fix", "bug", "crash", "broken", "issue", "resolve", "repair", "prevent", "error", "fail", "stuck", "timeout", "leak", "glitch", "hotfix")):
+                  return SEC_FIX
+              if any(k in low for k in ("perf", "speed", "faster", "optimiz", "refactor", "memory", "stabil", "cleanup", "clean up", "split", "cache", "prune", "reduce", "debounce")):
+                  return SEC_PERF
+              if any(k in low for k in ("feat", "add", "new", "improv", "upgrad", "redesign", "support", "ui", "theme", "design", "enable", "allow", "show")):
+                  return SEC_FEAT
+              return fallback
+
+          def clean_subject(subj):
+              s = CONV_RE.sub("", subj).strip()
+              s = re.sub(r"\s*\(#\d+\)\s*$", "", s).strip()
+              return (s[0].upper() + s[1:]) if len(s) > 1 else s
+
+          def add_entry(section, text):
+              norm = re.sub(r"\s+", " ", text).strip().rstrip(".")
+              if len(norm) < 4 or NOISE_RE.search(norm) or "[skip ci]" in norm.lower():
+                  return
+              key = norm.lower()
+              if key in seen:
+                  return
+              seen.add(key)
+              if len(norm) > 180:
+                  norm = norm[:177].rstrip() + "..."
+              buckets[section].append(norm)
+
+          commits = [c.strip() for c in raw_log.split("---UH_COMMIT---") if c.strip()]
+          for block in commits:
+              lines = [ln.rstrip() for ln in block.splitlines()]
+              non_empty = [ln.strip() for ln in lines if ln.strip()]
+              if not non_empty:
+                  continue
+              raw_subj = non_empty[0]
+              if NOISE_RE.search(raw_subj) or "[skip ci]" in raw_subj.lower():
+                  continue
+
+              conv_m = CONV_RE.match(raw_subj)
+              prefix = conv_m.group(1).lower() if conv_m else ""
+              if prefix in ("fix", "bugfix", "hotfix"):
+                  default_sec = SEC_FIX
+              elif prefix in ("perf", "refactor"):
+                  default_sec = SEC_PERF
+              else:
+                  default_sec = classify(raw_subj, SEC_FEAT)
+
+              subj = clean_subject(raw_subj)
+              body_lines = []
+              cur_sub = None
+              for ln in non_empty[1:]:
+                  if TRAILER_RE.match(ln) or "[skip ci]" in ln.lower() or ln == "---":
+                      continue
+                  cleaned = BULLET_RE.sub("", ln).strip()
+                  if not cleaned:
+                      continue
+                  if HEADER_RE.match(cleaned):
+                      cur_sub = classify(cleaned, default_sec)
+                      continue
+                  body_lines.append((cur_sub, cleaned))
+
+              if len(body_lines) >= 2:
+                  for explicit_sec, detail in body_lines[:6]:
+                      sec = explicit_sec or classify(detail, default_sec)
+                      item = (detail[0].upper() + detail[1:]) if len(detail) > 1 else detail
+                      add_entry(sec, item)
+              elif len(body_lines) == 1:
+                  explicit_sec, detail = body_lines[0]
+                  if detail.lower() != subj.lower():
+                      combined = f"{subj} — {detail}"
+                  else:
+                      combined = subj
+                  add_entry(explicit_sec or default_sec, combined)
+              else:
+                  add_entry(default_sec, subj)
+
+          sections_out = []
+          for sec_name in (SEC_FEAT, SEC_FIX, SEC_PERF):
+              items = buckets[sec_name][:10]
+              if items:
+                  sections_out.append(f"### {sec_name}\n" + "\n".join(f"• {it}" for it in items))
+
+          if not sections_out:
+              sections_out.append("### Performance & Stability\n• Performance improvements and runtime stability fixes")
+
+          changelog_text = "\n\n".join(sections_out)
+          with open("/tmp/changelog_bullets.txt", "w", encoding="utf-8") as f:
+              f.write(changelog_text + "\n")
+          with open("/tmp/release_notes.txt", "w", encoding="utf-8") as f:
+              if banner:
+                  f.write(banner + "\n\n" + changelog_text + "\n")
+              else:
+                  f.write(changelog_text + "\n")
+          PYEOF
 
           VN="${{ steps.ver.outputs.name }}"
           ARM64_FILE="${{ github.workspace }}/out/uh-companion-$VN-arm64-v8a.apk"

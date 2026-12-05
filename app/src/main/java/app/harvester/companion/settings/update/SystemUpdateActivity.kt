@@ -29,7 +29,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -42,7 +41,6 @@ import app.harvester.companion.R
 import app.harvester.companion.settings.components.SettingsCategory
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
-import app.harvester.companion.update.ApkVerificationResult
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.ReleaseHistoryItem
 import app.harvester.companion.update.UpdateChannel
@@ -51,7 +49,6 @@ import app.harvester.companion.update.UpdateManifestInfo
 import app.harvester.companion.update.UpdateMirrorResolver
 import app.harvester.companion.update.UpdatePrefs
 import app.harvester.companion.update.UpdateRepository
-import kotlinx.coroutines.launch
 import java.io.File
 
 class SystemUpdateActivity : AppCompatActivity() {
@@ -70,25 +67,36 @@ class SystemUpdateActivity : AppCompatActivity() {
 
         setContent {
             UHTheme {
-                val scope = rememberCoroutineScope()
                 val manifest by UpdateRepository.manifest.collectAsState()
                 val downloadState by UpdateRepository.downloadState.collectAsState()
                 val releaseHistory by UpdateRepository.releaseHistory.collectAsState()
                 val lastCheckedMs by UpdateRepository.lastCheckedMs.collectAsState()
                 val cacheSizeBytes by UpdateRepository.cacheSizeBytes.collectAsState()
+                val installedFingerprint by UpdateRepository.installedFingerprint.collectAsState()
 
                 val channel by UpdatePrefs.channelFlow(this).collectAsState()
-                val autoCheck by UpdatePrefs.autoCheckFlow(this).collectAsState()
                 val autoDownload by UpdatePrefs.autoDownloadFlow(this).collectAsState()
                 val networkPolicy by UpdatePrefs.networkPolicyFlow(this).collectAsState()
 
-                var verifyResult by remember { mutableStateOf<ApkVerificationResult?>(null) }
+                val filteredReleases = remember(releaseHistory, channel) {
+                    releaseHistory
+                        .filter { it.isPrerelease == (channel == UpdateChannel.DEV) }
+                        .take(4)
+                }
+
                 var selectedHistoryItem by remember { mutableStateOf<ReleaseHistoryItem?>(null) }
 
                 LaunchedEffect(Unit) {
                     if (intent?.getBooleanExtra(EXTRA_TRIGGER_INSTALL, false) == true) {
                         PackageInstallerStager.resumePendingInstallIfPossible(this@SystemUpdateActivity)
-                    } else if (manifest == null && downloadState !is UpdateDownloadState.Checking) {
+                    } else if (
+                        manifest == null &&
+                        downloadState !is UpdateDownloadState.Checking &&
+                        downloadState !is UpdateDownloadState.Downloading &&
+                        downloadState !is UpdateDownloadState.Verifying &&
+                        downloadState !is UpdateDownloadState.Installing &&
+                        downloadState !is UpdateDownloadState.ReadyToInstall
+                    ) {
                         UpdateRepository.checkForUpdates(this@SystemUpdateActivity, userInitiated = true)
                     }
                 }
@@ -154,7 +162,6 @@ class SystemUpdateActivity : AppCompatActivity() {
                     SettingsCategory("Channel & Automation")
                     ChannelAndAutomationCard(
                         channel = channel,
-                        autoCheck = autoCheck,
                         autoDownload = autoDownload,
                         networkPolicy = networkPolicy,
                         onSelectChannel = { chosen ->
@@ -165,9 +172,6 @@ class SystemUpdateActivity : AppCompatActivity() {
                                 channelOverride = chosen,
                             )
                         },
-                        onToggleAutoCheck = { enabled ->
-                            UpdatePrefs.setAutoCheckEnabled(this@SystemUpdateActivity, enabled)
-                        },
                         onToggleAutoDownload = { enabled ->
                             UpdatePrefs.setAutoDownloadEnabled(this@SystemUpdateActivity, enabled)
                         },
@@ -176,37 +180,17 @@ class SystemUpdateActivity : AppCompatActivity() {
                         },
                     )
 
-                    SettingsCategory("Integrity & Storage")
-                    IntegrityAndStorageCard(
+                    SettingsCategory("Package Security")
+                    SecurityAndIntegrityCard(
+                        installedFingerprint = installedFingerprint,
+                        downloadState = downloadState,
                         cacheSizeBytes = cacheSizeBytes,
-                        verificationResult = verifyResult,
-                        onVerifyApk = {
-                            scope.launch {
-                                val res = UpdateRepository.verifyCachedApk(this@SystemUpdateActivity)
-                                verifyResult = res
-                                if (res == null) {
-                                    Toast.makeText(
-                                        this@SystemUpdateActivity,
-                                        "No cached APK found to verify",
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }
-                        },
-                        onClearCache = {
-                            verifyResult = null
-                            UpdateRepository.clearUpdateCache(this@SystemUpdateActivity)
-                            Toast.makeText(
-                                this@SystemUpdateActivity,
-                                "Update cache cleared",
-                                Toast.LENGTH_SHORT,
-                            ).show()
-                        },
                     )
 
-                    SettingsCategory("Previous Releases")
+                    SettingsCategory("Recent ${channel.label} Releases")
                     ReleaseHistorySection(
-                        releases = releaseHistory,
+                        channel = channel,
+                        releases = filteredReleases,
                         onSelectRelease = { selectedHistoryItem = it },
                     )
 
@@ -295,7 +279,7 @@ private fun ReleaseDetailDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
+                    .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
                 if (item.publishedAt.isNotBlank() || item.versionCode > 0) {
@@ -308,13 +292,19 @@ private fun ReleaseDetailDialog(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
+                if (item.sha256.isNotBlank()) {
+                    Text(
+                        text = "SHA-256: ${item.sha256.take(18)}…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.5.sp,
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
-                Text(
-                    text = item.notes.ifBlank { "No detailed release notes provided for this build." },
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                CategorizedChangelogView(
+                    rawNotes = item.notes,
+                    fallbackText = "No detailed release notes provided for this build.",
                 )
             }
         },
@@ -324,7 +314,7 @@ private fun ReleaseDetailDialog(
         confirmButton = {
             if (item.apkUrlArm64.isNotBlank() || item.apkUrlArm32.isNotBlank()) {
                 Button(onClick = onDownload) {
-                    Text("Download")
+                    Text("Download & Install")
                 }
             }
         },

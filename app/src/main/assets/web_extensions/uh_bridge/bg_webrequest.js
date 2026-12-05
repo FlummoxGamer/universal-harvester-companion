@@ -20,8 +20,8 @@
                         const prevPaused = B.isHostPaused(prevHost);
                         const nextPaused = B.isHostPaused(nextHost);
 
-                        // A) Cancel newly opened popunder / betting hijack tab before it renders
-                        if (hasTab && !tabCompat && !prevPaused && shieldState.blockPopups && shieldState.shieldLevel !== 0) {
+                        // A) Cancel newly opened popunder / betting hijack tab before it renders (active in Compat Mode unless user paused site)
+                        if (hasTab && !prevPaused && shieldState.blockPopups && shieldState.shieldLevel !== 0) {
                             const cand = B.recentPopupCandidates.get(details.tabId);
                             if (cand && (Date.now() - cand.createdAt) <= 6000) {
                                 if (B.checkAndClosePopupTab(details.tabId, details.url, cand.openerHost, cand.openerTabId)) {
@@ -30,10 +30,9 @@
                             }
                         }
 
-                        // B) Cancel same-tab betting/popunder hijack so user stays smoothly on the parent page
+                        // B) Cancel same-tab betting/popunder hijack so user stays smoothly on the parent page (active in Compat Mode)
                         if (
                             hasTab &&
-                            !tabCompat &&
                             shieldState.blockPopups &&
                             shieldState.shieldLevel !== 0 &&
                             prevHost &&
@@ -79,7 +78,8 @@
                                 api.runtime.sendNativeMessage("uhApp", {
                                     type: "PAGE_NAVIGATED",
                                     url: finalNavUrl,
-                                    host: finalHost || ""
+                                    host: finalHost || "",
+                                    compat: tabCompat
                                 }).catch(() => {});
                             }
                         }
@@ -93,16 +93,35 @@
                     const tabUrl = hasTab ? (B.tabUrlMap.get(details.tabId) || "") : "";
                     const pageUrl = tabUrl || details.documentUrl || details.originUrl || "";
                     const pageHost = B.normalizeHost(pageUrl) || B.activeMainHost;
-                    const isPaused = B.isTabCompatOrPaused(hasTab ? details.tabId : -1, pageHost);
-
-                    // Hard bypass: when Privacy Guard is OFF, site is paused, or tab is in Compatibility Mode, do not touch subresources
-                    if (shieldState.shieldLevel === 0 || isPaused) {
-                        return {};
-                    }
+                    const userPaused = B.isHostPaused(pageHost);
+                    const tabCompat = hasTab && B.isTabInCompat(details.tabId);
+                    const isPaused = shieldState.shieldLevel === 0 || userPaused || tabCompat;
 
                     const reqHost = B.normalizeHost(details.url);
                     if (!reqHost) return {};
                     const isThirdParty = !pageHost || B.getRegistrableBase(reqHost) !== B.getRegistrableBase(pageHost);
+
+                    // Even during Compatibility Mode, block third-party requests to known popunder/betting networks unless user paused the site
+                    if (
+                        tabCompat &&
+                        !userPaused &&
+                        shieldState.shieldLevel !== 0 &&
+                        shieldState.blockPopups &&
+                        isThirdParty &&
+                        B.matchesDomainSet(reqHost, B.activeRules.popupDomains) &&
+                        !B.isCaptchaOrChallengeUrl(details.url, reqHost)
+                    ) {
+                        B.queueBlockedStat(pageHost, false, reqHost, details.type);
+                        B.queueRequestLog(pageHost, reqHost, details.url, details.type, "BLOCKED_AD", "Popunder Network (Compat)");
+                        B.notifyElementCollapse(details);
+                        return { cancel: true };
+                    }
+
+                    // Hard bypass: when Privacy Guard is OFF, site is paused by user, or tab is in Compatibility Mode, do not touch other subresources
+                    if (shieldState.shieldLevel === 0 || isPaused) {
+                        return {};
+                    }
+
                     const typeBit = B.mapDetailsTypeToBit(details.type);
 
                     // Never block Cloudflare Turnstile, hCaptcha, reCAPTCHA, Arkose, GeeTest, or FriendlyCaptcha assets

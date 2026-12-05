@@ -86,10 +86,16 @@ object ThemePrefs {
     fun syncEngineColorScheme(ctx: Context, mode: Int = getMode(ctx)) {
         try {
             val app = ctx.applicationContext as? UHApp ?: return
-            app.components.engine.settings.preferredColorScheme = if (isDark(ctx, mode)) {
+            val dark = isDark(ctx, mode)
+            app.components.engine.settings.preferredColorScheme = if (dark) {
                 PreferredColorScheme.Dark
             } else {
                 PreferredColorScheme.Light
+            }
+            app.components.runtime.settings.preferredColorScheme = if (dark) {
+                org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_DARK
+            } else {
+                org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
             }
         } catch (e: Exception) {
             UHLog.w("theme_warn", "Failed updating engine preferredColorScheme: ${e.message}")

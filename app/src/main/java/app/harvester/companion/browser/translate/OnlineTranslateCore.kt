@@ -76,7 +76,7 @@ internal object OnlineTranslateCore {
         }
     }
 
-    fun toYandexLang(code: String): String {
+    fun toCompactLang(code: String): String {
         val c = code.trim().lowercase(Locale.ROOT)
         return when (c) {
             "", "auto" -> ""

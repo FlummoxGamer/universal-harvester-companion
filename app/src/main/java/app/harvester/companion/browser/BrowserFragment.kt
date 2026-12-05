@@ -256,13 +256,21 @@ class BrowserFragment : Fragment() {
         val b = _binding ?: return
         val compositor = compositorHelper ?: return
         val components = (ctx.applicationContext as? UHApp)?.components ?: return
+        val selected = components.store.state.selectedTab
         compositor.syncBackground(
             context = ctx,
             root = b.root,
             browserLayout = b.browserLayout,
             swipeRefresh = b.swipeRefresh,
-            selectedTab = components.store.state.selectedTab,
+            selectedTab = selected,
         )
+        if (selected?.content?.loading == true && selected.content.progress < 32) {
+            compositor.applyNativeCover(
+                context = ctx,
+                selectedTab = selected,
+                forceCoverUntilPaint = true,
+            )
+        }
     }
 
     private fun schedulePreviewCapture(delayMs: Long) {

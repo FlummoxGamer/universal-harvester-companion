@@ -73,8 +73,11 @@ internal object BrowserTabObserver {
                         val ctx = fragment.context
                         if (ctx != null) {
                             for ((closedId, closedUrl) in prevTabUrls) {
-                                if (closedId !in currentTabUrls && closedUrl.isNotBlank()) {
-                                    UhPrivacyController.onTabClosedCheckAutoShred(ctx, closedUrl, remainingUrls)
+                                if (closedId !in currentTabUrls) {
+                                    UhNavigationCompatState.clearTabAutoCompat(closedId)
+                                    if (closedUrl.isNotBlank()) {
+                                        UhPrivacyController.onTabClosedCheckAutoShred(ctx, closedUrl, remainingUrls)
+                                    }
                                 }
                             }
                         }
@@ -89,7 +92,7 @@ internal object BrowserTabObserver {
                         stallWatchdogJob?.cancel()
                         stallWatchdogJob = null
                         stallWatchdogKey = null
-                        UhNavigationCompatState.clearLiveNavigationTarget()
+                        UhNavigationCompatState.clearLiveNavigationTarget(force = true)
                         if (hadSelectedTab || initialUrl.isNullOrBlank()) {
                             TabPreviewCache.setLastActiveBitmap(null)
                             try {
@@ -125,13 +128,14 @@ internal object BrowserTabObserver {
 
                     val tabChanged = tab.id != lastTabId
                     if (tabChanged && lastTabId != null) {
-                        UhNavigationCompatState.clearLiveNavigationTarget()
+                        UhNavigationCompatState.clearLiveNavigationTarget(force = true)
                     }
                     val committedHost = UhShieldEngine.normalizeHost(content.url)
-                    if (!content.loading && liveTarget != null &&
-                        (committedHost == liveTarget.host || (System.currentTimeMillis() - liveTarget.updatedAtMs) > 1_200L)
-                    ) {
-                        UhNavigationCompatState.clearLiveNavigationTarget()
+                    if (liveTarget != null && liveTarget.failedError == null && !content.loading) {
+                        val age = System.currentTimeMillis() - liveTarget.updatedAtMs
+                        if (committedHost == liveTarget.host || age > 45_000L) {
+                            UhNavigationCompatState.clearLiveNavigationTarget()
+                        }
                     }
 
                     val effectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
@@ -151,12 +155,6 @@ internal object BrowserTabObserver {
                         UHLog.setPrivateModeActive(tab.content.private)
                         viewModel.setToolbarAutoHidden(false)
                         UhShieldEngine.onTabNavigated(tab.id, effectiveUrl)
-                        if (effectiveUrl.startsWith("http", ignoreCase = true)) {
-                            UHLog.i(
-                                "nav_diag",
-                                "tab=${tab.id} target=$effectiveUrl raw=${content.url} loading=${content.loading} prog=${content.progress}% compat=${UhNavigationCompatState.isHostAutoCompat(effectiveHost)}",
-                            )
-                        }
                         fragment.context?.let { ctx ->
                             UhPrivacyController.syncPerSiteEngineProtections(
                                 ctx = ctx,
@@ -184,12 +182,8 @@ internal object BrowserTabObserver {
                         content.loading -> 0
                         else -> -1
                     }
-                    if (progressBucket >= 0 && progressBucket != lastProgressBucket && effectiveUrl.startsWith("http", ignoreCase = true)) {
+                    if (progressBucket >= 0 && progressBucket != lastProgressBucket) {
                         lastProgressBucket = progressBucket
-                        UHLog.i(
-                            "nav_diag",
-                            "progress=${content.progress}% loading=${content.loading} host=$effectiveHost raw=${content.url}",
-                        )
                     }
 
                     if (!lastTabLoading && content.loading && content.progress < 25) {
@@ -317,10 +311,6 @@ internal object BrowserTabObserver {
                                     urlOrHost = latestEffectiveUrl,
                                     pauseShield = shieldActive,
                                     allowHttp = httpsOnlyActive,
-                                )
-                                UHLog.i(
-                                    "nav_compat",
-                                    "Auto-recovering stalled host=$watchedHost progress=${latestTab.content.progress}% pausedShield=$shieldActive allowedHttp=$httpsOnlyActive url=$latestEffectiveUrl",
                                 )
                                 UhNavigationCompatState.showCompatibilityMode(
                                     tabId = watchedTabId,

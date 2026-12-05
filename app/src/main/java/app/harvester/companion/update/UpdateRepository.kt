@@ -50,6 +50,9 @@ internal object UpdateRepository {
     private val _cacheSizeBytes = MutableStateFlow(0L)
     val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
 
+    private val _installedFingerprint = MutableStateFlow("")
+    val installedFingerprint: StateFlow<String> = _installedFingerprint.asStateFlow()
+
     @Volatile
     private var appContext: Context? = null
 
@@ -57,6 +60,9 @@ internal object UpdateRepository {
         val appCtx = context.applicationContext
         appContext = appCtx
         _lastCheckedMs.value = UpdatePrefs.getLastCheckedMs(appCtx)
+        if (_installedFingerprint.value.isBlank()) {
+            _installedFingerprint.value = UpdateIntegrityVerifier.getInstalledSigningFingerprint(appCtx)
+        }
         cleanStaleApkAfterUpgrade(appCtx)
         refreshCacheSize(appCtx)
         restoreExistingReadyOrPartialState(appCtx)
@@ -65,10 +71,6 @@ internal object UpdateRepository {
     fun checkForUpdatesOnLaunch(context: Context) {
         val appCtx = context.applicationContext
         init(appCtx)
-        if (!UpdatePrefs.isAutoCheckEnabled(appCtx)) {
-            UHLog.d("update", "Launch auto-check skipped (disabled by user)")
-            return
-        }
         checkForUpdates(appCtx, userInitiated = false)
     }
 
@@ -96,9 +98,6 @@ internal object UpdateRepository {
 
         scope.launch {
             try {
-                UHLog.section("UPDATE")
-                UHLog.d("update", "Checking updates on channel=${channel.id} manual=$userInitiated")
-
                 val fetchedReleases = UpdateManifestClient.fetchReleaseHistory()
                 if (fetchedReleases.isNotEmpty()) {
                     _releaseHistory.value = fetchedReleases
@@ -117,7 +116,6 @@ internal object UpdateRepository {
                     val now = System.currentTimeMillis()
                     UpdatePrefs.setLastCheckedMs(appCtx, now)
                     _lastCheckedMs.value = now
-                    UHLog.d("update", "Found manifest v${fetchedManifest.versionName} (${fetchedManifest.versionCode})")
                 }
 
                 recomputeBadge(appCtx, fetchedManifest)
@@ -193,10 +191,7 @@ internal object UpdateRepository {
             if (UpdatePrefs.isAutoDownloadEnabled(context) && !isDownloadBusy) {
                 val guardReason = UpdateGuards.autoDownloadBlockReason(context, UpdatePrefs.getNetworkPolicy(context))
                 if (guardReason == null) {
-                    UHLog.d("update", "Auto-download starting for v${info.versionName}")
                     startDownload(context, info, isAutoDownload = true)
-                } else {
-                    UHLog.d("update", "Auto-download deferred: $guardReason")
                 }
             }
         }
@@ -429,10 +424,28 @@ internal object UpdateRepository {
     private fun cleanStaleApkAfterUpgrade(context: Context) {
         val activeCode = UpdatePrefs.activeVersionCode(context)
         if (activeCode in 1..BuildConfig.VERSION_CODE) {
-            UHLog.d("update", "Cleaning stale update cache after upgrade to ${BuildConfig.VERSION_CODE}")
             clearUpdateCache(context)
             UpdatePrefs.clearSkippedVersion(context)
             InstallReceiver.cleanLegacyDownloadApks(context)
+            return
+        }
+        // Clean orphaned APKs whose versionCode <= installed BuildConfig.VERSION_CODE
+        val pm = context.packageManager
+        runCatching {
+            updatesDir(context).listFiles()?.forEach { f ->
+                if (f.isFile && f.name.endsWith(".apk")) {
+                    val pkgInfo = pm.getPackageArchiveInfo(f.absolutePath, 0)
+                    val code = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                        pkgInfo?.longVersionCode ?: 0L
+                    } else {
+                        @Suppress("DEPRECATION")
+                        (pkgInfo?.versionCode ?: 0).toLong()
+                    }
+                    if (pkgInfo == null || code <= BuildConfig.VERSION_CODE.toLong()) {
+                        f.delete()
+                    }
+                }
+            }
         }
     }
 
