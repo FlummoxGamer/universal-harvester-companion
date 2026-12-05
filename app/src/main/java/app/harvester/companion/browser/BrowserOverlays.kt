@@ -111,6 +111,14 @@ fun BrowserOverlays(
         homographWarning.asciiHost !in dismissedHomographHosts
 
     Box(modifier = Modifier.fillMaxSize()) {
+        BrowserLoadingCanvas(
+            tabId = tabId,
+            url = currentUrl,
+            isLoading = selectedTab?.content?.loading == true,
+            progress = selectedTab?.content?.progress ?: 0,
+            readerActive = readerState.isActive,
+        )
+
         // Slim in-page banners dock cleanly near the toolbar edge
         val bannerAlignment = if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter
         Column(

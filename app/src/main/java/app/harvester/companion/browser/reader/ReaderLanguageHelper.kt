@@ -2,6 +2,7 @@ package app.harvester.companion.browser.reader
 
 import android.content.Context
 import app.harvester.companion.UHLog
+import app.harvester.companion.startup.MlKitLazyInit
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.languageid.LanguageIdentificationOptions
 
@@ -41,6 +42,7 @@ internal object ReaderLanguageHelper {
         if (sample.length < 24) return
 
         try {
+            if (!MlKitLazyInit.ensureInitialized(ctx)) return
             languageIdentifier.identifyLanguage(sample)
                 .addOnSuccessListener { code ->
                     if (!code.isNullOrBlank() && code != "und") {

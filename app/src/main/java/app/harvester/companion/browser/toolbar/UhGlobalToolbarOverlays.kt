@@ -38,6 +38,7 @@ import app.harvester.companion.browser.menu.CaptureQuickSheet
 import app.harvester.companion.browser.menu.ExtensionPopupSheet
 import app.harvester.companion.browser.menu.ScriptsSheet
 import app.harvester.companion.browser.search.UHSearchEnginePicker
+import app.harvester.companion.browser.tabs.HomeTabLauncher
 import app.harvester.companion.browser.translate.TranslateSheet
 import app.harvester.companion.browser.webapp.InstallWebAppDialog
 import app.harvester.companion.components.Components
@@ -234,8 +235,13 @@ internal fun UhGlobalToolbarModals(
                 if (isBrowser) {
                     components.useCases.sessionUseCases.loadUrl(targetUrl)
                 } else {
-                    val bundle = Bundle().apply { putString("url", targetUrl) }
-                    navController.navigate(R.id.action_homeFragment_to_browserFragment, bundle)
+                    HomeTabLauncher.openUrlFromHome(
+                        context = context,
+                        navController = navController,
+                        viewModel = viewModel,
+                        url = targetUrl,
+                        isPrivate = selectedTab?.content?.private == true,
+                    )
                 }
             },
             onDismiss = { viewModel.closeExtensionsSheet() }

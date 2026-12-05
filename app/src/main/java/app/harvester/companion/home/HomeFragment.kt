@@ -30,6 +30,7 @@ import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.browser.tabs.HomeTabLauncher
 import app.harvester.companion.browser.tabs.PrivateSessionNotificationManager
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.search.PrivateSearchHistoryStore
@@ -146,15 +147,13 @@ class HomeFragment : Fragment() {
                         wallpaperState = wallpaperState,
                         isWallpaperPlaybackActive = isHomeDestination && !isEditing,
                         onShortcutOpen = { url ->
-                            try {
-                                if (!app.isCoreInitialized()) {
-                                    app.ensureCoreInitialized(startedActivityCount = 1)
-                                }
-                                val bundle = Bundle().apply { putString("url", url) }
-                                findNavController().navigate(R.id.action_homeFragment_to_browserFragment, bundle)
-                            } catch (e: Exception) {
-                                UHLog.throwable("ui_error", "Failed to navigate to BrowserFragment for shortcut: $url", e)
-                            }
+                            HomeTabLauncher.openUrlFromHome(
+                                context = requireContext(),
+                                navController = findNavController(),
+                                viewModel = browserViewModel,
+                                url = url,
+                                isPrivate = isPrivateHome,
+                            )
                         },
                         onMoveShortcut = { from, to -> homeViewModel.moveShortcut(from, to) },
                         onAddShortcut = { homeViewModel.addShortcut(it) },

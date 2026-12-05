@@ -132,6 +132,11 @@
                 tools:node="remove" />
         </provider>
 
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
         <receiver android:name=".UpdateReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.DOWNLOAD_COMPLETE" /></intent-filter>
         </receiver>
@@ -142,7 +147,7 @@
             android:name=".browser.tabs.ClosePrivateTabsReceiver"
             android:exported="false">
             <intent-filter>
-                <action android:name="app.harvester.companion.action.CLOSE_ALL_PRIVATE_TABS" />
+                <action android:name="${applicationId}.action.CLOSE_ALL_PRIVATE_TABS" />
             </intent-filter>
         </receiver>
     </application>

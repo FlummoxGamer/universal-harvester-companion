@@ -13,6 +13,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import app.harvester.companion.BuildConfig
 import app.harvester.companion.R
 import app.harvester.companion.SessionService
 import app.harvester.companion.UHApp
@@ -37,7 +38,7 @@ import mozilla.components.browser.state.store.BrowserStore
  * Private tabs, wipes RAM-only private previews & private groups, and stops foreground mode.
  */
 object PrivateSessionNotificationManager {
-    const val ACTION_CLOSE_ALL_PRIVATE = "app.harvester.companion.action.CLOSE_ALL_PRIVATE_TABS"
+    val ACTION_CLOSE_ALL_PRIVATE = "${BuildConfig.APPLICATION_ID}.action.CLOSE_ALL_PRIVATE_TABS"
     private const val CHANNEL_ID = "uh_private_browsing_channel"
     const val NOTIFICATION_ID = 4109
 

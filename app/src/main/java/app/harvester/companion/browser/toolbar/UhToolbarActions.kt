@@ -11,6 +11,7 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.menu.MainMenuDialogFragment
 import app.harvester.companion.browser.tabs.ClosedTabRecord
+import app.harvester.companion.browser.tabs.HomeTabLauncher
 import app.harvester.companion.browser.tabs.PrivateSessionNotificationManager
 import app.harvester.companion.browser.tabs.TabGroupStore
 import app.harvester.companion.browser.tabs.TabHistoryStore
@@ -110,12 +111,17 @@ internal fun buildUhToolbarActions(
                 PrivateSearchHistoryStore.record(query)
             }
             try {
-                viewModel.setPendingUrl(target)
                 if (isBrowser) {
+                    viewModel.setPendingUrl(target)
                     components.useCases.sessionUseCases.loadUrl(target)
                 } else {
-                    val bundle = Bundle().apply { putString("url", target) }
-                    navController.navigate(R.id.action_homeFragment_to_browserFragment, bundle)
+                    HomeTabLauncher.openUrlFromHome(
+                        context = context,
+                        navController = navController,
+                        viewModel = viewModel,
+                        url = target,
+                        isPrivate = isPrivateMode,
+                    )
                 }
                 viewModel.exitEditMode()
             } catch (e: Exception) {

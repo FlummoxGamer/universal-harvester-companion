@@ -102,3 +102,10 @@
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }
+
+# LeakCanary & Shark (dev flavor optimized release builds)
+-keep class leakcanary.** { *; }
+-keep class shark.** { *; }
+-dontwarn leakcanary.**
+-dontwarn shark.**
+

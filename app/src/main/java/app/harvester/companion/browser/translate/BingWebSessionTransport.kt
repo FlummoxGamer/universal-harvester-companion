@@ -10,15 +10,15 @@ import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Lean bounded fallback transport using a live Bing Translator web session.
- * Preserves geo-redirected hosts, tracks incrementing IID counters, and caps requests
- * to avoid long sequential stalls.
+ * Live-verified Bing Translator web session transport with clean newline-batched plain text
+ * (no fragile HTML tag markers), preserving geo-redirected hosts and incrementing IID counters.
  */
 internal object BingWebSessionTransport {
 
     private const val BING_HOME_URL = "https://www.bing.com/translator"
     private const val BING_HOST_KEY = "bing_web"
-    private const val MAX_PACK_CHARS = 900
+    private const val MAX_PACK_CHARS = 920
+    private const val MAX_SUB_BATCHES = 6
 
     private data class WebSession(
         val host: String,
@@ -39,6 +39,7 @@ internal object BingWebSessionTransport {
     private val IG_REGEX = Regex("""(?:,?\s*IG\s*:\s*["']([^"']+)["']|"ig"\s*:\s*"([^"]+)")""")
     private val IID_REGEX = Regex("""data-iid\s*=\s*["']([^"']+)["']""")
     private val HELPER_REGEX = Regex("""params_AbusePreventionHelper\s*=\s*\[\s*([^,\]]+)\s*,\s*"([^"]+)"\s*""")
+    private val LINE_BREAK_REGEX = Regex("""[\r\n]+""")
 
     suspend fun executeBatch(
         texts: List<String>,
@@ -57,11 +58,8 @@ internal object BingWebSessionTransport {
         val toCode = OnlineTranslateCore.toMicrosoftLang(tl).ifBlank { "en" }
         val fromCode = OnlineTranslateCore.toMicrosoftLang(sl).ifBlank { "auto-detect" }
 
-        // Pack into at most 2 bounded HTML sub-batches so fallback stays fast and predictable.
-        val subBatches = packBoundedSubBatches(texts)
-        if (subBatches.size > 2) {
-            return BatchResult(texts, null, ok = false, errorMessage = "Bing batch size exceeded")
-        }
+        val normalizedInputs = texts.map { LINE_BREAK_REGEX.replace(it, " ").trim().take(MAX_PACK_CHARS) }
+        val subBatches = packBoundedSubBatches(normalizedInputs).take(MAX_SUB_BATCHES)
 
         val out = MutableList(texts.size) { texts[it] }
         var detected: String? = null
@@ -72,30 +70,58 @@ internal object BingWebSessionTransport {
             if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
                 throw CancellationException("Translation cancelled")
             }
-            OnlineTranslatePacer.awaitSlot(BING_HOST_KEY, sessionId, minSpacingMs = 150L)
-            val slice = indices.map { texts[it] }
-            val payload = if (slice.size == 1) slice[0].take(MAX_PACK_CHARS) else HtmlBatchCodec.pack(slice)
+            OnlineTranslatePacer.awaitSlot(BING_HOST_KEY, sessionId, minSpacingMs = 140L)
+            val slice = indices.map { normalizedInputs[it] }
+            val payload = slice.joinToString("\n")
             val (translated, det, err) = postSingle(session, payload, fromCode, toCode, sessionId, retryOnAuth = true)
             if (translated == null) {
                 lastError = err
                 continue
             }
             if (detected == null && !det.isNullOrBlank()) detected = det
+
             if (slice.size == 1) {
-                val clean = HtmlBatchCodec.unescapeHtml(translated).trim()
+                val clean = translated.trim()
                 if (clean.isNotEmpty()) {
                     out[indices[0]] = clean
                     anyTranslated = true
                 }
-            } else {
-                val unpacked = HtmlBatchCodec.unpack(translated, slice)
-                if (unpacked.isComplete || unpacked.isAcceptable) {
-                    for (k in indices.indices) {
-                        out[indices[k]] = unpacked.translations[k]
+                continue
+            }
+
+            val lines = translated.split('\n').map { it.trim() }
+            if (lines.size == slice.size) {
+                for (k in indices.indices) {
+                    val piece = lines[k]
+                    if (piece.isNotEmpty()) {
+                        out[indices[k]] = piece
                     }
-                    anyTranslated = true
-                } else {
-                    lastError = "Bing unpack mismatch"
+                }
+                anyTranslated = true
+            } else {
+                // Rare line-count drift: fall back to up to 4 small individual translations so nothing corrupts.
+                val fallbackLimit = minOf(indices.size, 4)
+                for (k in 0 until fallbackLimit) {
+                    if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
+                        throw CancellationException("Translation cancelled")
+                    }
+                    OnlineTranslatePacer.awaitSlot(BING_HOST_KEY, sessionId, minSpacingMs = 110L)
+                    val (singleTr, singleDet, _) = postSingle(
+                        session,
+                        slice[k],
+                        fromCode,
+                        toCode,
+                        sessionId,
+                        retryOnAuth = false,
+                    )
+                    if (detected == null && !singleDet.isNullOrBlank()) detected = singleDet
+                    if (!singleTr.isNullOrBlank()) {
+                        out[indices[k]] = singleTr.trim()
+                        anyTranslated = true
+                    }
+                }
+                if (!anyTranslated) {
+                    lastError = "Bing line alignment mismatch"
                 }
             }
         }
@@ -113,8 +139,8 @@ internal object BingWebSessionTransport {
         var cur = mutableListOf<Int>()
         var curChars = 0
         for (i in texts.indices) {
-            val len = texts[i].length + 18
-            if (cur.isNotEmpty() && curChars + len > MAX_PACK_CHARS) {
+            val len = texts[i].length + 2
+            if (cur.isNotEmpty() && (curChars + len > MAX_PACK_CHARS || cur.size >= 12)) {
                 result.add(cur)
                 cur = mutableListOf()
                 curChars = 0

@@ -74,6 +74,7 @@ class StartupWarmupCoordinator(
         app.visualCompletenessQueue.enqueue {
             if (activity.isFinishing || activity.isDestroyed) return@enqueue
             app.ensureCoreInitialized(startedActivityCount = 1)
+            app.components.warmIdleContentProcess()
             notifyReadyOnce()
             scheduleDeferredSubsystems(app)
         }

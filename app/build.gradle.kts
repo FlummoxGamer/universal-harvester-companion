@@ -12,8 +12,8 @@ android {
     applicationId = "app.harvester.companion"
     minSdk = 29
     targetSdk = 36
-    versionCode = 223
-    versionName = "2.4.153"
+    versionCode = 224
+    versionName = "2.4.154"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -28,21 +28,21 @@ android {
 
     val isGitHubCi = System.getenv("GITHUB_ACTIONS") == "true"
 
-    if (isGitHubCi) {
-        flavorDimensions += "version"
-        productFlavors {
-            create("stable") {
-                dimension = "version"
-                applicationIdSuffix = ""
-                versionNameSuffix = ""
-                resValue("string", "app_name", "UH")
-            }
-            create("dev") {
-                dimension = "version"
-                applicationIdSuffix = ".dev"
-                versionNameSuffix = "-dev"
-                resValue("string", "app_name", "UH Dev")
-            }
+    flavorDimensions += "version"
+    productFlavors {
+        create("stable") {
+            dimension = "version"
+            applicationIdSuffix = ""
+            versionNameSuffix = ""
+            resValue("string", "app_name", "UH")
+            buildConfigField("boolean", "ENABLE_DEV_DIAGNOSTICS", "false")
+        }
+        create("dev") {
+            dimension = "version"
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+            resValue("string", "app_name", "UH Dev")
+            buildConfigField("boolean", "ENABLE_DEV_DIAGNOSTICS", "true")
         }
     }
 
@@ -130,7 +130,7 @@ kotlin {
 }
 
 dependencies {
-    debugImplementation("com.squareup.leakcanary:leakcanary-android:2.14")
+    "devImplementation"("com.squareup.leakcanary:leakcanary-android:2.14")
     
     implementation("com.iqiyi.xcrash:xcrash-android-lib:3.1.0")
     

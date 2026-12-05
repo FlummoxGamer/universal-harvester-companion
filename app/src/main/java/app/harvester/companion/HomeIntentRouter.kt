@@ -1,10 +1,10 @@
 package app.harvester.companion
 
 import android.content.Intent
-import android.os.Bundle
 import androidx.navigation.NavController
 import androidx.navigation.NavOptions
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.browser.tabs.HomeTabLauncher
 
 object HomeIntentRouter {
 
@@ -57,12 +57,21 @@ object HomeIntentRouter {
             return
         }
         try {
-            browserViewModel.setPendingUrl(url)
             if (controller.currentDestination?.id == R.id.homeFragment) {
-                val bundle = Bundle().apply { putString("url", url) }
-                controller.navigate(R.id.action_homeFragment_to_browserFragment, bundle)
+                HomeTabLauncher.openUrlFromHome(
+                    context = activity,
+                    navController = controller,
+                    viewModel = browserViewModel,
+                    url = url,
+                    isPrivate = false,
+                )
             } else {
-                (activity.application as? UHApp)?.components?.useCases?.sessionUseCases?.loadUrl(url)
+                browserViewModel.setPendingUrl(url)
+                (activity.application as? UHApp)?.components?.useCases?.tabsUseCases?.addTab(
+                    url = url,
+                    selectTab = true,
+                    private = false,
+                )
             }
         } catch (e: Exception) {
             UHLog.throwable("ui_error", "Failed to navigate for intent URL: $url", e)

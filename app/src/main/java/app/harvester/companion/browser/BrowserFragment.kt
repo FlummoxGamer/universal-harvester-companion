@@ -133,7 +133,18 @@ class BrowserFragment : Fragment() {
             val urlToLoad = initialUrl?.takeIf { it.isNotBlank() }
             if (urlToLoad != null) {
                 viewModel.setPendingUrl(urlToLoad)
-                components.useCases.sessionUseCases.loadUrl(urlToLoad)
+                val activeTab = components.store.state.selectedTab
+                val canReuseBlank = activeTab != null &&
+                    (activeTab.content.url.isBlank() || activeTab.content.url == "about:blank")
+                if (canReuseBlank) {
+                    components.useCases.sessionUseCases.loadUrl(urlToLoad, activeTab!!.id)
+                } else {
+                    components.useCases.tabsUseCases.addTab(
+                        url = urlToLoad,
+                        selectTab = true,
+                        private = activeTab?.content?.private == true,
+                    )
+                }
             } else if (components.store.state.selectedTab == null) {
                 UHLog.w("web_warn", "BrowserFragment created without an initial URL or selected tab.")
             }

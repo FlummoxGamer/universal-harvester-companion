@@ -53,6 +53,14 @@ Lapp/harvester/companion/core/lifecycle/SessionSnapshotManager;
 HSPLapp/harvester/companion/core/lifecycle/SessionSnapshotManager;->**(**)**
 Lapp/harvester/companion/browser/BrowserViewModel;
 HSPLapp/harvester/companion/browser/BrowserViewModel;->**(**)**
+Lapp/harvester/companion/browser/viewmodel/BrowserSearchController;
+HSPLapp/harvester/companion/browser/viewmodel/BrowserSearchController;->**(**)**
+Lapp/harvester/companion/browser/tabs/HomeTabLauncher;
+HSPLapp/harvester/companion/browser/tabs/HomeTabLauncher;->**(**)**
+Lapp/harvester/companion/browser/BrowserLoadingCanvasKt;
+HSPLapp/harvester/companion/browser/BrowserLoadingCanvasKt;->**(**)**
+Lapp/harvester/companion/startup/MlKitLazyInit;
+HSPLapp/harvester/companion/startup/MlKitLazyInit;->**(**)**
 
 # Jetpack Compose & AndroidX hot runtime paths
 Landroidx/compose/runtime/ComposerImpl;

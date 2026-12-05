@@ -49,12 +49,12 @@ jobs:
           if [ "${{ github.ref }}" == "refs/heads/dev" ]; then
             echo "FLAVOR=dev" >> $GITHUB_OUTPUT
             echo "FLAVOR_CAP=Dev" >> $GITHUB_OUTPUT
-            echo "BUILD_TYPE=Debug" >> $GITHUB_OUTPUT
-            echo "APK_SUFFIX=debug" >> $GITHUB_OUTPUT
+            echo "BUILD_TYPE=Release" >> $GITHUB_OUTPUT
+            echo "APK_SUFFIX=release" >> $GITHUB_OUTPUT
             echo "TARGET_BRANCH=builds-dev" >> $GITHUB_OUTPUT
             echo "VERSION_FILE=version-dev.json" >> $GITHUB_OUTPUT
             echo "RELEASE_PREFIX=[DEV ONLY] " >> $GITHUB_OUTPUT
-            echo "RELEASE_NOTES=⚠️ WARNING: This is a DEV TESTING build." >> $GITHUB_OUTPUT
+            echo "RELEASE_NOTES=⚠️ WARNING: This is a DEV TESTING build (R8 optimized with diagnostics)." >> $GITHUB_OUTPUT
           else
             echo "FLAVOR=stable" >> $GITHUB_OUTPUT
             echo "FLAVOR_CAP=Stable" >> $GITHUB_OUTPUT

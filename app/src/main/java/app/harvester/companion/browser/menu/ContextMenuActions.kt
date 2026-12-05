@@ -17,6 +17,7 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.core.downloads.DownloadLocationResolver
 import app.harvester.companion.core.network.UhHttpClient
 import app.harvester.companion.privacy.UhShieldEngine
+import app.harvester.companion.startup.MlKitLazyInit
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -277,6 +278,10 @@ object ContextMenuActions {
     }
 
     private suspend fun runMlKitOcr(bitmap: Bitmap): String = suspendCancellableCoroutine { cont ->
+        if (!MlKitLazyInit.ensureInitialized()) {
+            if (cont.isActive) cont.resume("")
+            return@suspendCancellableCoroutine
+        }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         val input = InputImage.fromBitmap(bitmap, 0)
         recognizer.process(input)

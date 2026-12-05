@@ -49,6 +49,9 @@ class Components(val context: Context) {
 
     private val placesInitStarted = java.util.concurrent.atomic.AtomicBoolean(false)
     private val deferredSubsystemsStarted = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val idleContentProcessWarmed = java.util.concurrent.atomic.AtomicBoolean(false)
+    @Volatile
+    private var warmPreloadSession: org.mozilla.geckoview.GeckoSession? = null
 
     val runtime: GeckoRuntime by lazy {
         val colorScheme = if (app.harvester.companion.ThemePrefs.isDark(context.applicationContext)) {
@@ -248,6 +251,55 @@ class Components(val context: Context) {
 
     fun resumePendingNetworkDownloads() {
         downloadNetworkCoordinator.resumePendingNetworkDownloads(store)
+    }
+
+    /**
+     * Pre-warms one idle Gecko content process right after Home paints so the first search or link
+     * does not pay the child-process spawn cost, and speculatively warms the default search origin.
+     */
+    fun warmIdleContentProcess() {
+        if (!idleContentProcessWarmed.compareAndSet(false, true)) return
+        try {
+            val hasLiveEngineSession = store.state.tabs.any { it.engineState.engineSession != null }
+            if (!hasLiveEngineSession) {
+                val session = org.mozilla.geckoview.GeckoSession()
+                session.open(runtime)
+                warmPreloadSession = session
+                android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                    releaseWarmPreloadSession()
+                }, 25_000L)
+            }
+            val searchSampleUrl = app.harvester.companion.SearchEnginePrefs.getSearchUrl(
+                context.applicationContext,
+                "a",
+            )
+            val origin = try {
+                val uri = java.net.URI(searchSampleUrl)
+                if (!uri.scheme.isNullOrBlank() && !uri.host.isNullOrBlank()) {
+                    "${uri.scheme}://${uri.host}"
+                } else {
+                    null
+                }
+            } catch (_: Exception) {
+                null
+            }
+            if (origin != null) {
+                engine.speculativeConnect(origin)
+            }
+            UHLog.d("perf", "Idle content process pre-warmed (liveSessions=$hasLiveEngineSession)")
+        } catch (t: Throwable) {
+            UHLog.w("perf", "Idle content process pre-warm skipped: ${t.message}")
+        }
+    }
+
+    fun releaseWarmPreloadSession() {
+        val session = warmPreloadSession ?: return
+        warmPreloadSession = null
+        try {
+            if (session.isOpen) {
+                session.close()
+            }
+        } catch (_: Throwable) {}
     }
 
     val useCases: UseCases by lazy { UseCases(store, engine, downloadFileUtils) }

@@ -17,6 +17,7 @@ import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
 import app.harvester.companion.core.lifecycle.AppSleepManager
 import app.harvester.companion.privacy.UhShieldEngine
+import app.harvester.companion.startup.MlKitLazyInit
 import app.harvester.companion.startup.VisualCompletenessQueue
 import app.harvester.companion.utils.CrashChecker
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -116,6 +117,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             components.store.dispatch(DownloadAction.RestoreDownloadsStateAction)
             applicationScope.launch {
                 runCatching { components.initPlacesOnIo() }
+                runCatching { MlKitLazyInit.ensureInitialized(this@UHApp) }
             }
         } catch (t: Throwable) {
             deferredPostInitStarted.set(false)
@@ -132,6 +134,8 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         if (procName != applicationContext.packageName) {
             return
         }
+
+        MlKitLazyInit.registerAppContext(this)
 
         // Crash-first gate runs ONCE before any browser or storage component initializes.
         val enterSafeMode = CrashChecker.shouldEnterSafeModeOnLaunch(this)
@@ -153,7 +157,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         }
 
         visualCompletenessQueue.enqueue {
-            if (BuildConfig.DEBUG) {
+            if (BuildConfig.ENABLE_DEV_DIAGNOSTICS || BuildConfig.DEBUG) {
                 StrictModeManager.enableStrictMode(true)
                 LeakCanarySetup.setup(this)
             }

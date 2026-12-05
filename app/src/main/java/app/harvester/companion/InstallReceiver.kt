@@ -6,13 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import app.harvester.companion.update.UpdateDownloadManager
 import java.io.File
 
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            nm.cancel(9001)
+            nm.cancel(UpdateDownloadManager.NOTIFICATION_ID)
+            UpdateDownloadManager.clearCachedUpdates(context)
+            DebugPrefs.setPendingApk(context, null)
             
             val customUriStr = SettingsPrefs.getString(context, "custom_download_uri", "")
             if (customUriStr.isNotBlank()) {

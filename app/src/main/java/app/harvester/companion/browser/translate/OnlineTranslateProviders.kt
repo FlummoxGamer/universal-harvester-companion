@@ -3,7 +3,7 @@ package app.harvester.companion.browser.translate
 import app.harvester.companion.browser.translate.OnlineTranslateClient.BatchResult
 
 /**
- * Provider facade routing paced HTML-batched translation through Google and Microsoft transports.
+ * Provider facade routing paced multi-query Google Translate and live Bing web session failover.
  */
 internal object OnlineTranslateProviders {
 
@@ -19,11 +19,5 @@ internal object OnlineTranslateProviders {
         sl: String,
         tl: String,
         sessionId: Long = 0L,
-    ): BatchResult {
-        val edgeRes = MicrosoftEdgeTransport.executeBatch(texts, sl, tl, sessionId)
-        if (edgeRes.ok && edgeRes.translations.size == texts.size) return edgeRes
-        val bingRes = BingWebSessionTransport.executeBatch(texts, sl, tl, sessionId)
-        if (bingRes.ok && bingRes.translations.size == texts.size) return bingRes
-        return edgeRes
-    }
+    ): BatchResult = BingWebSessionTransport.executeBatch(texts, sl, tl, sessionId)
 }

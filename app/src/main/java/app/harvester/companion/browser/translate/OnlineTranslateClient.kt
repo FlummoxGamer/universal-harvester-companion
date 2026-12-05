@@ -69,14 +69,14 @@ object OnlineTranslateClient {
             return@withContext BatchResult(out, null, ok = true)
         }
 
-        val maxChunkChars = if (provider == OnlineTranslateProvider.MICROSOFT) 3200 else 2800
-        val maxChunkCount = 22
+        val maxChunkChars = if (provider == OnlineTranslateProvider.MICROSOFT) 920 else 2200
+        val maxChunkCount = if (provider == OnlineTranslateProvider.MICROSOFT) 12 else 16
 
         val chunks = mutableListOf<List<Int>>()
         var current = mutableListOf<Int>()
         var currentChars = 0
         for (uIdx in uniqueUncachedTexts.indices) {
-            val len = uniqueUncachedTexts[uIdx].length + 18
+            val len = uniqueUncachedTexts[uIdx].length + 4
             if (current.isNotEmpty() && (currentChars + len > maxChunkChars || current.size >= maxChunkCount)) {
                 chunks.add(current)
                 current = mutableListOf()
