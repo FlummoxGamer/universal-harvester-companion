@@ -28,6 +28,7 @@ data class FilterListDef(
     val tier: FilterPackTier,
     val defaultEnabled: Boolean,
     val isTrackerList: Boolean = false,
+    val fallbackUrls: List<String> = emptyList(),
 )
 
 data class FilterListStatus(
@@ -95,6 +96,7 @@ data class BlockedRedirectEvent(
     val targetUrl: String = "",
     val targetHost: String = "",
     val isPopupTab: Boolean = false,
+    val blockedCount: Int = 1,
 )
 
 enum class RequestLogAction(val label: String, val isBlocked: Boolean) {

@@ -18,23 +18,81 @@ import mozilla.components.concept.engine.Settings
 import mozilla.components.concept.engine.history.HistoryTrackingDelegate
 import mozilla.components.concept.engine.mediaquery.PreferredColorScheme
 
+enum class DohTier(val title: String, val subtitle: String) {
+    PRIVACY_ADBLOCK("Tier 1 · Privacy, Ads & Malware", "Encrypted DNS with built-in ad, tracker & threat blocking"),
+    SECURITY("Tier 2 · Threat & Malware Security", "Blocks malicious & phishing domains without ad filtering"),
+    UNFILTERED("Tier 3 · Fast Unfiltered DNS", "Encrypted DNS resolution only, no domain filtering"),
+    OTHER("Custom & System", "Custom HTTPS resolver or device network DNS"),
+}
+
 enum class DohProvider(
     val code: Int,
     val label: String,
     val summary: String,
     val url: String,
+    val tier: DohTier,
+    val recommended: Boolean = false,
 ) {
-    OFF(0, "Off (System DNS)", "Use your device or network DNS", ""),
-    CLOUDFLARE(1, "Cloudflare", "Fast privacy-focused resolver", "https://cloudflare-dns.com/dns-query"),
-    CLOUDFLARE_SECURITY(6, "Cloudflare Security", "Fast resolver with malware protection", "https://security.cloudflare-dns.com/dns-query"),
-    ADGUARD(3, "AdGuard DNS", "Blocks ads, trackers & malicious domains", "https://dns.adguard-dns.com/dns-query"),
-    QUAD9(2, "Quad9", "Blocks malware & phishing domains", "https://dns.quad9.net/dns-query"),
-    CONTROL_D(4, "Control D (Ads & Malware)", "Blocks ads, trackers & malware", "https://freedns.controld.com/p2"),
-    GOOGLE(7, "Google Public DNS", "Global high-reliability resolver", "https://dns.google/dns-query"),
-    CUSTOM(5, "Custom DoH Server", "Use your own HTTPS DNS endpoint", "");
+    ADGUARD(
+        code = 3,
+        label = "AdGuard DNS",
+        summary = "Best all-in-one: blocks ads, trackers & malware with zero setup",
+        url = "https://dns.adguard-dns.com/dns-query",
+        tier = DohTier.PRIVACY_ADBLOCK,
+        recommended = true,
+    ),
+    CONTROL_D(
+        code = 4,
+        label = "Control D (Ads & Malware)",
+        summary = "Blocks ads, trackers & malicious domains",
+        url = "https://freedns.controld.com/p2",
+        tier = DohTier.PRIVACY_ADBLOCK,
+    ),
+    QUAD9(
+        code = 2,
+        label = "Quad9",
+        summary = "Swiss zero-log malware & phishing protection",
+        url = "https://dns.quad9.net/dns-query",
+        tier = DohTier.SECURITY,
+    ),
+    CLOUDFLARE_SECURITY(
+        code = 6,
+        label = "Cloudflare Security",
+        summary = "Fast resolver with malware-only protection (no ad blocking)",
+        url = "https://security.cloudflare-dns.com/dns-query",
+        tier = DohTier.SECURITY,
+    ),
+    CLOUDFLARE(
+        code = 1,
+        label = "Cloudflare (Unfiltered)",
+        summary = "Ultra-fast encrypted DNS with no ad or malware filtering",
+        url = "https://cloudflare-dns.com/dns-query",
+        tier = DohTier.UNFILTERED,
+    ),
+    GOOGLE(
+        code = 7,
+        label = "Google Public DNS",
+        summary = "Global high-reliability unfiltered resolver",
+        url = "https://dns.google/dns-query",
+        tier = DohTier.UNFILTERED,
+    ),
+    CUSTOM(
+        code = 5,
+        label = "Custom DoH Server",
+        summary = "Use your own HTTPS DNS endpoint",
+        url = "",
+        tier = DohTier.OTHER,
+    ),
+    OFF(
+        code = 0,
+        label = "Off (System DNS)",
+        summary = "Use device or ISP DNS (ISP-blocked sites may fail to load)",
+        url = "",
+        tier = DohTier.OTHER,
+    );
 
     companion object {
-        fun fromCode(code: Int): DohProvider = entries.firstOrNull { it.code == code } ?: OFF
+        fun fromCode(code: Int): DohProvider = entries.firstOrNull { it.code == code } ?: ADGUARD
     }
 }
 
@@ -142,7 +200,10 @@ internal object UhGeckoEngineSettings {
     }
 
     fun buildDohConfig(ctx: Context): Pair<Engine.DohSettingsMode, String> {
-        val provider = DohProvider.fromCode(SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.OFF.code))
+        SettingsPrefs.runDefaultsMigrationIfNeeded(ctx)
+        val provider = DohProvider.fromCode(
+            SettingsPrefs.getInt(ctx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.ADGUARD.code)
+        )
         if (provider == DohProvider.OFF) {
             return Engine.DohSettingsMode.DEFAULT to ""
         }

@@ -4,22 +4,31 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import app.harvester.companion.core.network.UhHttpClient
+import app.harvester.companion.userscript.UserscriptLogStore
+import app.harvester.companion.userscript.UserscriptMatcher
+import app.harvester.companion.userscript.UserscriptParser
+import app.harvester.companion.userscript.UserscriptSecurityGuard
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
+/**
+ * Modular host facade for UH Userscript storage, matching, background `@require`/`@resource`
+ * caching, and CSP-proof sandbox payload assembly.
+ * Delegates parsing, matching, security, logging, and updates to `app.harvester.companion.userscript.*`.
+ */
 object UserscriptManager {
 
     private var cachedScripts: List<Script>? = null
-    private val wrapperCache = ConcurrentHashMap<String, String>()
     private val hookCache = ConcurrentHashMap<String, String>()
+    private val bgExecutor = Executors.newFixedThreadPool(2)
 
     fun invalidateCache() {
         cachedScripts = null
-        wrapperCache.clear()
     }
 
     data class Script(
@@ -42,7 +51,14 @@ object UserscriptManager {
         val usesSystemjs: Boolean,
         val noFrames: Boolean,
         val fileSize: Long,
-        val iconUrl: String
+        val iconUrl: String,
+        val matches: List<String> = emptyList(),
+        val includes: List<String> = emptyList(),
+        val excludeMatches: List<String> = emptyList(),
+        val rawExcludes: List<String> = emptyList(),
+        val updateUrl: String = "",
+        val downloadUrl: String = "",
+        val supportUrl: String = "",
     )
 
     fun loadScripts(ctx: Context): List<Script> {
@@ -51,7 +67,11 @@ object UserscriptManager {
         val list = if (!dir.isDirectory) emptyList() else dir.listFiles()
             ?.filter { it.isFile && it.extension.equals("js", true) }
             ?.mapNotNull { f ->
-                try { parse(f.nameWithoutExtension, f.readText(), f.length()) } catch (_: Exception) { null }
+                try {
+                    parse(f.nameWithoutExtension, f.readText(), f.length())
+                } catch (_: Exception) {
+                    null
+                }
             }
             ?.sortedBy { it.displayName.lowercase() }
             ?: emptyList()
@@ -62,205 +82,88 @@ object UserscriptManager {
     fun loadScript(ctx: Context, name: String): Script? {
         val f = File(File(ctx.filesDir, "scripts"), "$name.js")
         if (!f.isFile) return null
-        return try { parse(name, f.readText(), f.length()) } catch (_: Exception) { null }
-    }
-
-    fun matchingScripts(ctx: Context, url: String): List<Script> {
-        if (isBadUrl(url)) return emptyList()
-        return loadScripts(ctx).filter { s ->
-            matchesPatterns(s.patterns, url) && !matchesPatterns(s.excludes, url)
-        }
-    }
-
-    fun matchingEnabledCount(ctx: Context, url: String): Int {
-        return matchingScripts(ctx, url).count { UserscriptStore.isEnabled(ctx, it.name) }
-    }
-
-    fun parse(name: String, body: String, fileSize: Long = 0L): Script {
-        var displayName = name
-        var namespace = ""
-        var description = ""
-        var version = ""
-        var author = ""
-        var homepage = ""
-        var icon = ""
-        var runAt = "document-end"
-        var noFrames = false
-        val patterns = mutableListOf<String>()
-        val excludes = mutableListOf<String>()
-        val grants = mutableListOf<String>()
-        val connects = mutableListOf<String>()
-        val requires = mutableListOf<String>()
-        val resources = mutableMapOf<String, String>()
-
-        var lineNo = 0
-        for (line in body.lineSequence()) {
-            if (lineNo++ > 500) break
-            val t = line.trim()
-            if (t.contains("==/UserScript==")) break
-            when {
-                t.startsWith("// @name") -> if (displayName == name || displayName.isBlank()) displayName = t.substringAfter("@name").trim()
-                t.startsWith("// @namespace") -> namespace = t.substringAfter("@namespace").trim()
-                t.startsWith("// @description") -> description = t.substringAfter("@description").trim()
-                t.startsWith("// @version") -> version = t.substringAfter("@version").trim()
-                t.startsWith("// @author") -> author = t.substringAfter("@author").trim()
-                t.startsWith("// @homepageURL") -> homepage = t.substringAfter("@homepageURL").trim()
-                t.startsWith("// @homepage") -> if (homepage.isEmpty()) homepage = t.substringAfter("@homepage").trim()
-                t.startsWith("// @icon") -> icon = t.substringAfter("@icon").trim()
-                t.startsWith("// @run-at") -> runAt = normalizeRunAt(t.substringAfter("@run-at").trim())
-                t.startsWith("// @match") -> patterns.add(t.substringAfter("@match").trim())
-                t.startsWith("// @include") -> patterns.add(t.substringAfter("@include").trim())
-                t.startsWith("// @exclude-match") -> excludes.add(t.substringAfter("@exclude-match").trim())
-                t.startsWith("// @exclude") -> excludes.add(t.substringAfter("@exclude").trim())
-                t.startsWith("// @grant") -> grants.add(t.substringAfter("@grant").trim())
-                t.startsWith("// @connect") -> connects.add(t.substringAfter("@connect").trim())
-                t.startsWith("// @require") -> requires.add(t.substringAfter("@require").trim())
-                t.startsWith("// @noframes") -> noFrames = true
-                t.startsWith("// @resource") -> {
-                    val rest = t.substringAfter("@resource").trim()
-                    val parts = rest.split(Regex("\\s+"), 2)
-                    if (parts.size == 2) resources[parts[0]] = parts[1]
-                }
-            }
-        }
-        if (patterns.isEmpty()) patterns.add("*")
-
-        val usesSystemjs = body.contains("System.register")
-
-        return Script(
-            name = name,
-            displayName = displayName,
-            namespace = namespace,
-            description = description,
-            version = version,
-            author = author,
-            homepage = homepage,
-            icon = icon,
-            patterns = patterns,
-            excludes = excludes,
-            grants = grants,
-            connects = connects,
-            requires = requires,
-            resources = resources,
-            runAt = runAt,
-            body = body,
-            usesSystemjs = usesSystemjs,
-            noFrames = noFrames,
-            fileSize = fileSize,
-            iconUrl = icon
-        )
-    }
-
-    private fun normalizeRunAt(raw: String): String = when (raw.lowercase()) {
-        "document-start" -> "document-start"
-        "document-body" -> "document-body"
-        "document-end" -> "document-end"
-        "document-idle", "context-menu" -> "document-idle"
-        else -> "document-end"
-    }
-
-    fun install(ctx: Context, name: String, body: String): Boolean {
-        invalidateCache()
         return try {
-            val dir = File(ctx.filesDir, "scripts").apply { mkdirs() }
-            val safe = name.replace(Regex("""[^a-zA-Z0-9_\-]"""), "_").take(80)
-            File(dir, "$safe.js").writeText(body)
-            try {
-                val parsed = parse(safe, body)
-                cacheRequires(ctx, parsed)
-                prefetchResources(ctx, parsed)
-            } catch (_: Exception) {}
-            UserscriptStore.markDirty(ctx)
-            true
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun requiresDir(ctx: Context, scriptName: String): File {
-        val safe = scriptName.replace(Regex("""[^a-zA-Z0-9_\-]"""), "_").take(80)
-        return File(ctx.filesDir, "requires/$safe").apply { mkdirs() }
-    }
-
-    private fun cacheRequires(ctx: Context, script: Script) {
-        val dir = requiresDir(ctx, script.name)
-        try { dir.listFiles()?.forEach { it.delete() } } catch (_: Exception) {}
-        var idx = 0
-        for (url in script.requires) {
-            val target = File(dir, "req_${idx.toString().padStart(3, '0')}.js")
-            try {
-                if (url.startsWith("data:")) {
-                    val body = decodeDataUrl(url) ?: continue
-                    target.writeText(body)
-                } else {
-                    val req = Request.Builder().url(url).header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT).build()
-                    UhHttpClient.client.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful && resp.body != null) {
-                            resp.body!!.byteStream().use { input ->
-                                target.outputStream().use { input.copyTo(it) }
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                UHLog.w("userscript", "require fetch failed idx=$idx url=$url: ${e.message}")
-            }
-            idx++
-        }
-    }
-
-    private fun decodeDataUrl(url: String): String? {
-        return try {
-            val comma = url.indexOf(',')
-            if (comma < 0) return null
-            val meta = url.substring(5, comma)
-            val data = url.substring(comma + 1)
-            if (meta.contains("base64", ignoreCase = true)) {
-                String(Base64.decode(data, Base64.DEFAULT), Charsets.UTF_8)
-            } else {
-                java.net.URLDecoder.decode(data, "UTF-8")
-            }
+            parse(name, f.readText(), f.length())
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun loadCachedRequires(ctx: Context, script: Script): String {
-        val dir = requiresDir(ctx, script.name)
-        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("req_") }
-            ?.sortedBy { it.name } ?: return ""
-        val sb = StringBuilder()
-        for (f in files) {
-            try {
-                sb.append("\n/* uh-require: ").append(f.name).append(" */\n")
-                sb.append(f.readText())
-                sb.append("\n")
-            } catch (_: Exception) {}
+    fun matchingScripts(ctx: Context, url: String): List<Script> {
+        if (isBadUrl(url)) return emptyList()
+        return loadScripts(ctx).filter { UserscriptMatcher.matchesScript(it, url) }
+    }
+
+    fun matchingEnabledCount(ctx: Context, url: String): Int {
+        val host = UserscriptSecurityGuard.extractHost(url)
+        return matchingScripts(ctx, url).count { UserscriptStore.isEnabledForHost(ctx, it.name, host) }
+    }
+
+    fun parse(name: String, body: String, fileSize: Long = 0L): Script =
+        UserscriptParser.parse(name, body, fileSize)
+
+    fun install(ctx: Context, name: String, body: String): Boolean {
+        invalidateCache()
+        return try {
+            val dir = File(ctx.filesDir, "scripts").apply { mkdirs() }
+            val safe = sanitizeScriptId(name)
+            File(dir, "$safe.js").writeText(body)
+            val parsed = parse(safe, body, body.toByteArray().size.toLong())
+            val appCtx = ctx.applicationContext
+            // Always prefetch @require and @resource on background IO threads (never block UI)
+            bgExecutor.execute {
+                try {
+                    cacheRequires(appCtx, parsed)
+                    prefetchResourcesSync(appCtx, parsed)
+                } catch (e: Exception) {
+                    UHLog.w("userscript", "Background dependency prefetch failed: ${e.message}")
+                }
+            }
+            UserscriptStore.markDirty(ctx)
+            true
+        } catch (e: Exception) {
+            UHLog.throwable("userscript", "install failed", e)
+            false
         }
-        return sb.toString()
     }
 
     fun installFromText(ctx: Context, body: String): Boolean {
+        if (body.isBlank()) return false
         val parsed = parse("script_" + System.currentTimeMillis(), body)
         return install(ctx, parsed.displayName.ifBlank { parsed.name }, body)
     }
 
     fun installFromUrl(ctx: Context, url: String, callback: (Boolean) -> Unit) {
-        Thread {
+        if (!UserscriptSecurityGuard.isAllowedNetworkUrl(url)) {
+            callback(false)
+            return
+        }
+        val appCtx = ctx.applicationContext
+        bgExecutor.execute {
             try {
-                val req = Request.Builder().url(url).header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT).build()
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT)
+                    .build()
                 UhHttpClient.client.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {
                         val body = resp.body?.string() ?: ""
+                        if (body.isBlank()) {
+                            callback(false)
+                            return@use
+                        }
                         val parsed = parse("script_" + System.currentTimeMillis(), body)
-                        callback(install(ctx, parsed.displayName.ifBlank { parsed.name }, body))
-                    } else callback(false)
+                        val ok = install(appCtx, parsed.displayName.ifBlank { parsed.name }, body)
+                        callback(ok)
+                    } else {
+                        callback(false)
+                    }
                 }
             } catch (e: Exception) {
                 UHLog.throwable("userscript", "install url failed", e)
                 callback(false)
             }
-        }.start()
+        }
     }
 
     fun installFromUri(ctx: Context, uri: Uri): Boolean {
@@ -299,7 +202,7 @@ object UserscriptManager {
             val bb = b
             if (nn != null && bb != null) {
                 val parsed = parse(nn, bb)
-                install(ctx, parsed.name, bb)
+                install(ctx, parsed.displayName.ifBlank { parsed.name }, bb)
             } else false
         } catch (_: Exception) {
             false
@@ -309,9 +212,12 @@ object UserscriptManager {
     fun uninstall(ctx: Context, name: String): Boolean {
         invalidateCache()
         return try {
+            val safe = sanitizeScriptId(name)
+            File(ctx.filesDir, "requires/$safe").deleteRecursively()
             File(File(ctx.filesDir, "scripts"), "$name.js").delete().also {
                 UserscriptStore.forget(ctx, name)
                 MenuCommandStore.clearScript(name)
+                UserscriptLogStore.clearScript(name)
             }
         } catch (_: Exception) {
             false
@@ -324,29 +230,178 @@ object UserscriptManager {
         return install(ctx, name, body)
     }
 
-    private fun getAllGmData(ctx: Context): String {
-        val prefs = ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE)
+    fun prefetchResources(ctx: Context, script: Script) {
+        if (script.resources.isEmpty()) return
+        val appCtx = ctx.applicationContext
+        bgExecutor.execute { prefetchResourcesSync(appCtx, script) }
+    }
+
+    private fun prefetchResourcesSync(ctx: Context, script: Script) {
+        for ((name, url) in script.resources) {
+            if (!UserscriptSecurityGuard.isHttpOrHttps(url)) continue
+            try {
+                ResourceStore.ensureFetched(ctx, script.name, name, url)
+            } catch (_: Exception) {}
+        }
+    }
+
+    /**
+     * Builds the structured payload consumed by the CSP-proof `cs_userscript_runner.js` sandbox.
+     * Runs on `Dispatchers.IO` via [app.harvester.companion.bridge.BridgeUserscriptDelegate].
+     */
+    fun buildGeckoScriptPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {
+        val out = JSONObject()
+        if (isBadUrl(url)) return out
+
+        val host = UserscriptSecurityGuard.extractHost(url)
+        val matched = matchingScripts(ctx, url).filter { s ->
+            UserscriptStore.isEnabledForHost(ctx, s.name, host) && (!s.noFrames || isTopFrame)
+        }
+
+        // Capture hooks only when SessionRecorder has enabled categories (page-world hooks)
+        if (isTopFrame) {
+            val enabledHooks = SessionRecorder.ALL_CATEGORIES.filter { SessionRecorder.isEnabled(it) }
+            if (enabledHooks.isNotEmpty()) {
+                val bootSb = StringBuilder()
+                for (hook in enabledHooks) {
+                    val body = loadHook(ctx, hook)
+                    if (body.isNotBlank()) bootSb.append(body).append("\n")
+                }
+                if (bootSb.isNotEmpty()) out.put("bootPayload", bootSb.toString())
+            }
+        }
+
+        val gmData = buildGmDataJson(ctx, matched)
+        val resData = buildResourceDataJson(ctx, matched)
+        val packets = JSONArray()
+
+        for (script in matched) {
+            ensureRequiresCachedOnIo(ctx, script)
+            val requiresArr = loadCachedRequiresArray(ctx, script)
+            val packet = JSONObject().apply {
+                put("name", script.name)
+                put("displayName", script.displayName)
+                put("runAt", script.runAt)
+                put("code", script.body)
+                put("requires", requiresArr)
+                put("grants", JSONArray(script.grants))
+                put("connects", JSONArray(script.connects))
+                put("usesSystemjs", script.usesSystemjs)
+                put("meta", buildScriptMetaJson(script))
+            }
+            packets.put(packet)
+        }
+
+        out.put("gmData", gmData)
+        out.put("resources", resData)
+        out.put("packets", packets)
+        return out
+    }
+
+    private fun ensureRequiresCachedOnIo(ctx: Context, script: Script) {
+        if (script.requires.isEmpty()) return
+        val dir = requiresDir(ctx, script.name)
+        val existing = dir.listFiles { f -> f.isFile && f.name.startsWith("req_") }?.size ?: 0
+        if (existing < script.requires.size) {
+            cacheRequires(ctx, script)
+        }
+    }
+
+    private fun requiresDir(ctx: Context, scriptName: String): File {
+        val safe = sanitizeScriptId(scriptName)
+        return File(ctx.filesDir, "requires/$safe").apply { mkdirs() }
+    }
+
+    private fun cacheRequires(ctx: Context, script: Script) {
+        val dir = requiresDir(ctx, script.name)
+        try { dir.listFiles()?.forEach { it.delete() } } catch (_: Exception) {}
+        script.requires.forEachIndexed { idx, url ->
+            val target = File(dir, "req_${idx.toString().padStart(3, '0')}.js")
+            try {
+                if (url.startsWith("data:")) {
+                    val decoded = decodeDataUrl(url) ?: return@forEachIndexed
+                    target.writeText(decoded)
+                } else if (UserscriptSecurityGuard.isAllowedNetworkUrl(url)) {
+                    val req = Request.Builder()
+                        .url(url)
+                        .header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT)
+                        .build()
+                    UhHttpClient.client.newCall(req).execute().use { resp ->
+                        if (resp.isSuccessful && resp.body != null) {
+                            resp.body!!.byteStream().use { input ->
+                                target.outputStream().use { input.copyTo(it) }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                UHLog.w("userscript", "require fetch failed idx=$idx url=$url: ${e.message}")
+            }
+        }
+    }
+
+    private fun loadCachedRequiresArray(ctx: Context, script: Script): JSONArray {
+        val arr = JSONArray()
+        if (script.requires.isEmpty()) return arr
+        val dir = requiresDir(ctx, script.name)
+        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("req_") }
+            ?.sortedBy { it.name } ?: return arr
+        for (f in files) {
+            try {
+                val txt = f.readText()
+                if (txt.isNotBlank()) arr.put(txt)
+            } catch (_: Exception) {}
+        }
+        return arr
+    }
+
+    private fun decodeDataUrl(url: String): String? = try {
+        val comma = url.indexOf(',')
+        if (comma < 0) null else {
+            val meta = url.substring(5, comma)
+            val data = url.substring(comma + 1)
+            if (meta.contains("base64", ignoreCase = true)) {
+                String(Base64.decode(data, Base64.DEFAULT), Charsets.UTF_8)
+            } else {
+                java.net.URLDecoder.decode(data, "UTF-8")
+            }
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun buildGmDataJson(ctx: Context, scripts: List<Script>): JSONObject {
         val root = JSONObject()
+        if (scripts.isEmpty()) return root
+        val allowedNames = scripts.map { it.name }.toSet()
+        val prefs = ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE)
         for ((k, v) in prefs.all) {
             val parts = k.split("::", limit = 2)
-            if (parts.size == 2) {
+            if (parts.size == 2 && parts[0] in allowedNames) {
                 val script = parts[0]
                 val key = parts[1]
                 if (!root.has(script)) root.put(script, JSONObject())
                 root.getJSONObject(script).put(key, v?.toString() ?: "")
             }
         }
-        return root.toString()
+        return root
     }
 
-    private fun getResourceDataJson(ctx: Context, scripts: List<Script>): String {
+    private fun buildResourceDataJson(ctx: Context, scripts: List<Script>): JSONObject {
         val root = JSONObject()
         for (s in scripts) {
             if (s.resources.isEmpty()) continue
             val sObj = JSONObject()
-            for ((resName, _) in s.resources) {
-                val txt = ResourceStore.getText(ctx, s.name, resName)
-                val url = ResourceStore.getUrl(ctx, s.name, resName)
+            for ((resName, resUrl) in s.resources) {
+                var txt = ResourceStore.getText(ctx, s.name, resName)
+                var url = ResourceStore.getUrl(ctx, s.name, resName)
+                if (txt == null && url == null && UserscriptSecurityGuard.isHttpOrHttps(resUrl)) {
+                    try {
+                        ResourceStore.ensureFetched(ctx, s.name, resName, resUrl)
+                        txt = ResourceStore.getText(ctx, s.name, resName)
+                        url = ResourceStore.getUrl(ctx, s.name, resName)
+                    } catch (_: Exception) {}
+                }
                 val entry = JSONObject()
                 if (txt != null) entry.put("text", txt)
                 if (url != null) entry.put("url", url)
@@ -354,504 +409,54 @@ object UserscriptManager {
             }
             root.put(s.name, sObj)
         }
-        return root.toString()
+        return root
     }
 
-    fun buildGeckoScriptPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {
-        val out = JSONObject()
-        if (isBadUrl(url)) return out
-
-        val matched = matchingScripts(ctx, url).filter {
-            UserscriptStore.isEnabled(ctx, it.name) && (!it.noFrames || isTopFrame)
-        }
-
-        val bootSb = StringBuilder()
-        bootSb.append("window.__uh_gm_data = ").append(getAllGmData(ctx)).append(";\n")
-        bootSb.append("window.__uh_res_data = ").append(getResourceDataJson(ctx, matched)).append(";\n")
-        bootSb.append(BRIDGE_BOOT).append("\n")
-
-        if (isTopFrame) {
-            val enabledHooks = SessionRecorder.ALL_CATEGORIES.filter { SessionRecorder.isEnabled(it) }
-            for (hook in enabledHooks) {
-                val body = loadHook(ctx, hook)
-                if (body.isNotBlank()) bootSb.append(body).append("\n")
-            }
-        }
-        out.put("bootPayload", bootSb.toString())
-
-        val packets = JSONArray()
-        for (script in matched) {
-            val wrapped = buildWrapper(ctx, script)
-            if (wrapped.isNotBlank()) {
-                packets.put(
-                    JSONObject().apply {
-                        put("name", script.name)
-                        put("runAt", script.runAt)
-                        put("code", wrapped)
-                    }
-                )
-            }
-        }
-        out.put("packets", packets)
-        return out
+    private fun buildScriptMetaJson(script: Script): JSONObject = JSONObject().apply {
+        put("name", script.name)
+        put("displayName", script.displayName)
+        put("namespace", script.namespace)
+        put("description", script.description)
+        put("version", script.version)
+        put("author", script.author)
+        put("homepage", script.homepage)
+        put("homepageURL", script.homepage)
+        put("supportURL", script.supportUrl)
+        put("updateURL", script.updateUrl)
+        put("downloadURL", script.downloadUrl)
+        put("icon", script.icon)
+        put("runAt", script.runAt)
+        put("matches", JSONArray(script.patterns))
+        put("includes", JSONArray(script.includes))
+        put("excludes", JSONArray(script.excludes))
+        put("grants", JSONArray(script.grants))
+        put("connects", JSONArray(script.connects))
+        put("resources", JSONObject(script.resources))
     }
 
-    fun buildInjectionScript(ctx: Context, url: String): String {
-        if (isBadUrl(url)) return ""
-        val sb = StringBuilder()
-        val matched = matchingScripts(ctx, url).filter { UserscriptStore.isEnabled(ctx, it.name) }
-
-        sb.append("window.__uh_gm_data = ").append(getAllGmData(ctx)).append(";\n")
-        sb.append("window.__uh_res_data = ").append(getResourceDataJson(ctx, matched)).append(";\n")
-        sb.append(BRIDGE_BOOT).append("\n")
-
-        val enabled = SessionRecorder.ALL_CATEGORIES.filter { SessionRecorder.isEnabled(it) }
-        for (hook in enabled) {
-            val body = loadHook(ctx, hook)
-            if (body.isNotBlank()) sb.append(body).append("\n")
-        }
-
-        for (script in matched) {
-            val wrapped = buildWrapper(ctx, script)
-            if (wrapped.isNotBlank()) {
-                sb.append(wrapped).append("\n")
-            }
-        }
-
-        return sb.toString()
-    }
+    private fun sanitizeScriptId(name: String): String =
+        name.replace(Regex("""[^a-zA-Z0-9_\-]"""), "_").take(80).ifBlank { "script_${System.currentTimeMillis()}" }
 
     private fun isBadUrl(url: String): Boolean {
         if (url.isBlank() || url == "about:blank") return true
-        if (url.startsWith("chrome-error://")) return true
-        if (url.startsWith("chrome://")) return true
-        if (url.startsWith("moz-extension://")) return true
-        if (url.startsWith("data:")) return true
-        if (url.startsWith("blob:")) return true
-        if (url.startsWith("javascript:")) return true
-        return false
+        return url.startsWith("chrome-error://") ||
+            url.startsWith("chrome://") ||
+            url.startsWith("moz-extension://") ||
+            url.startsWith("data:") ||
+            url.startsWith("blob:") ||
+            url.startsWith("javascript:")
     }
 
     private fun loadAsset(ctx: Context, path: String): String {
         hookCache[path]?.let { return it }
-        val body = try { ctx.assets.open(path).bufferedReader().use { it.readText() } } catch (_: Exception) { "" }
+        val body = try {
+            ctx.assets.open(path).bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            ""
+        }
         if (body.isNotBlank()) hookCache[path] = body
         return body
     }
 
     private fun loadHook(ctx: Context, name: String): String = loadAsset(ctx, "hooks/$name.js")
-
-    fun prefetchResources(ctx: Context, script: Script) {
-        if (script.resources.isEmpty()) return
-        Thread {
-            for ((name, url) in script.resources) {
-                try { ResourceStore.ensureFetched(ctx, script.name, name, url) } catch (_: Exception) {}
-            }
-        }.start()
-    }
-
-    private const val BRIDGE_BOOT = """
-(function(){
-  if (window.__uh_bridge_ready) return;
-  window.__uh_bridge_ready = true;
-
-  window.unsafeWindow = window;
-  window.__uh_xhr = window.__uh_xhr || {};
-  window.__uh_vcl = window.__uh_vcl || {};
-  window.__uh_menu = window.__uh_menu || {};
-  window.__uh_gm_data = window.__uh_gm_data || {};
-  window.__uh_res_data = window.__uh_res_data || {};
-
-  window.addEventListener('message', function(event) {
-    if (event.source !== window || !event.data) return;
-    if (event.data.type === 'UH_NATIVE_RESPONSE') {
-      var id = event.data.id;
-      var response = event.data.response;
-      var d = window.__uh_xhr[id];
-      if (d) {
-        delete window.__uh_xhr[id];
-        try {
-          var json = typeof response === 'string' ? JSON.parse(response) : response;
-          if (!json || json.error) {
-            if (d.onerror) d.onerror({ readyState: 4, status: 0, error: (json && json.error) || 'Network error' });
-            return;
-          }
-          var respData = json.responseText;
-          if (d.responseType === 'json') {
-            try { respData = JSON.parse(json.responseText); } catch(e){}
-          }
-          if (d.onload) {
-            d.onload({
-              readyState: 4,
-              status: json.status || 200,
-              statusText: String(json.status || 200),
-              responseText: json.responseText || '',
-              response: respData,
-              responseHeaders: json.responseHeaders || '',
-              finalUrl: json.finalUrl || d.url
-            });
-          }
-        } catch(e) {
-          if (d.onerror) try { d.onerror({ readyState: 4, status: 0, error: String(e) }); } catch(_){}
-        }
-      }
-    }
-  });
-
-  if (!document.currentScript) {
-    try {
-      var dummyScript = document.createElement('script');
-      dummyScript.src = window.location.href.split('#')[0].split('?')[0];
-      Object.defineProperty(document, 'currentScript', {
-        get: function() {
-          if (document.readyState === 'loading') return dummyScript;
-          return null;
-        },
-        configurable: true
-      });
-    } catch(e) {}
-  }
-
-  window.__uh_gm = function(scriptName) {
-    var sn = scriptName;
-    var wrap = {
-      GM_getValue: function(k, d) {
-        try {
-          var store = window.__uh_gm_data[sn] || {};
-          var v = store[String(k)];
-          if (v == null || v === '') return d;
-          return JSON.parse(v);
-        } catch(e) { return d; }
-      },
-      GM_setValue: function(k, v) {
-        var jsonV = JSON.stringify(v);
-        window.__uh_gm_data[sn] = window.__uh_gm_data[sn] || {};
-        window.__uh_gm_data[sn][String(k)] = jsonV;
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_setValue', script: sn, key: String(k), value: jsonV } }, '*');
-      },
-      GM_deleteValue: function(k) {
-        if (window.__uh_gm_data[sn]) delete window.__uh_gm_data[sn][String(k)];
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_deleteValue', script: sn, key: String(k) } }, '*');
-      },
-      GM_listValues: function() {
-        try { return Object.keys(window.__uh_gm_data[sn] || {}); } catch(e) { return []; }
-      },
-      GM_addValueChangeListener: function(k, cb) {
-        var id = 'vcl_' + Math.random().toString(36).slice(2);
-        window.__uh_vcl[id] = cb;
-        return id;
-      },
-      GM_removeValueChangeListener: function(id) {
-        delete window.__uh_vcl[id];
-      },
-      GM_xmlhttpRequest: function(d) {
-        var id = 'xhr_' + Math.random().toString(36).slice(2);
-        window.__uh_xhr[id] = d;
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: {
-          type: 'GM_xmlhttpRequest', id: id, method: d.method || 'GET', url: d.url,
-          headers: d.headers ? JSON.stringify(d.headers) : '', data: d.data != null ? String(d.data) : '',
-          responseType: d.responseType || 'text', timeout: d.timeout || 0
-        }}, '*');
-        return { abort: function(){ delete window.__uh_xhr[id]; } };
-      },
-      GM_download: function(d) {
-        if (typeof d === 'string') d = { url: d };
-        var url = d.url;
-        var name = d.name || ('download_' + Date.now() + '.bin');
-        if (url && url.startsWith('blob:')) {
-          var blob = window.__uh_blobs && window.__uh_blobs[url];
-          if (blob) {
-            var reader = new FileReader();
-            reader.onload = function() {
-              var b64 = reader.result.split(',')[1];
-              window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'SAVE_BLOB', filename: name, mime: blob.type || 'application/octet-stream', base64: b64 } }, '*');
-            };
-            reader.readAsDataURL(blob);
-            return;
-          }
-        }
-        if (url && url.startsWith('data:')) {
-          var parts = url.split(',');
-          var meta = parts[0];
-          var data = parts[1];
-          var mimeMatch = meta.match(/data:([^;]+)/);
-          var mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-          var isBase64 = meta.indexOf('base64') !== -1;
-          window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'SAVE_BLOB', filename: name, mime: mime, base64: isBase64 ? data : btoa(data) } }, '*');
-          return;
-        }
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_download', script: sn, url: url, name: name } }, '*');
-      },
-      GM_openInTab: function(url, opts) {
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_openInTab', script: sn, url: String(url) } }, '*');
-      },
-      GM_setClipboard: function(t) {
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_setClipboard', text: String(t) } }, '*');
-      },
-      GM_notification: function(d) {
-        var title = typeof d === 'string' ? d : (d.title || '');
-        var text = typeof d === 'object' ? (d.text || d.body || '') : '';
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_notification', script: sn, title: String(title), text: String(text) } }, '*');
-      },
-      GM_registerMenuCommand: function(name, fn) {
-        var id = 'menu_' + Math.random().toString(36).slice(2);
-        window.__uh_menu[id] = fn;
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_registerMenuCommand', script: sn, name: String(name), id: id } }, '*');
-        return id;
-      },
-      GM_unregisterMenuCommand: function(id) {
-        delete window.__uh_menu[id];
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_unregisterMenuCommand', script: sn, id: String(id) } }, '*');
-      },
-      GM_addStyle: function(css) {
-        var s = document.createElement('style');
-        s.textContent = String(css);
-        (document.head || document.documentElement).appendChild(s);
-        return s;
-      },
-      GM_addElement: function(parent, tag, attrs) {
-        var el = document.createElement(tag);
-        if (attrs) for (var k in attrs) {
-          if (k === 'textContent') el.textContent = attrs[k];
-          else if (k === 'innerHTML') el.innerHTML = attrs[k];
-          else el.setAttribute(k, attrs[k]);
-        }
-        var p = typeof parent === 'string' ? document.querySelector(parent) : parent;
-        (p || document.body || document.documentElement).appendChild(el);
-        return el;
-      },
-      GM_cookie: {
-        list: function(details, cb) { if(cb) cb([]); return Promise.resolve([]); },
-        set: function(details, cb) { if(cb) cb(); return Promise.resolve(); },
-        delete: function(details, cb) { if(cb) cb(); return Promise.resolve(); }
-      },
-      GM_getResourceText: function(name) {
-        try { return (window.__uh_res_data[sn] && window.__uh_res_data[sn][name] && window.__uh_res_data[sn][name].text) || null; } catch(e) { return null; }
-      },
-      GM_getResourceURL: function(name) {
-        try { return (window.__uh_res_data[sn] && window.__uh_res_data[sn][name] && window.__uh_res_data[sn][name].url) || null; } catch(e) { return null; }
-      },
-      GM_log: function(m) { window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'GM_log', message: String(m) } }, '*'); }
-    };
-    var async = {
-      getValue: function(k, d) { return Promise.resolve(wrap.GM_getValue(k, d)); },
-      setValue: function(k, v) { wrap.GM_setValue(k, v); return Promise.resolve(); },
-      deleteValue: function(k) { wrap.GM_deleteValue(k); return Promise.resolve(); },
-      listValues: function() { return Promise.resolve(wrap.GM_listValues()); },
-      xmlHttpRequest: function(d) {
-        return new Promise(function(resolve, reject) {
-          var orig = Object.assign({}, d);
-          orig.onload = function(r) { resolve(r); };
-          orig.onerror = function(e) { reject(e); };
-          wrap.GM_xmlhttpRequest(orig);
-        });
-      },
-      addValueChangeListener: function(k, cb) { return wrap.GM_addValueChangeListener(k, cb); },
-      removeValueChangeListener: function(id) { wrap.GM_removeValueChangeListener(id); },
-      registerMenuCommand: function(n, f) { return wrap.GM_registerMenuCommand(n, f); },
-      unregisterMenuCommand: function(id) { wrap.GM_unregisterMenuCommand(id); },
-      setClipboard: function(t) { wrap.GM_setClipboard(t); return Promise.resolve(); },
-      download: function(d) { wrap.GM_download(d); return Promise.resolve(); },
-      openInTab: function(u, o) { wrap.GM_openInTab(u, o); return Promise.resolve(); },
-      notification: function(d) { wrap.GM_notification(d); return Promise.resolve(); },
-      cookie: wrap.GM_cookie,
-      getResourceText: function(n) { return Promise.resolve(wrap.GM_getResourceText(n)); },
-      getResourceURL: function(n) { return Promise.resolve(wrap.GM_getResourceURL(n)); },
-      info: null
-    };
-    return { wrap: wrap, async: async };
-  };
-
-  window.__uh_runMenuCommand = function(id) {
-    var fn = window.__uh_menu[id];
-    if (fn) try { fn(); } catch(e) {}
-  };
-
-  if (window.System && !window.System.__uh_resolve_patched) {
-    window.System.__uh_resolve_patched = true;
-    var origResolve = window.System.resolve;
-    if (origResolve) {
-      window.System.resolve = function(id, parentUrl) {
-        if (id && (id.startsWith('./') || id.startsWith('../'))) {
-          var regs = window.__uh_sys_regs || {};
-          if (regs[id]) return 'uh-blob://' + id;
-        }
-        try { return origResolve.apply(this, arguments); }
-        catch(e) { return id; }
-      };
-    }
-  }
-
-  if (!window.__uh_blob_hooked) {
-    window.__uh_blob_hooked = true;
-    window.__uh_blobs = {};
-    var origCreate = URL.createObjectURL;
-    URL.createObjectURL = function(obj) {
-      var url = origCreate.call(URL, obj);
-      if (obj instanceof Blob) window.__uh_blobs[url] = obj;
-      return url;
-    };
-    var origRevoke = URL.revokeObjectURL;
-    URL.revokeObjectURL = function(url) {
-      delete window.__uh_blobs[url];
-      return origRevoke.call(URL, url);
-    };
-    var origClick = HTMLAnchorElement.prototype.click;
-    HTMLAnchorElement.prototype.click = function() {
-      var href = this.href;
-      var name = this.download || ('download_' + Date.now() + '.bin');
-      if (href && href.startsWith('blob:')) {
-        var blob = window.__uh_blobs[href];
-        if (blob) {
-          var reader = new FileReader();
-          reader.onload = function() {
-            var b64 = reader.result.split(',')[1];
-            window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'SAVE_BLOB', filename: name, mime: blob.type || 'application/octet-stream', base64: b64 } }, '*');
-          };
-          reader.readAsDataURL(blob);
-          return;
-        }
-      }
-      if (href && href.startsWith('data:')) {
-        var parts = href.split(',');
-        var meta = parts[0];
-        var data = parts[1];
-        var mimeMatch = meta.match(/data:([^;]+)/);
-        var mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-        var isBase64 = meta.indexOf('base64') !== -1;
-        window.postMessage({ type: 'UH_NATIVE_CALL', payload: { type: 'SAVE_BLOB', filename: name, mime: mime, base64: isBase64 ? data : btoa(data) } }, '*');
-        return;
-      }
-      return origClick.apply(this, arguments);
-    };
-  }
-})();
-"""
-
-    private fun buildWrapper(ctx: Context, script: Script): String {
-        wrapperCache[script.name]?.let { return it }
-        val patsJson = script.patterns.joinToString(",") {
-            "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        }
-        val exclJson = script.excludes.joinToString(",") {
-            "\"" + it.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
-        }
-        val metaJson = buildScriptMetaJson(script)
-
-        val preamble = buildString {
-            append("(function(){try{\n")
-            append("var u=location.href;\n")
-            append("var pats=[").append(patsJson).append("];var exs=[").append(exclJson).append("];\n")
-            append("function gm(p,u){var pi=0,ui=0,s=-1,m=0;while(ui<u.length){\n")
-            append("if(pi<p.length&&p[pi]===u[ui]){pi++;ui++}\n")
-            append("else if(pi<p.length&&p[pi]==='*'){s=pi++;m=ui}\n")
-            append("else if(s>=0){pi=s+1;ui=++m}\n")
-            append("else return false}\n")
-            append("while(pi<p.length&&p[pi]==='*')pi++;return pi===p.length}\n")
-            append("var ok=false;for(var i=0;i<pats.length;i++){try{if(gm(pats[i],u)){ok=true;break}}catch(e){}}\n")
-            append("if(!ok)return;\n")
-            append("for(var j=0;j<exs.length;j++){try{if(gm(exs[j],u))return}catch(e){}}\n")
-            append("var __s=").append(metaJson).append(";\n")
-            append("var __ns=__s.name;\n")
-            append("var __bundle=window.__uh_gm(__ns);\n")
-            append("if(!__bundle)return;\n")
-            append("var GM_getValue=__bundle.wrap.GM_getValue;\n")
-            append("var GM_setValue=__bundle.wrap.GM_setValue;\n")
-            append("var GM_deleteValue=__bundle.wrap.GM_deleteValue;\n")
-            append("var GM_listValues=__bundle.wrap.GM_listValues;\n")
-            append("var GM_addValueChangeListener=__bundle.wrap.GM_addValueChangeListener;\n")
-            append("var GM_removeValueChangeListener=__bundle.wrap.GM_removeValueChangeListener;\n")
-            append("var GM_xmlhttpRequest=__bundle.wrap.GM_xmlhttpRequest;\n")
-            append("var GM_download=__bundle.wrap.GM_download;\n")
-            append("var GM_openInTab=__bundle.wrap.GM_openInTab;\n")
-            append("var GM_setClipboard=__bundle.wrap.GM_setClipboard;\n")
-            append("var GM_notification=__bundle.wrap.GM_notification;\n")
-            append("var GM_registerMenuCommand=__bundle.wrap.GM_registerMenuCommand;\n")
-            append("var GM_unregisterMenuCommand=__bundle.wrap.GM_unregisterMenuCommand;\n")
-            append("var GM_addStyle=__bundle.wrap.GM_addStyle;\n")
-            append("var GM_addElement=__bundle.wrap.GM_addElement;\n")
-            append("var GM_cookie=__bundle.wrap.GM_cookie;\n")
-            append("var GM_getResourceText=__bundle.wrap.GM_getResourceText;\n")
-            append("var GM_getResourceURL=__bundle.wrap.GM_getResourceURL;\n")
-            append("var GM_log=__bundle.wrap.GM_log;\n")
-            append("var unsafeWindow=window;\n")
-            append("var GM_info={script:__s,scriptHandler:'Violentmonkey',version:'2.49.0',platform:{browserName:'Firefox',browserVersion:'154',os:'Android',osVersion:'14',arch:'arm64'}};\n")
-            append("var GM=__bundle.async;try{GM.info=GM_info;}catch(e){}\n")
-            append("try{\n")
-        }
-
-        val postamble = buildString {
-            append("}catch(e){try{window.postMessage({type:'UH_NATIVE_CALL',payload:{type:'REPORT',url:u,kind:'userscript_err',detail:String((e&&e.message)||e)}},'*');}catch(_){}}\n")
-            append("}catch(e){}\n")
-            append("})();\n")
-        }
-
-        val requirePrelude = loadCachedRequires(ctx, script)
-        val result = preamble + "\n" + requirePrelude + "\n" + script.body + "\n" + postamble
-        wrapperCache[script.name] = result
-        return result
-    }
-
-    private fun buildScriptMetaJson(script: Script): String {
-        val sb = StringBuilder()
-        sb.append("{")
-        sb.append("\"name\":").append(jsonStr(script.name)).append(",")
-        sb.append("\"displayName\":").append(jsonStr(script.displayName)).append(",")
-        sb.append("\"namespace\":").append(jsonStr(script.namespace)).append(",")
-        sb.append("\"description\":").append(jsonStr(script.description)).append(",")
-        sb.append("\"version\":").append(jsonStr(script.version)).append(",")
-        sb.append("\"author\":").append(jsonStr(script.author)).append(",")
-        sb.append("\"homepage\":").append(jsonStr(script.homepage)).append(",")
-        sb.append("\"icon\":").append(jsonStr(script.icon)).append(",")
-        sb.append("\"runAt\":").append(jsonStr(script.runAt)).append(",")
-        sb.append("\"matches\":[").append(script.patterns.joinToString(",") { jsonStr(it) }).append("],")
-        sb.append("\"grants\":[").append(script.grants.joinToString(",") { jsonStr(it) }).append("],")
-        sb.append("\"connects\":[").append(script.connects.joinToString(",") { jsonStr(it) }).append("],")
-        sb.append("\"resources\":{")
-        var first = true
-        for ((k, v) in script.resources) {
-            if (!first) sb.append(",")
-            first = false
-            sb.append(jsonStr(k)).append(":").append(jsonStr(v))
-        }
-        sb.append("}}")
-        return sb.toString()
-    }
-
-    private fun jsonStr(s: String): String {
-        val sb = StringBuilder("\"")
-        for (c in s) {
-            when (c) {
-                '\\' -> sb.append("\\\\")
-                '"' -> sb.append("\\\"")
-                '\n' -> sb.append("\\n")
-                '\r' -> sb.append("\\r")
-                '\t' -> sb.append("\\t")
-                '\u2028' -> sb.append("\\u2028")
-                '\u2029' -> sb.append("\\u2029")
-                else -> if (c.code < 0x20) sb.append("\\u%04x".format(c.code)) else sb.append(c)
-            }
-        }
-        sb.append("\"")
-        return sb.toString()
-    }
-
-    private fun matchesPatterns(patterns: List<String>, url: String): Boolean {
-        if (patterns.isEmpty()) return false
-        return patterns.any { globMatch(it, url) }
-    }
-
-    private fun globMatch(pattern: String, url: String): Boolean {
-        var pi = 0; var ui = 0; var star = -1; var mark = 0
-        while (ui < url.length) {
-            when {
-                pi < pattern.length && pattern[pi] == url[ui] -> { pi++; ui++ }
-                pi < pattern.length && pattern[pi] == '*' -> { star = pi++; mark = ui }
-                star >= 0 -> { pi = star + 1; ui = ++mark }
-                else -> return false
-            }
-        }
-        while (pi < pattern.length && pattern[pi] == '*') pi++
-        return pi == pattern.length
-    }
 }

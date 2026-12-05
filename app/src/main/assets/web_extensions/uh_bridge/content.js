@@ -5,43 +5,7 @@
     const api = C.api;
     const isTopFrame = C.isTopFrame;
 
-    const pendingPackets = [];
     let devToolsScriptsLoaded = false;
-
-    function dispatchRunPacket(packet) {
-        if (!packet) return;
-        const targetRunAt = packet.runAt || "document-start";
-        const runNow = () => {
-            window.postMessage({ type: "UH_RUN_PACKET", packet: packet }, "*");
-        };
-        if (targetRunAt === "document-start") {
-            runNow();
-        } else if (targetRunAt === "document-body") {
-            if (document.body) {
-                runNow();
-            } else {
-                const obs = new MutationObserver(() => {
-                    if (document.body) {
-                        obs.disconnect();
-                        runNow();
-                    }
-                });
-                obs.observe(document.documentElement || document, { childList: true, subtree: true });
-            }
-        } else if (targetRunAt === "document-end") {
-            if (document.readyState === "interactive" || document.readyState === "complete") {
-                runNow();
-            } else {
-                document.addEventListener("DOMContentLoaded", runNow, { once: true });
-            }
-        } else {
-            if (document.readyState === "complete") {
-                setTimeout(runNow, 0);
-            } else {
-                window.addEventListener("load", () => setTimeout(runNow, 0), { once: true });
-            }
-        }
-    }
 
     function loadPageScript(relPath) {
         return new Promise((resolve) => {
@@ -75,29 +39,8 @@
     window.addEventListener("message", (event) => {
         if (!event.data) return;
         if (event.data.type === "UH_INJECT_READY") {
-            api.runtime.sendMessage({
-                type: "UH_GET_SCRIPTS",
-                url: window.location.href,
-                isTop: isTopFrame
-            }).then((response) => {
-                if (!response) return;
-                if (isTopFrame && typeof response.globalZoomPercent === "number" && response.globalZoomPercent !== 100) {
-                    window.postMessage({ type: "UH_APPLY_GLOBAL_ZOOM", percent: response.globalZoomPercent }, "*");
-                }
-                if (response.bootPayload) {
-                    window.postMessage({ type: "UH_BOOT_DATA", bootPayload: response.bootPayload }, "*");
-                }
-                if (Array.isArray(response.packets)) {
-                    for (const p of response.packets) {
-                        dispatchRunPacket(p);
-                    }
-                } else if (response.scripts) {
-                    window.postMessage({ type: "UH_RUN_SCRIPTS", scripts: response.scripts }, "*");
-                }
-                while (pendingPackets.length > 0) {
-                    dispatchRunPacket(pendingPackets.shift());
-                }
-            }).catch(() => {});
+            // Userscripts execute directly in cs_userscript_runner.js (CSP-proof sandbox).
+            // inject.js remains lightweight for DevTools and optional capture hooks.
         } else if (event.data.type === "UH_NATIVE_CALL") {
             api.runtime.sendMessage({
                 type: "UH_NATIVE_CALL",
@@ -140,17 +83,14 @@
         } else if (msg.action === "MEDIA_CONTROL_ACTION") {
             C.handleMediaControlAction(msg);
         } else if (msg.action === "RUN_MENU_COMMAND" && msg.commandId) {
+            if (typeof C.runMenuCommand === "function" && C.runMenuCommand(msg.commandId)) {
+                return;
+            }
             window.postMessage({ type: "UH_RUN_MENU_COMMAND", commandId: msg.commandId }, "*");
         } else if (msg.action === "RELOAD_SCRIPTS") {
-            api.runtime.sendMessage({
-                type: "UH_GET_SCRIPTS",
-                url: window.location.href,
-                isTop: isTopFrame
-            }).then((response) => {
-                if (response && Array.isArray(response.packets)) {
-                    for (const p of response.packets) dispatchRunPacket(p);
-                }
-            }).catch(() => {});
+            if (typeof C.reloadUserscripts === "function") {
+                C.reloadUserscripts();
+            }
         } else if (msg.action === "TOGGLE_DEVTOOLS") {
             ensureAndToggleDevTools(msg.darkTheme !== false);
         } else if (msg.action === "APPLY_GLOBAL_ZOOM" && isTopFrame) {

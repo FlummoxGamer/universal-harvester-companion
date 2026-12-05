@@ -31,19 +31,44 @@ object SettingsPrefs {
     }
 
     fun autoHideBarFlow(ctx: Context): StateFlow<Boolean> {
+        runDefaultsMigrationIfNeeded(ctx)
         if (_autoHideBarFlow.value == null) {
-            _autoHideBarFlow.value = getBool(ctx, K_AUTO_HIDE_BAR, false)
+            _autoHideBarFlow.value = getBool(ctx, K_AUTO_HIDE_BAR, true)
         }
         @Suppress("UNCHECKED_CAST")
         return _autoHideBarFlow.asStateFlow() as StateFlow<Boolean>
     }
 
     fun swipeFullscreenFlow(ctx: Context): StateFlow<Boolean> {
+        runDefaultsMigrationIfNeeded(ctx)
         if (_swipeFullscreenFlow.value == null) {
-            _swipeFullscreenFlow.value = getBool(ctx, K_SWIPE_FULLSCREEN, false)
+            _swipeFullscreenFlow.value = getBool(ctx, K_SWIPE_FULLSCREEN, true)
         }
         @Suppress("UNCHECKED_CAST")
         return _swipeFullscreenFlow.asStateFlow() as StateFlow<Boolean>
+    }
+
+    fun runDefaultsMigrationIfNeeded(ctx: Context) {
+        val prefs = p(ctx)
+        val currentVer = prefs.getInt(K_DEFAULTS_MIGRATION_VER, 0)
+        if (currentVer >= CURRENT_DEFAULTS_MIGRATION_VER) return
+        val editor = prefs.edit()
+        if (!prefs.getBoolean(K_USER_TOUCHED_AUTO_HIDE, false)) {
+            editor.putBoolean(K_AUTO_HIDE_BAR, true)
+            _autoHideBarFlow.value = true
+        }
+        if (!prefs.getBoolean(K_USER_TOUCHED_SWIPE_FULLSCREEN, false)) {
+            editor.putBoolean(K_SWIPE_FULLSCREEN, true)
+            _swipeFullscreenFlow.value = true
+        }
+        val existingDoh = prefs.getInt(K_ADV_DOH_PROVIDER, 0)
+        if (!prefs.getBoolean(K_USER_TOUCHED_DOH, false) && existingDoh == 0) {
+            // Default to AdGuard DNS (code 3) for encrypted ISP-block bypass & DNS-layer filtering
+            editor.putInt(K_ADV_DOH_PROVIDER, 3)
+            editor.putBoolean(K_ADV_SECURE_DNS, true)
+        }
+        editor.putInt(K_DEFAULTS_MIGRATION_VER, CURRENT_DEFAULTS_MIGRATION_VER)
+        editor.apply()
     }
 
     fun customDownloadUriFlow(ctx: Context): StateFlow<String> {
@@ -122,7 +147,10 @@ object SettingsPrefs {
         p(ctx).getBoolean(key, def)
 
     fun setBool(ctx: Context, key: String, v: Boolean) {
-        p(ctx).edit().putBoolean(key, v).apply()
+        val edit = p(ctx).edit().putBoolean(key, v)
+        if (key == K_AUTO_HIDE_BAR) edit.putBoolean(K_USER_TOUCHED_AUTO_HIDE, true)
+        if (key == K_SWIPE_FULLSCREEN) edit.putBoolean(K_USER_TOUCHED_SWIPE_FULLSCREEN, true)
+        edit.apply()
         when (key) {
             K_AUTO_HIDE_BAR -> _autoHideBarFlow.value = v
             K_SWIPE_FULLSCREEN -> _swipeFullscreenFlow.value = v
@@ -144,7 +172,9 @@ object SettingsPrefs {
     fun getInt(ctx: Context, key: String, def: Int = 0): Int = p(ctx).getInt(key, def)
 
     fun setInt(ctx: Context, key: String, v: Int) {
-        p(ctx).edit().putInt(key, v).apply()
+        val edit = p(ctx).edit().putInt(key, v)
+        if (key == K_ADV_DOH_PROVIDER) edit.putBoolean(K_USER_TOUCHED_DOH, true)
+        edit.apply()
         when (key) {
             K_ADDRESS_BAR_POSITION -> _addressBarBottomFlow.value = (v == 1)
             K_TAB_VIEW_MODE -> _tabViewModeFlow.value = v
@@ -220,13 +250,19 @@ object SettingsPrefs {
     const val K_ADV_DEAMP = "adv_deamp"
     const val K_ADV_GPC = "adv_gpc"
     const val K_ADV_SECURE_DNS = "adv_secure_dns"
-    const val K_ADV_DOH_PROVIDER = "adv_doh_provider" // 0=Off, 1=Cloudflare, 2=Quad9, 3=AdGuard, 4=NextDNS, 5=Custom
+    const val K_ADV_DOH_PROVIDER = "adv_doh_provider" // 0=Off, 1=Cloudflare, 2=Quad9, 3=AdGuard (default), 4=Control D, 5=Custom, 6=Cloudflare Security, 7=Google
     const val K_ADV_DOH_CUSTOM_URL = "adv_doh_custom_url"
     const val K_ADV_WEBRTC_POLICY = "adv_webrtc_policy" // 0=Default, 1=Disable Non-Proxied UDP, 2=Relay Only, 3=Block WebRTC
 
     const val K_ADDRESS_BAR_POSITION = "address_bar_position"
     const val K_AUTO_HIDE_BAR = "auto_hide_bar"
     const val K_SWIPE_FULLSCREEN = "swipe_fullscreen"
+
+    const val K_DEFAULTS_MIGRATION_VER = "defaults_migration_ver"
+    const val CURRENT_DEFAULTS_MIGRATION_VER = 1
+    private const val K_USER_TOUCHED_AUTO_HIDE = "user_touched_auto_hide_bar"
+    private const val K_USER_TOUCHED_SWIPE_FULLSCREEN = "user_touched_swipe_fullscreen"
+    private const val K_USER_TOUCHED_DOH = "user_touched_doh"
 
     const val K_SEARCH_SUGGESTIONS = "search_suggestions"
     const val K_SEARCH_SUGGESTIONS_PRIVATE = "search_suggestions_private"

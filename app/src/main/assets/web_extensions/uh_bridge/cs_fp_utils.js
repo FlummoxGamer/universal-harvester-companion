@@ -1,13 +1,14 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 2: Pure Page-World Hashing, PRNG & Native-Code Cloak
+// UH Bridge FP Module 2: Pure Page-World Hashing, PRNG, Seed State & Native Cloak
 // Self-contained factory safe for Function.prototype.toString() serialization.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
 
-    function createPageUtils() {
+    function createPageUtils(targetWin) {
+        var win = targetWin || window;
         var API_KEY = Symbol.for("uh.page.internal.api");
-        var S = window[API_KEY] || (window[API_KEY] = {});
+        var S = win[API_KEY] || (win[API_KEY] = {});
 
         function getRegistrableBase(host) {
             var clean = String(host || "").toLowerCase().replace(/^www\./, "");
@@ -49,7 +50,7 @@
         var nativeCloakMap = S._cloakMap || (S._cloakMap = new WeakMap());
         if (!S._toStringCloaked) {
             S._toStringCloaked = true;
-            var origFnToString = Function.prototype.toString;
+            var origFnToString = win.Function.prototype.toString;
             try {
                 var cloakedToString = function toString() {
                     if (nativeCloakMap.has(this)) {
@@ -58,7 +59,7 @@
                     return origFnToString.apply(this, arguments);
                 };
                 nativeCloakMap.set(cloakedToString, "function toString() { [native code] }");
-                Object.defineProperty(Function.prototype, "toString", {
+                Object.defineProperty(win.Function.prototype, "toString", {
                     value: cloakedToString,
                     writable: true,
                     enumerable: false,
@@ -89,12 +90,33 @@
             } catch (_e) {}
         }
 
+        function reportBlockedRedirect(targetUrl, isPopupTab) {
+            try {
+                if (!targetUrl) return;
+                win.document.dispatchEvent(new CustomEvent("UH_SCRIPTLET_BLOCKED_REDIRECT", {
+                    detail: {
+                        sourceHost: (win.location.hostname || "").toLowerCase().replace(/^www\./, ""),
+                        targetUrl: String(targetUrl),
+                        isPopupTab: isPopupTab === true
+                    }
+                }));
+            } catch (_e) {}
+        }
+
+        // Expose shared helpers on internal symbol for scriptlets_pruner & scriptlets
+        S.getRegistrableBase = getRegistrableBase;
+        S.reportBlockedRedirect = reportBlockedRedirect;
+        S.cloakNative = cloak;
+        S.defineCloakedGetter = defineProtoGetter;
+
         return {
+            win: win,
             getRegistrableBase: getRegistrableBase,
             fnv1a: fnv1a,
             createPrng: createPrng,
             cloak: cloak,
-            defineProtoGetter: defineProtoGetter
+            defineProtoGetter: defineProtoGetter,
+            reportBlockedRedirect: reportBlockedRedirect
         };
     }
 

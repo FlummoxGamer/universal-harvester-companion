@@ -2,40 +2,20 @@ package app.harvester.companion.settings.privacy
 
 import android.graphics.Color
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.DohProvider
@@ -63,7 +43,10 @@ class AdvancedActivity : AppCompatActivity() {
                 val context = LocalContext.current
 
                 var dohCode by remember {
-                    mutableIntStateOf(SettingsPrefs.getInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.OFF.code))
+                    SettingsPrefs.runDefaultsMigrationIfNeeded(context)
+                    mutableIntStateOf(
+                        SettingsPrefs.getInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.ADGUARD.code)
+                    )
                 }
                 var customDohUrl by remember {
                     mutableStateOf(SettingsPrefs.getString(context, SettingsPrefs.K_ADV_DOH_CUSTOM_URL, ""))
@@ -81,94 +64,22 @@ class AdvancedActivity : AppCompatActivity() {
                 var showDohDialog by remember { mutableStateOf(false) }
                 var showWebRtcDialog by remember { mutableStateOf(false) }
 
-                val dohProviders = DohProvider.entries
                 val webrtcPolicies = WebRtcPolicy.entries
 
                 if (showDohDialog) {
-                    var draftCustomUrl by remember(customDohUrl) { mutableStateOf(customDohUrl) }
-                    var selectedCode by remember(dohCode) { mutableIntStateOf(dohCode) }
-
-                    AlertDialog(
-                        onDismissRequest = { showDohDialog = false },
-                        title = { Text("Secure DNS (DoH)", color = MaterialTheme.colorScheme.onSurface) },
-                        text = {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 380.dp)
-                                    .verticalScroll(rememberScrollState()),
-                            ) {
-                                dohProviders.forEach { provider ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .heightIn(min = 48.dp)
-                                            .clickable { selectedCode = provider.code }
-                                            .padding(vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        RadioButton(
-                                            selected = selectedCode == provider.code,
-                                            onClick = { selectedCode = provider.code },
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = provider.label,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 14.sp,
-                                                fontWeight = FontWeight.Medium,
-                                            )
-                                            if (provider.summary.isNotBlank()) {
-                                                Text(
-                                                    text = provider.summary,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    fontSize = 11.5.sp,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (selectedCode == DohProvider.CUSTOM.code) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    OutlinedTextField(
-                                        value = draftCustomUrl,
-                                        onValueChange = { draftCustomUrl = it },
-                                        label = { Text("Custom DoH Endpoint") },
-                                        placeholder = { Text("https://dns.example.com/dns-query") },
-                                        singleLine = true,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
+                    SecureDnsPickerDialog(
+                        initialCode = dohCode,
+                        initialCustomUrl = customDohUrl,
+                        onDismiss = { showDohDialog = false },
+                        onSave = { selectedCode, trimmedUrl ->
+                            dohCode = selectedCode
+                            customDohUrl = trimmedUrl
+                            SettingsPrefs.setInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, dohCode)
+                            SettingsPrefs.setString(context, SettingsPrefs.K_ADV_DOH_CUSTOM_URL, customDohUrl)
+                            SettingsPrefs.setBool(context, SettingsPrefs.K_ADV_SECURE_DNS, dohCode != DohProvider.OFF.code)
+                            UhPrivacyController.applyAllToEngine(context)
+                            showDohDialog = false
                         },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    if (selectedCode == DohProvider.CUSTOM.code && !draftCustomUrl.trim().startsWith("https://")) {
-                                        Toast.makeText(context, "Custom DoH URL must start with https://", Toast.LENGTH_SHORT).show()
-                                        return@TextButton
-                                    }
-                                    dohCode = selectedCode
-                                    customDohUrl = draftCustomUrl.trim()
-                                    SettingsPrefs.setInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, dohCode)
-                                    SettingsPrefs.setString(context, SettingsPrefs.K_ADV_DOH_CUSTOM_URL, customDohUrl)
-                                    SettingsPrefs.setBool(context, SettingsPrefs.K_ADV_SECURE_DNS, dohCode != DohProvider.OFF.code)
-                                    UhPrivacyController.applyAllToEngine(context)
-                                    showDohDialog = false
-                                },
-                            ) {
-                                Text("Save", color = MaterialTheme.colorScheme.primary)
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showDohDialog = false }) {
-                                Text("Cancel")
-                            }
-                        },
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(20.dp),
                     )
                 }
 
@@ -189,7 +100,7 @@ class AdvancedActivity : AppCompatActivity() {
                 }
 
                 val currentDoh = DohProvider.fromCode(dohCode)
-                val dohSubtitle = currentDoh.label
+                val dohSubtitle = if (currentDoh.recommended) "${currentDoh.label} · Recommended" else currentDoh.label
                 val currentWebRtc = WebRtcPolicy.fromCode(webrtcCode)
 
                 UhSettingsScaffold(

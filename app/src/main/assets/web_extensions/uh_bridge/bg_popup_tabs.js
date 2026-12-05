@@ -9,6 +9,8 @@
 
     // Precision popunder & gambling/betting hijack detector — NEVER blocks normal websites
     // by adDomains/trackerDomains so regular browsing and download links work on tap 1.
+    const APP_STORE_HIJACK_RE = /(?:play\.google\.com\/store\/apps\/details|onelink\.me\/|app\.adjust\.com\/|app\.appsflyer\.com\/)/i;
+
     function isMainFrameAdRedirect(urlStr, sourceHost) {
         if (!urlStr || (!urlStr.startsWith("http://") && !urlStr.startsWith("https://"))) return false;
         const reqHost = B.normalizeHost(urlStr);
@@ -20,6 +22,10 @@
 
         const rules = B.activeRules;
         if (B.matchesDomainSet(reqHost, rules.exceptionDomains)) return false;
+
+        if (sourceHost && B.getRegistrableBase(sourceHost) !== "google.com" && APP_STORE_HIJACK_RE.test(urlStr)) {
+            return true;
+        }
 
         return B.isConfirmedPopunderOrBettingTrap(urlStr, reqHost, sourceHost, rules);
     }

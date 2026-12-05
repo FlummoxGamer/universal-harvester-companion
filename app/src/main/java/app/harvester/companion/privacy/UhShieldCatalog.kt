@@ -3,17 +3,22 @@ package app.harvester.companion.privacy
 import app.harvester.companion.R
 
 /**
- * Built-in filter list catalog and unified neutral UH Shield filter categories.
+ * Built-in filter list catalog with primary CDN endpoints and multi-mirror fallbacks
+ * for reliable syncing across mobile networks.
  */
 internal object UhShieldCatalog {
 
     val BUILT_IN_LISTS: List<FilterListDef> = listOf(
-        // === Default Core Protection Pack (balanced mainstream coverage, zero video CDN breakage) ===
+        // === Default Core Protection Pack ===
         FilterListDef(
             id = "easylist",
             name = "Primary Web Ad Filters",
             description = "Blocks display banners, video ads & ad frames",
-            url = "https://easylist.to/easylist/easylist.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/easylist.txt",
+            fallbackUrls = listOf(
+                "https://easylist.to/easylist/easylist.txt",
+                "https://easylist-downloads.adblockplus.org/easylist.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -23,6 +28,9 @@ internal object UhShieldCatalog {
             name = "Extended Web Ad Filters",
             description = "Additional web ad, interstitial & native banner coverage",
             url = "https://filters.adtidy.org/extension/ublock/filters/2.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_2_Base/filter.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -31,7 +39,11 @@ internal object UhShieldCatalog {
             id = "ubo_filters",
             name = "Precision Ads & Popunder Rules",
             description = "Targets popunders, scriptlets & anti-adblock walls",
-            url = "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/filters.min.txt",
+            fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/filters.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -40,16 +52,11 @@ internal object UhShieldCatalog {
             id = "ubo_unbreak",
             name = "Site Compatibility Rules",
             description = "Preserves layouts, logins & media players across sites",
-            url = "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
-            tier = FilterPackTier.CORE,
-            defaultEnabled = true,
-            isTrackerList = false,
-        ),
-        FilterListDef(
-            id = "compat_unbreak",
-            name = "Media & Streaming Unbreak Rules",
-            description = "Unbreak exceptions for video players, embeds & CDNs",
-            url = "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/unbreak.min.txt",
+            fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/unbreak.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -59,6 +66,9 @@ internal object UhShieldCatalog {
             name = "Mobile Banners & Sticky Ads",
             description = "Targets mobile banners, sticky footers & overlays",
             url = "https://filters.adtidy.org/extension/ublock/filters/11.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_11_Mobile/filter.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -67,7 +77,11 @@ internal object UhShieldCatalog {
             id = "easyprivacy",
             name = "Cross-Site Analytics & Beacons",
             description = "Blocks analytics scripts, tracking pixels & beacons",
-            url = "https://easylist.to/easylist/easyprivacy.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/easyprivacy.txt",
+            fallbackUrls = listOf(
+                "https://easylist.to/easylist/easyprivacy.txt",
+                "https://easylist-downloads.adblockplus.org/easyprivacy.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -77,6 +91,9 @@ internal object UhShieldCatalog {
             name = "Deep Spyware & Telemetry Filters",
             description = "Blocks behavioral trackers, SDK telemetry & marketing scripts",
             url = "https://filters.adtidy.org/extension/ublock/filters/3.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_3_Spyware/filter.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -86,6 +103,9 @@ internal object UhShieldCatalog {
             name = "URL Tracking Parameter Rules",
             description = "Strips hidden referral & campaign parameters from links",
             url = "https://filters.adtidy.org/extension/ublock/filters/17.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_17_TrackParam/filter.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -94,7 +114,11 @@ internal object UhShieldCatalog {
             id = "ubo_privacy",
             name = "Telemetry & Fingerprinting Scripts",
             description = "Blocks session replay & browser fingerprinting scripts",
-            url = "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/privacy.min.txt",
+            fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/privacy.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -103,7 +127,10 @@ internal object UhShieldCatalog {
             id = "peter_lowe",
             name = "Curated Ad & Tracking Hosts",
             description = "Lightweight curated domain blocklist for ad servers",
-            url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/pgl.yoyo.org/as/serverlist",
+            fallbackUrls = listOf(
+                "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -112,7 +139,11 @@ internal object UhShieldCatalog {
             id = "ubo_badware",
             name = "Fast Site Fixes & Ad-Wall Patches",
             description = "Rapid fixes for ad-walls & redirect loops",
-            url = "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/quick-fixes.min.txt",
+            fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/quick-fixes.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -121,7 +152,11 @@ internal object UhShieldCatalog {
             id = "ubo_badware_risks",
             name = "Badware & Malvertising Risks",
             description = "Blocks malvertising networks & fake download traps",
-            url = "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/badware.min.txt",
+            fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/badware.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -130,7 +165,11 @@ internal object UhShieldCatalog {
             id = "ubo_resource_abuse",
             name = "Resource Abuse & Crypto Miners",
             description = "Blocks browser miners, CPU-draining scripts & abuse hosts",
-            url = "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/resource-abuse.min.txt",
+            fallbackUrls = listOf(
+                "https://ublockorigin.github.io/uAssets/filters/resource-abuse.txt",
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -139,7 +178,11 @@ internal object UhShieldCatalog {
             id = "urlhaus_malware",
             name = "Live Malware & Exploit Guard",
             description = "Real-time malicious payload & exploit domain defense",
-            url = "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
+            url = "https://malware-filter.pages.dev/urlhaus-filter-online.txt",
+            fallbackUrls = listOf(
+                "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",
+                "https://cdn.jsdelivr.net/gh/curbengh/urlhaus-filter@gh-pages/urlhaus-filter-online.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = true,
@@ -148,7 +191,11 @@ internal object UhShieldCatalog {
             id = "fanboy_cookies",
             name = "Cookie Notice Removal",
             description = "Hides intrusive cookie banners & consent walls",
-            url = "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/easylist-cookies.txt",
+            fallbackUrls = listOf(
+                "https://easylist-downloads.adblockplus.org/easylist-cookie.txt",
+                "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -157,16 +204,34 @@ internal object UhShieldCatalog {
             id = "ubo_annoyances_cookies",
             name = "Strict Cookie Consent Shield",
             description = "Blocks third-party consent managers & cookie modals",
-            url = "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-cookies.min.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
         ),
         FilterListDef(
-            id = "ubo_annoyances",
-            name = "App Nags & Overlay Removal",
-            description = "Strips app-install banners, popups & newsletter modals",
-            url = "https://ublockorigin.github.io/uAssets/filters/annoyances.txt",
+            id = "ubo_annoyances_overlays",
+            name = "App Nags & Popup Overlay Shield",
+            description = "Strips app-install banners, fake modals & newsletter overlays",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-overlays.min.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-overlays.txt",
+            ),
+            tier = FilterPackTier.CORE,
+            defaultEnabled = true,
+            isTrackerList = false,
+        ),
+        FilterListDef(
+            id = "ubo_annoyances_others",
+            name = "Mobile & Floating Annoyances Shield",
+            description = "Blocks sticky app prompts, floating prompts & notification nags",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/filters/annoyances-others.min.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-others.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -176,6 +241,9 @@ internal object UhShieldCatalog {
             name = "Comprehensive Overlays & Chat Shield",
             description = "Removes floating chat widgets, consent frames & popups",
             url = "https://filters.adtidy.org/extension/ublock/filters/14.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_14_Annoyances/filter.txt",
+            ),
             tier = FilterPackTier.CORE,
             defaultEnabled = true,
             isTrackerList = false,
@@ -185,6 +253,10 @@ internal object UhShieldCatalog {
             name = "South Asian & Streaming Popunders",
             description = "Blocks regional streaming popunders & betting overlays",
             url = "https://easylist-downloads.adblockplus.org/indianlist.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/mediumkreation/IndianList@master/IndianList/indianlist.txt",
+                "https://raw.githubusercontent.com/mediumkreation/IndianList/master/IndianList/indianlist.txt",
+            ),
             tier = FilterPackTier.REGIONAL,
             defaultEnabled = true,
             isTrackerList = false,
@@ -196,6 +268,9 @@ internal object UhShieldCatalog {
             name = "Multi-Layer DNS & Telemetry Blocklist",
             description = "Broad DNS-level domain defense against telemetry & ad hosts",
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.txt",
+            ),
             tier = FilterPackTier.NUCLEAR,
             defaultEnabled = false,
             isTrackerList = true,
@@ -205,6 +280,9 @@ internal object UhShieldCatalog {
             name = "Threat Intelligence Domain Feed",
             description = "Active phishing, malware, scam & cryptojacking domains",
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.medium.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.medium.txt",
+            ),
             tier = FilterPackTier.NUCLEAR,
             defaultEnabled = false,
             isTrackerList = true,
@@ -214,6 +292,9 @@ internal object UhShieldCatalog {
             name = "Maximum-Strength Threat Blocklist",
             description = "Aggressive blocking for trackers & ad networks",
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/ultimate.txt",
+            ),
             tier = FilterPackTier.NUCLEAR,
             defaultEnabled = false,
             isTrackerList = true,
@@ -223,6 +304,9 @@ internal object UhShieldCatalog {
             name = "Full Threat Intelligence Feed",
             description = "Complete threat feed for malware, phishing & C2 hosts",
             url = "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/tif.txt",
+            fallbackUrls = listOf(
+                "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt",
+            ),
             tier = FilterPackTier.NUCLEAR,
             defaultEnabled = false,
             isTrackerList = true,
@@ -232,6 +316,9 @@ internal object UhShieldCatalog {
             name = "Extended Domain Blocklist",
             description = "Large-scale domain list for ads, phishing & telemetry",
             url = "https://big.oisd.nl/",
+            fallbackUrls = listOf(
+                "https://abp.oisd.nl/",
+            ),
             tier = FilterPackTier.NUCLEAR,
             defaultEnabled = false,
             isTrackerList = true,
@@ -240,7 +327,10 @@ internal object UhShieldCatalog {
             id = "fanboy_social",
             name = "Social Widgets & Share Trackers",
             description = "Blocks embedded share buttons & social tracking scripts",
-            url = "https://easylist.to/easylist/fanboy-social.txt",
+            url = "https://cdn.jsdelivr.net/gh/uBlockOrigin/uAssetsCDN@main/thirdparties/easylist-social.txt",
+            fallbackUrls = listOf(
+                "https://easylist.to/easylist/fanboy-social.txt",
+            ),
             tier = FilterPackTier.SOCIAL,
             defaultEnabled = false,
             isTrackerList = true,
@@ -250,6 +340,9 @@ internal object UhShieldCatalog {
             name = "Extended Social Widget Shield",
             description = "Removes embedded social feeds, badges & follow widgets",
             url = "https://filters.adtidy.org/extension/ublock/filters/4.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_4_Social/filter.txt",
+            ),
             tier = FilterPackTier.SOCIAL,
             defaultEnabled = false,
             isTrackerList = true,
@@ -259,6 +352,9 @@ internal object UhShieldCatalog {
             name = "East Asian Portals & Media Filters",
             description = "Ad filters for East Asian portals & media sites",
             url = "https://filters.adtidy.org/extension/ublock/filters/7.txt",
+            fallbackUrls = listOf(
+                "https://cdn.jsdelivr.net/gh/AdguardTeam/FiltersRegistry@master/filters/filter_7_Japanese/filter.txt",
+            ),
             tier = FilterPackTier.REGIONAL,
             defaultEnabled = false,
             isTrackerList = false,
@@ -270,7 +366,6 @@ internal object UhShieldCatalog {
         "adguard_mobile",
         "ubo_badware_risks",
         "urlhaus_malware",
-        "ubo_annoyances",
         "indian_list",
     )
 
@@ -283,7 +378,6 @@ internal object UhShieldCatalog {
     )
 
     val CATALOG_V4_NEW_DEFAULTS: Set<String> = setOf(
-        "compat_unbreak",
         "ubo_resource_abuse",
     )
 
@@ -292,15 +386,24 @@ internal object UhShieldCatalog {
         "hagezi_tif_medium",
     )
 
+    val CATALOG_V5_NEW_DEFAULTS: Set<String> = setOf(
+        "ubo_annoyances_overlays",
+        "ubo_annoyances_others",
+    )
+
+    val CATALOG_V5_RETIRED_IDS: Set<String> = setOf(
+        "ubo_annoyances",
+        "compat_unbreak",
+    )
+
     val FILTER_CATEGORIES: List<FilterCategoryDef> = listOf(
-        // === 4 Core Essentials (Balanced & Enabled by Default) ===
         FilterCategoryDef(
             id = "uh_core_ads",
             title = "Web & Mobile Ad Blocking",
             description = "Banners, video ads, sticky footers & media unbreak rules",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_cat_ads_24,
-            listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "compat_unbreak", "adguard_mobile"),
+            listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "adguard_mobile"),
         ),
         FilterCategoryDef(
             id = "uh_core_trackers",
@@ -321,13 +424,17 @@ internal object UhShieldCatalog {
         FilterCategoryDef(
             id = "uh_core_cookies",
             title = "Cookies, Popups & Overlays",
-            description = "Consent popups, app nags, modals & floating chat widgets",
+            description = "Consent popups, app nags, fake modals & floating widgets",
             tier = FilterCategoryTier.CORE,
             iconRes = R.drawable.uh_ic_pg_cookie_banner_24,
-            listIds = listOf("fanboy_cookies", "ubo_annoyances_cookies", "ubo_annoyances", "adguard_annoyances"),
+            listIds = listOf(
+                "fanboy_cookies",
+                "ubo_annoyances_cookies",
+                "ubo_annoyances_overlays",
+                "ubo_annoyances_others",
+                "adguard_annoyances",
+            ),
         ),
-
-        // === 5 Extra Protection Packs ===
         FilterCategoryDef(
             id = "uh_extra_streaming_regional",
             title = "Streaming & Regional Popunders",

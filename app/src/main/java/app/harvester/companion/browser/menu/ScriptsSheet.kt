@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +61,10 @@ import app.harvester.companion.SessionRecorder
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.UserscriptStore
 import app.harvester.companion.settings.addons.ScriptEditorActivity
+import app.harvester.companion.settings.addons.ScriptErrorViewerDialog
 import app.harvester.companion.settings.addons.ScriptsActivity
+import app.harvester.companion.userscript.UserscriptLogLevel
+import app.harvester.companion.userscript.UserscriptLogStore
 import java.net.URI
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -75,6 +79,8 @@ fun ScriptsSheet(
     var refreshTick by remember { mutableIntStateOf(0) }
     var showAllScripts by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
+    var logTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
+    val allLogs by UserscriptLogStore.logsFlow.collectAsState()
 
     val domain = remember(currentUrl) {
         try {
@@ -91,6 +97,14 @@ fun ScriptsSheet(
     }
     val commands = remember(refreshTick) { MenuCommandStore.all() }
     val isCaptureActive = remember(refreshTick) { SessionRecorder.isActive() }
+
+    logTarget?.let { target ->
+        ScriptErrorViewerDialog(
+            scriptName = target.name,
+            displayName = target.displayName,
+            onDismiss = { logTarget = null }
+        )
+    }
 
     if (showPasteDialog) {
         var code by remember { mutableStateOf("") }
@@ -294,13 +308,30 @@ fun ScriptsSheet(
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         primaryList.forEach { script ->
+                            val globalOn = UserscriptStore.isEnabled(context, script.name)
+                            val siteDisabled = domain.isNotBlank() && UserscriptStore.isDisabledForHost(context, script.name, domain)
+                            val effectiveOn = globalOn && !siteDisabled
+                            val errCount = allLogs.count { it.scriptName == script.name && it.level == UserscriptLogLevel.ERROR }
                             ScriptSheetRow(
                                 script = script,
-                                enabled = UserscriptStore.isEnabled(context, script.name),
+                                domain = domain,
+                                enabled = effectiveOn,
+                                pausedForSiteOnly = globalOn && siteDisabled,
+                                errorCount = errCount,
                                 onToggle = { checked ->
-                                    UserscriptStore.setEnabled(context, script.name, checked)
+                                    if (domain.isNotBlank()) {
+                                        if (checked) {
+                                            if (!globalOn) UserscriptStore.setEnabled(context, script.name, true)
+                                            UserscriptStore.setDisabledForHost(context, script.name, domain, false)
+                                        } else {
+                                            UserscriptStore.setDisabledForHost(context, script.name, domain, true)
+                                        }
+                                    } else {
+                                        UserscriptStore.setEnabled(context, script.name, checked)
+                                    }
                                     refreshTick++
                                 },
+                                onLogs = { logTarget = script },
                                 onEdit = {
                                     onDismiss()
                                     context.startActivity(
@@ -332,13 +363,18 @@ fun ScriptsSheet(
                         val unmatched = allScripts.filter { s -> matchedScripts.none { it.name == s.name } }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             unmatched.forEach { script ->
+                                val errCount = allLogs.count { it.scriptName == script.name && it.level == UserscriptLogLevel.ERROR }
                                 ScriptSheetRow(
                                     script = script,
+                                    domain = "",
                                     enabled = UserscriptStore.isEnabled(context, script.name),
+                                    pausedForSiteOnly = false,
+                                    errorCount = errCount,
                                     onToggle = { checked ->
                                         UserscriptStore.setEnabled(context, script.name, checked)
                                         refreshTick++
                                     },
+                                    onLogs = { logTarget = script },
                                     onEdit = {
                                         onDismiss()
                                         context.startActivity(
@@ -400,9 +436,13 @@ fun ScriptsSheet(
 @Composable
 private fun ScriptSheetRow(
     script: UserscriptManager.Script,
+    domain: String,
     enabled: Boolean,
+    pausedForSiteOnly: Boolean,
+    errorCount: Int,
     onToggle: (Boolean) -> Unit,
-    onEdit: () -> Unit
+    onLogs: () -> Unit,
+    onEdit: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -430,16 +470,46 @@ private fun ScriptSheetRow(
             )
             Text(
                 text = buildString {
-                    if (script.version.isNotBlank()) append("v${script.version} · ")
-                    append(script.runAt)
+                    if (pausedForSiteOnly && domain.isNotBlank()) {
+                        append("Paused on $domain")
+                    } else {
+                        if (script.version.isNotBlank()) append("v${script.version} · ")
+                        append(script.runAt)
+                    }
                 },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (pausedForSiteOnly) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Default,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+        if (errorCount > 0) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 4.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.errorContainer)
+                    .clickable(onClick = onLogs)
+                    .padding(horizontal = 6.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "$errorCount err",
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        IconButton(onClick = onLogs, modifier = Modifier.size(30.dp)) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_code),
+                contentDescription = "Script logs",
+                tint = if (errorCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
             Icon(
                 painter = painterResource(id = R.drawable.fx_ic_edit_24),
                 contentDescription = "Edit Script",

@@ -112,13 +112,14 @@ object UhShieldEngine {
         val paused = prefs.getStringSet(UhShieldStorage.KEY_PAUSED_HOSTS, emptySet())?.toSet() ?: emptySet()
         val jsAlways = prefs.getStringSet(UhShieldStorage.KEY_JS_ALLOW_HOSTS, emptySet())?.toSet() ?: emptySet()
         val httpExc = prefs.getStringSet(UhShieldStorage.KEY_HTTP_EXCEPTION_HOSTS, emptySet())?.toSet() ?: emptySet()
+        val mutedRedirects = prefs.getStringSet(UhShieldStorage.KEY_MUTED_REDIRECT_HOSTS, emptySet())?.toSet() ?: emptySet()
         val ads = prefs.getLong(UhShieldStorage.KEY_STATS_ADS, 0L)
         val trackers = prefs.getLong(UhShieldStorage.KEY_STATS_TRACKERS, 0L)
         val savedMs = prefs.getLong(UhShieldStorage.KEY_STATS_SAVED_MS, 0L)
         val lastSync = prefs.getLong(UhShieldStorage.KEY_LAST_SYNC_MS, 0L)
         val userRules = prefs.getString(UhShieldStorage.KEY_CUSTOM_RULES, "") ?: ""
 
-        siteRules.seedFromPrefs(jsAlways, httpExc)
+        siteRules.seedFromPrefs(jsAlways, httpExc, mutedRedirects)
         statsTracker.seedLifetime(ads, trackers, savedMs)
 
         val enabledIds = UhShieldStorage.getEnabledListIds(app)
@@ -253,6 +254,16 @@ object UhShieldEngine {
     fun dismissBlockedRedirect(eventId: Long? = null) = siteRules.dismissBlockedRedirect(eventId)
 
     fun allowRedirectOnce(urlOrHost: String) = siteRules.allowRedirectOnce(urlOrHost)
+
+    fun muteRedirectToastForHost(urlOrHost: String) {
+        val ctx = appContext ?: return
+        siteRules.muteRedirectToastForHost(ctx, urlOrHost)
+    }
+
+    fun unmuteRedirectToastForHost(host: String) {
+        val ctx = appContext ?: return
+        siteRules.unmuteRedirectToastForHost(ctx, host)
+    }
 
     // ─── Request Inspector, CNAME Unmasking & Stats ─────────────────────────
 

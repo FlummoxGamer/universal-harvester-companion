@@ -1,17 +1,17 @@
-## What's New in 2.4.158
+## What's New in 2.4.159
 
 ### Features & Improvements
-- **System Update Redesign**: Unified the System Update screen and update prompt bottom sheet with the app's neutral dark navy, gray, black, and white palette, removed developer-only technical bloat, added scrollable release notes, and displayed a Verified badge alongside the short signing fingerprint.
-- **Guaranteed Stable Releases**: Updated release pagination so Recent Builds reliably discovers and displays Stable builds even when many Dev builds have been published since the last Stable release.
-- **Modern Secure DNS**: Set Secure DNS to Off by default with a refreshed provider lineup and a cleaner scrollable selector without raw endpoint URLs under provider names.
-- **Per-Origin Session Anti-Fingerprinting**: Overhauled fingerprinting protection with zero-race `document_start` activation, stealth native-code cloaking, and deterministic per-origin session farbling across Canvas 2D, WebGL/WebGL2, WebGPU, AudioContext, Font metrics, ClientRects, Navigator/Screen hardware surfaces, MediaDevices, and Workers.
-- **Enhanced Adblock & Filter Packs**: Expanded rule support for `$csp`, `$badfilter`, `$denyallow`, `$generichide`, `$elemhide`, extended `#%#//scriptlet(...)` syntax, and 13 additional streaming and anti-adblock scriptlets, with a balanced default filter pack and optional heavy DNS threat pack.
+- **Default Secure DNS (DoH) + ECH**: Automatically enables Secure DNS with AdGuard DNS (Recommended) and Encrypted Client Hello (ECH) by default so ISP DNS-blocked sites load reliably out of the box, with a clean tiered DNS selector ranking providers by Privacy & Ad-Blocking, Security, Unfiltered Speed, and Custom.
+- **CSP-Proof Userscript Engine**: Rebuilt the userscript runtime inside the privileged WebExtension content-script sandbox so floating FABs, overlays, and scripts execute reliably even on strict-CSP websites and when Shield is paused, with full `unsafeWindow`, 2-arg & 3-arg `GM_addElement`, real `GM_cookie`, binary `GM_xmlhttpRequest`, and spec-compliant `@match`/`@include` regex matching.
+- **Enterprise Userscript Management**: Added one-click `.user.js` web installation prompts, automatic `@updateURL`/`@downloadURL` update checks, per-site script enable/disable toggles, a live per-script runtime console & error viewer, and strict APK-side safety guards around network URLs, downloads, and storage quotas.
+- **Stronger Anti-Fingerprinting Randomization**: Unified the anti-fingerprinting stack into a single race-free `document_start` pipeline with visible-pixel Canvas farbling, expanded WebGL/WebGPU/Audio/Font defenses, deterministic per-origin `navigator.plugins` & `mimeTypes` randomization, and synchronous child-iframe patching.
+- **Minimal Blocked-Redirect Chip**: Replaced the wide redirect toast with a compact icon-first floating chip that expands on tap with Allow Once, Don't show for this site, and Dismiss options.
+- **Address Bar Defaults**: Enabled Auto-hide Bar and Swipe for Fullscreen by default for new installs and migrated unconfigured existing installs.
 
 ### Bug Fixes
-- **Silent Load & Video Recovery**: Removed Compatibility Mode overlays and banners; blocked ad SDK and media requests now return smart no-op shims (including video ad SDK error callbacks and silent media placeholders) so embedded HTML5 video players start immediately instead of buffering infinitely.
-- **Update Engine Reliability**: Fixed five update pipeline issues covering stale channel cache reuse, signature verification checks, mirror fallback failover, stalled download cleanup, and foreground service lifecycle handling.
-- **Zero Window Leaks**: Eliminated string-keyed global properties on `window` across page-world privacy and scriptlet modules.
+- **Filter List Sync Reliability**: Replaced deprecated empty filter feeds with active modern equivalents, added multi-mirror failover across CDN mirrors, atomic temp-file writes, and cache preservation so transient network errors never wipe existing rule counts to zero.
+- **Video Player App-Install Overlay Blocking**: Blocked unclosable Play Store, `market://`, and `intent://` overlay popups and cross-origin redirect hijacks over embedded video players while restoring page scrolling.
+- **Userscript Install Stability**: Moved `@require` and `@resource` prefetching to background IO threads so pasting or importing scripts never fails on the main thread.
 
 ### Performance & Stability
-- **Modular Architecture**: Split oversized Privacy Shield, Filter Lists, System Update, and page-world anti-fingerprinting modules into focused, maintainable host and feature files.
-- **Faster Filter Engine**: Moved heavy DNS-scale blocklists out of default Core into an optional Extra pack to lower memory footprint and speed up rule matching while improving ad coverage.
+- **Modular Codebase**: Removed four duplicated legacy fingerprinting files, split oversized Userscript manager, Scripts settings, and fingerprinting sensor modules into focused files hosted cleanly by slim facades.

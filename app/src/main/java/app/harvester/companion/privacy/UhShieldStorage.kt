@@ -17,6 +17,7 @@ internal object UhShieldStorage {
     const val KEY_PAUSED_HOSTS = "paused_hosts"
     const val KEY_JS_ALLOW_HOSTS = "js_allow_hosts"
     const val KEY_HTTP_EXCEPTION_HOSTS = "http_exception_hosts"
+    const val KEY_MUTED_REDIRECT_HOSTS = "muted_redirect_hosts"
     const val KEY_ENABLED_LISTS = "enabled_list_ids"
     const val KEY_CUSTOM_LISTS_JSON = "custom_lists_json"
     const val KEY_CUSTOM_RULES = "custom_user_rules"
@@ -26,7 +27,7 @@ internal object UhShieldStorage {
     const val KEY_LAST_SYNC_MS = "last_sync_ms"
     const val KEY_LIST_META_JSON = "list_meta_json"
     const val KEY_CATALOG_VERSION = "list_catalog_version"
-    const val CURRENT_CATALOG_VERSION = 4
+    const val CURRENT_CATALOG_VERSION = 5
 
     fun prefs(ctx: Context): SharedPreferences =
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -53,6 +54,10 @@ internal object UhShieldStorage {
                     if (savedVersion < 4) {
                         migrated.addAll(UhShieldCatalog.CATALOG_V4_NEW_DEFAULTS)
                         migrated.removeAll(UhShieldCatalog.CATALOG_V4_RETIRED_CORE_DEFAULTS)
+                    }
+                    if (savedVersion < 5) {
+                        migrated.addAll(UhShieldCatalog.CATALOG_V5_NEW_DEFAULTS)
+                        migrated.removeAll(UhShieldCatalog.CATALOG_V5_RETIRED_IDS)
                     }
                 }
                 p.edit()
@@ -111,6 +116,24 @@ internal object UhShieldStorage {
             put("count", ruleCount)
             put("updated", updatedMs)
             if (error != null) put("error", error)
+        })
+        p.edit().putString(KEY_LIST_META_JSON, root.toString()).apply()
+    }
+
+    fun saveListMetaErrorPreservingCount(ctx: Context, listId: String, error: String) {
+        val p = prefs(ctx)
+        val root = try {
+            JSONObject(p.getString(KEY_LIST_META_JSON, "{}") ?: "{}")
+        } catch (_: Exception) {
+            JSONObject()
+        }
+        val prev = root.optJSONObject(listId)
+        val prevCount = prev?.optInt("count", 0) ?: 0
+        val prevUpdated = prev?.optLong("updated", 0L) ?: 0L
+        root.put(listId, JSONObject().apply {
+            put("count", prevCount)
+            put("updated", prevUpdated)
+            put("error", error)
         })
         p.edit().putString(KEY_LIST_META_JSON, root.toString()).apply()
     }

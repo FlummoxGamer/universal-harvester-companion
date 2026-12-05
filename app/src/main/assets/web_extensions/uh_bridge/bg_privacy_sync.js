@@ -123,38 +123,28 @@
             try { registeredFpBoot.unregister(); } catch (_e) {}
             registeredFpBoot = null;
         }
-        if (!payload.antiFingerprint && !(payload.blockPopups && payload.shieldLevel > 0)) {
-            return;
-        }
 
-        const excludeMatches = [];
-        for (let i = 0; i < pausedArr.length && excludeMatches.length < 64; i++) {
-            const h = String(pausedArr[i] || "").trim().toLowerCase();
-            if (h && /^[a-z0-9.-]+$/.test(h)) {
-                excludeMatches.push("*://" + h + "/*");
-                excludeMatches.push("*://*." + h + "/*");
-            }
-        }
-        const bootPayload = {
-            shieldLevel: payload.shieldLevel,
-            paused: false,
-            blockPopups: payload.blockPopups,
-            antiFingerprint: payload.antiFingerprint,
-            strictFingerprint: false,
-            dnt: payload.dnt,
-            fpSessionSalt: payload.fpSessionSalt
-        };
+        const code = "(function(){" +
+            "var p=" + JSON.stringify(payload) + ";" +
+            "var h=(location.hostname||'').toLowerCase().replace(/^www\\./,'');" +
+            "var paused=false;" +
+            "if(h&&Array.isArray(p.pausedHosts)){" +
+            "for(var i=0;i<p.pausedHosts.length;i++){" +
+            "var ph=p.pausedHosts[i];" +
+            "if(h===ph||h.endsWith('.'+ph)){paused=true;break;}" +
+            "}}" +
+            "var cfg={shieldLevel:p.shieldLevel,paused:paused,blockPopups:p.blockPopups,antiFingerprint:p.antiFingerprint,strictFingerprint:false,dnt:p.dnt,fpSessionSalt:p.fpSessionSalt};" +
+            "globalThis.__uhFpBoot=cfg;" +
+            "if(typeof globalThis.__uhFpOnDynamicBoot==='function'){try{globalThis.__uhFpOnDynamicBoot(cfg);}catch(_e){}}" +
+            "})();";
+
         const regOpts = {
             matches: ["http://*/*", "https://*/*"],
             allFrames: true,
+            matchAboutBlank: true,
             runAt: "document_start",
-            js: [{
-                code: "globalThis.__uhFpBoot=" + JSON.stringify(bootPayload) + ";"
-            }]
+            js: [{ code: code }]
         };
-        if (excludeMatches.length > 0) {
-            regOpts.excludeMatches = excludeMatches;
-        }
         api.contentScripts.register(regOpts).then((handle) => {
             if (lastFpBootSig === sig) {
                 registeredFpBoot = handle;

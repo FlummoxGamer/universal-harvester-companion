@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
 // UH Bridge FP Module 6: Strict-CSP Xray/wrappedJSObject Synchronous Fallback
-// Arms anti-fingerprinting directly when inline script injection is CSP-blocked.
+// Arms full anti-fingerprinting directly when inline script injection is CSP-blocked.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -23,20 +23,11 @@
             }
 
             var isCspCaptcha = typeof isCaptchaFn === "function" ? isCaptchaFn() : false;
-            if (isCspCaptcha || bootCfg.antiFingerprint !== true || bootCfg.paused) return;
+            if (isCspCaptcha || bootCfg.antiFingerprint === false || bootCfg.paused) return;
             if (S) {
                 try { S.fpHardened = true; } catch (_e) {}
             }
 
-            var cspSalt = bootCfg.fpSessionSalt || "";
-            if (!cspSalt) {
-                try {
-                    cspSalt = sessionStorage.getItem("__uh_fp_rand") || String(Math.random()).slice(2);
-                    sessionStorage.setItem("__uh_fp_rand", cspSalt);
-                } catch (_e) {
-                    cspSalt = String(Math.random()).slice(2);
-                }
-            }
             var cspHash = function (str) {
                 var h = 0x811c9dc5;
                 for (var i = 0; i < str.length; i++) {
@@ -45,7 +36,49 @@
                 }
                 return h >>> 0;
             };
-            var cspSeed = cspHash(cspSalt + "|" + (window.location.hostname || "local"));
+
+            var getBase = function (h) {
+                var clean = String(h || "").toLowerCase().replace(/^www\./, "");
+                var parts = clean.split(".");
+                if (parts.length <= 2) return clean;
+                return parts.slice(-2).join(".");
+            };
+
+            var originBase = getBase(window.location.hostname || "local");
+            var makeSalt = function (raw) {
+                if (raw) return raw;
+                try {
+                    var s = sessionStorage.getItem("__uh_fp_rand") || "";
+                    if (!s) {
+                        var b = new Uint32Array(2);
+                        crypto.getRandomValues(b);
+                        s = b[0].toString(16) + b[1].toString(16);
+                        sessionStorage.setItem("__uh_fp_rand", s);
+                    }
+                    return s;
+                } catch (_e) {
+                    return String(Math.random()).slice(2);
+                }
+            };
+
+            var cspState = {
+                seed: cspHash(makeSalt(bootCfg.fpSessionSalt) + "|" + originBase),
+                disabled: false
+            };
+
+            // Live seed / disable updates from dynamic document_start boot
+            root.__uhCspFpUpdate = function (dynCfg) {
+                if (!dynCfg) return;
+                if (dynCfg.paused === true || dynCfg.antiFingerprint === false) {
+                    cspState.disabled = true;
+                } else {
+                    cspState.disabled = false;
+                    if (dynCfg.fpSessionSalt) {
+                        cspState.seed = cspHash(dynCfg.fpSessionSalt + "|" + originBase);
+                    }
+                }
+            };
+
             var CORES = [2, 4, 8];
             var MEMS = [4, 8];
             var GPUS = [
@@ -55,39 +88,46 @@
                 { vendor: "ARM", renderer: "Mali-G76", maxTex: 8192 },
                 { vendor: "ARM", renderer: "Mali-G78", maxTex: 16384 }
             ];
-            var cores = CORES[cspHash(cspSeed + ":hw_cores") % CORES.length];
-            var mem = MEMS[cspHash(cspSeed + ":dev_mem") % MEMS.length];
-            var gpu = GPUS[cspHash(cspSeed + ":gpu_profile") % GPUS.length];
+            var getGpu = function () { return GPUS[cspHash(cspState.seed + ":gpu_profile") % GPUS.length]; };
+
             var cspNavProto = pageWin.Navigator && pageWin.Navigator.prototype;
             if (cspNavProto) {
                 try {
                     Object.defineProperty(cspNavProto, "doNotTrack", {
                         get: exportFunction(function () { return null; }, pageWin),
-                        enumerable: true,
-                        configurable: true
+                        enumerable: true, configurable: true
                     });
                     Object.defineProperty(cspNavProto, "hardwareConcurrency", {
-                        get: exportFunction(function () { return cores; }, pageWin),
-                        enumerable: true,
-                        configurable: true
+                        get: exportFunction(function () {
+                            return CORES[cspHash(cspState.seed + ":hw_cores") % CORES.length];
+                        }, pageWin),
+                        enumerable: true, configurable: true
                     });
                     Object.defineProperty(cspNavProto, "deviceMemory", {
-                        get: exportFunction(function () { return mem; }, pageWin),
-                        enumerable: true,
-                        configurable: true
+                        get: exportFunction(function () {
+                            return MEMS[cspHash(cspState.seed + ":dev_mem") % MEMS.length];
+                        }, pageWin),
+                        enumerable: true, configurable: true
                     });
                 } catch (_e) {}
             }
 
             var cspFarble = function (data, tag) {
-                if (!data || data.length < 16) return;
+                if (cspState.disabled || !data || data.length < 16) return;
                 var pxCount = (data.length / 4) | 0;
-                var steps = Math.min(10, pxCount);
+                var steps = Math.min(18, pxCount);
                 for (var k = 0; k < steps; k++) {
-                    var idx = (cspHash(cspSeed + ":" + tag + ":" + k + ":" + pxCount) % pxCount) * 4 + (k % 3);
-                    var v = data[idx];
-                    var d = ((cspHash(cspSeed + ":d:" + k) & 1) === 0) ? 1 : -1;
-                    data[idx] = v === 0 ? 1 : (v === 255 ? 254 : v + d);
+                    var base = cspHash(cspState.seed + ":" + tag + ":" + k + ":" + pxCount) % pxCount;
+                    var chosen = base * 4;
+                    for (var p = 0; p < 8; p++) {
+                        var cand = ((base + p * 17) % pxCount) * 4;
+                        if (data[cand + 3] > 0) { chosen = cand; break; }
+                    }
+                    var ch = k % 3;
+                    var v = data[chosen + ch];
+                    var d = ((cspHash(cspState.seed + ":d:" + k) & 1) === 0) ? 1 : -1;
+                    data[chosen + ch] = v === 0 ? 1 : (v === 255 ? 254 : v + d);
+                    if (data[chosen + 3] === 0 && k < 2) data[chosen + 3] = 1;
                 }
             };
 
@@ -115,7 +155,7 @@
                 var origCspToData = pageWin.HTMLCanvasElement.prototype.toDataURL;
                 pageWin.HTMLCanvasElement.prototype.toDataURL = exportFunction(function () {
                     try {
-                        if (this.width > 0 && this.height > 0 && this.width <= 1600 && this.height <= 1200) {
+                        if (!cspState.disabled && this.width > 0 && this.height > 0 && this.width <= 2048 && this.height <= 2048) {
                             var cl = pageWin.document.createElement("canvas");
                             cl.width = this.width;
                             cl.height = this.height;
@@ -138,9 +178,13 @@
                 var origP = proto.getParameter;
                 if (typeof origP === "function") {
                     proto.getParameter = exportFunction(function (p) {
+                        if (cspState.disabled) return origP.apply(this, arguments);
+                        var gpu = getGpu();
                         if (p === 37445 || p === 7936) return gpu.vendor;
                         if (p === 37446 || p === 7937) return gpu.renderer;
-                        if (p === 3379 || p === 34024) return gpu.maxTex;
+                        if (p === 3379 || p === 34024 || p === 34076) return gpu.maxTex;
+                        if (p === 36347) return 256 + ((cspHash(cspState.seed + ":gl_vuv") & 3) * 64);
+                        if (p === 36349) return 256 + ((cspHash(cspState.seed + ":gl_fuv") & 3) * 64);
                         return origP.apply(this, arguments);
                     }, pageWin);
                 }
@@ -159,15 +203,16 @@
             if (pageWin.AudioBuffer && pageWin.AudioBuffer.prototype && typeof pageWin.AudioBuffer.prototype.getChannelData === "function") {
                 var origCspAudio = pageWin.AudioBuffer.prototype.getChannelData;
                 var cspAudioSeen = new WeakSet();
-                var cspAudioGain = 1 + ((((cspHash(cspSeed + ":augain") & 4095) / 4095) - 0.5) * 0.005);
-                var cspAudioBias = ((((cspHash(cspSeed + ":aubias") & 2047) / 2047) - 0.5) * 1e-5);
                 pageWin.AudioBuffer.prototype.getChannelData = exportFunction(function () {
                     var arr = origCspAudio.apply(this, arguments);
+                    if (cspState.disabled) return arr;
                     try {
                         if (arr && arr.length > 16 && !cspAudioSeen.has(arr)) {
                             cspAudioSeen.add(arr);
+                            var gain = 1 + ((((cspHash(cspState.seed + ":augain") & 4095) / 4095) - 0.5) * 0.006);
+                            var bias = ((((cspHash(cspState.seed + ":aubias") & 2047) / 2047) - 0.5) * 2e-5);
                             for (var i = 0; i < arr.length; i++) {
-                                if (arr[i] !== 0) arr[i] = arr[i] * cspAudioGain + cspAudioBias;
+                                if (arr[i] !== 0) arr[i] = arr[i] * gain + bias;
                             }
                         }
                     } catch (_e) {}

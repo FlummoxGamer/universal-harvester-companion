@@ -5,6 +5,27 @@
     if (S.prunersReady) return;
     S.prunersReady = true;
 
+    if (typeof S.getRegistrableBase !== "function") {
+        S.getRegistrableBase = function (host) {
+            const parts = String(host || "").toLowerCase().replace(/^www\./, "").split(".");
+            return parts.length <= 2 ? parts.join(".") : parts.slice(-2).join(".");
+        };
+    }
+    if (typeof S.reportBlockedRedirect !== "function") {
+        S.reportBlockedRedirect = function (targetUrl, isPopupTab) {
+            try {
+                if (!targetUrl) return;
+                document.dispatchEvent(new CustomEvent("UH_SCRIPTLET_BLOCKED_REDIRECT", {
+                    detail: {
+                        sourceHost: (window.location.hostname || "").toLowerCase().replace(/^www\./, ""),
+                        targetUrl: String(targetUrl),
+                        isPopupTab: isPopupTab === true
+                    }
+                }));
+            } catch (_e) {}
+        };
+    }
+
     const POPUNDER_REGEX = /(jaya9|babu88|krikya|baji(?:live|999|88)|bj88|crickex|jeebet|jeetbuzz|jeetwin|mcw\d+|casinomcw|nagad88|popads|popcash|propellerads|propellerclick|exoclick|exosrv|realsrv|magsrv|pemsrv|juicyads|trafficjunky|trafficstars|adsterra|hilltopads|clickadu|monetag|pushame|popunder|afu\.php|adclick\.php|admaven|galaksion|richads|evadav|onclickalgo|highperformanceformat|profitablecpmrate|acscdn|effectivegatecpm|topcreativeformat|directlink|smartlink|1xbet|melbet|mostbet|betwinner|parimatch)/i;
     const PUSH_SPAM_SW_REGEX = /(pushame|monetag|propeller|evadav|richads|galaksion|admaven|popads|sw-check-permissions|\/push\/sw|\/sw-push)/i;
 

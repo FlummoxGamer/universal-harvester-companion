@@ -95,29 +95,36 @@ internal class UhShieldListSyncManager(
     suspend fun syncEnabledListsSuspend(ctx: Context): Boolean {
         if (stateFlow.value.isSyncing) return true
         stateFlow.update { it.copy(isSyncing = true, lastSyncError = null) }
-        var anyError: String? = null
+        val failedFeeds = mutableListOf<String>()
         try {
             val enabledIds = UhShieldStorage.getEnabledListIds(ctx)
             val allDefs = UhShieldCatalog.BUILT_IN_LISTS + UhShieldStorage.loadCustomListDefs(ctx)
             val targets = allDefs.filter { it.id in enabledIds }
             for (def in targets) {
                 val err = syncSingleList(ctx, def.id)
-                if (err != null && anyError == null) anyError = err
+                if (err != null) {
+                    failedFeeds.add("${def.name} ($err)")
+                }
             }
             val now = System.currentTimeMillis()
             UhShieldStorage.prefs(ctx).edit().putLong(UhShieldStorage.KEY_LAST_SYNC_MS, now).apply()
             recompileFromDisk(ctx)
             val statuses = UhShieldStorage.loadListStatuses(ctx)
+            val errorSummary = when {
+                failedFeeds.isEmpty() -> null
+                failedFeeds.size == 1 -> failedFeeds.first()
+                else -> "${failedFeeds.first()} +${failedFeeds.size - 1} more"
+            }
             stateFlow.update {
                 it.copy(
                     isSyncing = false,
                     lastSyncMs = now,
-                    lastSyncError = anyError,
+                    lastSyncError = errorSummary,
                     lists = statuses,
                     categories = buildCategoryStatuses(statuses),
                 )
             }
-            return anyError == null
+            return failedFeeds.isEmpty()
         } catch (e: Exception) {
             UHLog.w("shield", "Filter list sync error: ${e.message}")
             stateFlow.update { it.copy(isSyncing = false, lastSyncError = e.message ?: "Sync failed") }
@@ -128,35 +135,48 @@ internal class UhShieldListSyncManager(
     private fun syncSingleList(ctx: Context, listId: String): String? {
         val allDefs = UhShieldCatalog.BUILT_IN_LISTS + UhShieldStorage.loadCustomListDefs(ctx)
         val def = allDefs.firstOrNull { it.id == listId } ?: return null
-        return try {
-            val req = Request.Builder()
-                .url(def.url)
-                .header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT)
-                .build()
-            UhHttpClient.client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    val msg = "HTTP ${resp.code}"
-                    UhShieldStorage.saveListMeta(ctx, listId, 0, System.currentTimeMillis(), msg)
-                    return msg
+        val candidates = (listOf(def.url) + def.fallbackUrls).filter { it.startsWith("https://") }.distinct()
+        var lastErr = "Empty response"
+
+        for (candidateUrl in candidates) {
+            try {
+                val req = Request.Builder()
+                    .url(candidateUrl)
+                    .header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT)
+                    .header("Accept", "text/plain, */*;q=0.8")
+                    .build()
+                UhHttpClient.client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        lastErr = "HTTP ${resp.code}"
+                        return@use
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    val count = if (body.length >= 32) UhShieldStorage.countEffectiveRules(body) else 0
+                    if (body.length < 32 || count <= 0) {
+                        lastErr = "Empty response"
+                        return@use
+                    }
+                    val out = UhShieldStorage.listCacheFile(ctx, listId)
+                    out.parentFile?.mkdirs()
+                    val tmp = java.io.File(out.parentFile, "${out.name}.tmp")
+                    tmp.writeText(body)
+                    if (!tmp.renameTo(out)) {
+                        out.writeText(body)
+                        tmp.delete()
+                    }
+                    parsedListCache.remove(listId)
+                    UhShieldStorage.saveListMeta(ctx, listId, count, System.currentTimeMillis(), null)
+                    return null
                 }
-                val body = resp.body?.string().orEmpty()
-                if (body.length < 32) {
-                    UhShieldStorage.saveListMeta(ctx, listId, 0, System.currentTimeMillis(), "Empty response")
-                    return "Empty response"
-                }
-                val out = UhShieldStorage.listCacheFile(ctx, listId)
-                out.parentFile?.mkdirs()
-                out.writeText(body)
-                parsedListCache.remove(listId)
-                val count = UhShieldStorage.countEffectiveRules(body)
-                UhShieldStorage.saveListMeta(ctx, listId, count, System.currentTimeMillis(), null)
-                null
+            } catch (e: Exception) {
+                lastErr = e.message?.take(50) ?: "Network error"
             }
-        } catch (e: Exception) {
-            val msg = e.message?.take(60) ?: "Network error"
-            UhShieldStorage.saveListMeta(ctx, listId, 0, System.currentTimeMillis(), msg)
-            msg
         }
+
+        // Preserve any previously cached rules & rule counts instead of wiping to zero on transient failures
+        UhShieldStorage.saveListMetaErrorPreservingCount(ctx, listId, lastErr)
+        UHLog.w("shield", "Feed ${def.id} failed all ${candidates.size} mirror(s): $lastErr")
+        return lastErr
     }
 
     fun buildCategoryStatuses(statuses: List<FilterListStatus>): List<FilterCategoryStatus> {

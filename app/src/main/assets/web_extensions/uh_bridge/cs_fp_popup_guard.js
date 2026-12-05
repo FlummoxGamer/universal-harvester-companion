@@ -1,5 +1,5 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 5: Precision Click-Hijack & Betting-Popunder Defuser
+// UH Bridge FP Module 5: Click-Hijack, Video-Player Fake Modal & Popunder Guard
 // Self-contained installer safe for Function.prototype.toString() serialization.
 // -----------------------------------------------------------------------------
 (function (root) {
@@ -16,6 +16,17 @@
         var BETTING_POPUNDER_RE = /(?:jaya9|babu88|krikya|baji(?:live|999|88)|bj88|crickex|jeebet|jeetbuzz|jeetwin|mcw\d+|casinomcw|nagad88|1xbet|1xbit|melbet|mostbet|betwinner|parimatch|linebet|megapari|4rabet|22bet|1win\.|popads|popcash|propellerads|propellerclick|exoclick|exosrv|realsrv|magsrv|pemsrv|juicyads|trafficjunky|trafficstars|adsterra|hilltopads|clickadu|monetag|pushame|popunder|afu\.php|adclick\.php|admaven|galaksion|richads|evadav|onclickalgo|highperformanceformat|profitablecpmrate|acscdn|effectivegatecpm|topcreativeformat|directlink|smartlink|wpadmngr|go2affise|offergate)/i;
         var AFFILIATE_TRAP_RE = /[?&](?:af|btag|zoneid|aff_id|clickid)=[a-z0-9_-]{4,}/i;
         var GAMBLING_HINT_RE = /(casino|bet\d*|888|999|777|365|win\d*|slot|spin|bangla|bdt|bonus|pop|clk|trk|redir)/i;
+        var APP_STORE_HIJACK_RE = /(?:^market:\/\/|^intent:\/\/|play\.google\.com\/store\/apps\/details|apps\.apple\.com\/[^/]+\/app\/|onelink\.me\/|app\.adjust\.com\/|app\.appsflyer\.com\/)/i;
+        var INSTALL_LURE_RE = /(?:get it on google play|install app|download app|open in play store|watch in app|continue in app|continue on app|free download.*app|play store)/i;
+
+        var isOwnStoreHost = function () {
+            try {
+                var base = getRegistrableBase(window.location.hostname || "");
+                return base === "google.com" || base === "apple.com";
+            } catch (_e) {
+                return false;
+            }
+        };
 
         var isCrossOrigin = function (urlStr) {
             try {
@@ -27,9 +38,15 @@
             }
         };
 
+        var isAppStoreHijack = function (urlStr) {
+            if (!urlStr || isOwnStoreHost()) return false;
+            return APP_STORE_HIJACK_RE.test(String(urlStr).trim());
+        };
+
         var isPopunderOrBettingUrl = function (urlStr) {
             if (!urlStr) return false;
             var s = String(urlStr);
+            if (isAppStoreHijack(s)) return true;
             if (BETTING_POPUNDER_RE.test(s)) return true;
             if (AFFILIATE_TRAP_RE.test(s) && isCrossOrigin(s)) {
                 try {
@@ -69,6 +86,58 @@
             } catch (_e) {
                 return false;
             }
+        };
+
+        // Detects visible fake-close Play Store / app-install modals placed over video players
+        var isVisibleAppInstallModal = function (el) {
+            if (!el || el.nodeType !== 1 || isOwnStoreHost()) return false;
+            if (el === document.body || el === document.documentElement) return false;
+            try {
+                if (el.querySelector("video")) return false;
+                var cs = getComputedStyle(el);
+                if (cs.display === "none" || cs.visibility === "hidden") return false;
+                if (cs.position !== "fixed" && cs.position !== "absolute") return false;
+                var z = parseInt(cs.zIndex, 10) || 0;
+                if (z < 20) return false;
+                var rect = el.getBoundingClientRect();
+                if (rect.width < window.innerWidth * 0.28 || rect.height < window.innerHeight * 0.18) return false;
+
+                var links = el.querySelectorAll("a[href]");
+                for (var i = 0; i < links.length; i++) {
+                    var href = links[i].getAttribute("href") || links[i].href || "";
+                    if (isAppStoreHijack(href) || BETTING_POPUNDER_RE.test(href)) {
+                        return true;
+                    }
+                }
+                var text = (el.textContent || "").trim();
+                if (text.length > 0 && text.length < 400 && INSTALL_LURE_RE.test(text)) {
+                    var hasVideoOnPage = !!document.querySelector("video, iframe[src*='embed'], iframe[src*='player'], .jwplayer, .video-js, .plyr");
+                    if (hasVideoOnPage || z >= 999) {
+                        return true;
+                    }
+                }
+            } catch (_e) {}
+            return false;
+        };
+
+        var neutralizeOverlay = function (el) {
+            try {
+                el.style.setProperty("display", "none", "important");
+                el.style.setProperty("visibility", "hidden", "important");
+                el.style.setProperty("pointer-events", "none", "important");
+                if (document.body && getComputedStyle(document.body).overflow === "hidden") {
+                    document.body.style.setProperty("overflow", "auto", "important");
+                }
+            } catch (_e) {}
+        };
+
+        var findModalAncestor = function (start) {
+            var cur = start;
+            for (var depth = 0; depth < 6 && cur && cur.nodeType === 1; depth++) {
+                if (isOverlayTrap(cur) || isVisibleAppInstallModal(cur)) return cur;
+                cur = cur.parentElement;
+            }
+            return null;
         };
 
         var lastTapTarget = null;
@@ -122,11 +191,11 @@
                     reportBlocked(urlStr, true);
                     return null;
                 }
-                if (lastTapTarget && isOverlayTrap(lastTapTarget)) {
+                if (lastTapTarget && findModalAncestor(lastTapTarget)) {
                     if (!urlStr || urlStr === "about:blank") {
                         return createBlankProxy(target, features);
                     }
-                    if (isCrossOrigin(urlStr)) {
+                    if (isCrossOrigin(urlStr) || isAppStoreHijack(urlStr)) {
                         reportBlocked(urlStr, true);
                         return null;
                     }
@@ -135,7 +204,7 @@
             }, "open");
         } catch (_e) {}
 
-        // B) Guard synthetic anchor.click() & form.submit() for confirmed popunder/betting traps
+        // B) Guard synthetic anchor.click() & form.submit() for confirmed popunder/app-install traps
         try {
             var origAnchorClick = HTMLAnchorElement.prototype.click;
             HTMLAnchorElement.prototype.click = cloak(function click() {
@@ -164,16 +233,20 @@
             }, "submit");
         } catch (_e) {}
 
-        // C) Capture-phase click guard for transparent overlays & betting anchors
+        // C) Capture-phase click guard for transparent overlays, visible fake-close modals & Play Store anchors
         try {
             document.addEventListener("click", function (ev) {
                 try {
                     var target = ev.target;
-                    if (target && isOverlayTrap(target)) {
+                    var modal = target ? findModalAncestor(target) : null;
+                    if (modal) {
                         ev.preventDefault();
                         ev.stopImmediatePropagation();
-                        target.style.setProperty("display", "none", "important");
-                        target.style.setProperty("pointer-events", "none", "important");
+                        neutralizeOverlay(modal);
+                        var linkEl = modal.querySelector ? modal.querySelector("a[href]") : null;
+                        if (linkEl && linkEl.href) {
+                            reportBlocked(linkEl.href, false);
+                        }
                         return;
                     }
                     var anchor = target && target.closest ? target.closest("a[href]") : null;
@@ -186,7 +259,44 @@
             }, true);
         } catch (_e) {}
 
-        // D) Defuse <meta http-equiv="refresh"> for confirmed popunder/betting traps
+        // D) Scrub injected fake Play Store / app-install modals over video players dynamically
+        try {
+            var scanTimer = 0;
+            var scrubAppModals = function () {
+                scanTimer = 0;
+                if (isOwnStoreHost() || !document.body) return;
+                var candidates = document.querySelectorAll("div, section, aside, dialog");
+                var limit = Math.min(candidates.length, 250);
+                for (var i = 0; i < limit; i++) {
+                    var node = candidates[i];
+                    if (isVisibleAppInstallModal(node)) {
+                        neutralizeOverlay(node);
+                    }
+                }
+            };
+            var scheduleScrub = function () {
+                if (scanTimer) return;
+                scanTimer = setTimeout(scrubAppModals, 180);
+            };
+            document.addEventListener("DOMContentLoaded", function () {
+                scrubAppModals();
+                try {
+                    if (typeof MutationObserver === "function" && document.body) {
+                        var mo = new MutationObserver(function (muts) {
+                            for (var i = 0; i < muts.length; i++) {
+                                if (muts[i].addedNodes && muts[i].addedNodes.length > 0) {
+                                    scheduleScrub();
+                                    return;
+                                }
+                            }
+                        });
+                        mo.observe(document.body, { childList: true, subtree: true });
+                    }
+                } catch (_e) {}
+            }, { once: true });
+        } catch (_e) {}
+
+        // E) Defuse <meta http-equiv="refresh"> for confirmed popunder/app-install traps
         try {
             var scrubMeta = function () {
                 var metas = document.querySelectorAll('meta[http-equiv="refresh" i]');

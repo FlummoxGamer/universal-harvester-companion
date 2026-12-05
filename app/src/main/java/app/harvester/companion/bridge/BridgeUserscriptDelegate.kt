@@ -20,17 +20,24 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.components.Components
 import app.harvester.companion.core.network.UhHttpClient
+import app.harvester.companion.userscript.UserscriptInstallCoordinator
+import app.harvester.companion.userscript.UserscriptLogLevel
+import app.harvester.companion.userscript.UserscriptLogStore
+import app.harvester.companion.userscript.UserscriptSecurityGuard
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeUnit
 
 /**
- * Handles userscript injection payloads, GM_* APIs, DevTools visibility, blob saves,
- * and capture events over the GeckoView native bridge.
+ * Handles userscript injection payloads, APK-hardened GM_* APIs, live script error logging,
+ * one-click .user.js install prompts, DevTools visibility, blob saves, and capture events.
  */
 internal class BridgeUserscriptDelegate(
     private val scope: CoroutineScope,
@@ -64,8 +71,20 @@ internal class BridgeUserscriptDelegate(
             val key = json.optString("key")
             val value = json.optString("value")
             if (script.isNotBlank() && key.isNotBlank()) {
-                ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE)
-                    .edit().putString("$script::$key", value).apply()
+                val valueBytes = value.toByteArray(Charsets.UTF_8).size
+                if (valueBytes <= UserscriptSecurityGuard.MAX_GM_VALUE_BYTES) {
+                    val prefs = ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE)
+                    val prefix = "$script::"
+                    val fullKey = "$prefix$key"
+                    val existingKeys = prefs.all.keys.count { it.startsWith(prefix) }
+                    if (prefs.contains(fullKey) || existingKeys < UserscriptSecurityGuard.MAX_GM_KEYS_PER_SCRIPT) {
+                        prefs.edit().putString(fullKey, value).apply()
+                    } else {
+                        UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "GM_setValue key quota reached")
+                    }
+                } else {
+                    UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "GM_setValue value exceeds 2 MB limit")
+                }
             }
             GeckoResult.fromValue(true)
         }
@@ -90,31 +109,43 @@ internal class BridgeUserscriptDelegate(
         }
 
         "GM_download" -> {
+            val script = json.optString("script")
             val url = json.optString("url")
-            val name = json.optString("name", "download_${System.currentTimeMillis()}.bin")
-            if (url.isNotBlank()) {
-                DownloadHelper.saveFromUrlWithCookies(ctx, url, name, null, null)
+            val pageUrl = json.optString("pageUrl")
+            val rawName = json.optString("name", "download_${System.currentTimeMillis()}.bin")
+            val safeName = UserscriptSecurityGuard.sanitizeFilename(rawName)
+            val allowed = UserscriptSecurityGuard.isAllowedNetworkUrl(url, pageUrl)
+            if (allowed) {
+                DownloadHelper.saveFromUrlWithCookies(ctx, url, safeName, null, null)
                 mainHandler.post { Toast.makeText(ctx, "Download started", Toast.LENGTH_SHORT).show() }
+            } else {
+                UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "Blocked GM_download URL: $url", pageUrl)
             }
-            GeckoResult.fromValue(true)
+            GeckoResult.fromValue(allowed)
         }
 
         "SAVE_BLOB" -> {
-            val filename = json.optString("filename", "download.bin")
+            val script = json.optString("script")
+            val filename = UserscriptSecurityGuard.sanitizeFilename(json.optString("filename", "download.bin"))
             val mime = json.optString("mime", "application/octet-stream")
             val b64 = json.optString("base64")
             scope.launch {
-                saveBase64Blob(ctx, filename, mime, b64)
+                saveBase64Blob(ctx, script, filename, mime, b64)
             }
             GeckoResult.fromValue(true)
         }
 
         "GM_openInTab" -> {
+            val script = json.optString("script")
             val url = json.optString("url")
-            if (url.isNotBlank()) {
+            val pageUrl = json.optString("pageUrl")
+            val active = json.optBoolean("active", true)
+            if (UserscriptSecurityGuard.isAllowedNetworkUrl(url, pageUrl)) {
                 mainHandler.post {
-                    componentsProvider()?.useCases?.tabsUseCases?.addTab(url, selectTab = true)
+                    componentsProvider()?.useCases?.tabsUseCases?.addTab(url, selectTab = active)
                 }
+            } else {
+                UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "Blocked GM_openInTab URL: $url", pageUrl)
             }
             GeckoResult.fromValue(true)
         }
@@ -155,12 +186,46 @@ internal class BridgeUserscriptDelegate(
         }
 
         "GM_log" -> {
-            UHLog.d("userscript", json.optString("message"))
+            val msg = json.optString("message")
+            val script = json.optString("script", "userscript")
+            UHLog.d("userscript", msg)
+            UserscriptLogStore.record(script, UserscriptLogLevel.INFO, msg, json.optString("pageUrl"))
             GeckoResult.fromValue(true)
         }
 
+        "USERSCRIPT_LOG" -> {
+            val script = json.optString("script", "userscript")
+            val level = when (json.optString("level").uppercase()) {
+                "ERROR" -> UserscriptLogLevel.ERROR
+                "WARN" -> UserscriptLogLevel.WARN
+                else -> UserscriptLogLevel.INFO
+            }
+            val msg = json.optString("message")
+            val pageUrl = json.optString("url", json.optString("pageUrl"))
+            UserscriptLogStore.record(script, level, msg, pageUrl)
+            if (level == UserscriptLogLevel.ERROR) {
+                UHLog.w("userscript", "[$script] $msg")
+            } else {
+                UHLog.d("userscript", "[$script] $msg")
+            }
+            GeckoResult.fromValue(true)
+        }
+
+        "USERSCRIPT_INSTALL_PROMPT" -> {
+            val url = json.optString("url")
+            val code = json.optString("code")
+            val accepted = UserscriptInstallCoordinator.requestInstall(ctx, url, code)
+            GeckoResult.fromValue(accepted)
+        }
+
         "REPORT" -> {
-            UHLog.d("capture", "${json.optString("kind")} ${json.optString("url")} — ${json.optString("detail")}")
+            val kind = json.optString("kind")
+            val url = json.optString("url")
+            val detail = json.optString("detail")
+            UHLog.d("capture", "$kind $url — $detail")
+            if (kind == "userscript_err") {
+                UserscriptLogStore.record("userscript", UserscriptLogLevel.ERROR, detail, url)
+            }
             GeckoResult.fromValue(true)
         }
 
@@ -177,42 +242,86 @@ internal class BridgeUserscriptDelegate(
     }
 
     private fun executeGmXhr(params: JSONObject): JSONObject {
+        val script = params.optString("script", "userscript")
         val url = params.optString("url")
+        val pageUrl = params.optString("pageUrl")
         val method = params.optString("method", "GET").uppercase()
         val headersJson = params.optString("headers")
         val data = params.optString("data")
+        val responseType = params.optString("responseType", "text").lowercase()
+        val timeoutMs = params.optLong("timeout", 0L).coerceIn(0L, 60_000L)
+        val connects = jsonArrayToList(params.optJSONArray("connects"))
 
         val out = JSONObject()
         if (url.isBlank()) {
             out.put("error", "Blank URL")
             return out
         }
+        if (!UserscriptSecurityGuard.isAllowedByConnect(url, pageUrl, connects)) {
+            val reason = "Blocked by security/@connect policy: $url"
+            UserscriptLogStore.record(script, UserscriptLogLevel.WARN, reason, pageUrl)
+            out.put("error", reason)
+            return out
+        }
+
         return try {
             val builder = Request.Builder().url(url)
+            var explicitContentType: String? = null
             if (headersJson.isNotBlank()) {
                 val hdrs = JSONObject(headersJson)
                 for (k in hdrs.keys()) {
-                    builder.header(k, hdrs.optString(k))
+                    val v = hdrs.optString(k)
+                    if (k.equals("Content-Type", ignoreCase = true)) {
+                        explicitContentType = v
+                    }
+                    builder.header(k, v)
                 }
             }
             if (method in listOf("POST", "PUT", "PATCH", "DELETE")) {
-                val reqBody = data.toByteArray(Charsets.UTF_8)
-                    .toRequestBody("application/x-www-form-urlencoded; charset=utf-8".toMediaTypeOrNull())
+                val mediaType = (explicitContentType ?: "application/x-www-form-urlencoded; charset=utf-8").toMediaTypeOrNull()
+                val reqBody = data.toByteArray(Charsets.UTF_8).toRequestBody(mediaType)
                 builder.method(method, reqBody)
             } else {
                 builder.method(method, null)
             }
-            UhHttpClient.client.newCall(builder.build()).execute().use { resp ->
-                val bodyText = resp.body?.string() ?: ""
+
+            val client = if (timeoutMs > 0L) {
+                UhHttpClient.client.newBuilder()
+                    .callTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                    .readTimeout(timeoutMs, TimeUnit.MILLISECONDS)
+                    .build()
+            } else {
+                UhHttpClient.client
+            }
+
+            client.newCall(builder.build()).execute().use { resp ->
                 val headersSb = StringBuilder()
                 for (i in 0 until resp.headers.size) {
                     headersSb.append(resp.headers.name(i)).append(": ").append(resp.headers.value(i)).append("\r\n")
                 }
+                val contentType = resp.header("Content-Type").orEmpty()
                 out.put("status", resp.code)
-                out.put("responseText", bodyText)
+                out.put("statusText", resp.message.ifBlank { resp.code.toString() })
+                out.put("contentType", contentType)
                 out.put("responseHeaders", headersSb.toString())
                 out.put("finalUrl", resp.request.url.toString())
+
+                if (responseType == "arraybuffer" || responseType == "blob") {
+                    val bytes = resp.body?.bytes() ?: ByteArray(0)
+                    if (bytes.size > UserscriptSecurityGuard.MAX_BLOB_BYTES) {
+                        out.put("error", "Response exceeds 50 MB limit")
+                    } else {
+                        out.put("responseBase64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+                        out.put("responseText", "")
+                    }
+                } else {
+                    out.put("responseText", resp.body?.string() ?: "")
+                }
             }
+            out
+        } catch (e: SocketTimeoutException) {
+            out.put("error", "Request timed out")
+            out.put("timedOut", true)
             out
         } catch (e: Exception) {
             out.put("error", e.message ?: "Request failed")
@@ -220,9 +329,23 @@ internal class BridgeUserscriptDelegate(
         }
     }
 
-    private fun saveBase64Blob(ctx: Context, filename: String, mime: String, b64: String) {
+    private fun jsonArrayToList(arr: JSONArray?): List<String> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val list = ArrayList<String>(arr.length())
+        for (i in 0 until arr.length()) {
+            val s = arr.optString(i).trim()
+            if (s.isNotEmpty()) list.add(s)
+        }
+        return list
+    }
+
+    private fun saveBase64Blob(ctx: Context, script: String, filename: String, mime: String, b64: String) {
         try {
             val bytes = Base64.decode(b64, Base64.DEFAULT)
+            if (bytes.size > UserscriptSecurityGuard.MAX_BLOB_BYTES) {
+                UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "Blocked blob save exceeding 50 MB")
+                return
+            }
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)

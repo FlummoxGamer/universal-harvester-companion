@@ -27,12 +27,20 @@ internal class UhShieldSiteRules(
     val httpExceptionHosts: StateFlow<Set<String>> = _httpExceptionHosts.asStateFlow()
 
     val redirectAllowOnceHosts: MutableSet<String> = Collections.newSetFromMap(ConcurrentHashMap())
+    private val _mutedRedirectHosts = MutableStateFlow<Set<String>>(emptySet())
+    val mutedRedirectHosts: StateFlow<Set<String>> = _mutedRedirectHosts.asStateFlow()
+
     private val _blockedRedirectEvent = MutableStateFlow<BlockedRedirectEvent?>(null)
     val blockedRedirectEvent: StateFlow<BlockedRedirectEvent?> = _blockedRedirectEvent.asStateFlow()
 
-    fun seedFromPrefs(jsAlways: Set<String>, httpExceptions: Set<String>) {
+    fun seedFromPrefs(
+        jsAlways: Set<String>,
+        httpExceptions: Set<String>,
+        mutedRedirectHosts: Set<String> = emptySet(),
+    ) {
         _jsAllowAlwaysHosts.value = jsAlways
         _httpExceptionHosts.value = httpExceptions
+        _mutedRedirectHosts.value = mutedRedirectHosts
     }
 
     fun clearTransientForHost(host: String) {
@@ -125,15 +133,41 @@ internal class UhShieldSiteRules(
         _httpExceptionHosts.value = next
     }
 
+    fun isRedirectToastMuted(urlOrHost: String): Boolean {
+        val host = UhShieldUrlCleaner.normalizeHost(urlOrHost)
+        return host.isNotBlank() && host in _mutedRedirectHosts.value
+    }
+
+    fun muteRedirectToastForHost(ctx: Context, urlOrHost: String) {
+        val host = UhShieldUrlCleaner.normalizeHost(urlOrHost)
+        if (host.isBlank()) return
+        val next = _mutedRedirectHosts.value + host
+        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_MUTED_REDIRECT_HOSTS, next).apply()
+        _mutedRedirectHosts.value = next
+        _blockedRedirectEvent.value = null
+    }
+
+    fun unmuteRedirectToastForHost(ctx: Context, host: String) {
+        val clean = UhShieldUrlCleaner.normalizeHost(host)
+        val next = _mutedRedirectHosts.value - clean
+        UhShieldStorage.prefs(ctx).edit().putStringSet(UhShieldStorage.KEY_MUTED_REDIRECT_HOSTS, next).apply()
+        _mutedRedirectHosts.value = next
+    }
+
     fun reportBlockedRedirect(sourceHost: String, targetUrl: String, isPopupTab: Boolean = false) {
+        val cleanSource = UhShieldUrlCleaner.normalizeHost(sourceHost)
+        if (cleanSource.isNotBlank() && cleanSource in _mutedRedirectHosts.value) return
         val cleanTarget = UhShieldUrlCleaner.normalizeHost(targetUrl)
-        if (cleanTarget.isBlank()) return
+        if (cleanTarget.isBlank() && targetUrl.isBlank()) return
+        val prev = _blockedRedirectEvent.value
+        val nextCount = if (prev != null && prev.sourceHost == cleanSource) prev.blockedCount + 1 else 1
         _blockedRedirectEvent.value = BlockedRedirectEvent(
             id = System.nanoTime(),
-            sourceHost = UhShieldUrlCleaner.normalizeHost(sourceHost),
+            sourceHost = cleanSource,
             targetUrl = targetUrl,
-            targetHost = cleanTarget,
+            targetHost = cleanTarget.ifBlank { targetUrl.take(40) },
             isPopupTab = isPopupTab,
+            blockedCount = nextCount,
         )
     }
 

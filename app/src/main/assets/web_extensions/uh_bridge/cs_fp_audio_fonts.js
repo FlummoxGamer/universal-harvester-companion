@@ -1,46 +1,57 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 4: Full-Buffer AudioContext & Fallback-Locked Font Probe
-// Self-contained installer safe for Function.prototype.toString() serialization.
+// UH Bridge FP Module 4: Full-Buffer AudioContext, Latency & Font Probe Defense
+// Deterministic per-session + per-eTLD+1 farbling with live seed support.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
 
-    function installAudioAndFontGuard(fpSeed, deltaSign, utils) {
+    function installAudioAndFontGuard(fpState, utils) {
+        var win = utils.win || window;
         var fnv1a = utils.fnv1a;
         var cloak = utils.cloak;
         var defineProtoGetter = utils.defineProtoGetter;
 
-        // 5) Full-Buffer AudioContext & AnalyserNode Farbling
+        var deltaSign = function (idx) {
+            return (fnv1a(fpState.seed + ":s:" + idx) & 1) === 0 ? 1 : -1;
+        };
+
+        // 1) Full-Buffer AudioContext, OfflineAudioContext, Latency & AnalyserNode Farbling
         try {
             var patchedAudioBufs = new WeakSet();
-            var audioGain = 1 + ((((fnv1a(fpSeed + ":augain") & 4095) / 4095) - 0.5) * 0.005);
-            var audioBias = ((((fnv1a(fpSeed + ":aubias") & 2047) / 2047) - 0.5) * 1e-5);
+            var getAudioGain = function () {
+                return 1 + ((((fnv1a(fpState.seed + ":augain") & 4095) / 4095) - 0.5) * 0.006);
+            };
+            var getAudioBias = function () {
+                return ((((fnv1a(fpState.seed + ":aubias") & 2047) / 2047) - 0.5) * 2e-5);
+            };
 
             var farbleAudioArray = function (arr, channelTag) {
-                if (!arr || arr.length <= 16 || patchedAudioBufs.has(arr)) return;
+                if (fpState.disabled || !arr || arr.length <= 16 || patchedAudioBufs.has(arr)) return;
                 patchedAudioBufs.add(arr);
+                var gain = getAudioGain();
+                var bias = getAudioBias();
                 var len = arr.length;
                 for (var i = 0; i < len; i++) {
                     var s = arr[i];
                     if (s !== 0) {
-                        arr[i] = s * audioGain + audioBias;
+                        arr[i] = s * gain + bias;
                     }
                 }
                 var tailStart = Math.max(0, len - 600);
                 for (var k = 0; k < 12; k++) {
-                    var ti = tailStart + (fnv1a(fpSeed + ":aut:" + channelTag + ":" + k) % Math.max(1, len - tailStart));
+                    var ti = tailStart + (fnv1a(fpState.seed + ":aut:" + channelTag + ":" + k) % Math.max(1, len - tailStart));
                     if (ti < len && arr[ti] !== 0) {
-                        arr[ti] = arr[ti] + deltaSign(k + 71) * 1e-5;
+                        arr[ti] = arr[ti] + deltaSign(k + 71) * 1.5e-5;
                     }
                 }
             };
 
-            var origGetChannelDataRef = (typeof AudioBuffer !== "undefined" && AudioBuffer.prototype)
-                ? AudioBuffer.prototype.getChannelData
+            var origGetChannelDataRef = (typeof win.AudioBuffer !== "undefined" && win.AudioBuffer.prototype)
+                ? win.AudioBuffer.prototype.getChannelData
                 : null;
 
             var farbleAudioBuffer = function (buf, tag) {
-                if (!buf || patchedAudioBufs.has(buf)) return;
+                if (fpState.disabled || !buf || patchedAudioBufs.has(buf)) return;
                 patchedAudioBufs.add(buf);
                 try {
                     var chCount = typeof buf.numberOfChannels === "number" ? buf.numberOfChannels : 0;
@@ -51,17 +62,17 @@
                 } catch (_e) {}
             };
 
-            if (typeof AudioBuffer !== "undefined" && AudioBuffer.prototype) {
+            if (typeof win.AudioBuffer !== "undefined" && win.AudioBuffer.prototype) {
                 if (typeof origGetChannelDataRef === "function") {
-                    AudioBuffer.prototype.getChannelData = cloak(function getChannelData(ch) {
+                    win.AudioBuffer.prototype.getChannelData = cloak(function getChannelData(ch) {
                         var data = origGetChannelDataRef.apply(this, arguments);
                         try { farbleAudioArray(data, "ch" + (ch || 0)); } catch (_e) {}
                         return data;
                     }, "getChannelData");
                 }
-                if (typeof AudioBuffer.prototype.copyFromChannel === "function") {
-                    var origCopyFromChannel = AudioBuffer.prototype.copyFromChannel;
-                    AudioBuffer.prototype.copyFromChannel = cloak(function copyFromChannel(dest, ch) {
+                if (typeof win.AudioBuffer.prototype.copyFromChannel === "function") {
+                    var origCopyFromChannel = win.AudioBuffer.prototype.copyFromChannel;
+                    win.AudioBuffer.prototype.copyFromChannel = cloak(function copyFromChannel(dest, ch) {
                         var res = origCopyFromChannel.apply(this, arguments);
                         try { farbleAudioArray(dest, "cp" + (ch || 0)); } catch (_e) {}
                         return res;
@@ -69,12 +80,24 @@
                 }
             }
 
-            if (typeof OfflineAudioContext !== "undefined" && OfflineAudioContext.prototype) {
-                var origOnCompleteDesc = Object.getOwnPropertyDescriptor(OfflineAudioContext.prototype, "oncomplete");
+            if (typeof win.AudioContext !== "undefined" && win.AudioContext.prototype) {
+                var baseLatDesc = Object.getOwnPropertyDescriptor(win.AudioContext.prototype, "baseLatency");
+                if (baseLatDesc && typeof baseLatDesc.get === "function") {
+                    var origBaseLat = baseLatDesc.get;
+                    defineProtoGetter(win.AudioContext.prototype, "baseLatency", function () {
+                        var v = origBaseLat.call(this);
+                        if (fpState.disabled || typeof v !== "number") return v;
+                        return v + ((fnv1a(fpState.seed + ":alat") & 15) * 0.0001);
+                    });
+                }
+            }
+
+            if (typeof win.OfflineAudioContext !== "undefined" && win.OfflineAudioContext.prototype) {
+                var origOnCompleteDesc = Object.getOwnPropertyDescriptor(win.OfflineAudioContext.prototype, "oncomplete");
                 if (origOnCompleteDesc && typeof origOnCompleteDesc.set === "function") {
                     var origSetOnComplete = origOnCompleteDesc.set;
                     var origGetOnComplete = origOnCompleteDesc.get;
-                    Object.defineProperty(OfflineAudioContext.prototype, "oncomplete", {
+                    Object.defineProperty(win.OfflineAudioContext.prototype, "oncomplete", {
                         configurable: true,
                         enumerable: true,
                         get: origGetOnComplete ? cloak(function () { return origGetOnComplete.call(this); }, "get oncomplete") : undefined,
@@ -94,9 +117,9 @@
                         }, "set oncomplete")
                     });
                 }
-                if (typeof OfflineAudioContext.prototype.startRendering === "function") {
-                    var origStartRendering = OfflineAudioContext.prototype.startRendering;
-                    OfflineAudioContext.prototype.startRendering = cloak(function startRendering() {
+                if (typeof win.OfflineAudioContext.prototype.startRendering === "function") {
+                    var origStartRendering = win.OfflineAudioContext.prototype.startRendering;
+                    win.OfflineAudioContext.prototype.startRendering = cloak(function startRendering() {
                         var p = origStartRendering.apply(this, arguments);
                         if (p && typeof p.then === "function") {
                             return p.then(function (renderedBuffer) {
@@ -109,16 +132,17 @@
                 }
             }
 
-            if (typeof AnalyserNode !== "undefined" && AnalyserNode.prototype) {
+            if (typeof win.AnalyserNode !== "undefined" && win.AnalyserNode.prototype) {
                 var patchFloatAnalyser = function (methodName, tag) {
-                    var orig = AnalyserNode.prototype[methodName];
+                    var orig = win.AnalyserNode.prototype[methodName];
                     if (typeof orig !== "function") return;
-                    AnalyserNode.prototype[methodName] = cloak(function (arr) {
+                    win.AnalyserNode.prototype[methodName] = cloak(function (arr) {
                         orig.apply(this, arguments);
+                        if (fpState.disabled) return;
                         try {
                             if (arr && arr.length > 4) {
                                 for (var k = 0; k < 4; k++) {
-                                    var idx = fnv1a(fpSeed + ":" + tag + ":" + k) % arr.length;
+                                    var idx = fnv1a(fpState.seed + ":" + tag + ":" + k) % arr.length;
                                     if (isFinite(arr[idx])) arr[idx] += deltaSign(21 + k) * 1e-3;
                                 }
                             }
@@ -126,14 +150,15 @@
                     }, methodName);
                 };
                 var patchByteAnalyser = function (methodName, tag) {
-                    var orig = AnalyserNode.prototype[methodName];
+                    var orig = win.AnalyserNode.prototype[methodName];
                     if (typeof orig !== "function") return;
-                    AnalyserNode.prototype[methodName] = cloak(function (arr) {
+                    win.AnalyserNode.prototype[methodName] = cloak(function (arr) {
                         orig.apply(this, arguments);
+                        if (fpState.disabled) return;
                         try {
                             if (arr && arr.length > 4) {
                                 for (var k = 0; k < 4; k++) {
-                                    var idx = fnv1a(fpSeed + ":" + tag + ":" + k) % arr.length;
+                                    var idx = fnv1a(fpState.seed + ":" + tag + ":" + k) % arr.length;
                                     if (arr[idx] > 0 && arr[idx] < 255) arr[idx] += deltaSign(26 + k);
                                 }
                             }
@@ -147,7 +172,7 @@
             }
         } catch (_e) {}
 
-        // 6) Fallback-Locked System Font Probe Defense
+        // 2) Fallback-Locked System Font Probe & FontFaceSet Defense
         try {
             var STANDARD_ANDROID_FONTS = {
                 "roboto": 1, "noto sans": 1, "noto serif": 1, "noto color emoji": 1,
@@ -156,8 +181,8 @@
                 "system-ui": 1, "ui-sans-serif": 1, "ui-serif": 1, "ui-monospace": 1
             };
             var GENERIC_FALLBACKS = { "sans-serif": 1, "serif": 1, "monospace": 1, "cursive": 1, "fantasy": 1 };
-            var origOffsetWDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth");
-            var origOffsetHDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+            var origOffsetWDesc = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, "offsetWidth");
+            var origOffsetHDesc = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, "offsetHeight");
             var fallbackMetricCache = Object.create(null);
 
             var parseFontProbeFallback = function (el) {
@@ -198,8 +223,8 @@
                 var origOW = origOffsetWDesc.get;
                 var origOH = origOffsetHDesc.get;
                 var inFontMeasure = false;
-                defineProtoGetter(HTMLElement.prototype, "offsetWidth", function () {
-                    if (!inFontMeasure) {
+                defineProtoGetter(win.HTMLElement.prototype, "offsetWidth", function () {
+                    if (!fpState.disabled && !inFontMeasure) {
                         try {
                             var fb = parseFontProbeFallback(this);
                             if (fb) {
@@ -214,8 +239,8 @@
                     }
                     return origOW.call(this);
                 });
-                defineProtoGetter(HTMLElement.prototype, "offsetHeight", function () {
-                    if (!inFontMeasure) {
+                defineProtoGetter(win.HTMLElement.prototype, "offsetHeight", function () {
+                    if (!fpState.disabled && !inFontMeasure) {
                         try {
                             var fb = parseFontProbeFallback(this);
                             if (fb) {
@@ -232,25 +257,50 @@
                 });
             }
 
-            if (typeof DynamicsCompressorNode !== "undefined" && DynamicsCompressorNode.prototype) {
-                var redDesc = Object.getOwnPropertyDescriptor(DynamicsCompressorNode.prototype, "reduction");
+            if (win.document && win.document.fonts && typeof win.document.fonts.check === "function") {
+                var origFontCheck = win.document.fonts.check;
+                win.document.fonts.check = cloak(function check(fontSpec) {
+                    if (!fpState.disabled && typeof fontSpec === "string") {
+                        var parts = fontSpec.split(/\s+/);
+                        var fam = (parts[parts.length - 1] || "").replace(/^['"]|['"]$/g, "").toLowerCase();
+                        if (fam && !STANDARD_ANDROID_FONTS[fam]) {
+                            // Allow page-loaded @font-face webfonts while blocking local OS font enumeration
+                            var loaded = false;
+                            try {
+                                win.document.fonts.forEach(function (face) {
+                                    if (face && face.status === "loaded" &&
+                                        String(face.family || "").replace(/^['"]|['"]$/g, "").toLowerCase() === fam) {
+                                        loaded = true;
+                                    }
+                                });
+                            } catch (_e) {}
+                            if (!loaded) return false;
+                        }
+                    }
+                    return origFontCheck.apply(this, arguments);
+                }, "check");
+            }
+
+            if (typeof win.DynamicsCompressorNode !== "undefined" && win.DynamicsCompressorNode.prototype) {
+                var redDesc = Object.getOwnPropertyDescriptor(win.DynamicsCompressorNode.prototype, "reduction");
                 if (redDesc && typeof redDesc.get === "function") {
                     var origRed = redDesc.get;
-                    var redJitter = (((fnv1a(fpSeed + ":dcreduct") & 511) / 511) - 0.5) * 1e-4;
-                    defineProtoGetter(DynamicsCompressorNode.prototype, "reduction", function () {
+                    defineProtoGetter(win.DynamicsCompressorNode.prototype, "reduction", function () {
                         var v = origRed.call(this);
-                        return typeof v === "number" && v !== 0 ? v + redJitter : v;
+                        if (fpState.disabled || typeof v !== "number" || v === 0) return v;
+                        var redJitter = (((fnv1a(fpState.seed + ":dcreduct") & 511) / 511) - 0.5) * 1.5e-4;
+                        return v + redJitter;
                     });
                 }
             }
 
-            if (typeof SVGTextContentElement !== "undefined" && SVGTextContentElement.prototype &&
-                typeof SVGTextContentElement.prototype.getComputedTextLength === "function") {
-                var origSvgLen = SVGTextContentElement.prototype.getComputedTextLength;
-                SVGTextContentElement.prototype.getComputedTextLength = cloak(function getComputedTextLength() {
+            if (typeof win.SVGTextContentElement !== "undefined" && win.SVGTextContentElement.prototype &&
+                typeof win.SVGTextContentElement.prototype.getComputedTextLength === "function") {
+                var origSvgLen = win.SVGTextContentElement.prototype.getComputedTextLength;
+                win.SVGTextContentElement.prototype.getComputedTextLength = cloak(function getComputedTextLength() {
                     var len = origSvgLen.apply(this, arguments);
-                    if (typeof len === "number" && len > 0) {
-                        var j = (((fnv1a(fpSeed + ":svg:" + (this.textContent || "").slice(0, 24)) & 511) / 511) - 0.5) * 0.0004;
+                    if (!fpState.disabled && typeof len === "number" && len > 0) {
+                        var j = (((fnv1a(fpState.seed + ":svg:" + (this.textContent || "").slice(0, 24)) & 511) / 511) - 0.5) * 0.0005;
                         return len + j;
                     }
                     return len;

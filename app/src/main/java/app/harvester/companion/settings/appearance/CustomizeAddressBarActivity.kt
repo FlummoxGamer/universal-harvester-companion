@@ -80,7 +80,7 @@ fun CustomizeAddressBarScreen(onBack: () -> Unit = {}) {
                 title = "Auto-hide Bar",
                 subtitle = "Hide address bar while scrolling webpages",
                 key = SettingsPrefs.K_AUTO_HIDE_BAR,
-                default = false,
+                default = true,
                 insideCard = true
             )
             UhSettingsDivider()
@@ -88,7 +88,7 @@ fun CustomizeAddressBarScreen(onBack: () -> Unit = {}) {
                 title = "Swipe for Fullscreen",
                 subtitle = "Swipe down on the address bar to hide it. Swipe down on that same edge again to bring it back.",
                 key = SettingsPrefs.K_SWIPE_FULLSCREEN,
-                default = false,
+                default = true,
                 insideCard = true
             )
             UhSettingsDivider()

@@ -20,6 +20,7 @@ import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.startup.MlKitLazyInit
 import app.harvester.companion.startup.VisualCompletenessQueue
 import app.harvester.companion.update.PackageInstallerStager
+import app.harvester.companion.userscript.UserscriptUpdater
 import app.harvester.companion.utils.CrashChecker
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -119,6 +120,8 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             applicationScope.launch {
                 runCatching { components.initPlacesOnIo() }
                 runCatching { MlKitLazyInit.ensureInitialized(this@UHApp) }
+                delay(5_000L)
+                runCatching { UserscriptUpdater.autoUpdateIfDue(this@UHApp) }
             }
         } catch (t: Throwable) {
             deferredPostInitStarted.set(false)
@@ -148,6 +151,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         }
 
         ThemePrefs.applyNightModeOnly(this)
+        SettingsPrefs.runDefaultsMigrationIfNeeded(this)
 
         // Arm crash handler, logging, and housekeeping off the main thread so Frame 1 paints fast.
         applicationScope.launch {

@@ -55,19 +55,23 @@
         if (!cfg) return;
         const userPaused = cfg.paused === true;
         try {
-            document.dispatchEvent(new CustomEvent("UH_APPLY_SCRIPTLET_CONFIG", {
-                detail: {
-                    shieldLevel: userPaused ? 0 : (cfg.shieldLevel || 0),
-                    paused: userPaused,
-                    blockPopups: userPaused ? false : (cfg.blockPopups === true),
-                    backgroundPlay: cfg.backgroundPlay === true,
-                    webrtcPolicy: userPaused ? 0 : (cfg.webrtcPolicy || 0),
-                    antiFingerprint: userPaused ? false : cfg.antiFingerprint === true,
-                    strictFingerprint: false,
-                    fpSessionSalt: cfg.fpSessionSalt || "",
-                    scriptlets: userPaused ? [] : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
-                }
-            }));
+            const payload = {
+                shieldLevel: userPaused ? 0 : (cfg.shieldLevel || 0),
+                paused: userPaused,
+                blockPopups: userPaused ? false : (cfg.blockPopups === true),
+                backgroundPlay: cfg.backgroundPlay === true,
+                webrtcPolicy: userPaused ? 0 : (cfg.webrtcPolicy || 0),
+                antiFingerprint: userPaused ? false : cfg.antiFingerprint === true,
+                strictFingerprint: false,
+                fpSessionSalt: cfg.fpSessionSalt || "",
+                scriptlets: userPaused ? [] : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
+            };
+            const detail = typeof cloneInto === "function" ? cloneInto(payload, window) : payload;
+            document.dispatchEvent(new CustomEvent("UH_APPLY_SCRIPTLET_CONFIG", { detail: detail }));
+            document.dispatchEvent(new CustomEvent("UH_FP_LIVE_UPDATE", { detail: detail }));
+            if (typeof globalThis.__uhCspFpUpdate === "function") {
+                globalThis.__uhCspFpUpdate(payload);
+            }
         } catch (_e) {}
     }
 
@@ -124,10 +128,6 @@
             const parent = document.head || document.documentElement;
             if (!parent) return;
             const files = [
-                "fp_core.js",
-                "fp_graphics.js",
-                "fp_audio_fonts.js",
-                "fp_surfaces.js",
                 "scriptlets_pruner.js",
                 "scriptlets_extra.js",
                 "scriptlets.js"

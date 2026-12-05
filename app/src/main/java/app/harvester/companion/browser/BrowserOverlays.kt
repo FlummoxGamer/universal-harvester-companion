@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.harvester.companion.SearchEnginePrefs
 import app.harvester.companion.browser.menu.ContextMenuDialog
 import app.harvester.companion.browser.menu.OcrResultDialog
+import app.harvester.companion.browser.menu.UserscriptInstallSheet
 import app.harvester.companion.browser.privacy.BlockedRedirectToast
 import app.harvester.companion.browser.privacy.HomographWarningBanner
 import app.harvester.companion.browser.reader.ReaderControlsSheet
@@ -30,6 +31,7 @@ import app.harvester.companion.components.Components
 import app.harvester.companion.privacy.UhHomographDetector
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.privacy.UhShieldEngine
+import app.harvester.companion.userscript.UserscriptInstallCoordinator
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import mozilla.components.browser.state.selector.selectedTab
@@ -46,7 +48,7 @@ private data class ActiveHitMenu(
  * Modular Compose overlay host mounted over the BrowserFragment viewport:
  * 1) Smart pre-paint loading canvas
  * 2) Homograph warning banner & blocked-redirect toast
- * 3) Long-Press Context Menu dialog, OCR Result dialog, Reader Sheet & Download prompts
+ * 3) Long-Press Context Menu dialog, OCR Result dialog, Reader Sheet, Download & Userscript prompts
  */
 @Composable
 fun BrowserOverlays(
@@ -68,6 +70,7 @@ fun BrowserOverlays(
     val readerState by ReaderModeManager.state.collectAsState()
     val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
     val renamePrompt by (renamePromptFlow?.collectAsState() ?: remember { mutableStateOf(null) })
+    val pendingUserscript by UserscriptInstallCoordinator.pendingInstall.collectAsState()
 
     val selectedTab = browserState.selectedTab
     val tabId = selectedTab?.id.orEmpty()
@@ -103,9 +106,15 @@ fun BrowserOverlays(
         }
     }
 
-    LaunchedEffect(blockedRedirect?.id) {
-        val currentEvent = blockedRedirect ?: return@LaunchedEffect
-        delay(4500L)
+    var redirectChipExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(blockedRedirect?.id, redirectChipExpanded) {
+        val currentEvent = blockedRedirect ?: run {
+            redirectChipExpanded = false
+            return@LaunchedEffect
+        }
+        if (redirectChipExpanded) return@LaunchedEffect
+        delay(3800L)
         UhShieldEngine.dismissBlockedRedirect(currentEvent.id)
     }
 
@@ -163,14 +172,22 @@ fun BrowserOverlays(
                 blockedRedirect?.let { redirectEvent ->
                     BlockedRedirectToast(
                         event = redirectEvent,
+                        expanded = redirectChipExpanded,
+                        onToggleExpanded = { redirectChipExpanded = !redirectChipExpanded },
                         onAllowOnce = {
+                            redirectChipExpanded = false
                             UhShieldEngine.allowRedirectOnce(redirectEvent.targetUrl)
                             UhShieldEngine.dismissBlockedRedirect(redirectEvent.id)
                             if (redirectEvent.targetUrl.isNotBlank()) {
                                 components.useCases.sessionUseCases.loadUrl(redirectEvent.targetUrl)
                             }
                         },
+                        onMuteSite = {
+                            redirectChipExpanded = false
+                            UhShieldEngine.muteRedirectToastForHost(redirectEvent.sourceHost)
+                        },
                         onDismiss = {
+                            redirectChipExpanded = false
                             UhShieldEngine.dismissBlockedRedirect(redirectEvent.id)
                         },
                     )
@@ -220,5 +237,12 @@ fun BrowserOverlays(
             state = downloadAlert,
             onDismiss = onDismissDownloadAlert,
         )
+
+        pendingUserscript?.let { pending ->
+            UserscriptInstallSheet(
+                pending = pending,
+                onDismiss = { UserscriptInstallCoordinator.dismiss() },
+            )
+        }
     }
 }

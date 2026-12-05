@@ -1,7 +1,8 @@
 {
     "manifest_version": 2,
     "name": "UH Bridge",
-    "version": "4.1.0",
+    "version": "4.2.0",
+    "content_security_policy": "script-src 'self' 'unsafe-eval'; object-src 'self';",
     "browser_specific_settings": {
         "gecko": {
             "id": "uh-bridge@harvester.app"
@@ -29,6 +30,7 @@
             "js": [
                 "cs_fp_captcha.js",
                 "cs_fp_utils.js",
+                "cs_fp_graphics.js",
                 "cs_fp_sensors.js",
                 "cs_fp_audio_fonts.js",
                 "cs_fp_popup_guard.js",
@@ -45,10 +47,12 @@
                 "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "cs_media_pip.js",
+                "cs_userscript_runner.js",
                 "content.js"
             ],
             "run_at": "document_start",
-            "all_frames": true
+            "all_frames": true,
+            "match_about_blank": true
         },
         {
             "matches": ["<all_urls>"],
@@ -77,6 +81,7 @@
         "geckoViewAddons",
         "<all_urls>",
         "tabs",
+        "cookies",
         "webNavigation",
         "webRequest",
         "webRequestBlocking",
@@ -85,10 +90,6 @@
     ],
     "web_accessible_resources": [
         "inject.js",
-        "fp_core.js",
-        "fp_graphics.js",
-        "fp_audio_fonts.js",
-        "fp_surfaces.js",
         "scriptlets_pruner.js",
         "scriptlets_extra.js",
         "scriptlets.js",

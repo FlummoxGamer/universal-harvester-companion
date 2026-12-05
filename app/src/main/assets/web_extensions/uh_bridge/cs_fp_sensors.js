@@ -1,11 +1,12 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 3: Navigator, Battery/Media/WebGPU, Canvas, WebGL & Rects
-// Self-contained installer safe for Function.prototype.toString() serialization.
+// UH Bridge FP Module 3B: Navigator, Plugins/MimeTypes, Screen, Media, Workers & Rects
+// Deterministic per-session + per-eTLD+1 farbling with live seed support.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
 
-    function installSensorsGuard(fpSeed, deltaSign, utils) {
+    function installSensorsGuard(fpState, utils) {
+        var win = utils.win || window;
         var fnv1a = utils.fnv1a;
         var createPrng = utils.createPrng;
         var cloak = utils.cloak;
@@ -13,45 +14,167 @@
 
         var CORE_BUCKETS = [2, 4, 8];
         var MEMORY_BUCKETS = [4, 8];
-        var GPU_PROFILES = [
-            { vendor: "Qualcomm", renderer: "Adreno (TM) 640", arch: "adreno", maxTex: 16384 },
-            { vendor: "Qualcomm", renderer: "Adreno (TM) 650", arch: "adreno", maxTex: 16384 },
-            { vendor: "Qualcomm", renderer: "Adreno (TM) 660", arch: "adreno", maxTex: 16384 },
-            { vendor: "Qualcomm", renderer: "Adreno (TM) 730", arch: "adreno", maxTex: 16384 },
-            { vendor: "ARM", renderer: "Mali-G76", arch: "mali", maxTex: 8192 },
-            { vendor: "ARM", renderer: "Mali-G77", arch: "mali", maxTex: 8192 },
-            { vendor: "ARM", renderer: "Mali-G78", arch: "mali", maxTex: 16384 }
-        ];
-        var farbledCores = CORE_BUCKETS[fnv1a(fpSeed + ":hw_cores") % CORE_BUCKETS.length];
-        var farbledMem = MEMORY_BUCKETS[fnv1a(fpSeed + ":dev_mem") % MEMORY_BUCKETS.length];
-        var gpu = GPU_PROFILES[fnv1a(fpSeed + ":gpu_profile") % GPU_PROFILES.length];
+        var getCores = function () {
+            return CORE_BUCKETS[fnv1a(fpState.seed + ":hw_cores") % CORE_BUCKETS.length];
+        };
+        var getMem = function () {
+            return MEMORY_BUCKETS[fnv1a(fpState.seed + ":dev_mem") % MEMORY_BUCKETS.length];
+        };
 
-        // 1) Prototype-Level Navigator & Screen Farbling
+        // 1) Prototype-Level Navigator, Plugins/MimeTypes & Screen Farbling
         try {
-            var navProto = (typeof Navigator !== "undefined" && Navigator.prototype) || Object.getPrototypeOf(navigator);
+            var navProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) || Object.getPrototypeOf(win.navigator);
             if (navProto) {
                 var origUaDesc = Object.getOwnPropertyDescriptor(navProto, "userAgent");
                 if (origUaDesc && typeof origUaDesc.get === "function") {
                     var origUaGetter = origUaDesc.get;
                     var rawUa = "";
-                    try { rawUa = String(origUaGetter.call(navigator) || ""); } catch (_e) {}
+                    try { rawUa = String(origUaGetter.call(win.navigator) || ""); } catch (_e) {}
                     if (/;\s*wv\b/i.test(rawUa)) {
                         var cleanUa = rawUa.replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
                         defineProtoGetter(navProto, "userAgent", function () { return cleanUa; });
                     }
                 }
-                defineProtoGetter(navProto, "doNotTrack", function () { return null; });
-                defineProtoGetter(navProto, "hardwareConcurrency", function () { return farbledCores; });
-                defineProtoGetter(navProto, "deviceMemory", function () { return farbledMem; });
+                var origCoresDesc = Object.getOwnPropertyDescriptor(navProto, "hardwareConcurrency");
+                var origMemDesc = Object.getOwnPropertyDescriptor(navProto, "deviceMemory");
+                var origDntDesc = Object.getOwnPropertyDescriptor(navProto, "doNotTrack");
+                var origLangsDesc = Object.getOwnPropertyDescriptor(navProto, "languages");
+
+                defineProtoGetter(navProto, "doNotTrack", function () {
+                    if (fpState.disabled && origDntDesc && origDntDesc.get) return origDntDesc.get.call(this);
+                    return null;
+                });
+                defineProtoGetter(navProto, "hardwareConcurrency", function () {
+                    if (fpState.disabled && origCoresDesc && origCoresDesc.get) return origCoresDesc.get.call(this);
+                    return getCores();
+                });
+                defineProtoGetter(navProto, "deviceMemory", function () {
+                    if (fpState.disabled && origMemDesc && origMemDesc.get) return origMemDesc.get.call(this);
+                    return getMem();
+                });
                 defineProtoGetter(navProto, "maxTouchPoints", function () { return 5; });
-                var primaryLang = navigator.language || "en-US";
-                var frozenLangs = Object.freeze([primaryLang]);
-                defineProtoGetter(navProto, "languages", function () { return frozenLangs; });
+                defineProtoGetter(navProto, "languages", function () {
+                    if (fpState.disabled && origLangsDesc && origLangsDesc.get) return origLangsDesc.get.call(this);
+                    var primaryLang = win.navigator.language || "en-US";
+                    return Object.freeze([primaryLang]);
+                });
+
+                // Per-domain/per-session deterministic PluginArray & MimeTypeArray synthesis
+                var origPluginsDesc = Object.getOwnPropertyDescriptor(navProto, "plugins");
+                var origMimesDesc = Object.getOwnPropertyDescriptor(navProto, "mimeTypes");
+                var cachedPluginSeed = null;
+                var cachedPlugins = null;
+                var cachedMimes = null;
+
+                var buildFarbledPluginsAndMimes = function () {
+                    if (cachedPluginSeed === fpState.seed && cachedPlugins && cachedMimes) {
+                        return { plugins: cachedPlugins, mimes: cachedMimes };
+                    }
+                    var rnd = createPrng(fnv1a(fpState.seed + ":plugins"));
+                    var randWord = function (len) {
+                        var chars = "abcdefghijklmnopqrstuvwxyz";
+                        var out = "";
+                        for (var i = 0; i < len; i++) out += chars[Math.floor(rnd() * chars.length)];
+                        return out.charAt(0).toUpperCase() + out.slice(1);
+                    };
+                    var makeFakePlugin = function (idx) {
+                        var pName = randWord(5 + (idx % 3)) + " " + randWord(6) + " Viewer";
+                        var pDesc = "Portable Document " + randWord(5);
+                        var pFile = "internal-" + randWord(6).toLowerCase() + ".so";
+                        var mType = "application/x-" + randWord(6).toLowerCase();
+                        var mSuffix = randWord(3).toLowerCase();
+                        var pluginObj = Object.create(
+                            (typeof win.Plugin !== "undefined" && win.Plugin.prototype) || Object.prototype
+                        );
+                        var mimeObj = Object.create(
+                            (typeof win.MimeType !== "undefined" && win.MimeType.prototype) || Object.prototype
+                        );
+                        Object.defineProperties(mimeObj, {
+                            type: { value: mType, enumerable: true },
+                            description: { value: pDesc, enumerable: true },
+                            suffixes: { value: mSuffix, enumerable: true },
+                            enabledPlugin: { value: pluginObj, enumerable: true }
+                        });
+                        Object.defineProperties(pluginObj, {
+                            name: { value: pName, enumerable: true },
+                            description: { value: pDesc, enumerable: true },
+                            filename: { value: pFile, enumerable: true },
+                            length: { value: 1, enumerable: true },
+                            0: { value: mimeObj, enumerable: true },
+                            item: { value: cloak(function item(i) { return i === 0 ? mimeObj : null; }, "item") },
+                            namedItem: { value: cloak(function namedItem(n) { return n === mType ? mimeObj : null; }, "namedItem") }
+                        });
+                        return { plugin: pluginObj, mime: mimeObj };
+                    };
+
+                    var pList = [];
+                    var mList = [];
+                    var fakeCount = 2 + (fnv1a(fpState.seed + ":pcnt") % 2);
+                    for (var c = 0; c < fakeCount; c++) {
+                        var pair = makeFakePlugin(c);
+                        pList.push(pair.plugin);
+                        mList.push(pair.mime);
+                    }
+                    // Shuffle order deterministically per eTLD+1
+                    for (var s = pList.length - 1; s > 0; s--) {
+                        var j = Math.floor(rnd() * (s + 1));
+                        var tp = pList[s]; pList[s] = pList[j]; pList[j] = tp;
+                        var tm = mList[s]; mList[s] = mList[j]; mList[j] = tm;
+                    }
+
+                    var pArr = Object.create(
+                        (typeof win.PluginArray !== "undefined" && win.PluginArray.prototype) || Object.prototype
+                    );
+                    var mArr = Object.create(
+                        (typeof win.MimeTypeArray !== "undefined" && win.MimeTypeArray.prototype) || Object.prototype
+                    );
+                    for (var pi = 0; pi < pList.length; pi++) {
+                        Object.defineProperty(pArr, pi, { value: pList[pi], enumerable: true });
+                        Object.defineProperty(pArr, pList[pi].name, { value: pList[pi], enumerable: false });
+                        Object.defineProperty(mArr, pi, { value: mList[pi], enumerable: true });
+                        Object.defineProperty(mArr, mList[pi].type, { value: mList[pi], enumerable: false });
+                    }
+                    Object.defineProperties(pArr, {
+                        length: { value: pList.length, enumerable: true },
+                        item: { value: cloak(function item(i) { return pList[i] || null; }, "item") },
+                        namedItem: { value: cloak(function namedItem(n) {
+                            for (var k = 0; k < pList.length; k++) if (pList[k].name === n) return pList[k];
+                            return null;
+                        }, "namedItem") },
+                        refresh: { value: cloak(function refresh() {}, "refresh") }
+                    });
+                    Object.defineProperties(mArr, {
+                        length: { value: mList.length, enumerable: true },
+                        item: { value: cloak(function item(i) { return mList[i] || null; }, "item") },
+                        namedItem: { value: cloak(function namedItem(n) {
+                            for (var k = 0; k < mList.length; k++) if (mList[k].type === n) return mList[k];
+                            return null;
+                        }, "namedItem") }
+                    });
+                    if (typeof Symbol !== "undefined" && Symbol.iterator) {
+                        Object.defineProperty(pArr, Symbol.iterator, { value: function () { return pList[Symbol.iterator](); } });
+                        Object.defineProperty(mArr, Symbol.iterator, { value: function () { return mList[Symbol.iterator](); } });
+                    }
+                    cachedPluginSeed = fpState.seed;
+                    cachedPlugins = pArr;
+                    cachedMimes = mArr;
+                    return { plugins: pArr, mimes: mArr };
+                };
+
+                defineProtoGetter(navProto, "plugins", function () {
+                    if (fpState.disabled && origPluginsDesc && origPluginsDesc.get) return origPluginsDesc.get.call(this);
+                    return buildFarbledPluginsAndMimes().plugins;
+                });
+                defineProtoGetter(navProto, "mimeTypes", function () {
+                    if (fpState.disabled && origMimesDesc && origMimesDesc.get) return origMimesDesc.get.call(this);
+                    return buildFarbledPluginsAndMimes().mimes;
+                });
             }
         } catch (_e) {}
 
+        // 2) Screen & Viewport Hardening
         try {
-            var screenProto = (typeof Screen !== "undefined" && Screen.prototype) || Object.getPrototypeOf(screen);
+            var screenProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || Object.getPrototypeOf(win.screen);
             if (screenProto) {
                 defineProtoGetter(screenProto, "colorDepth", function () { return 24; });
                 defineProtoGetter(screenProto, "pixelDepth", function () { return 24; });
@@ -64,13 +187,13 @@
                     defineProtoGetter(screenProto, "availHeight", function () { return origSH.get.call(this); });
                 }
             }
-            defineProtoGetter(window, "outerWidth", function () { return window.innerWidth; });
-            defineProtoGetter(window, "outerHeight", function () { return window.innerHeight; });
+            defineProtoGetter(win, "outerWidth", function () { return win.innerWidth; });
+            defineProtoGetter(win, "outerHeight", function () { return win.innerHeight; });
         } catch (_e) {}
 
-        // 2) Battery, MediaDevices, WebGPU & SpeechSynthesis Privacy Hardening
+        // 3) Battery, Network Connection, MediaDevices & SpeechSynthesis Hardening
         try {
-            var nProto = (typeof Navigator !== "undefined" && Navigator.prototype) || Object.getPrototypeOf(navigator);
+            var nProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) || Object.getPrototypeOf(win.navigator);
             if (nProto && typeof nProto.getBattery === "function") {
                 var fakeBattery = {
                     charging: true, chargingTime: 0, dischargingTime: Infinity, level: 1.0,
@@ -81,21 +204,31 @@
                 };
                 nProto.getBattery = cloak(function getBattery() { return Promise.resolve(fakeBattery); }, "getBattery");
             }
+            if ("connection" in win.navigator) {
+                var fakeConn = {
+                    effectiveType: "4g", rtt: 50, downlink: 10, saveData: false, onchange: null,
+                    addEventListener: cloak(function addEventListener() {}, "addEventListener"),
+                    removeEventListener: cloak(function removeEventListener() {}, "removeEventListener"),
+                    dispatchEvent: cloak(function dispatchEvent() { return false; }, "dispatchEvent")
+                };
+                defineProtoGetter(win.navigator, "connection", function () { return fakeConn; });
+            }
         } catch (_e) {}
 
         try {
-            if (typeof MediaDevices !== "undefined" && MediaDevices.prototype && typeof MediaDevices.prototype.enumerateDevices === "function") {
-                var origEnum = MediaDevices.prototype.enumerateDevices;
-                MediaDevices.prototype.enumerateDevices = cloak(function enumerateDevices() {
+            if (typeof win.MediaDevices !== "undefined" && win.MediaDevices.prototype &&
+                typeof win.MediaDevices.prototype.enumerateDevices === "function") {
+                var origEnum = win.MediaDevices.prototype.enumerateDevices;
+                win.MediaDevices.prototype.enumerateDevices = cloak(function enumerateDevices() {
                     return origEnum.apply(this, arguments).then(function (list) {
-                        if (!Array.isArray(list)) return list;
+                        if (fpState.disabled || !Array.isArray(list)) return list;
                         var sanitized = list.map(function (d) {
                             return {
                                 deviceId: "", groupId: "", kind: (d && d.kind) || "audioinput", label: "",
                                 toJSON: function () { return { deviceId: "", groupId: "", kind: this.kind, label: "" }; }
                             };
                         });
-                        var rnd = createPrng(fnv1a(fpSeed + ":mdev"));
+                        var rnd = createPrng(fnv1a(fpState.seed + ":mdev"));
                         for (var i = sanitized.length - 1; i > 0; i--) {
                             var j = Math.floor(rnd() * (i + 1));
                             var tmp = sanitized[i];
@@ -109,281 +242,84 @@
         } catch (_e) {}
 
         try {
-            if (typeof SpeechSynthesis !== "undefined" && SpeechSynthesis.prototype && typeof SpeechSynthesis.prototype.getVoices === "function") {
-                SpeechSynthesis.prototype.getVoices = cloak(function getVoices() { return []; }, "getVoices");
+            if (typeof win.SpeechSynthesis !== "undefined" && win.SpeechSynthesis.prototype &&
+                typeof win.SpeechSynthesis.prototype.getVoices === "function") {
+                win.SpeechSynthesis.prototype.getVoices = cloak(function getVoices() { return []; }, "getVoices");
             }
         } catch (_e) {}
 
+        // 4) Worker Navigator Consistency Shim
         try {
-            if (typeof GPU !== "undefined" && GPU.prototype && typeof GPU.prototype.requestAdapter === "function") {
-                var origReqAdapter = GPU.prototype.requestAdapter;
-                var maskedGpuInfo = Object.freeze({ vendor: gpu.vendor.toLowerCase(), architecture: gpu.arch, device: "", description: "" });
-                GPU.prototype.requestAdapter = cloak(function requestAdapter() {
-                    return origReqAdapter.apply(this, arguments).then(function (adapter) {
-                        if (!adapter) return adapter;
-                        try {
-                            return new Proxy(adapter, {
-                                get: function (target, prop) {
-                                    if (prop === "info") return maskedGpuInfo;
-                                    if (prop === "requestAdapterInfo") {
-                                        return cloak(function requestAdapterInfo() { return Promise.resolve(maskedGpuInfo); }, "requestAdapterInfo");
-                                    }
-                                    var val = Reflect.get(target, prop, target);
-                                    return typeof val === "function" ? val.bind(target) : val;
-                                }
-                            });
-                        } catch (_e) {
-                            return adapter;
-                        }
-                    });
-                }, "requestAdapter");
-            }
-        } catch (_e) {}
-
-        // 3) Canvas 2D + WebGL Canvas + OffscreenCanvas Stealth Farbling
-        var webglCanvases = new WeakMap();
-        try {
-            var origGetContext = HTMLCanvasElement.prototype.getContext;
-            HTMLCanvasElement.prototype.getContext = cloak(function getContext(type, attrs) {
-                var t = String(type || "").toLowerCase();
-                if (t === "webgl" || t === "webgl2" || t === "experimental-webgl") {
-                    var nextAttrs = Object.assign({}, attrs || {}, { preserveDrawingBuffer: true });
-                    var glCtx = origGetContext.call(this, type, nextAttrs);
-                    if (glCtx) webglCanvases.set(this, glCtx);
-                    return glCtx;
-                }
-                return origGetContext.apply(this, arguments);
-            }, "getContext");
-
-            var farblePixels = function (data, tag) {
-                if (!data || data.length < 16) return;
-                var pixelCount = (data.length / 4) | 0;
-                var steps = Math.min(10, pixelCount);
-                for (var k = 0; k < steps; k++) {
-                    var pIdx = (fnv1a(fpSeed + ":" + tag + ":" + k + ":" + pixelCount) % pixelCount) * 4;
-                    var ch = k % 3;
-                    var v = data[pIdx + ch];
-                    var d = deltaSign(k + (tag === "gl" ? 31 : 7));
-                    data[pIdx + ch] = v === 0 ? 1 : (v === 255 ? 254 : v + d);
-                }
-            };
-
-            var origGetImageData = CanvasRenderingContext2D.prototype.getImageData;
-            var cloneAndFarble = function (srcCanvas) {
-                if (!srcCanvas || srcCanvas.width <= 0 || srcCanvas.height <= 0 || srcCanvas.width > 1600 || srcCanvas.height > 1200) {
-                    return null;
-                }
-                var clone = document.createElement("canvas");
-                clone.width = srcCanvas.width;
-                clone.height = srcCanvas.height;
-                var ctx2d = origGetContext.call(clone, "2d");
-                if (!ctx2d) return null;
-                var isGl = webglCanvases.has(srcCanvas);
-                ctx2d.drawImage(srcCanvas, 0, 0);
-                var imgData = origGetImageData.call(ctx2d, 0, 0, clone.width, clone.height);
-                farblePixels(imgData.data, isGl ? "gl" : "2d");
-                ctx2d.putImageData(imgData, 0, 0);
-                return clone;
-            };
-
-            CanvasRenderingContext2D.prototype.getImageData = cloak(function getImageData() {
-                var imgData = origGetImageData.apply(this, arguments);
-                try {
-                    if (imgData && imgData.data) farblePixels(imgData.data, "2d");
-                } catch (_e) {}
-                return imgData;
-            }, "getImageData");
-
-            var origMeasureText = CanvasRenderingContext2D.prototype.measureText;
-            if (typeof origMeasureText === "function") {
-                CanvasRenderingContext2D.prototype.measureText = cloak(function measureText(text) {
-                    var metrics = origMeasureText.apply(this, arguments);
-                    try {
-                        if (metrics && typeof metrics.width === "number" && metrics.width > 0) {
-                            var fontKey = (this.font || "") + "|" + String(text || "").slice(0, 32);
-                            var jitter = (((fnv1a(fpSeed + ":ft:" + fontKey) & 1023) / 1023) - 0.5) * 0.0005;
-                            return new Proxy(metrics, {
-                                get: function (target, prop) {
-                                    if (prop === "width" || prop === "actualBoundingBoxLeft" || prop === "actualBoundingBoxRight" ||
-                                        prop === "actualBoundingBoxAscent" || prop === "actualBoundingBoxDescent") {
-                                        var base = Reflect.get(target, prop, target);
-                                        return typeof base === "number" ? base + jitter : base;
-                                    }
-                                    var val = Reflect.get(target, prop, target);
-                                    return typeof val === "function" ? val.bind(target) : val;
-                                }
-                            });
-                        }
-                    } catch (_e) {}
-                    return metrics;
-                }, "measureText");
-            }
-
-            var origToDataURL = HTMLCanvasElement.prototype.toDataURL;
-            HTMLCanvasElement.prototype.toDataURL = cloak(function toDataURL() {
-                try {
-                    var clone = cloneAndFarble(this);
-                    if (clone) return origToDataURL.apply(clone, arguments);
-                } catch (_e) {}
-                return origToDataURL.apply(this, arguments);
-            }, "toDataURL");
-
-            var origToBlob = HTMLCanvasElement.prototype.toBlob;
-            if (typeof origToBlob === "function") {
-                HTMLCanvasElement.prototype.toBlob = cloak(function toBlob() {
-                    try {
-                        var clone = cloneAndFarble(this);
-                        if (clone) return origToBlob.apply(clone, arguments);
-                    } catch (_e) {}
-                    return origToBlob.apply(this, arguments);
-                }, "toBlob");
-            }
-
-            if (typeof OffscreenCanvas !== "undefined" && OffscreenCanvas.prototype && typeof OffscreenCanvas.prototype.convertToBlob === "function") {
-                var origConvertToBlob = OffscreenCanvas.prototype.convertToBlob;
-                OffscreenCanvas.prototype.convertToBlob = cloak(function convertToBlob() {
-                    try {
-                        if (this.width > 0 && this.height > 0 && this.width <= 1200 && this.height <= 900) {
-                            var ctx = this.getContext("2d");
-                            if (ctx) {
-                                var px = ctx.getImageData(0, 0, Math.min(4, this.width), Math.min(4, this.height));
-                                farblePixels(px.data, "off");
-                                ctx.putImageData(px, 0, 0);
-                            }
-                        }
-                    } catch (_e) {}
-                    return origConvertToBlob.apply(this, arguments);
-                }, "convertToBlob");
-            }
-        } catch (_e) {}
-
-        // 4) WebGL: Mask Real GPU Hardware + Per-Origin/Per-Session Farbling
-        try {
-            var patchWebGL = function (proto) {
-                if (!proto) return;
-                var origGetParam = proto.getParameter;
-                if (typeof origGetParam === "function") {
-                    proto.getParameter = cloak(function getParameter(param) {
-                        if (param === 37445 || param === 7936) return gpu.vendor;
-                        if (param === 37446 || param === 7937) return gpu.renderer;
-                        if (param === 3379 || param === 34024) return gpu.maxTex;
-                        if (param === 34921) return 16;
-                        if (param === 36347) return 256 + ((fnv1a(fpSeed + ":gl_vuv") & 3) * 64);
-                        if (param === 36349) return 256 + ((fnv1a(fpSeed + ":gl_fuv") & 3) * 64);
-                        if (param === 36348) return 16 + ((fnv1a(fpSeed + ":gl_vv") & 1) * 8);
-                        var val = origGetParam.apply(this, arguments);
-                        if (param === 33901 || param === 33902) {
-                            if (val && val.length === 2) {
-                                var copyRange = new Float32Array(val);
-                                copyRange[1] = copyRange[1] + deltaSign(61) * ((fnv1a(fpSeed + ":glp:" + param) & 7) * 0.001);
-                                return copyRange;
-                            }
-                        }
-                        return val;
-                    }, "getParameter");
-                }
-                var origReadPixels = proto.readPixels;
-                if (typeof origReadPixels === "function") {
-                    proto.readPixels = cloak(function readPixels(x, y, w, h, format, type, pixels) {
-                        var res = origReadPixels.apply(this, arguments);
-                        try {
-                            if (pixels && pixels.length >= 16) {
-                                if (pixels instanceof Uint8Array || pixels instanceof Uint8ClampedArray) {
-                                    for (var k = 0; k < 12; k++) {
-                                        var idx = fnv1a(fpSeed + ":glr:" + k + ":" + pixels.length) % pixels.length;
-                                        var v = pixels[idx];
-                                        pixels[idx] = v === 0 ? 1 : (v === 255 ? 254 : v + deltaSign(k + 41));
-                                    }
-                                } else if (pixels instanceof Float32Array) {
-                                    for (var f = 0; f < 8; f++) {
-                                        var fi = fnv1a(fpSeed + ":glf:" + f + ":" + pixels.length) % pixels.length;
-                                        pixels[fi] = pixels[fi] + deltaSign(f + 51) * 1e-4;
-                                    }
-                                }
-                            }
-                        } catch (_e) {}
-                        return res;
-                    }, "readPixels");
-                }
-                var origGetExts = proto.getSupportedExtensions;
-                if (typeof origGetExts === "function") {
-                    proto.getSupportedExtensions = cloak(function getSupportedExtensions() {
-                        var exts = origGetExts.apply(this, arguments);
-                        try {
-                            if (Array.isArray(exts) && exts.length > 4) {
-                                var copy = exts.slice();
-                                var rnd = createPrng(fnv1a(fpSeed + ":glext"));
-                                for (var i = copy.length - 1; i > 0; i--) {
-                                    var j = Math.floor(rnd() * (i + 1));
-                                    var tmp = copy[i];
-                                    copy[i] = copy[j];
-                                    copy[j] = tmp;
-                                }
-                                return copy;
-                            }
-                        } catch (_e) {}
-                        return exts;
-                    }, "getSupportedExtensions");
-                }
-            };
-            if (typeof WebGLRenderingContext !== "undefined") patchWebGL(WebGLRenderingContext.prototype);
-            if (typeof WebGL2RenderingContext !== "undefined") patchWebGL(WebGL2RenderingContext.prototype);
-        } catch (_e) {}
-
-        // 5) Worker Navigator Consistency Shim
-        try {
-            if (typeof window.Worker === "function") {
-                var OrigWorker = window.Worker;
-                var workerPrelude =
-                    "(function(){try{" +
-                    "var p=Object.getPrototypeOf(self.navigator);" +
-                    "Object.defineProperty(p,'hardwareConcurrency',{get:function(){return " + farbledCores + ";},configurable:true});" +
-                    "Object.defineProperty(p,'deviceMemory',{get:function(){return " + farbledMem + ";},configurable:true});" +
-                    "}catch(_e){}})();\n";
+            if (typeof win.Worker === "function") {
+                var OrigWorker = win.Worker;
                 var WrappedWorker = cloak(function Worker(scriptURL, options) {
                     try {
-                        var isModule = options && options.type === "module";
-                        var urlStr = String(scriptURL || "");
-                        if (!isModule && urlStr && (urlStr.indexOf("blob:") === 0 || urlStr.indexOf("/") === 0 || urlStr.indexOf(window.location.origin) === 0)) {
-                            var absUrl = new URL(urlStr, window.location.href).href;
-                            var blob = new Blob([workerPrelude + "importScripts(" + JSON.stringify(absUrl) + ");"], { type: "application/javascript" });
-                            var blobUrl = URL.createObjectURL(blob);
-                            var w = new OrigWorker(blobUrl, options);
-                            setTimeout(function () { try { URL.revokeObjectURL(blobUrl); } catch (_e) {} }, 15000);
-                            return w;
+                        if (!fpState.disabled) {
+                            var isModule = options && options.type === "module";
+                            var urlStr = String(scriptURL || "");
+                            if (!isModule && urlStr && (urlStr.indexOf("blob:") === 0 || urlStr.indexOf("/") === 0 || urlStr.indexOf(win.location.origin) === 0)) {
+                                var workerPrelude =
+                                    "(function(){try{" +
+                                    "var p=Object.getPrototypeOf(self.navigator);" +
+                                    "Object.defineProperty(p,'hardwareConcurrency',{get:function(){return " + getCores() + ";},configurable:true});" +
+                                    "Object.defineProperty(p,'deviceMemory',{get:function(){return " + getMem() + ";},configurable:true});" +
+                                    "}catch(_e){}})();\n";
+                                var absUrl = new URL(urlStr, win.location.href).href;
+                                var blob = new Blob([workerPrelude + "importScripts(" + JSON.stringify(absUrl) + ");"], { type: "application/javascript" });
+                                var blobUrl = URL.createObjectURL(blob);
+                                var w = new OrigWorker(blobUrl, options);
+                                setTimeout(function () { try { URL.revokeObjectURL(blobUrl); } catch (_e) {} }, 15000);
+                                return w;
+                            }
                         }
                     } catch (_e) {}
                     return new OrigWorker(scriptURL, options);
                 }, "Worker");
                 WrappedWorker.prototype = OrigWorker.prototype;
-                window.Worker = WrappedWorker;
+                win.Worker = WrappedWorker;
             }
         } catch (_e) {}
 
-        // 7) Subtle Sub-Pixel ClientRects Noise
+        // 5) Subtle Sub-Pixel ClientRects Farbling
         try {
             var adjustRect = function (r, keyHint) {
-                if (!r || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) return r;
+                if (fpState.disabled || !r || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) return r;
                 try {
-                    var h = fnv1a(fpSeed + ":rc:" + (keyHint || ""));
-                    var jitter = (((h & 1023) / 1023) - 0.5) * 0.00015;
-                    return new DOMRect(r.x + jitter, r.y + jitter, r.width + jitter, r.height + jitter);
+                    var h = fnv1a(fpState.seed + ":rc:" + (keyHint || ""));
+                    var jitter = (((h & 1023) / 1023) - 0.5) * 0.00025;
+                    return new win.DOMRect(r.x + jitter, r.y + jitter, r.width + jitter, r.height + jitter);
                 } catch (_e) {
                     return r;
                 }
             };
-            var origGetBCR = Element.prototype.getBoundingClientRect;
-            Element.prototype.getBoundingClientRect = cloak(function getBoundingClientRect() {
-                var hint = (this.tagName || "") + "|" + (this.id || "");
-                return adjustRect(origGetBCR.apply(this, arguments), hint);
-            }, "getBoundingClientRect");
-
-            if (typeof Range !== "undefined" && Range.prototype && typeof Range.prototype.getClientRects === "function") {
-                var origRangeClientRects = Range.prototype.getClientRects;
-                Range.prototype.getClientRects = cloak(function getClientRects() {
-                    var list = origRangeClientRects.apply(this, arguments);
+            var origGetBCR = win.Element && win.Element.prototype.getBoundingClientRect;
+            if (typeof origGetBCR === "function") {
+                win.Element.prototype.getBoundingClientRect = cloak(function getBoundingClientRect() {
+                    var hint = (this.tagName || "") + "|" + (this.id || "");
+                    return adjustRect(origGetBCR.apply(this, arguments), hint);
+                }, "getBoundingClientRect");
+            }
+            var origElClientRects = win.Element && win.Element.prototype.getClientRects;
+            if (typeof origElClientRects === "function") {
+                win.Element.prototype.getClientRects = cloak(function getClientRects() {
+                    var list = origElClientRects.apply(this, arguments);
+                    if (fpState.disabled || !list || list.length === 0) return list;
                     try {
-                        if (!list || list.length === 0) return list;
+                        var arr = [];
+                        for (var i = 0; i < list.length; i++) arr.push(adjustRect(list[i], "el:" + i));
+                        arr.item = cloak(function item(idx) { return arr[idx] || null; }, "item");
+                        return arr;
+                    } catch (_e) {
+                        return list;
+                    }
+                }, "getClientRects");
+            }
+            if (typeof win.Range !== "undefined" && win.Range.prototype && typeof win.Range.prototype.getClientRects === "function") {
+                var origRangeClientRects = win.Range.prototype.getClientRects;
+                win.Range.prototype.getClientRects = cloak(function getClientRects() {
+                    var list = origRangeClientRects.apply(this, arguments);
+                    if (fpState.disabled || !list || list.length === 0) return list;
+                    try {
                         var arr = [];
                         for (var i = 0; i < list.length; i++) arr.push(adjustRect(list[i], "rg:" + i));
                         arr.item = cloak(function item(idx) { return arr[idx] || null; }, "item");
