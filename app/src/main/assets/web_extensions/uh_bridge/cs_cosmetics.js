@@ -260,7 +260,16 @@
         try {
             const h = currentNormalizedHost();
             const p = (window.location.pathname || "").toLowerCase();
+            const q = (window.location.search || "").toLowerCase();
+            if (q.includes("__cf_chl") || p.includes("/cdn-cgi/challenge-platform")) return true;
             if (p.startsWith("/cdn-cgi/") && !p.startsWith("/cdn-cgi/rum")) return true;
+            if (
+                document.getElementById("challenge-running") ||
+                document.getElementById("cf-challenge-running") ||
+                document.querySelector(".cf-turnstile, .h-captcha, .g-recaptcha")
+            ) {
+                return true;
+            }
             return h === "challenges.cloudflare.com" ||
                 h === "hcaptcha.com" || h.endsWith(".hcaptcha.com") ||
                 h === "recaptcha.net" || h.endsWith(".recaptcha.net") ||
@@ -268,6 +277,7 @@
                 h === "funcaptcha.com" || h.endsWith(".funcaptcha.com") ||
                 h === "geetest.com" || h.endsWith(".geetest.com") ||
                 h === "friendlycaptcha.com" || h.endsWith(".friendlycaptcha.com") ||
+                h === "frcapi.com" || h.endsWith(".frcapi.com") ||
                 h === "captcha-delivery.com" || h.endsWith(".captcha-delivery.com");
         } catch (_e) {
             return false;

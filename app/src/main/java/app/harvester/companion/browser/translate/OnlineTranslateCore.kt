@@ -14,22 +14,22 @@ import java.util.concurrent.TimeUnit
 internal object OnlineTranslateCore {
 
     const val MAX_CACHE_ENTRIES = 8000
-    const val MAX_CONCURRENT_CHUNKS = 2
-    const val CHUNK_HARD_TIMEOUT_MS = 10_000L
+    const val MAX_CONCURRENT_CHUNKS = 1
+    const val CHUNK_HARD_TIMEOUT_MS = 12_000L
 
     const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36"
-    const val EDGE_DESKTOP_UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36 Edg/136.0.0.0"
+    const val CHROME_DESKTOP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36"
 
     val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaTypeOrNull()
 
     val httpClient: OkHttpClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(3500, TimeUnit.MILLISECONDS)
-            .readTimeout(7000, TimeUnit.MILLISECONDS)
-            .writeTimeout(3500, TimeUnit.MILLISECONDS)
-            .callTimeout(8500, TimeUnit.MILLISECONDS)
+            .connectTimeout(4000, TimeUnit.MILLISECONDS)
+            .readTimeout(8500, TimeUnit.MILLISECONDS)
+            .writeTimeout(4000, TimeUnit.MILLISECONDS)
+            .callTimeout(11_000, TimeUnit.MILLISECONDS)
             .retryOnConnectionFailure(true)
             .build()
     }
@@ -76,17 +76,16 @@ internal object OnlineTranslateCore {
         }
     }
 
-    fun toMicrosoftLang(code: String): String {
+    fun toYandexLang(code: String): String {
         val c = code.trim().lowercase(Locale.ROOT)
         return when (c) {
             "", "auto" -> ""
-            "zh-hans", "zh-cn", "zh" -> "zh-Hans"
-            "zh-hant", "zh-tw", "zh-hk" -> "zh-Hant"
+            "zh-hans", "zh-cn", "zh", "zh-hant", "zh-tw", "zh-hk" -> "zh"
             "iw", "he" -> "he"
-            "tl", "fil" -> "fil"
-            "no", "nb" -> "nb"
+            "fil", "tl" -> "tl"
+            "no", "nb" -> "no"
             "in", "id" -> "id"
-            else -> c.substringBefore("_")
+            else -> c.substringBefore("-").substringBefore("_")
         }
     }
 

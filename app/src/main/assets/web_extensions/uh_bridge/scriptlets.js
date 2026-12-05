@@ -9,6 +9,8 @@
         try {
             const host = (window.location.hostname || "").toLowerCase().replace(/^www\./, "");
             const path = (window.location.pathname || "").toLowerCase();
+            const search = (window.location.search || "").toLowerCase();
+            if (search.includes("__cf_chl") || path.includes("/cdn-cgi/challenge-platform")) return true;
             if (path.startsWith("/cdn-cgi/") && !path.startsWith("/cdn-cgi/rum")) return true;
             if (
                 host === "challenges.cloudflare.com" ||
@@ -1109,6 +1111,18 @@
         } catch (_e) {}
     }
 
+    function installAntiAdblockCompat() {
+        if (window.__uhAntiAdblockInstalled) return;
+        window.__uhAntiAdblockInstalled = true;
+        runScriptlet("bab-defuser", []);
+        try {
+            if (typeof window.showAds === "undefined") window.showAds = true;
+            if (typeof window.adsBlocked === "undefined") window.adsBlocked = false;
+            if (typeof window.adBlockDetected === "undefined") window.adBlockDetected = false;
+            if (typeof window.isAdBlock === "undefined") window.isAdBlock = false;
+        } catch (_e) {}
+    }
+
     // Legacy strict screen/UTC spoofing retired to preserve zero-captcha/zero-bot-block browsing
     function installStrictFingerprintHardening() {
         window.__uhStrictFpInstalled = true;
@@ -1123,6 +1137,9 @@
         if (cfg.webrtcPolicy === 3) installWebRtcBlock();
 
         const shieldActive = !cfg.paused && (cfg.shieldLevel || 0) > 0;
+        if (shieldActive) {
+            installAntiAdblockCompat();
+        }
         if (cfg.blockPopups === true && shieldActive) {
             installPopunderDefuser();
             installSpamNotificationGuard();

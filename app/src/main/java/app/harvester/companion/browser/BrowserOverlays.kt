@@ -23,11 +23,14 @@ import app.harvester.companion.SearchEnginePrefs
 import app.harvester.companion.browser.menu.ContextMenuDialog
 import app.harvester.companion.browser.menu.OcrResultDialog
 import app.harvester.companion.browser.privacy.BlockedRedirectToast
+import app.harvester.companion.browser.privacy.CompatibilityModeBanner
 import app.harvester.companion.browser.privacy.HomographWarningBanner
 import app.harvester.companion.browser.reader.ReaderControlsSheet
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
 import app.harvester.companion.privacy.UhHomographDetector
+import app.harvester.companion.privacy.UhNavigationCompatState
+import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -43,16 +46,15 @@ private data class ActiveHitMenu(
 
 /**
  * Modular Compose overlay host mounted over the BrowserFragment viewport:
- * 1) Redesigned Long-Press Context Menu dialog + OCR Result dialog
- * 2) Punycode/IDN homograph spoofing warning banner
- * 3) Confirmed blocked-redirect toast
- * Note: HTTP-only sites are indicated silently via the red slashed shield in the address bar
- * plus full connection details inside Site Shield (no intrusive on-screen HTTP banner).
+ * 1) Smart URL-archetype pre-paint loading canvas
+ * 2) Compatibility Mode banner with 1-tap Revert, Homograph warning banner & Blocked-redirect toast
+ * 3) Long-Press Context Menu dialog, OCR Result dialog, Reader Sheet & Download prompts
  */
 @Composable
 fun BrowserOverlays(
     components: Components,
     isBarBottomFlow: StateFlow<Boolean>,
+    pendingUrlFlow: StateFlow<String>? = null,
     onBeforeNavigation: () -> Unit = {},
     downloadAlertFlow: StateFlow<BrowserDownloadAlertState?>? = null,
     onDismissDownloadAlert: () -> Unit = {},
@@ -62,6 +64,9 @@ fun BrowserOverlays(
     val context = LocalContext.current
     val browserState by components.store.stateFlow.collectAsState()
     val isBarBottom by isBarBottomFlow.collectAsState()
+    val pendingUrl by (pendingUrlFlow?.collectAsState() ?: remember { mutableStateOf("") })
+    val liveNavTarget by UhNavigationCompatState.liveNavigationTarget.collectAsState()
+    val compatEvent by UhNavigationCompatState.compatibilityEvent.collectAsState()
     val blockedRedirect by UhShieldEngine.blockedRedirectEvent.collectAsState()
     val readerState by ReaderModeManager.state.collectAsState()
     val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
@@ -69,13 +74,20 @@ fun BrowserOverlays(
 
     val selectedTab = browserState.selectedTab
     val tabId = selectedTab?.id.orEmpty()
-    val currentUrl = selectedTab?.content?.url.orEmpty()
+    val rawUrl = selectedTab?.content?.url.orEmpty()
+    val isLoading = selectedTab?.content?.loading == true
+    val effectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
+        rawTabUrl = rawUrl,
+        isPageLoading = isLoading,
+        pendingUrl = pendingUrl,
+        liveTarget = liveNavTarget,
+    )
     val isPrivate = selectedTab?.content?.private == true
     val canGoBack = selectedTab?.content?.canGoBack == true
 
-    LaunchedEffect(tabId, currentUrl) {
+    LaunchedEffect(tabId, rawUrl) {
         ReaderModeManager.init(context)
-        ReaderModeManager.onActiveTabChanged(currentUrl)
+        ReaderModeManager.onActiveTabChanged(rawUrl)
     }
 
     // 1. Capture and immediately consume HitResult so rotation/resume never re-opens the menu
@@ -87,7 +99,7 @@ fun BrowserOverlays(
         if (pendingHit != null && tabId.isNotBlank()) {
             activeHitMenu = ActiveHitMenu(
                 tabId = tabId,
-                pageUrl = currentUrl,
+                pageUrl = rawUrl.ifBlank { effectiveUrl },
                 isPrivate = isPrivate,
                 hitResult = pendingHit,
             )
@@ -95,7 +107,12 @@ fun BrowserOverlays(
         }
     }
 
-    // 2. Auto-dismiss blocked ad-redirect / popunder toast after 4.5s
+    // 2. Auto-dismiss Compatibility Mode banner & blocked ad-redirect toast
+    LaunchedEffect(compatEvent?.id) {
+        val currentCompat = compatEvent ?: return@LaunchedEffect
+        delay(9000L)
+        UhNavigationCompatState.dismissCompatibilityMode(currentCompat.id)
+    }
     LaunchedEffect(blockedRedirect?.id) {
         val currentEvent = blockedRedirect ?: return@LaunchedEffect
         delay(4500L)
@@ -104,8 +121,9 @@ fun BrowserOverlays(
 
     // 3. Punycode / IDN Homograph spoofing detection
     var dismissedHomographHosts by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val homographWarning = remember(currentUrl) {
-        UhHomographDetector.inspectUrl(currentUrl)
+    val inspectUrl = rawUrl.ifBlank { effectiveUrl }
+    val homographWarning = remember(inspectUrl) {
+        UhHomographDetector.inspectUrl(inspectUrl)
     }
     val showHomographBanner = homographWarning != null &&
         homographWarning.asciiHost !in dismissedHomographHosts
@@ -113,8 +131,8 @@ fun BrowserOverlays(
     Box(modifier = Modifier.fillMaxSize()) {
         BrowserLoadingCanvas(
             tabId = tabId,
-            url = currentUrl,
-            isLoading = selectedTab?.content?.loading == true,
+            url = effectiveUrl,
+            isLoading = isLoading,
             progress = selectedTab?.content?.progress ?: 0,
             readerActive = readerState.isActive,
         )
@@ -126,6 +144,44 @@ fun BrowserOverlays(
                 .fillMaxWidth()
                 .align(bannerAlignment),
         ) {
+            AnimatedVisibility(
+                visible = compatEvent != null,
+                enter = fadeIn() + slideInVertically { if (isBarBottom) it / 2 else -it / 2 },
+                exit = fadeOut() + slideOutVertically { if (isBarBottom) it / 2 else -it / 2 },
+            ) {
+                compatEvent?.let { ev ->
+                    CompatibilityModeBanner(
+                        event = ev,
+                        onRevert = {
+                            UhPrivacyController.revertCompatibilityModeForSite(
+                                ctx = context,
+                                hostOrUrl = ev.url.ifBlank { ev.host },
+                                pausedShield = ev.pausedShield,
+                                allowedHttp = ev.allowedHttp,
+                            )
+                            val targetTabId = ev.tabId.takeIf { it.isNotBlank() } ?: tabId
+                            if (targetTabId.isNotBlank()) {
+                                val reloadUrl = ev.url.takeIf {
+                                    it.startsWith("http://", ignoreCase = true) ||
+                                        it.startsWith("https://", ignoreCase = true)
+                                }
+                                val latestHost = UhShieldEngine.normalizeHost(
+                                    components.store.state.selectedTab?.content?.url.orEmpty()
+                                )
+                                if (reloadUrl != null && latestHost != ev.host) {
+                                    components.useCases.sessionUseCases.loadUrl(reloadUrl, targetTabId)
+                                } else {
+                                    components.useCases.sessionUseCases.reload(targetTabId)
+                                }
+                            }
+                        },
+                        onDismiss = {
+                            UhNavigationCompatState.dismissCompatibilityMode(ev.id)
+                        },
+                    )
+                }
+            }
+
             AnimatedVisibility(
                 visible = showHomographBanner && homographWarning != null,
                 enter = fadeIn() + slideInVertically { if (isBarBottom) it / 2 else -it / 2 },

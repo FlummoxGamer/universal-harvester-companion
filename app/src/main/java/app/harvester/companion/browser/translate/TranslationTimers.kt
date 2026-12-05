@@ -2,6 +2,7 @@ package app.harvester.companion.browser.translate
 
 import android.os.Handler
 import app.harvester.companion.GeckoWebExtensionBridge
+import app.harvester.companion.UHLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -11,7 +12,7 @@ import kotlinx.coroutines.flow.update
 internal class TranslationTimers(
     private val mainHandler: Handler,
     private val state: MutableStateFlow<TranslationUiState>,
-    private val onWatchdogTimedOut: () -> Unit,
+    private val onWatchdogTimedOut: () -> String?,
 ) {
     private var pillAutoHideRunnable: Runnable? = null
     private var translateWatchdogRunnable: Runnable? = null
@@ -57,12 +58,15 @@ internal class TranslationTimers(
                         st.pillPhase == TranslatePillPhase.TRANSLATING
                     )
             ) {
-                onWatchdogTimedOut()
+                val diag = onWatchdogTimedOut()
                 val msg = if (st.useOfflineEngine) {
                     "Offline translation timed out — check pack download"
+                } else if (!diag.isNullOrBlank()) {
+                    "Timed out ($diag)"
                 } else {
                     "Translation timed out — check connection or try Offline Mode"
                 }
+                UHLog.w("translate_online", "Watchdog timeout: $msg")
                 state.update {
                     it.copy(
                         isBusy = false,

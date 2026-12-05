@@ -59,6 +59,7 @@ import app.harvester.companion.browser.translate.TranslateCornerOfferButton
 import app.harvester.companion.browser.translate.TranslatePillPhase
 import app.harvester.companion.browser.translate.UhTranslateStatusPill
 import app.harvester.companion.browser.translate.UhTranslationManager
+import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.ui.UhSearchScreen
 import mozilla.components.browser.state.selector.selectedTab
@@ -139,13 +140,14 @@ fun UhGlobalToolbar(
     }
 
     val pendingUrl by viewModel.pendingUrl.collectAsState()
+    val liveNavTarget by UhNavigationCompatState.liveNavigationTarget.collectAsState()
     val rawTabUrl = selectedTab?.content?.url.orEmpty()
+    val isPageLoading = isBrowser && (selectedTab?.content?.loading == true)
     val displayUrl = if (isBrowser) {
-        if (rawTabUrl.isNotBlank() && rawTabUrl != "about:blank") rawTabUrl else pendingUrl
+        UhNavigationCompatState.resolveEffectiveDisplayUrl(rawTabUrl, isPageLoading, pendingUrl, liveNavTarget)
     } else ""
     val pageTitle = if (isBrowser) (selectedTab?.content?.title ?: "") else ""
     val pageProgress = if (isBrowser) (selectedTab?.content?.progress ?: 0) else 0
-    val isPageLoading = isBrowser && (selectedTab?.content?.loading == true)
     val isDesktopMode = isBrowser && (selectedTab?.content?.desktopMode == true)
     val isPrivateMode = selectedTab?.content?.private == true
     val modeTabCount = browserState.tabs.count { it.content.private == isPrivateMode }

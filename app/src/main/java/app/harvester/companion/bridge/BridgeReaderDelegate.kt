@@ -121,6 +121,14 @@ internal class BridgeReaderDelegate(
             GeckoResult.fromValue(true)
         }
 
+        "READER_UNAVAILABLE" -> {
+            ReaderModeManager.onReaderUnavailableFromPage(
+                url = json.optString("url"),
+                reason = json.optString("reason"),
+            )
+            GeckoResult.fromValue(true)
+        }
+
         "READER_OPEN_CONTROLS" -> {
             ReaderModeManager.openControlsSheet()
             GeckoResult.fromValue(true)

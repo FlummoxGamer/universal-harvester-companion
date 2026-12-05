@@ -225,7 +225,7 @@
             const pageNodes = D.collectTextNodes(rootEl, false, true).slice(0, MAX_PAGE_NODES);
             if (pageNodes.length > 0 && sessionId === activeSessionId) {
                 transport.translateNodesParallel(
-                    pageNodes, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 2 }
+                    pageNodes, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 1 }
                 ).then(() => {
                     if (sessionId === activeSessionId) observers.startObservers(sessionId, nativeSessionId);
                 }).catch(() => {});
@@ -309,10 +309,10 @@
                     const chunk = phase2Nodes.slice(i, i + BG_CHUNK).filter((n) => n && n.isConnected && !D.originalTextMap.has(n));
                     if (chunk.length > 0) {
                         await transport.translateNodesParallel(
-                            chunk, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 2 }
+                            chunk, activeFromLang, activeToLang, sessionId, nativeSessionId, null, { maxWorkers: 1 }
                         );
                     }
-                    await new Promise((r) => setTimeout(r, 80));
+                    await new Promise((r) => setTimeout(r, 180));
                 }
             })().catch(() => {});
         }

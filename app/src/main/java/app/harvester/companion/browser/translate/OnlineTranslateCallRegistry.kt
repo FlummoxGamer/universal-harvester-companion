@@ -2,7 +2,9 @@ package app.harvester.companion.browser.translate
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -10,10 +12,11 @@ import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resumeWithException
 
 /**
- * Tracks active translation session IDs, coroutine jobs, and in-flight OkHttp calls
- * so cancelling a translation immediately aborts every network socket and prevents stale results.
+ * Tracks active translation session IDs, coroutine jobs, in-flight OkHttp calls, and
+ * per-session failure diagnostics so timeouts/cancels abort sockets in <1ms and report exact causes.
  */
 internal object OnlineTranslateCallRegistry {
 
@@ -21,9 +24,11 @@ internal object OnlineTranslateCallRegistry {
     private val cancelledSessions: MutableSet<Long> = Collections.newSetFromMap(ConcurrentHashMap())
     private val callsBySession = ConcurrentHashMap<Long, MutableSet<Call>>()
     private val jobsBySession = ConcurrentHashMap<Long, MutableSet<Job>>()
+    private val lastDiagnosticBySession = ConcurrentHashMap<Long, String>()
 
     fun beginSession(): Long {
         val next = latestSessionId.incrementAndGet()
+        lastDiagnosticBySession.remove(next)
         cancelAllExcept(next)
         return next
     }
@@ -33,6 +38,23 @@ internal object OnlineTranslateCallRegistry {
     fun isSessionActive(sessionId: Long): Boolean {
         if (sessionId <= 0L) return true
         return sessionId >= latestSessionId.get() && sessionId !in cancelledSessions
+    }
+
+    fun recordDiagnostic(sessionId: Long, cause: String?) {
+        val clean = cause?.trim()?.ifBlank { null } ?: return
+        val targetId = if (sessionId > 0L) sessionId else latestSessionId.get()
+        if (targetId <= 0L) return
+        lastDiagnosticBySession[targetId] = clean.take(96)
+        if (lastDiagnosticBySession.size > 32) {
+            val cutoff = targetId - 8L
+            lastDiagnosticBySession.keys.removeIf { it < cutoff }
+        }
+    }
+
+    fun getLastDiagnostic(sessionId: Long): String? {
+        val targetId = if (sessionId > 0L) sessionId else latestSessionId.get()
+        if (targetId <= 0L) return null
+        return lastDiagnosticBySession[targetId]
     }
 
     fun registerJob(sessionId: Long, job: Job) {
@@ -96,7 +118,7 @@ internal object OnlineTranslateCallRegistry {
         }
     }
 
-    inline fun <T> executeCancellable(
+    suspend fun <T> executeCancellable(
         sessionId: Long,
         client: OkHttpClient,
         request: Request,
@@ -114,24 +136,48 @@ internal object OnlineTranslateCallRegistry {
 
         if (!isSessionActive(sessionId)) {
             bucket?.remove(call)
-            call.cancel()
+            runCatching { call.cancel() }
             throw CancellationException("Translation cancelled")
         }
 
-        return try {
-            call.execute().use { resp ->
-                if (!isSessionActive(sessionId)) {
-                    throw CancellationException("Translation cancelled")
+        return suspendCancellableCoroutine { cont ->
+            cont.invokeOnCancellation {
+                bucket?.remove(call)
+                runCatching { call.cancel() }
+            }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    bucket?.remove(call)
+                    if (!cont.isActive) return
+                    if (call.isCanceled() || !isSessionActive(sessionId)) {
+                        cont.resumeWithException(CancellationException("Translation cancelled"))
+                    } else {
+                        cont.resumeWithException(e)
+                    }
                 }
-                block(resp)
-            }
-        } catch (e: IOException) {
-            if (call.isCanceled() || !isSessionActive(sessionId)) {
-                throw CancellationException("Translation cancelled")
-            }
-            throw e
-        } finally {
-            bucket?.remove(call)
+
+                override fun onResponse(call: Call, response: Response) {
+                    bucket?.remove(call)
+                    try {
+                        response.use { resp ->
+                            if (!cont.isActive || !isSessionActive(sessionId)) {
+                                if (cont.isActive) {
+                                    cont.resumeWithException(CancellationException("Translation cancelled"))
+                                }
+                                return
+                            }
+                            val parsed = block(resp)
+                            if (cont.isActive) {
+                                cont.resumeWith(Result.success(parsed))
+                            }
+                        }
+                    } catch (ce: CancellationException) {
+                        if (cont.isActive) cont.resumeWithException(ce)
+                    } catch (t: Throwable) {
+                        if (cont.isActive) cont.resumeWithException(t)
+                    }
+                }
+            })
         }
     }
 }

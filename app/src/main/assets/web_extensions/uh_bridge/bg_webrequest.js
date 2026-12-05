@@ -1,79 +1,12 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Background Module 3: Network Blocker, Precision Popunder Killer & Headers
+// UH Bridge Background Module 3B: Network Blocker, 3-Tier Smart JS & ClearURLs
 // -----------------------------------------------------------------------------
 (function (B) {
+    if (!B) return;
+
     const api = B.api;
     const shieldState = B.shieldState;
 
-    const CLIENT_HINT_HEADERS_TO_STRIP = new Set([
-        "sec-ch-ua",
-        "sec-ch-ua-mobile",
-        "sec-ch-ua-platform",
-        "sec-ch-ua-platform-version",
-        "sec-ch-ua-model",
-        "sec-ch-ua-full-version",
-        "sec-ch-ua-full-version-list",
-        "sec-ch-ua-arch",
-        "sec-ch-ua-bitness",
-        "sec-ch-ua-wow64",
-        "x-requested-with"
-    ]);
-
-    // Precision popunder & gambling/betting hijack detector — NEVER blocks normal websites
-    // by adDomains/trackerDomains so regular browsing and download links work on tap 1.
-    function isMainFrameAdRedirect(urlStr, sourceHost) {
-        if (!urlStr || (!urlStr.startsWith("http://") && !urlStr.startsWith("https://"))) return false;
-        const reqHost = B.normalizeHost(urlStr);
-        if (!reqHost || B.isCaptchaOrChallengeUrl(urlStr, reqHost)) return false;
-        if (shieldState.redirectAllowOnceHosts && shieldState.redirectAllowOnceHosts.has(reqHost)) return false;
-
-        const isThirdParty = !sourceHost || B.getRegistrableBase(reqHost) !== B.getRegistrableBase(sourceHost);
-        if (!isThirdParty) return false;
-
-        const rules = B.activeRules;
-        if (B.matchesDomainSet(reqHost, rules.exceptionDomains)) return false;
-
-        return B.isConfirmedPopunderOrBettingTrap(urlStr, reqHost, sourceHost, rules);
-    }
-
-    function isBlockedPopunderUrl(urlStr, openerHost) {
-        return isMainFrameAdRedirect(urlStr, openerHost);
-    }
-
-    function checkAndClosePopupTab(tabId, urlStr, openerHost, openerTabId) {
-        if (!shieldState.blockPopups || shieldState.shieldLevel === 0) return false;
-        if (openerHost && shieldState.pausedHosts.has(openerHost)) return false;
-        if (!isBlockedPopunderUrl(urlStr, openerHost)) return false;
-
-        B.recentPopupCandidates.delete(tabId);
-        const targetHost = B.normalizeHost(urlStr);
-        B.queueBlockedStat(openerHost || targetHost, false, targetHost, "popup_tab");
-        B.queueRequestLog(openerHost || targetHost, targetHost, urlStr, "popup", "BLOCKED_AD", "Popunder / Redirect Trap");
-        B.notifyBlockedRedirect(openerHost || B.activeMainHost, urlStr, true);
-
-        const removeTab = () => {
-            try {
-                api.tabs.remove(tabId).catch(() => {});
-            } catch (_e) {}
-        };
-
-        // Always re-select the parent/opener tab BEFORE closing the popunder tab
-        // so the browser returns cleanly to the parent page instead of jumping to Tab 0.
-        if (typeof openerTabId === "number" && openerTabId >= 0 && openerTabId !== tabId && api.tabs && api.tabs.update) {
-            try {
-                api.tabs.update(openerTabId, { active: true })
-                    .then(removeTab)
-                    .catch(removeTab);
-                return true;
-            } catch (_e) {}
-        }
-        removeTab();
-        return true;
-    }
-
-    // -------------------------------------------------------------------------
-    // Layer 1 Network Blocker + Precision Popunder Guard + 3-Tier Smart JS + ClearURLs
-    // -------------------------------------------------------------------------
     if (api.webRequest && api.webRequest.onBeforeRequest) {
         api.webRequest.onBeforeRequest.addListener(
             (details) => {
@@ -88,7 +21,7 @@
                         if (hasTab && shieldState.blockPopups && shieldState.shieldLevel !== 0) {
                             const cand = B.recentPopupCandidates.get(details.tabId);
                             if (cand && (Date.now() - cand.createdAt) <= 6000) {
-                                if (checkAndClosePopupTab(details.tabId, details.url, cand.openerHost, cand.openerTabId)) {
+                                if (B.checkAndClosePopupTab(details.tabId, details.url, cand.openerHost, cand.openerTabId)) {
                                     return { cancel: true };
                                 }
                             }
@@ -101,7 +34,7 @@
                             shieldState.shieldLevel !== 0 &&
                             prevHost &&
                             !shieldState.pausedHosts.has(prevHost) &&
-                            isMainFrameAdRedirect(details.url, prevHost)
+                            B.isMainFrameAdRedirect(details.url, prevHost)
                         ) {
                             B.queueBlockedStat(prevHost, false, nextHost, "main_frame_redirect");
                             B.queueRequestLog(prevHost, nextHost, details.url, "main_frame", "BLOCKED_AD", "Ad Redirect Trap");
@@ -112,29 +45,40 @@
                         const nextHostPaused = !!(nextHost && shieldState.pausedHosts.has(nextHost));
                         const shieldDisabledForNav = shieldState.shieldLevel === 0 || nextHostPaused;
 
-                        if (nextHost) B.activeMainHost = nextHost;
-                        if (hasTab) {
-                            if (!shieldDisabledForNav) {
-                                B.trackMainFrameHop(details.tabId, details.url);
+                        let finalNavUrl = details.url;
+                        let finalHost = nextHost;
+                        let redirectTarget = null;
+                        if (!shieldDisabledForNav && details.method === "GET") {
+                            const cleaned = B.cleanTrackingUrl(finalNavUrl, true);
+                            if (cleaned) finalNavUrl = cleaned;
+                            const rp = B.applyRemoveParamRules(finalNavUrl, B.normalizeHost(finalNavUrl) || nextHost);
+                            if (rp) finalNavUrl = rp;
+                            if (finalNavUrl !== details.url) {
+                                redirectTarget = finalNavUrl;
+                                finalHost = B.normalizeHost(finalNavUrl) || nextHost;
                             }
-                            B.tabUrlMap.set(details.tabId, details.url);
+                        }
+
+                        const effectivePaused = !!(finalHost && shieldState.pausedHosts.has(finalHost));
+                        const effectiveDisabled = shieldState.shieldLevel === 0 || effectivePaused;
+
+                        if (finalHost) B.activeMainHost = finalHost;
+                        if (hasTab) {
+                            if (!effectiveDisabled) {
+                                B.trackMainFrameHop(details.tabId, finalNavUrl);
+                            }
+                            B.tabUrlMap.set(details.tabId, finalNavUrl);
                             B.tabJsBlockedMap.delete(details.tabId);
-                            if (nextHost) {
+                            if (finalNavUrl) {
                                 api.runtime.sendNativeMessage("uhApp", {
                                     type: "PAGE_NAVIGATED",
-                                    host: nextHost
+                                    url: finalNavUrl,
+                                    host: finalHost || ""
                                 }).catch(() => {});
                             }
                         }
-                        if (!shieldDisabledForNav && details.method === "GET") {
-                            let nextUrl = details.url;
-                            const cleaned = B.cleanTrackingUrl(nextUrl, true);
-                            if (cleaned) nextUrl = cleaned;
-                            const rp = B.applyRemoveParamRules(nextUrl, nextHost);
-                            if (rp) nextUrl = rp;
-                            if (nextUrl !== details.url) {
-                                return { redirectUrl: nextUrl };
-                            }
+                        if (redirectTarget) {
+                            return { redirectUrl: redirectTarget };
                         }
                         return {};
                     }
@@ -337,8 +281,6 @@
                     }
 
                     // 2) Best-in-Slot 3-Tier Smart JavaScript Blocking (Opt-In, Zero Annoyance, Zero Breakage)
-                    // Allows Tier-1 core CDNs/auth/captcha/payment/media + Tier-2 same-brand companion hosts;
-                    // silently blocks untrusted 3rd-party scripts without nagging banners.
                     if (shieldState.smartBlockJs && typeBit === B.TYPE_SCRIPT && isThirdParty && !isPaused) {
                         const jsSiteAllowed = pageHost && (
                             shieldState.jsAllowOnceHosts.has(pageHost) ||
@@ -383,191 +325,4 @@
             ["blocking"]
         );
     }
-
-    // -------------------------------------------------------------------------
-    // Popunder Ad-Tab Trap Watcher (Parent-Tab-First Closure)
-    // -------------------------------------------------------------------------
-    if (api.webNavigation && api.webNavigation.onCreatedNavigationTarget) {
-        api.webNavigation.onCreatedNavigationTarget.addListener((details) => {
-            try {
-                if (!shieldState.blockPopups || shieldState.shieldLevel === 0) return;
-                const openerUrl = B.tabUrlMap.get(details.sourceTabId) || "";
-                const openerHost = B.normalizeHost(openerUrl);
-                B.recentPopupCandidates.set(details.tabId, {
-                    openerTabId: details.sourceTabId,
-                    openerHost,
-                    createdAt: Date.now()
-                });
-                if (details.url) {
-                    checkAndClosePopupTab(details.tabId, details.url, openerHost, details.sourceTabId);
-                }
-            } catch (_e) {}
-        });
-    }
-
-    if (api.tabs && api.tabs.onCreated) {
-        api.tabs.onCreated.addListener((tab) => {
-            try {
-                if (!shieldState.blockPopups || shieldState.shieldLevel === 0) return;
-                if (typeof tab.openerTabId === "number" && tab.openerTabId >= 0) {
-                    const openerUrl = B.tabUrlMap.get(tab.openerTabId) || "";
-                    const openerHost = B.normalizeHost(openerUrl);
-                    B.recentPopupCandidates.set(tab.id, {
-                        openerTabId: tab.openerTabId,
-                        openerHost,
-                        createdAt: Date.now()
-                    });
-                    const candUrl = tab.pendingUrl || tab.url || "";
-                    if (candUrl) {
-                        checkAndClosePopupTab(tab.id, candUrl, openerHost, tab.openerTabId);
-                    }
-                }
-            } catch (_e) {}
-        });
-    }
-
-    if (api.tabs && api.tabs.onUpdated) {
-        api.tabs.onUpdated.addListener((tabId, changeInfo) => {
-            try {
-                const url = changeInfo && changeInfo.url;
-                if (!url) return;
-                const cand = B.recentPopupCandidates.get(tabId);
-                if (cand) {
-                    if (Date.now() - cand.createdAt > 6000) {
-                        B.recentPopupCandidates.delete(tabId);
-                    } else if (checkAndClosePopupTab(tabId, url, cand.openerHost, cand.openerTabId)) {
-                        return;
-                    }
-                }
-                B.tabUrlMap.set(tabId, url);
-            } catch (_e) {}
-        });
-    }
-
-    // -------------------------------------------------------------------------
-    // Privacy & Anti-Fingerprinting HTTP Header Hygiene:
-    // Preserves genuine Gecko UA (zero Turnstile/DataDome mismatch), strips WebView/CH leaks,
-    // auto-suppresses DNT during Anti-Fingerprinting, sets GPC & trims cross-site Referer.
-    // -------------------------------------------------------------------------
-    if (api.webRequest && api.webRequest.onBeforeSendHeaders) {
-        api.webRequest.onBeforeSendHeaders.addListener(
-            (details) => {
-                try {
-                    const rawHeaders = details.requestHeaders;
-                    if (!Array.isArray(rawHeaders)) return {};
-
-                    const reqHost = B.normalizeHost(details.url || "");
-                    const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
-                    const pageHost = details.type === "main_frame" ? reqHost : (B.normalizeHost(tabUrl) || B.activeMainHost || reqHost);
-                    const isPaused = !!(pageHost && shieldState.pausedHosts.has(pageHost));
-                    // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF or site is paused
-                    if (shieldState.shieldLevel === 0 || isPaused) return {};
-
-                    const isCaptcha = B.isCaptchaOrChallengeUrl(details.url, reqHost);
-                    const fpActive = shieldState.antiFingerprint && !isPaused;
-                    // Force DNT off when Anti-Fingerprinting is active so we never leak the +2.02 bit DNT flag
-                    const effectiveDnt = !fpActive && shieldState.dnt === true;
-
-                    if (!fpActive && !effectiveDnt && !shieldState.gpc && !shieldState.refererTrim) return {};
-
-                    const headers = [];
-                    let modified = false;
-                    let hasDnt = false;
-                    let hasGpc = false;
-                    const reqBase = reqHost ? B.getRegistrableBase(reqHost) : "";
-
-                    for (let i = 0; i < rawHeaders.length; i++) {
-                        const h = rawHeaders[i];
-                        const lname = h.name.toLowerCase();
-
-                        // Strip any Chromium Client Hints or WebView X-Requested-With leaks
-                        if (fpActive && CLIENT_HINT_HEADERS_TO_STRIP.has(lname)) {
-                            modified = true;
-                            continue;
-                        }
-
-                        // Keep genuine GeckoView User-Agent (identical on host & captcha frames); strip "; wv" only if present
-                        if (lname === "user-agent" && fpActive && h.value) {
-                            const cleanedUa = B.sanitizeGeckoUserAgent(h.value);
-                            if (cleanedUa && cleanedUa !== h.value) {
-                                headers.push({ name: h.name, value: cleanedUa });
-                                modified = true;
-                                continue;
-                            }
-                        }
-
-                        if (lname === "dnt") {
-                            hasDnt = true;
-                            if (!effectiveDnt) {
-                                modified = true;
-                                continue;
-                            }
-                        }
-                        if (lname === "sec-gpc") hasGpc = true;
-
-                        // Trim cross-site Referer down to origin-only (never break captcha origin checks)
-                        if (lname === "referer" && shieldState.refererTrim && !isCaptcha && reqBase && h.value) {
-                            try {
-                                const refUrl = new URL(h.value);
-                                const refHost = refUrl.hostname.toLowerCase().replace(/^www\./, "");
-                                if (refHost && B.getRegistrableBase(refHost) !== reqBase) {
-                                    const trimmed = refUrl.origin + "/";
-                                    if (h.value !== trimmed) {
-                                        headers.push({ name: h.name, value: trimmed });
-                                        modified = true;
-                                        continue;
-                                    }
-                                }
-                            } catch (_e) {}
-                        }
-
-                        headers.push(h);
-                    }
-
-                    if (effectiveDnt && !hasDnt) {
-                        headers.push({ name: "DNT", value: "1" });
-                        modified = true;
-                    }
-                    if (shieldState.gpc && !hasGpc) {
-                        headers.push({ name: "Sec-GPC", value: "1" });
-                        modified = true;
-                    }
-
-                    return modified ? { requestHeaders: headers } : {};
-                } catch (_e) {
-                    return {};
-                }
-            },
-            { urls: ["http://*/*", "https://*/*"] },
-            ["blocking", "requestHeaders"]
-        );
-    }
-
-    if (api.tabs && api.tabs.onRemoved) {
-        api.tabs.onRemoved.addListener((tabId) => {
-            B.tabUrlMap.delete(tabId);
-            B.tabJsBlockedMap.delete(tabId);
-            B.recentPopupCandidates.delete(tabId);
-            B.clearTabHop(tabId);
-        });
-    }
-
-    // Seed tabUrlMap for any already-open tabs
-    if (api.tabs && api.tabs.query) {
-        api.tabs.query({}).then((tabs) => {
-            if (!tabs) return;
-            for (const t of tabs) {
-                if (t.url) {
-                    B.tabUrlMap.set(t.id, t.url);
-                    if (t.active) {
-                        const h = B.normalizeHost(t.url);
-                        if (h) B.activeMainHost = h;
-                    }
-                }
-            }
-        }).catch(() => {});
-    }
-
-    B.isBlockedPopunderUrl = isBlockedPopunderUrl;
-    B.isMainFrameAdRedirect = isMainFrameAdRedirect;
 })(globalThis.__uhBg);

@@ -41,6 +41,7 @@
     function isCaptchaOrChallengeUrl(urlStr, reqHost) {
         const lowerUrl = String(urlStr || "").toLowerCase();
         const host = (reqHost ? String(reqHost).toLowerCase().replace(/^www\./, "") : normalizeHost(urlStr));
+        if (lowerUrl.includes("__cf_chl") || lowerUrl.includes("/cdn-cgi/challenge-platform")) return true;
         if (lowerUrl.includes("/cdn-cgi/") && !lowerUrl.includes("/cdn-cgi/rum")) return true;
         if (lowerUrl.includes("friendly-challenge")) return true;
         if (!host) return false;
@@ -119,7 +120,7 @@
     const BETTING_POPUNDER_HOST_RE = /(?:^|[.-])(jaya9\w*|babu88\w*|krikya\w*|baji(?:live|999|88)?\w*|bj88\w*|crickex\w*|jeebet\w*|jeetbuzz\w*|jeetwin\w*|mcw\d+\w*|casinomcw\w*|nagad88\w*|1xbet\w*|1xbit\w*|melbet\w*|mostbet\w*|betwinner\w*|parimatch\w*|linebet\w*|megapari\w*|4rabet\w*|22bet\w*|1win\w*|popads\w*|popcash\w*|propeller(?:ads|click)\w*|adsterra\w*|monetag\w*|clickadu\w*|hilltopads\w*|exoclick\w*|exosrv\w*|realsrv\w*|magsrv\w*|pemsrv\w*|admaven\w*|galaksion\w*|evadav\w*|richads\w*|pushame\w*|highperformanceformat\w*|profitablecpmrate\w*|effectivegatecpm\w*|topcreativeformat\w*|onclickalgo\w*|onclickperformance\w*|onclkds\w*|go2affise\w*|offergate\w*|wpadmngr\w*)\./i;
 
     const AFFILIATE_TRAP_QUERY_RE = /[?&](?:af|aff|aff_id|btag|zoneid|subid|clickid|campaign_id)=[a-z0-9_-]{4,}/i;
-    const GAMBLING_OR_REDIRECT_HOST_RE = /(casino|bet\d*|888|999|777|365|win\d*|slot|spin|poker|ludo|rummy|bangla|bdt|cricketbet|jackpot|bonus|promo|pop|clk|trk|redir)/i;
+    const GAMBLING_OR_REDIRECT_HOST_RE = /(casino|bet\d+|888|999|777|365|slot|spin|poker|ludo|rummy|bdt|cricketbet|jackpot|betway|1xbet|melbet|mostbet|(?:^|[.-])(?:pop|clk|trk|redir|bet|win)(?:[.-]|$))/i;
     const REDIRECT_PATH_RE = /^\/(?:click|go|out|track|visit|r|redir|redirect|offer|jump|link)\b/i;
 
     function createEmptyRuleEngine() {

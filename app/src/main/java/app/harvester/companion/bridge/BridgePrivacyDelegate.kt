@@ -6,6 +6,7 @@ import android.widget.Toast
 import app.harvester.companion.UHLog
 import app.harvester.companion.privacy.RequestLogAction
 import app.harvester.companion.privacy.RequestLogEntry
+import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.CoroutineScope
@@ -182,7 +183,11 @@ internal class BridgePrivacyDelegate(
         }
 
         "PAGE_NAVIGATED" -> {
+            val url = json.optString("url")
             val host = json.optString("host")
+            if (url.isNotBlank() || host.isNotBlank()) {
+                UhNavigationCompatState.onMainFrameNavigating(url, host)
+            }
             if (host.isNotBlank()) {
                 UhShieldEngine.clearJsBlockedForHost(host)
             }

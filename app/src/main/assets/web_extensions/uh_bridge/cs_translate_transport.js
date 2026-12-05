@@ -7,10 +7,10 @@
     if (!C || !C.isTopFrame || !C._translateDom) return;
 
     const D = C._translateDom;
-    const FIRST_BATCH_SIZE = 16;
-    const BATCH_SIZE = 20;
+    const FIRST_BATCH_SIZE = 20;
+    const BATCH_SIZE = 28;
     const DEFAULT_WORKERS = 1;
-    const MAX_WORKERS = 2;
+    const MAX_WORKERS = 1;
 
     function createTranslateTransport(getSessionState) {
         function isSessionAlive(sessionId) {
@@ -207,6 +207,10 @@
 
                     completedWork += rawBatch.length;
                     reportTrueProgress();
+
+                    if (!aborted && isSessionAlive(sessionId) && nextBatchIdx < batches.length) {
+                        await new Promise((r) => setTimeout(r, 100));
+                    }
                 }
             }
 

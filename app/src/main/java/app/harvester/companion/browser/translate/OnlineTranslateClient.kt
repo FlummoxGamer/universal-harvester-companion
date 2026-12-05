@@ -1,18 +1,14 @@
 package app.harvester.companion.browser.translate
 
+import app.harvester.companion.UHLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * Slim host facade for paced, HTML-batched online translation backed by Google and Microsoft
- * with single-hop failover and immediate session cancellation.
+ * Slim host facade for paced, sequentially-dispatched online translation backed by Google
+ * and Yandex with single-hop failover, concise UI diagnostics, and instant session cancellation.
  */
 object OnlineTranslateClient {
 
@@ -69,14 +65,14 @@ object OnlineTranslateClient {
             return@withContext BatchResult(out, null, ok = true)
         }
 
-        val maxChunkChars = if (provider == OnlineTranslateProvider.MICROSOFT) 920 else 2200
-        val maxChunkCount = if (provider == OnlineTranslateProvider.MICROSOFT) 12 else 16
+        val maxChunkChars = 3200
+        val maxChunkCount = 28
 
         val chunks = mutableListOf<List<Int>>()
         var current = mutableListOf<Int>()
         var currentChars = 0
         for (uIdx in uniqueUncachedTexts.indices) {
-            val len = uniqueUncachedTexts[uIdx].length + 4
+            val len = uniqueUncachedTexts[uIdx].length + 5
             if (current.isNotEmpty() && (currentChars + len > maxChunkChars || current.size >= maxChunkCount)) {
                 chunks.add(current)
                 current = mutableListOf()
@@ -87,22 +83,21 @@ object OnlineTranslateClient {
         }
         if (current.isNotEmpty()) chunks.add(current)
 
-        val sem = Semaphore(OnlineTranslateCore.MAX_CONCURRENT_CHUNKS)
-        val chunkResults = coroutineScope {
-            chunks.map { chunkUniqueIndices ->
-                async {
-                    sem.withPermit {
-                        if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
-                            throw CancellationException("Translation cancelled")
-                        }
-                        val texts = chunkUniqueIndices.map { uniqueUncachedTexts[it] }
-                        val res = withTimeoutOrNull(OnlineTranslateCore.CHUNK_HARD_TIMEOUT_MS) {
-                            executeChunk(texts, sl, tl, provider, sessionId)
-                        } ?: BatchResult(texts, null, ok = false, errorMessage = "Request timed out")
-                        chunkUniqueIndices to res
-                    }
-                }
-            }.awaitAll()
+        val chunkResults = ArrayList<Pair<List<Int>, BatchResult>>(chunks.size)
+        for (chunkUniqueIndices in chunks) {
+            if (!OnlineTranslateCallRegistry.isSessionActive(sessionId)) {
+                throw CancellationException("Translation cancelled")
+            }
+            val texts = chunkUniqueIndices.map { uniqueUncachedTexts[it] }
+            val res = withTimeoutOrNull(OnlineTranslateCore.CHUNK_HARD_TIMEOUT_MS) {
+                executeChunk(texts, sl, tl, provider, sessionId)
+            } ?: run {
+                val diag = OnlineTranslateCallRegistry.getLastDiagnostic(sessionId)
+                val msg = if (!diag.isNullOrBlank()) "Timed out ($diag)" else "Request timed out"
+                BatchResult(texts, null, ok = false, errorMessage = msg)
+            }
+            chunkResults.add(chunkUniqueIndices to res)
+            if (!res.ok) break
         }
 
         var detectedLang: String? = null
@@ -137,7 +132,7 @@ object OnlineTranslateClient {
                 translations = out,
                 detectedSourceLang = OnlineTranslateCore.normalizeDisplayCode(detectedLang),
                 ok = false,
-                errorMessage = lastError ?: "Could not reach translation service",
+                errorMessage = lastError ?: "Translation failed",
             )
         }
 
@@ -160,21 +155,45 @@ object OnlineTranslateClient {
         }
 
         return when (provider) {
-            OnlineTranslateProvider.MICROSOFT -> {
-                val msRes = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId)
-                if (msRes.ok && msRes.translations.size == texts.size) return msRes
+            OnlineTranslateProvider.YANDEX -> {
+                val yRes = OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
+                if (yRes.ok && yRes.translations.size == texts.size) return yRes
                 val gFallback = OnlineTranslateProviders.executeGoogleBatch(texts, sl, tl, sessionId)
                 if (gFallback.ok && gFallback.translations.size == texts.size) return gFallback
-                msRes
+                combineFailure("Yandex", yRes.errorMessage, "Google", gFallback.errorMessage, sessionId, texts)
             }
-            OnlineTranslateProvider.GOOGLE,
-            OnlineTranslateProvider.AUTO -> {
+            OnlineTranslateProvider.GOOGLE -> {
                 val gRes = OnlineTranslateProviders.executeGoogleBatch(texts, sl, tl, sessionId)
                 if (gRes.ok && gRes.translations.size == texts.size) return gRes
-                val msFallback = OnlineTranslateProviders.executeMicrosoftBatch(texts, sl, tl, sessionId)
-                if (msFallback.ok && msFallback.translations.size == texts.size) return msFallback
-                gRes
+                val yFallback = OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
+                if (yFallback.ok && yFallback.translations.size == texts.size) return yFallback
+                combineFailure("Google", gRes.errorMessage, "Yandex", yFallback.errorMessage, sessionId, texts)
+            }
+            OnlineTranslateProvider.AUTO -> {
+                val gRes = OnlineTranslateProviders.executeGoogleBatch(
+                    texts, sl, tl, sessionId, skipIfAllInCooldown = true
+                )
+                if (gRes.ok && gRes.translations.size == texts.size) return gRes
+                val yFallback = OnlineTranslateProviders.executeYandexBatch(texts, sl, tl, sessionId)
+                if (yFallback.ok && yFallback.translations.size == texts.size) return yFallback
+                combineFailure("Google", gRes.errorMessage, "Yandex", yFallback.errorMessage, sessionId, texts)
             }
         }
+    }
+
+    private fun combineFailure(
+        primaryLabel: String,
+        primaryErr: String?,
+        fallbackLabel: String,
+        fallbackErr: String?,
+        sessionId: Long,
+        texts: List<String>,
+    ): BatchResult {
+        val pShort = primaryErr?.removePrefix("$primaryLabel ")?.trim()?.take(36) ?: "failed"
+        val fShort = fallbackErr?.removePrefix("$fallbackLabel ")?.trim()?.take(36) ?: "failed"
+        val combined = "$primaryLabel: $pShort · $fallbackLabel: $fShort"
+        OnlineTranslateCallRegistry.recordDiagnostic(sessionId, combined)
+        UHLog.w("translate_online", "All providers failed [$combined]")
+        return BatchResult(texts, null, ok = false, errorMessage = combined)
     }
 }

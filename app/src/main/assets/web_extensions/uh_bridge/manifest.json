@@ -11,7 +11,9 @@
         "scripts": [
             "bg_rules.js",
             "bg_privacy_sync.js",
+            "bg_popup_tabs.js",
             "bg_webrequest.js",
+            "bg_headers.js",
             "bg_css_fetch.js",
             "bg_port_router.js",
             "background.js"

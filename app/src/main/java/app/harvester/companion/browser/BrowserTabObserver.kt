@@ -13,25 +13,26 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
-import app.harvester.companion.components.appstate.AppAction
 import app.harvester.companion.privacy.ShieldLevel
+import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.EngineView
 
 /**
- * Observes browser store state changes for active tab navigation, auto-shred on tab close,
- * empty-tab home navigation, native tracker delta syncing, compositor cover updates,
- * and automatic per-site stall recovery into reversible Compatibility Mode.
+ * Observes browser store state changes + live navigation destination URLs for active tab navigation,
+ * auto-shred on tab close, empty-tab home navigation, native tracker delta syncing, compositor cover
+ * updates, and 10s target-host stall recovery into reversible Compatibility Mode.
  */
 internal object BrowserTabObserver {
 
-    private const val STALL_WATCHDOG_MS = 11_000L
+    private const val STALL_WATCHDOG_MS = 10_000L
 
     fun observe(
         fragment: Fragment,
@@ -53,11 +54,15 @@ internal object BrowserTabObserver {
         var prevTabUrls = mapOf<String, String>()
         var stallWatchdogJob: Job? = null
         var stallWatchdogKey: String? = null
-        val autoRecoveredHosts = mutableSetOf<String>()
 
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                components.store.stateFlow.collect { state ->
+                combine(
+                    components.store.stateFlow,
+                    UhNavigationCompatState.liveNavigationTarget,
+                ) { state, liveTarget ->
+                    state to liveTarget
+                }.collect { (state, liveTarget) ->
                     val currentTabUrls = state.tabs.associate { it.id to it.content.url }
                     if (prevTabUrls.isNotEmpty()) {
                         val remainingUrls = currentTabUrls.values.toList()
@@ -77,6 +82,7 @@ internal object BrowserTabObserver {
                         stallWatchdogJob?.cancel()
                         stallWatchdogJob = null
                         stallWatchdogKey = null
+                        UhNavigationCompatState.clearLiveNavigationTarget()
                         if (hadSelectedTab || initialUrl.isNullOrBlank()) {
                             TabPreviewCache.setLastActiveBitmap(null)
                             try {
@@ -110,20 +116,37 @@ internal object BrowserTabObserver {
                         browserLayoutProvider()?.let { ViewCompat.requestApplyInsets(it) }
                     }
 
-                    val host = UhShieldEngine.normalizeHost(content.url)
                     val tabChanged = tab.id != lastTabId
-                    val hostChanged = host != lastNormalizedHost
+                    if (tabChanged && lastTabId != null) {
+                        UhNavigationCompatState.clearLiveNavigationTarget()
+                    }
+                    val committedHost = UhShieldEngine.normalizeHost(content.url)
+                    if (!content.loading && liveTarget != null &&
+                        (committedHost == liveTarget.host || (System.currentTimeMillis() - liveTarget.updatedAtMs) > 1_200L)
+                    ) {
+                        UhNavigationCompatState.clearLiveNavigationTarget()
+                    }
+
+                    val effectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
+                        rawTabUrl = content.url,
+                        isPageLoading = content.loading,
+                        pendingUrl = viewModel.pendingUrl.value,
+                        liveTarget = liveTarget,
+                    )
+                    val effectiveHost = UhShieldEngine.normalizeHost(effectiveUrl).ifBlank { committedHost }
+                    val hostChanged = effectiveHost != lastNormalizedHost
+
                     if (tabChanged || hostChanged || tab.content.private != lastTabPrivate) {
                         lastTabId = tab.id
-                        lastNormalizedHost = host
+                        lastNormalizedHost = effectiveHost
                         lastTabPrivate = tab.content.private
                         UHLog.setPrivateModeActive(tab.content.private)
                         viewModel.setToolbarAutoHidden(false)
-                        UhShieldEngine.onTabNavigated(tab.id, content.url)
+                        UhShieldEngine.onTabNavigated(tab.id, effectiveUrl)
                         fragment.context?.let { ctx ->
                             UhPrivacyController.syncPerSiteEngineProtections(
                                 ctx = ctx,
-                                url = content.url,
+                                url = effectiveUrl,
                                 isPrivate = tab.content.private,
                             )
                             if (!ReaderModeManager.state.value.isActive) {
@@ -152,39 +175,48 @@ internal object BrowserTabObserver {
                     }
                     lastTabLoading = content.loading
 
-                    // Automatic per-site stall detection & reversible Compatibility Mode fallback
-                    val isWebUrl = content.url.startsWith("http://", ignoreCase = true) ||
-                        content.url.startsWith("https://", ignoreCase = true)
-                    if (!content.loading || content.progress >= 90 || !isWebUrl || host.isBlank() || content.private) {
+                    // Automatic 10s target-host stall detection & reversible Compatibility Mode recovery
+                    val isWebUrl = effectiveUrl.startsWith("http://", ignoreCase = true) ||
+                        effectiveUrl.startsWith("https://", ignoreCase = true)
+                    if (!content.loading || content.progress >= 90 || !isWebUrl || effectiveHost.isBlank() || content.private) {
                         if (stallWatchdogJob != null) {
                             stallWatchdogJob?.cancel()
                             stallWatchdogJob = null
                             stallWatchdogKey = null
                         }
                     } else {
-                        val key = "${tab.id}|$host"
-                        if (key != stallWatchdogKey && host !in autoRecoveredHosts) {
+                        val key = "${tab.id}|$effectiveHost"
+                        if (key != stallWatchdogKey && !UhNavigationCompatState.isHostAutoCompat(effectiveHost)) {
                             stallWatchdogJob?.cancel()
                             stallWatchdogKey = key
                             val watchedTabId = tab.id
-                            val watchedHost = host
-                            val watchedUrl = content.url
+                            val watchedHost = effectiveHost
+                            val watchedUrl = effectiveUrl
                             stallWatchdogJob = launch {
                                 delay(STALL_WATCHDOG_MS)
                                 val ctx = fragment.context ?: return@launch
                                 val latestTab = components.store.state.selectedTab ?: return@launch
                                 if (latestTab.id != watchedTabId) return@launch
-                                val latestHost = UhShieldEngine.normalizeHost(latestTab.content.url)
-                                if (latestHost != watchedHost) return@launch
+                                val latestEffectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
+                                    rawTabUrl = latestTab.content.url,
+                                    isPageLoading = latestTab.content.loading,
+                                    pendingUrl = viewModel.pendingUrl.value,
+                                    liveTarget = UhNavigationCompatState.liveNavigationTarget.value,
+                                )
+                                val latestEffectiveHost = UhShieldEngine.normalizeHost(latestEffectiveUrl)
+                                if (latestEffectiveHost != watchedHost) return@launch
                                 if (!latestTab.content.loading || latestTab.content.progress >= 85) return@launch
 
                                 val shieldActive = UhShieldEngine.state.value.level != ShieldLevel.OFF &&
                                     !UhShieldEngine.isSitePaused(watchedUrl)
                                 val httpsOnlyActive = UhPrivacyController.buildHttpsOnlyMode(ctx) == Engine.HttpsOnlyMode.ENABLED &&
                                     !UhShieldEngine.isHttpException(watchedUrl)
-                                if (!shieldActive && !httpsOnlyActive) return@launch
+                                if (!shieldActive && !httpsOnlyActive) {
+                                    UHLog.i("nav_compat", "Stall detected (${STALL_WATCHDOG_MS}ms) for $watchedHost, but protections already disabled")
+                                    return@launch
+                                }
 
-                                autoRecoveredHosts.add(watchedHost)
+                                UhNavigationCompatState.markHostAutoCompat(watchedHost)
                                 if (shieldActive) {
                                     UhShieldEngine.pauseSite(watchedUrl)
                                 }
@@ -196,16 +228,29 @@ internal object BrowserTabObserver {
                                     url = watchedUrl,
                                     isPrivate = false,
                                 )
-                                components.appStore.dispatch(
-                                    AppAction.SnackbarAction.ShowSnackbar("Reloading $watchedHost in Compatibility Mode"),
+                                UHLog.i(
+                                    "nav_compat",
+                                    "Auto-recovering stalled host=$watchedHost progress=${latestTab.content.progress}% pausedShield=$shieldActive allowedHttp=$httpsOnlyActive url=$watchedUrl",
                                 )
-                                components.useCases.sessionUseCases.reload(watchedTabId)
+                                UhNavigationCompatState.showCompatibilityMode(
+                                    tabId = watchedTabId,
+                                    host = watchedHost,
+                                    url = watchedUrl,
+                                    pausedShield = shieldActive,
+                                    allowedHttp = httpsOnlyActive,
+                                )
+                                val latestCommittedHost = UhShieldEngine.normalizeHost(latestTab.content.url)
+                                if (latestCommittedHost == watchedHost) {
+                                    components.useCases.sessionUseCases.reload(watchedTabId)
+                                } else {
+                                    components.useCases.sessionUseCases.loadUrl(watchedUrl, watchedTabId)
+                                }
                             }
                         }
                     }
 
                     val engineBlocked = tab.trackingProtection.blockedTrackers.size
-                    if (engineBlocked > 0 && host.isNotBlank()) {
+                    if (engineBlocked > 0 && committedHost.isNotBlank()) {
                         UhShieldEngine.recordGeckoEtpTrackers(
                             tabId = tab.id,
                             pageUrl = content.url,

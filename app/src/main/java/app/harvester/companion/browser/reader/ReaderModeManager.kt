@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.widget.Toast
 import app.harvester.companion.GeckoWebExtensionBridge
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -302,6 +303,31 @@ object ReaderModeManager {
                 controlsSheetVisible = false,
                 ttsPlaying = false
             )
+        }
+    }
+
+    fun onReaderUnavailableFromPage(url: String, reason: String) {
+        pendingPlayAfterRefresh = false
+        pendingPlayIndex = -1
+        ttsController.pause(keepHighlight = false)
+        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
+        _state.update {
+            it.copy(
+                currentUrl = url.ifBlank { it.currentUrl },
+                isEligible = false,
+                isActive = false,
+                controlsSheetVisible = false,
+                ttsPlaying = false
+            )
+        }
+        val ctx = appContext ?: return
+        val msg = if (reason == "error_page") {
+            "Page could not be loaded for Reader Mode"
+        } else {
+            "Reader Mode unavailable on this page"
+        }
+        mainHandler.post {
+            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
         }
     }
 

@@ -39,8 +39,8 @@
     const OPEN_IN_APP_TEXT_RE = /(open in (the )?app|get the app|download (the )?app|continue in (the )?app|switch to (the )?app|use (the )?app)/i;
     const NEWSLETTER_TEXT_RE = /(subscribe to our newsletter|join our newsletter|sign up for our newsletter|get our daily newsletter|enter your email to subscribe|don't miss a story)/i;
     const SPONSORED_BADGE_RE = /^(sponsored|promoted|paid partner|paid post|partner content|advertisement|ad)$/i;
-    const INTERSTITIAL_ID_CLASS_RE = /(interstitial|ad[-_]?wall|adblock[-_]?(modal|wall|overlay|notice|detect)|disable[-_]?adblock|popup[-_]?ad|overlay[-_]?ad|fc-ab-root|sp-message-container|splash[-_]?ad|fullpage[-_]?ad)/i;
-    const INTERSTITIAL_TEXT_RE = /(disable your ad ?blocker|turn off ad ?blocker|whitelist this site|skip ad in \d+|continue in \d+\s*(s|sec|seconds)|wait \d+\s*(s|sec|seconds)|ad closes in \d+|advertisement|sponsored offer)/i;
+    const INTERSTITIAL_ID_CLASS_RE = /(interstitial|ad[-_]?wall|adblock[-_]?(modal|wall|overlay|notice|detect|popup)|anti[-_]?adblock|blockadblock|fuckadblock|abp[-_]?modal|disable[-_]?adblock|popup[-_]?ad|overlay[-_]?ad|fc-ab-root|sp-message-container|splash[-_]?ad|fullpage[-_]?ad)/i;
+    const INTERSTITIAL_TEXT_RE = /(disable( your)? ad ?blocker|turn off( your)? ad ?blocker|pause( your)? ad ?blocker|ad ?blocker detected|we detected an ad ?blocker|whitelist this site|skip ad in \d+|continue in \d+\s*(s|sec|seconds)|wait \d+\s*(s|sec|seconds)|ad closes in \d+|advertisement|sponsored offer)/i;
     const SAFE_MODAL_RE = /(login|sign[\s_-]?in|sign[\s_-]?up|register|checkout|payment|cart|search|menu|nav|player|video|cookie|consent|captcha|turnstile|verify)/i;
 
     const checkedFloatingEls = new WeakSet();
@@ -49,11 +49,35 @@
         try {
             const html = document.documentElement;
             const body = document.body;
-            if (html && getComputedStyle(html).overflow === "hidden") {
-                html.style.setProperty("overflow", "auto", "important");
+            if (html) {
+                if (getComputedStyle(html).overflow === "hidden") {
+                    html.style.setProperty("overflow", "auto", "important");
+                }
+                if (getComputedStyle(html).filter && getComputedStyle(html).filter.includes("blur")) {
+                    html.style.setProperty("filter", "none", "important");
+                }
             }
-            if (body && getComputedStyle(body).overflow === "hidden") {
-                body.style.setProperty("overflow", "auto", "important");
+            if (body) {
+                const bodyCs = getComputedStyle(body);
+                if (bodyCs.overflow === "hidden") {
+                    body.style.setProperty("overflow", "auto", "important");
+                }
+                if (bodyCs.pointerEvents === "none") {
+                    body.style.setProperty("pointer-events", "auto", "important");
+                }
+                if (bodyCs.filter && bodyCs.filter.includes("blur")) {
+                    body.style.setProperty("filter", "none", "important");
+                }
+                const kids = body.children;
+                const limit = Math.min(kids.length, 24);
+                for (let i = 0; i < limit; i++) {
+                    const k = kids[i];
+                    if (k.dataset && k.dataset.uhCollapsed === "1") continue;
+                    const kCs = getComputedStyle(k);
+                    if (kCs.filter && kCs.filter.includes("blur")) {
+                        k.style.setProperty("filter", "none", "important");
+                    }
+                }
             }
         } catch (_e) {}
     }

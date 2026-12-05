@@ -2,6 +2,7 @@ package app.harvester.companion.browser.translate
 
 import android.os.Handler
 import app.harvester.companion.GeckoWebExtensionBridge
+import app.harvester.companion.UHLog
 import app.harvester.companion.browser.reader.ReaderModeManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -37,14 +38,16 @@ internal class OnlineTranslationCoordinator(
         pendingOnlineTabUrl = null
     }
 
-    /** Hard-cancels sockets, coroutines, and content-script workers on watchdog timeout without hiding the error pill. */
-    fun abortOnTimeout() {
+    /** Hard-cancels sockets, coroutines, and content-script workers on watchdog timeout and returns any recorded diagnostic. */
+    fun abortOnTimeout(): String? {
         val prevId = activeSessionId
+        val diagnostic = OnlineTranslateCallRegistry.getLastDiagnostic(prevId)
         activeSessionId = 0L
         clearPending()
         OnlineTranslateCallRegistry.cancelAllActive()
         GeckoWebExtensionBridge.sendReaderTranslatingState(false)
         GeckoWebExtensionBridge.cancelOnlinePageTranslation(prevId)
+        return diagnostic
     }
 
     fun cancelActive() {
@@ -224,6 +227,7 @@ internal class OnlineTranslationCoordinator(
 
         if (!ok) {
             val msg = error?.ifBlank { null } ?: "Online translation failed — try Offline Mode"
+            UHLog.w("translate_online", "Online translation failed: $msg")
             state.update {
                 it.copy(
                     isBusy = false,

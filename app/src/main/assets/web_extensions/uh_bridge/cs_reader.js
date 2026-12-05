@@ -202,9 +202,18 @@
         if (prefs) {
             currentPrefs = Object.assign({}, currentPrefs, prefs);
         }
+        if (!isRefresh && EX.isErrorOrChallengePage && EX.isErrorOrChallengePage()) {
+            sendNative({
+                type: "READER_UNAVAILABLE",
+                url: location.href,
+                reason: "error_page"
+            });
+            notifyEligibility(true);
+            return false;
+        }
         if (readerActive && !isRefresh) {
             readerUi.applyReaderStyle(prefs);
-            return;
+            return true;
         }
         ST.ensureStyleElement(ROOT_ID, STYLE_ID);
         const article = sanitizeAndBuildArticle();
@@ -311,6 +320,7 @@
         });
 
         syncExistingPageTranslationToReader();
+        return true;
     }
 
     function exitReader() {
@@ -343,8 +353,8 @@
             return Promise.resolve({ active: readerActive });
         }
         if (msg.action === "READER_ENTER") {
-            enterReader(msg.prefs || currentPrefs, false);
-            return Promise.resolve({ active: true });
+            const entered = enterReader(msg.prefs || currentPrefs, false);
+            return Promise.resolve({ active: entered === true || readerActive });
         }
         if (msg.action === "READER_EXIT") {
             if (readerActive) exitReader();

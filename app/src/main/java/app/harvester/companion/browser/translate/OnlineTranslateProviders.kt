@@ -3,7 +3,7 @@ package app.harvester.companion.browser.translate
 import app.harvester.companion.browser.translate.OnlineTranslateClient.BatchResult
 
 /**
- * Provider facade routing paced multi-query Google Translate and live Bing web session failover.
+ * Provider facade routing paced Google Translate and Yandex mobile failover.
  */
 internal object OnlineTranslateProviders {
 
@@ -12,12 +12,13 @@ internal object OnlineTranslateProviders {
         sl: String,
         tl: String,
         sessionId: Long = 0L,
-    ): BatchResult = GoogleTranslateTransport.executeBatch(texts, sl, tl, sessionId)
+        skipIfAllInCooldown: Boolean = false,
+    ): BatchResult = GoogleTranslateTransport.executeBatch(texts, sl, tl, sessionId, skipIfAllInCooldown)
 
-    suspend fun executeMicrosoftBatch(
+    suspend fun executeYandexBatch(
         texts: List<String>,
         sl: String,
         tl: String,
         sessionId: Long = 0L,
-    ): BatchResult = BingWebSessionTransport.executeBatch(texts, sl, tl, sessionId)
+    ): BatchResult = YandexTranslateTransport.executeBatch(texts, sl, tl, sessionId)
 }

@@ -32,7 +32,43 @@
         return ((el && el.textContent) || "").replace(/\s+/g, " ").trim().length;
     }
 
+    function isErrorOrChallengePage() {
+        try {
+            const docUri = String(document.documentURI || "").toLowerCase();
+            if (
+                docUri.startsWith("about:neterror") ||
+                docUri.startsWith("about:certerror") ||
+                docUri.startsWith("about:blocked") ||
+                docUri.startsWith("about:httpsonlyerror") ||
+                docUri.startsWith("chrome://") ||
+                docUri.startsWith("resource://")
+            ) {
+                return true;
+            }
+            if (
+                document.getElementById("errorPageContainer") ||
+                document.getElementById("errorTitle") ||
+                document.getElementById("cf-error-details") ||
+                document.getElementById("challenge-running") ||
+                document.getElementById("cf-challenge-running") ||
+                document.querySelector(".cf-turnstile, .cf-error-overview")
+            ) {
+                return true;
+            }
+            const title = (document.title || "").toLowerCase();
+            if (
+                title.includes("just a moment") ||
+                title.includes("attention required") ||
+                title.includes("problem loading page")
+            ) {
+                return true;
+            }
+        } catch (_e) {}
+        return false;
+    }
+
     function isExcludedUrl(href) {
+        if (isErrorOrChallengePage()) return true;
         try {
             const u = new URL(href);
             if (u.protocol !== "http:" && u.protocol !== "https:") return true;
@@ -378,6 +414,7 @@
     }
 
     C.readerExtract = {
+        isErrorOrChallengePage,
         isExcludedUrl,
         getTextLen,
         isNodeVisible,

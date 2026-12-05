@@ -104,6 +104,7 @@ class BrowserFragment : Fragment() {
                     BrowserOverlays(
                         components = components,
                         isBarBottomFlow = viewModel.isBarBottom,
+                        pendingUrlFlow = viewModel.pendingUrl,
                         onBeforeNavigation = {
                             compositor.applyNativeCover(
                                 context = context,
