@@ -14,6 +14,7 @@
         createPageUtils,
         installGraphicsGuard,
         installSensorsGuard,
+        installSurfaceGuard,
         installAudioAndFontGuard,
         installPopupGuard
     ) {
@@ -67,6 +68,7 @@
                 var targetUtils = targetWin === window ? utils : createPageUtils(targetWin);
                 installGraphicsGuard(fpState, targetUtils);
                 installSensorsGuard(fpState, targetUtils);
+                installSurfaceGuard(fpState, targetUtils);
                 installAudioAndFontGuard(fpState, targetUtils);
             } catch (_e) {}
         };
@@ -187,6 +189,7 @@
             typeof ns.createPageUtils === "function" &&
             typeof ns.installGraphicsGuard === "function" &&
             typeof ns.installSensorsGuard === "function" &&
+            typeof ns.installSurfaceGuard === "function" &&
             typeof ns.installAudioAndFontGuard === "function" &&
             typeof ns.installPopupGuard === "function"
         ) {
@@ -197,6 +200,7 @@
                 ns.createPageUtils.toString() + ", " +
                 ns.installGraphicsGuard.toString() + ", " +
                 ns.installSensorsGuard.toString() + ", " +
+                ns.installSurfaceGuard.toString() + ", " +
                 ns.installAudioAndFontGuard.toString() + ", " +
                 ns.installPopupGuard.toString() +
             ");";

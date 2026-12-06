@@ -54,17 +54,34 @@ class Components(val context: Context) {
     private var warmPreloadSession: org.mozilla.geckoview.GeckoSession? = null
 
     val runtime: GeckoRuntime by lazy {
-        val colorScheme = if (app.harvester.companion.ThemePrefs.isDark(context.applicationContext)) {
+        val appCtx = context.applicationContext
+        val colorScheme = if (app.harvester.companion.ThemePrefs.isDark(appCtx)) {
             org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_DARK
         } else {
             org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
         }
-        val settings = org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
+        val builder = org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
             .extensionsProcessEnabled(true)
             .extensionsWebAPIEnabled(true)
             .preferredColorScheme(colorScheme)
-            .build()
-        GeckoRuntime.create(context.applicationContext, settings)
+        stageGeckoConfigFile(appCtx)?.let { path ->
+            builder.configFilePath(path)
+        }
+        GeckoRuntime.create(appCtx, builder.build())
+    }
+
+    private fun stageGeckoConfigFile(appCtx: Context): String? {
+        return try {
+            val outFile = java.io.File(appCtx.filesDir, "geckoview-config.yaml")
+            val assetBytes = appCtx.assets.open("geckoview-config.yaml").use { it.readBytes() }
+            if (!outFile.exists() || !outFile.readBytes().contentEquals(assetBytes)) {
+                outFile.writeBytes(assetBytes)
+            }
+            outFile.absolutePath
+        } catch (e: Exception) {
+            UHLog.w("gecko", "Failed staging geckoview-config.yaml: ${e.message}")
+            null
+        }
     }
 
     val client: Client by lazy {

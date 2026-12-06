@@ -14,6 +14,14 @@
         .then((cfg) => { if (cfg) B.applySettingsObject(cfg); })
         .catch(() => {});
 
+    api.runtime.sendNativeMessage("uhApp", { type: "GET_USERSCRIPT_REGISTRY" })
+        .then((reg) => {
+            if (reg && typeof B.syncUserscriptRegistry === "function") {
+                B.syncUserscriptRegistry(reg);
+            }
+        })
+        .catch(() => {});
+
     api.runtime.onMessage.addListener((message, sender) => {
         if (!message) return undefined;
         B.ensureNativePort();
@@ -21,17 +29,18 @@
         const msgHost = B.normalizeHost(message.url || "");
         const userPaused = B.isHostPaused(msgHost);
 
-        if (message.type === "UH_USERSCRIPT_FRAME_READY") {
+        if (message.type === "UH_USERSCRIPT_MANUAL_RUN") {
             const tabId = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1;
             const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
-            if (typeof B.injectUserscriptsForFrame === "function" && tabId >= 0) {
-                return B.injectUserscriptsForFrame(
-                    tabId,
-                    frameId,
-                    message.url || "",
-                    message.isTop !== false,
-                    message.forceRerun === true
-                );
+            if (typeof B.manualRunUserscripts === "function" && tabId >= 0) {
+                return B.manualRunUserscripts(tabId, frameId, message.url || "", message.isTop !== false);
+            }
+            return Promise.resolve(false);
+        }
+        if (message.type === "UH_USERSCRIPT_BOOT_HOOKS") {
+            const tabId = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1;
+            if (typeof B.injectBootHooksIfActive === "function" && tabId >= 0) {
+                return B.injectBootHooksIfActive(tabId, message.url || "");
             }
             return Promise.resolve(false);
         }

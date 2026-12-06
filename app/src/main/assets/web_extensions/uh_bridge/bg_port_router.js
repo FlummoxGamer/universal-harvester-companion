@@ -172,6 +172,12 @@
                     });
                     return;
                 }
+                if (msg.action === "SYNC_USERSCRIPT_REGISTRY" && msg.registry) {
+                    if (typeof B.syncUserscriptRegistry === "function") {
+                        B.syncUserscriptRegistry(msg.registry);
+                    }
+                    return;
+                }
                 routeNativeMessageToTabs(msg);
             });
             nativePort.onDisconnect.addListener(() => {

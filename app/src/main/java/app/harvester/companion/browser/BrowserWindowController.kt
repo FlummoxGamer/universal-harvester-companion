@@ -73,6 +73,9 @@ internal object BrowserWindowController {
                     viewModel.exitEditMode()
                     return
                 }
+                if (viewModel.wasEditModeRecentlyDismissed()) {
+                    return
+                }
                 if (viewModel.showFindInPage.value) {
                     viewModel.closeFindInPage(components.store.state.selectedTabId)
                     return
@@ -84,17 +87,19 @@ internal object BrowserWindowController {
                 if (onHandlePageBack()) {
                     return
                 }
-                isEnabled = false
                 val nav = try {
                     NavHostFragment.findNavController(fragment)
                 } catch (_: Exception) {
                     null
                 }
                 if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
-                    nav.popBackStack()
-                } else {
-                    fragment.requireActivity().onBackPressedDispatcher.onBackPressed()
+                    if (!nav.popBackStack(R.id.homeFragment, false)) {
+                        runCatching { nav.navigate(R.id.homeFragment) }
+                    }
+                    return
                 }
+                isEnabled = false
+                fragment.requireActivity().onBackPressedDispatcher.onBackPressed()
                 isEnabled = true
             }
         }

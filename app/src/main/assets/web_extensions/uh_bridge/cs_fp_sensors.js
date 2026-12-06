@@ -24,12 +24,14 @@
         var sanitizeUa = function (rawUa) {
             if (!rawUa) return rawUa;
             var ua = String(rawUa).replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
-            ua = ua.replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:(\d+)\.\d+\)/i, "(Android 10; Mobile; rv:$1.0)");
-            ua = ua.replace(/Gecko\/[\d.]+/i, "Gecko/109.0");
+            var rvMatch = ua.match(/rv:(\d+)\.\d+/i) || ua.match(/Firefox\/(\d+)\.\d+/i);
+            var major = rvMatch ? rvMatch[1] : "140";
+            ua = ua.replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:\d+\.\d+\)/i, "(Android 10; Mobile; rv:" + major + ".0)");
+            ua = ua.replace(/Gecko\/[\d.]+/i, "Gecko/" + major + ".0");
             return ua;
         };
 
-        // 1) Prototype-Level Navigator, Empty Android Plugins/MimeTypes & Screen Hardening
+        // 1) Prototype-Level Navigator & Empty Android Plugins/MimeTypes Hardening
         // Note: Local timezone is intentionally preserved untouched so messaging/banking timestamps never drift.
         var crowdLang = "en-US";
         var crowdLangs = Object.freeze(["en-US", "en"]);
@@ -63,6 +65,8 @@
                         crowdLangs = Object.freeze([baseLang, "en-US", "en"]);
                     }
                 } catch (_e) {}
+                fpState.crowdLang = crowdLang;
+                fpState.crowdLangs = crowdLangs;
 
                 var origCoresDesc = Object.getOwnPropertyDescriptor(navProto, "hardwareConcurrency");
                 var origMemDesc = Object.getOwnPropertyDescriptor(navProto, "deviceMemory");
@@ -72,6 +76,8 @@
                 var origBuildDesc = Object.getOwnPropertyDescriptor(navProto, "buildID");
                 var origVendorDesc = Object.getOwnPropertyDescriptor(navProto, "vendor");
                 var origPdfDesc = Object.getOwnPropertyDescriptor(navProto, "pdfViewerEnabled");
+                var origAppVerDesc = Object.getOwnPropertyDescriptor(navProto, "appVersion");
+                var origProdSubDesc = Object.getOwnPropertyDescriptor(navProto, "productSub");
 
                 defineProtoGetter(navProto, "doNotTrack", function () {
                     if (fpState.disabled && origDntDesc && origDntDesc.get) return origDntDesc.get.call(this);
@@ -97,6 +103,14 @@
                     if (fpState.disabled && origBuildDesc && origBuildDesc.get) return origBuildDesc.get.call(this);
                     return "20181001000000";
                 });
+                defineProtoGetter(navProto, "appVersion", function () {
+                    if (fpState.disabled && origAppVerDesc && origAppVerDesc.get) return origAppVerDesc.get.call(this);
+                    return "5.0 (Android 10)";
+                });
+                defineProtoGetter(navProto, "productSub", function () {
+                    if (fpState.disabled && origProdSubDesc && origProdSubDesc.get) return origProdSubDesc.get.call(this);
+                    return "20100101";
+                });
                 defineProtoGetter(navProto, "vendor", function () {
                     if (fpState.disabled && origVendorDesc && origVendorDesc.get) return origVendorDesc.get.call(this);
                     return "";
@@ -116,7 +130,7 @@
                     return crowdLangs;
                 });
 
-                // Standard empty Android PluginArray & MimeTypeArray (crowd-blended: avoids 0.00% unique fake .so names)
+                // Standard empty Android PluginArray & MimeTypeArray
                 var origPluginsDesc = Object.getOwnPropertyDescriptor(navProto, "plugins");
                 var origMimesDesc = Object.getOwnPropertyDescriptor(navProto, "mimeTypes");
                 var emptyPlugins = Object.create(
@@ -148,36 +162,6 @@
                 defineProtoGetter(navProto, "mimeTypes", function () {
                     if (fpState.disabled && origMimesDesc && origMimesDesc.get) return origMimesDesc.get.call(this);
                     return emptyMimes;
-                });
-            }
-        } catch (_e) {}
-
-        // 2) Screen, DPR & Viewport Hardening (crowd-blended consistent geometry)
-        try {
-            var screenProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || Object.getPrototypeOf(win.screen);
-            if (screenProto) {
-                defineProtoGetter(screenProto, "colorDepth", function () { return 24; });
-                defineProtoGetter(screenProto, "pixelDepth", function () { return 24; });
-                defineProtoGetter(screenProto, "availLeft", function () { return 0; });
-                defineProtoGetter(screenProto, "availTop", function () { return 0; });
-                var origSW = Object.getOwnPropertyDescriptor(screenProto, "width");
-                var origSH = Object.getOwnPropertyDescriptor(screenProto, "height");
-                if (origSW && typeof origSW.get === "function") {
-                    defineProtoGetter(screenProto, "availWidth", function () { return origSW.get.call(this); });
-                }
-                if (origSH && typeof origSH.get === "function") {
-                    defineProtoGetter(screenProto, "availHeight", function () { return origSH.get.call(this); });
-                }
-            }
-            defineProtoGetter(win, "outerWidth", function () { return win.innerWidth; });
-            defineProtoGetter(win, "outerHeight", function () { return win.innerHeight; });
-            var origDprDesc = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
-            if (origDprDesc && (typeof origDprDesc.get === "function" || typeof origDprDesc.value === "number")) {
-                var rawDpr = typeof origDprDesc.get === "function" ? origDprDesc.get.call(win) : origDprDesc.value;
-                var snappedDpr = rawDpr >= 2.5 ? 3 : 2;
-                defineProtoGetter(win, "devicePixelRatio", function () {
-                    if (fpState.disabled) return rawDpr;
-                    return snappedDpr;
                 });
             }
         } catch (_e) {}
@@ -256,6 +240,8 @@
                                     "Object.defineProperty(p,'hardwareConcurrency',{get:function(){return " + getCores() + ";},configurable:true});" +
                                     "Object.defineProperty(p,'deviceMemory',{get:function(){return " + getMem() + ";},configurable:true});" +
                                     "Object.defineProperty(p,'platform',{get:function(){return 'Linux aarch64';},configurable:true});" +
+                                    "Object.defineProperty(p,'appVersion',{get:function(){return '5.0 (Android 10)';},configurable:true});" +
+                                    "Object.defineProperty(p,'productSub',{get:function(){return '20100101';},configurable:true});" +
                                     "Object.defineProperty(p,'language',{get:function(){return " + JSON.stringify(crowdLang) + ";},configurable:true});" +
                                     "Object.defineProperty(p,'languages',{get:function(){return Object.freeze(" + JSON.stringify(Array.from(crowdLangs)) + ");},configurable:true});" +
                                     (workerUa ? ("Object.defineProperty(p,'userAgent',{get:function(){return " + JSON.stringify(workerUa) + ";},configurable:true});") : "") +

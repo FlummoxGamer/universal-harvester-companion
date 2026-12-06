@@ -53,127 +53,181 @@ internal object BrowserTabObserver {
         var prevTabUrls = mapOf<String, String>()
         var tlsRecoveryJob: Job? = null
         var tlsRecoveryKey: String? = null
+        var observedSession: mozilla.components.concept.engine.EngineSession? = null
+        var observedSessionListener: mozilla.components.concept.engine.EngineSession.Observer? = null
+
+        fun detachSessionObserver() {
+            val session = observedSession
+            val listener = observedSessionListener
+            if (session != null && listener != null) {
+                runCatching { session.unregister(listener) }
+            }
+            observedSession = null
+            observedSessionListener = null
+        }
 
         fragment.viewLifecycleOwner.lifecycleScope.launch {
-            fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(
-                    components.store.stateFlow,
-                    UhNavigationCompatState.liveNavigationTarget,
-                ) { state, liveTarget ->
-                    state to liveTarget
-                }.collect { (state, liveTarget) ->
-                    val currentTabUrls = state.tabs.associate { it.id to it.content.url }
-                    if (prevTabUrls.isNotEmpty()) {
-                        val remainingUrls = currentTabUrls.values.toList()
-                        val ctx = fragment.context
-                        if (ctx != null) {
-                            for ((closedId, closedUrl) in prevTabUrls) {
-                                if (closedId !in currentTabUrls && closedUrl.isNotBlank()) {
-                                    UhPrivacyController.onTabClosedCheckAutoShred(ctx, closedUrl, remainingUrls)
-                                }
-                            }
-                        }
-                    }
-                    prevTabUrls = currentTabUrls
-
-                    val tab = state.selectedTab
-                    if (tab == null) {
-                        tlsRecoveryJob?.cancel()
-                        tlsRecoveryJob = null
-                        tlsRecoveryKey = null
-                        UhNavigationCompatState.clearLiveNavigationTarget()
-                        if (hadSelectedTab || initialUrl.isNullOrBlank()) {
-                            TabPreviewCache.setLastActiveBitmap(null)
-                            try {
-                                engineViewProvider()?.release()
-                            } catch (_: Exception) {}
-                            if (!navigatedHomeOnEmpty && fragment.isAdded) {
-                                navigatedHomeOnEmpty = true
-                                val nav = try {
-                                    NavHostFragment.findNavController(fragment)
-                                } catch (_: Exception) {
-                                    null
-                                }
-                                if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
-                                    if (!nav.popBackStack(R.id.homeFragment, false)) {
-                                        nav.navigate(R.id.homeFragment)
+            try {
+                fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    try {
+                        combine(
+                            components.store.stateFlow,
+                            UhNavigationCompatState.liveNavigationTarget,
+                        ) { state, liveTarget ->
+                            state to liveTarget
+                        }.collect { (state, liveTarget) ->
+                            val currentTabUrls = state.tabs.associate { it.id to it.content.url }
+                            if (prevTabUrls.isNotEmpty()) {
+                                val remainingUrls = currentTabUrls.values.toList()
+                                val ctx = fragment.context
+                                if (ctx != null) {
+                                    for ((closedId, closedUrl) in prevTabUrls) {
+                                        if (closedId !in currentTabUrls && closedUrl.isNotBlank()) {
+                                            UhPrivacyController.onTabClosedCheckAutoShred(ctx, closedUrl, remainingUrls)
+                                        }
                                     }
                                 }
                             }
-                        }
-                        return@collect
-                    }
+                            prevTabUrls = currentTabUrls
 
-                    hadSelectedTab = true
-                    navigatedHomeOnEmpty = false
+                            val tab = state.selectedTab
+                            if (tab == null) {
+                                detachSessionObserver()
+                                tlsRecoveryJob?.cancel()
+                                tlsRecoveryJob = null
+                                tlsRecoveryKey = null
+                                UhNavigationCompatState.clearLiveNavigationTarget()
+                                if (hadSelectedTab || initialUrl.isNullOrBlank()) {
+                                    TabPreviewCache.setLastActiveBitmap(null)
+                                    try {
+                                        engineViewProvider()?.release()
+                                    } catch (_: Exception) {}
+                                    if (!navigatedHomeOnEmpty && fragment.isAdded) {
+                                        navigatedHomeOnEmpty = true
+                                        val nav = try {
+                                            NavHostFragment.findNavController(fragment)
+                                        } catch (_: Exception) {
+                                            null
+                                        }
+                                        if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
+                                            if (!nav.popBackStack(R.id.homeFragment, false)) {
+                                                nav.navigate(R.id.homeFragment)
+                                            }
+                                        }
+                                    }
+                                }
+                                return@collect
+                            }
 
-                    val content = tab.content
-                    viewModel.refreshBookmarkState(content.url)
+                            hadSelectedTab = true
+                            navigatedHomeOnEmpty = false
 
-                    if (content.fullScreen != lastFullScreen) {
-                        lastFullScreen = content.fullScreen
-                        browserLayoutProvider()?.let { ViewCompat.requestApplyInsets(it) }
-                    }
+                            val currentSession = tab.engineState.engineSession
+                            if (currentSession !== observedSession) {
+                                detachSessionObserver()
+                                if (currentSession != null) {
+                                    val watchedTabId = tab.id
+                                    val listener = object : mozilla.components.concept.engine.EngineSession.Observer {
+                                        override fun onCrash() {
+                                            val latest = components.store.state.selectedTab ?: return
+                                            if (latest.id == watchedTabId) {
+                                                compositorHelper.recoverTabProcess(components, latest, reason = "engine_onCrash")
+                                            }
+                                        }
 
-                    val tabChanged = tab.id != lastTabId
-                    if (tabChanged && lastTabId != null) {
-                        UhNavigationCompatState.clearLiveNavigationTarget()
-                    }
-                    val committedHost = UhShieldEngine.normalizeHost(content.url)
-                    if (liveTarget != null && !content.loading) {
-                        val age = System.currentTimeMillis() - liveTarget.updatedAtMs
-                        if (committedHost == liveTarget.host || age > 30_000L) {
-                            UhNavigationCompatState.clearLiveNavigationTarget()
-                        }
-                    }
-
-                    val effectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
-                        rawTabUrl = content.url,
-                        isPageLoading = content.loading,
-                        pendingUrl = viewModel.pendingUrl.value,
-                        liveTarget = liveTarget,
-                    )
-                    val effectiveHost = UhShieldEngine.normalizeHost(effectiveUrl).ifBlank { committedHost }
-                    val hostChanged = effectiveHost != lastNormalizedHost
-
-                    if (tabChanged || hostChanged || tab.content.private != lastTabPrivate) {
-                        lastTabId = tab.id
-                        lastNormalizedHost = effectiveHost
-                        lastTabPrivate = tab.content.private
-                        UHLog.setPrivateModeActive(tab.content.private)
-                        viewModel.setToolbarAutoHidden(false)
-                        UhShieldEngine.onTabNavigated(tab.id, effectiveUrl)
-                        fragment.context?.let { ctx ->
-                            UhPrivacyController.syncPerSiteEngineProtections(
-                                ctx = ctx,
-                                url = effectiveUrl,
-                                isPrivate = tab.content.private,
-                            )
-                            if (!ReaderModeManager.state.value.isActive) {
-                                val bg = ThemePrefs.resolveBackgroundColorInt(ctx)
-                                compositorHelper.applyClearColor(tab, bg)
-                                if ((tabChanged || hostChanged) && content.loading) {
-                                    compositorHelper.applyCoverColor(engineViewProvider()?.asView(), bg)
+                                        override fun onProcessKilled() {
+                                            val latest = components.store.state.selectedTab ?: return
+                                            if (latest.id == watchedTabId) {
+                                                compositorHelper.recoverTabProcess(components, latest, reason = "engine_onProcessKilled")
+                                            }
+                                        }
+                                    }
+                                    currentSession.register(listener)
+                                    observedSession = currentSession
+                                    observedSessionListener = listener
                                 }
                             }
-                        }
-                        if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
-                            schedulePreviewCapture(350L)
-                        }
-                    }
 
-                    if (!lastTabLoading && content.loading && content.progress < 25) {
-                        compositorHelper.applyNativeCover(
-                            context = fragment.context,
-                            selectedTab = tab,
-                            forceCoverUntilPaint = true,
-                        )
-                    }
+                            if (tab.engineState.crashed) {
+                                compositorHelper.recoverTabProcess(components, tab, reason = "state_crashed")
+                            }
 
-                    if (lastTabLoading && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
-                        schedulePreviewCapture(280L)
-                    }
-                    lastTabLoading = content.loading
+                            val content = tab.content
+                            viewModel.refreshBookmarkState(content.url)
+
+                            if (content.fullScreen != lastFullScreen) {
+                                lastFullScreen = content.fullScreen
+                                browserLayoutProvider()?.let { ViewCompat.requestApplyInsets(it) }
+                            }
+
+                            val tabChanged = tab.id != lastTabId
+                            if (tabChanged && lastTabId != null) {
+                                UhNavigationCompatState.clearLiveNavigationTarget()
+                            }
+                            val committedHost = UhShieldEngine.normalizeHost(content.url)
+                            if (liveTarget != null && !content.loading) {
+                                val age = System.currentTimeMillis() - liveTarget.updatedAtMs
+                                if (committedHost == liveTarget.host || age > 30_000L) {
+                                    UhNavigationCompatState.clearLiveNavigationTarget()
+                                }
+                            }
+
+                            val effectiveUrl = UhNavigationCompatState.resolveEffectiveDisplayUrl(
+                                rawTabUrl = content.url,
+                                isPageLoading = content.loading,
+                                pendingUrl = viewModel.pendingUrl.value,
+                                liveTarget = liveTarget,
+                            )
+                            val effectiveHost = UhShieldEngine.normalizeHost(effectiveUrl).ifBlank { committedHost }
+                            val hostChanged = effectiveHost != lastNormalizedHost
+
+                            if (tabChanged || hostChanged || tab.content.private != lastTabPrivate) {
+                                lastTabId = tab.id
+                                lastNormalizedHost = effectiveHost
+                                lastTabPrivate = tab.content.private
+                                UHLog.setPrivateModeActive(tab.content.private)
+                                viewModel.setToolbarAutoHidden(false)
+                                UhShieldEngine.onTabNavigated(tab.id, effectiveUrl)
+                                fragment.context?.let { ctx ->
+                                    UhPrivacyController.syncPerSiteEngineProtections(
+                                        ctx = ctx,
+                                        url = effectiveUrl,
+                                        isPrivate = tab.content.private,
+                                    )
+                                    if (!ReaderModeManager.state.value.isActive) {
+                                        val bg = ThemePrefs.resolveBackgroundColorInt(ctx)
+                                        compositorHelper.applyClearColor(tab, bg)
+                                        if ((tabChanged || hostChanged) && content.loading && content.progress < 32) {
+                                            compositorHelper.applyCoverColor(engineViewProvider()?.asView(), bg)
+                                        } else if (!content.loading) {
+                                            compositorHelper.clearCover(engineViewProvider())
+                                        }
+                                    }
+                                }
+                                if (tabChanged) {
+                                    compositorHelper.setSessionActive(currentSession, true)
+                                }
+                                if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
+                                    schedulePreviewCapture(350L)
+                                }
+                            }
+
+                            if (!lastTabLoading && content.loading && content.progress < 25) {
+                                compositorHelper.applyNativeCover(
+                                    context = fragment.context,
+                                    selectedTab = tab,
+                                    forceCoverUntilPaint = true,
+                                )
+                            }
+
+                            if (!content.loading) {
+                                compositorHelper.clearCover(engineViewProvider())
+                            }
+
+                            if (lastTabLoading && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
+                                schedulePreviewCapture(280L)
+                            }
+                            lastTabLoading = content.loading
 
                     // Silent non-destructive HTTPS-Only recovery: only triggers if HTTPS-Only is enabled
                     // and a host stalls before TLS completion. Never disables ad-blocking or shows banners.
@@ -221,16 +275,22 @@ internal object BrowserTabObserver {
                         }
                     }
 
-                    val engineBlocked = tab.trackingProtection.blockedTrackers.size
-                    if (engineBlocked > 0 && committedHost.isNotBlank()) {
-                        UhShieldEngine.recordGeckoEtpTrackers(
-                            tabId = tab.id,
-                            pageUrl = content.url,
-                            currentGeckoCount = engineBlocked,
-                            isLoading = content.loading,
-                        )
+                            val engineBlocked = tab.trackingProtection.blockedTrackers.size
+                            if (engineBlocked > 0 && committedHost.isNotBlank()) {
+                                UhShieldEngine.recordGeckoEtpTrackers(
+                                    tabId = tab.id,
+                                    pageUrl = content.url,
+                                    currentGeckoCount = engineBlocked,
+                                    isLoading = content.loading,
+                                )
+                            }
+                        }
+                    } finally {
+                        detachSessionObserver()
                     }
                 }
+            } finally {
+                detachSessionObserver()
             }
         }
     }

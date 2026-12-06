@@ -30,6 +30,10 @@ fun UHSearchOverlay(
     
     val searchViewModel: UhSearchViewModel = viewModel(fragment)
 
+    androidx.activity.compose.BackHandler(enabled = true) {
+        onDismissRequest()
+    }
+
     UhSearchScreen(
         viewModel = searchViewModel,
         isBarBottom = isBarBottom,

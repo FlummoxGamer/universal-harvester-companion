@@ -15,8 +15,8 @@ android {
     // RELEASE CHECKLIST (EVERY BATCH):
     // 1. Bump versionCode (+1) and versionName on every batch.
     // 2. Update /RELEASE_NOTES.md with full categorized notes (Features & Improvements, Bug Fixes, Performance & Stability).
-    versionCode = 231
-    versionName = "2.4.161"
+    versionCode = 232
+    versionName = "2.4.162"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

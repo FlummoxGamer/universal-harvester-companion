@@ -42,6 +42,27 @@ internal class BridgeUserscriptDelegate(
     private val scope: CoroutineScope,
     private val mainHandler: Handler,
 ) {
+    fun syncUserscriptRegistry(ctx: Context, portProvider: () -> org.mozilla.geckoview.WebExtension.Port?) {
+        scope.launch {
+            try {
+                val payload = UserscriptManager.buildFullRegistryPayload(ctx)
+                val port = portProvider() ?: return@launch
+                mainHandler.post {
+                    try {
+                        port.postMessage(JSONObject().apply {
+                            put("action", "SYNC_USERSCRIPT_REGISTRY")
+                            put("registry", payload)
+                        })
+                    } catch (e: Exception) {
+                        UHLog.w("userscript", "Failed pushing userscript registry: ${e.message}")
+                    }
+                }
+            } catch (e: Exception) {
+                UHLog.w("userscript", "Failed compiling userscript registry: ${e.message}")
+            }
+        }
+    }
+
     fun handleMessage(
         ctx: Context,
         type: String,
@@ -49,6 +70,15 @@ internal class BridgeUserscriptDelegate(
         componentsProvider: () -> Components?,
         onDevToolsState: (Boolean) -> Unit,
     ): GeckoResult<Any>? = when (type) {
+        "GET_USERSCRIPT_REGISTRY" -> {
+            val result = GeckoResult<Any>()
+            scope.launch {
+                val payload = UserscriptManager.buildFullRegistryPayload(ctx)
+                mainHandler.post { result.complete(payload) }
+            }
+            result
+        }
+
         "GET_SCRIPTS" -> {
             val result = GeckoResult<Any>()
             scope.launch {

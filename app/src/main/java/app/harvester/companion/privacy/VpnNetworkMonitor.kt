@@ -2,6 +2,7 @@ package app.harvester.companion.privacy
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -10,52 +11,56 @@ import app.harvester.companion.UHLog
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Monitors active Android VPN tunnels and system Private DNS so Smart Auto Secure DNS
- * automatically yields to VPN/system resolvers and re-engages cleanly when VPN disconnects.
+ * Monitors active Android VPN tunnels and system Private DNS so Secure DNS
+ * automatically yields to VPN/system resolvers and re-engages when disconnected.
  */
 object VpnNetworkMonitor {
 
     private val registered = AtomicBoolean(false)
 
     @Volatile
-    private var lastVpnActive: Boolean = false
+    private var lastYieldActive: Boolean = false
 
     fun init(ctx: Context) {
         if (!registered.compareAndSet(false, true)) return
         val appCtx = ctx.applicationContext
-        lastVpnActive = isVpnOrPrivateDnsActive(appCtx)
+        lastYieldActive = isVpnOrPrivateDnsActive(appCtx)
 
         runCatching {
             val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
-            val request = NetworkRequest.Builder()
+            val vpnRequest = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
             cm.registerNetworkCallback(
-                request,
+                vpnRequest,
                 object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) {
+                    override fun onAvailable(network: Network) = onNetworkChanged(appCtx)
+                    override fun onLost(network: Network) = onNetworkChanged(appCtx)
+                },
+            )
+            cm.registerDefaultNetworkCallback(
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) = onNetworkChanged(appCtx)
+                    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
                         onNetworkChanged(appCtx)
-                    }
-
-                    override fun onLost(network: Network) {
-                        onNetworkChanged(appCtx)
-                    }
+                    override fun onLost(network: Network) = onNetworkChanged(appCtx)
                 },
             )
         }.onFailure { err ->
-            UHLog.w("dns", "VPN monitor callback unavailable: ${err.message}")
+            UHLog.w("dns", "Network monitor callback unavailable: ${err.message}")
         }
     }
 
     private fun onNetworkChanged(appCtx: Context) {
-        val nowVpn = isVpnOrPrivateDnsActive(appCtx)
-        if (nowVpn == lastVpnActive) return
-        lastVpnActive = nowVpn
+        val nowYield = isVpnOrPrivateDnsActive(appCtx)
+        if (nowYield == lastYieldActive) return
+        lastYieldActive = nowYield
 
-        val dohCode = SettingsPrefs.getInt(appCtx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.OFF.code)
-        if (dohCode == DohProvider.SMART_AUTO.code) {
-            UHLog.d("dns", "VPN state changed (active=$nowVpn); refreshing Smart Auto DoH")
+        val dohCode = SettingsPrefs.getInt(appCtx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.DEFAULT_PROVIDER.code)
+        if (dohCode != DohProvider.OFF.code || IspBlockRecoveryState.isSessionDohActive()) {
+            UHLog.d("dns", "VPN/PrivateDNS yield state changed (yield=$nowYield); refreshing DoH")
+            UhDohConfig.resetFailover()
             UhPrivacyController.applyAllToEngine(appCtx)
         }
     }
@@ -78,7 +83,6 @@ object VpnNetworkMonitor {
                     return true
                 }
             }
-            // Fallback check across all networks for split-tunnel VPNs
             @Suppress("DEPRECATION")
             cm.allNetworks.any { net ->
                 cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true

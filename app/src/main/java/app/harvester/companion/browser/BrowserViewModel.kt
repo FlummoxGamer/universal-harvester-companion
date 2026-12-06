@@ -216,9 +216,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         searchController.onEnterEditMode(currentUrl)
     }
 
+    @Volatile
+    private var lastEditDismissedAtMs: Long = 0L
+
     fun exitEditMode() {
+        if (_isEditing.value) {
+            lastEditDismissedAtMs = android.os.SystemClock.elapsedRealtime()
+        }
         _isEditing.value = false
         searchController.onExitEditMode()
+    }
+
+    fun wasEditModeRecentlyDismissed(windowMs: Long = 350L): Boolean {
+        val ts = lastEditDismissedAtMs
+        return ts > 0L && (android.os.SystemClock.elapsedRealtime() - ts) < windowMs
     }
 
     fun onTextChanged(text: String) = searchController.onTextChanged(text)

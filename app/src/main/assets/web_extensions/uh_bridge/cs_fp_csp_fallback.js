@@ -93,8 +93,30 @@
             var cspNavProto = pageWin.Navigator && pageWin.Navigator.prototype;
             if (cspNavProto) {
                 try {
+                    var origUaDesc = Object.getOwnPropertyDescriptor(cspNavProto, "userAgent");
+                    if (origUaDesc && typeof origUaDesc.get === "function") {
+                        var rawUa = String(origUaDesc.get.call(pageWin.navigator) || "");
+                        var rvMatch = rawUa.match(/rv:(\d+)\.\d+/i) || rawUa.match(/Firefox\/(\d+)\.\d+/i);
+                        var major = rvMatch ? rvMatch[1] : "140";
+                        var cleanUa = rawUa
+                            .replace(/;\s*wv\b/gi, "")
+                            .replace(/\s{2,}/g, " ")
+                            .trim()
+                            .replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:\d+\.\d+\)/i, "(Android 10; Mobile; rv:" + major + ".0)")
+                            .replace(/Gecko\/[\d.]+/i, "Gecko/" + major + ".0");
+                        if (cleanUa && cleanUa !== rawUa) {
+                            Object.defineProperty(cspNavProto, "userAgent", {
+                                get: exportFunction(function () { return cleanUa; }, pageWin),
+                                enumerable: true, configurable: true
+                            });
+                        }
+                    }
                     Object.defineProperty(cspNavProto, "doNotTrack", {
                         get: exportFunction(function () { return null; }, pageWin),
+                        enumerable: true, configurable: true
+                    });
+                    Object.defineProperty(cspNavProto, "appVersion", {
+                        get: exportFunction(function () { return "5.0 (Android 10)"; }, pageWin),
                         enumerable: true, configurable: true
                     });
                     Object.defineProperty(cspNavProto, "hardwareConcurrency", {
@@ -109,6 +131,15 @@
                         }, pageWin),
                         enumerable: true, configurable: true
                     });
+                } catch (_e) {}
+            }
+            if (pageWin.Performance && pageWin.Performance.prototype && typeof pageWin.Performance.prototype.now === "function") {
+                try {
+                    var origCspNow = pageWin.Performance.prototype.now;
+                    pageWin.Performance.prototype.now = exportFunction(function () {
+                        var v = origCspNow.apply(this, arguments);
+                        return cspState.disabled ? v : Math.floor(v);
+                    }, pageWin);
                 } catch (_e) {}
             }
 

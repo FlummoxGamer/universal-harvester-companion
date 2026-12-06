@@ -84,11 +84,11 @@ class BrowserFragment : Fragment() {
 
         val initialBg = ThemePrefs.resolveBackgroundColorInt(context)
         binding.swipeRefresh.setBackgroundColor(initialBg)
-        engineAndroidView.setBackgroundColor(initialBg)
+        engineAndroidView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         val initialTab = components.store.state.selectedTab
         compositor.applyClearColor(initialTab, initialBg)
         val shouldCoverInitially = !ReaderModeManager.state.value.isActive &&
-            (initialTab == null || initialTab.content.loading || initialTab.content.url.isBlank() || initialTab.content.url == "about:blank")
+            (initialTab == null || (initialTab.content.loading && initialTab.content.progress < 32))
         if (shouldCoverInitially) {
             compositor.applyCoverColor(engineAndroidView, initialBg)
         }
@@ -332,7 +332,9 @@ class BrowserFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
+        recoverCompositorSurface()
         _binding?.let { b ->
             b.tabPreviewOverlay.animate().cancel()
             b.tabPreviewOverlay.setImageDrawable(null)
@@ -350,13 +352,27 @@ class BrowserFragment : Fragment() {
 
     override fun onStart() {
         super.onStart()
+        app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
+        recoverCompositorSurface()
         downloadCoordinator.onStart()
     }
 
     override fun onStop() {
         super.onStop()
         downloadCoordinator.onStop()
+    }
+
+    private fun recoverCompositorSurface() {
+        val ctx = context ?: return
+        val components = (ctx.applicationContext as? UHApp)?.components ?: return
+        val compositor = compositorHelper ?: return
+        val ev = engineViewRef ?: return
+        compositor.ensureSessionActiveAndRendered(ctx, components, ev)
+        ev.asView().post {
+            if (!isAdded || _binding == null) return@post
+            compositorHelper?.ensureSessionActiveAndRendered(context, components, engineViewRef)
+        }
     }
 
     override fun onDestroyView() {

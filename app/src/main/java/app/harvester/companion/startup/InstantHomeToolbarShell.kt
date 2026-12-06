@@ -23,9 +23,14 @@ fun InstantHomeToolbarShell(
     onRequestWarmOnly: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isEditing by viewModel.isEditing.collectAsState()
     val isBarBottom by viewModel.isBarBottom.collectAsState()
     val searchEngine by viewModel.searchEngine.collectAsState()
     val barModifier = if (isBarBottom) Modifier.navigationBarsPadding() else Modifier.statusBarsPadding()
+
+    androidx.activity.compose.BackHandler(enabled = isEditing) {
+        viewModel.exitEditMode()
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),

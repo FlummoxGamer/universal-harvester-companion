@@ -45,7 +45,11 @@ class AdvancedActivity : AppCompatActivity() {
                 var dohCode by remember {
                     SettingsPrefs.runDefaultsMigrationIfNeeded(context)
                     mutableIntStateOf(
-                        SettingsPrefs.getInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.OFF.code)
+                        SettingsPrefs.getInt(
+                            context,
+                            SettingsPrefs.K_ADV_DOH_PROVIDER,
+                            DohProvider.DEFAULT_PROVIDER.code,
+                        )
                     )
                 }
                 var customDohUrl by remember {
@@ -77,6 +81,8 @@ class AdvancedActivity : AppCompatActivity() {
                             SettingsPrefs.setInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, dohCode)
                             SettingsPrefs.setString(context, SettingsPrefs.K_ADV_DOH_CUSTOM_URL, customDohUrl)
                             SettingsPrefs.setBool(context, SettingsPrefs.K_ADV_SECURE_DNS, dohCode != DohProvider.OFF.code)
+                            app.harvester.companion.privacy.UhDohConfig.resetFailover()
+                            app.harvester.companion.privacy.IspBlockRecoveryState.clearSessionOverride()
                             UhPrivacyController.applyAllToEngine(context)
                             showDohDialog = false
                         },
@@ -100,7 +106,11 @@ class AdvancedActivity : AppCompatActivity() {
                 }
 
                 val currentDoh = DohProvider.fromCode(dohCode)
-                val dohSubtitle = if (currentDoh.recommended) "${currentDoh.label} · Recommended" else currentDoh.label
+                val dohSubtitle = if (currentDoh == DohProvider.CUSTOM && customDohUrl.isNotBlank()) {
+                    customDohUrl.removePrefix("https://").substringBefore("/")
+                } else {
+                    currentDoh.label
+                }
                 val currentWebRtc = WebRtcPolicy.fromCode(webrtcCode)
 
                 UhSettingsScaffold(

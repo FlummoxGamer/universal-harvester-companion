@@ -62,6 +62,7 @@ object UserscriptStore {
 
     fun markDirty(ctx: Context) {
         prefs(ctx).edit().putBoolean(KEY_DIRTY, true).apply()
+        GeckoWebExtensionBridge.syncUserscriptsRegistry()
     }
 
     fun consumeDirty(ctx: Context): Boolean {

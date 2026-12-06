@@ -1,10 +1,9 @@
 package app.harvester.companion
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
-import androidx.documentfile.provider.DocumentFile
-import java.io.File
+import app.harvester.companion.diagnostics.UhLeakReporter
+import app.harvester.companion.diagnostics.UhLogFileWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -16,9 +15,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/**
+ * Slim application diagnostics host delegating log file management to [UhLogFileWriter]
+ * and deduplicated memory-leak reporting/notifications to [UhLeakReporter].
+ */
 object UHLog {
-    private const val TAG = "UHCompanion"
-    private const val MAX_FILE_SIZE = 64L * 1024L
+    private const val TAG = "UH"
     private const val PREFS = "uh_session"
     private const val KEY_SESSION_ID = "session_id"
     private const val KEY_ACTIVE = "session_active"
@@ -27,20 +29,9 @@ object UHLog {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fileMutex = Mutex()
+    private val fileWriter = UhLogFileWriter()
 
-    private var appContext: Context? = null
-    private var customTreeUri: Uri? = null
-    
-    private var internalLogFile: File? = null
-    private var internalNetFile: File? = null
-    private var customLogDoc: DocumentFile? = null
-    private var customNetDoc: DocumentFile? = null
-
-    private var logIndex = 0
-    private var netIndex = 0
-    private var internalLogSize = 0L
-    private var internalNetSize = 0L
-
+    @Volatile private var appContext: Context? = null
     @Volatile var sessionId: String = ""
         private set
     @Volatile private var verbose = false
@@ -48,17 +39,16 @@ object UHLog {
 
     private val listeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-    private val fileNameFormat = SimpleDateFormat("HH-mm", Locale.US)
 
     fun init(ctx: Context) {
-        appContext = ctx.applicationContext
-        verbose = DebugPrefs.verboseLogging(ctx)
-        
-        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val appCtx = ctx.applicationContext
+        appContext = appCtx
+        verbose = DebugPrefs.verboseLogging(appCtx)
+
+        val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val wasCrashed = prefs.getBoolean(KEY_CRASHED, false)
-        
         if (wasCrashed) {
-            renameCrashFiles(ctx, prefs.getString(KEY_SESSION_ID, "") ?: "")
+            fileWriter.renameCrashFiles(appCtx, prefs.getString(KEY_SESSION_ID, "") ?: "")
             prefs.edit().putBoolean(KEY_CRASHED, false).apply()
         }
 
@@ -67,113 +57,33 @@ object UHLog {
         val lastPause = prefs.getLong(KEY_LAST_PAUSE, 0L)
         val now = System.currentTimeMillis()
 
-        sessionId = if (prevActive && prevId != null && (now - lastPause) < 60000L) prevId else newSessionId(now)
-        
+        sessionId = if (prevActive && prevId != null && (now - lastPause) < 60_000L) prevId else newSessionId(now)
+
         prefs.edit()
             .putString(KEY_SESSION_ID, sessionId)
             .putBoolean(KEY_ACTIVE, true)
             .putLong(KEY_LAST_PAUSE, now)
             .apply()
 
-        setupFiles(ctx)
+        fileWriter.setupFiles(appCtx, sessionId)
 
-        d("boot", "Harvester ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
+        d("boot", "UH ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
         d("boot", "Android ${android.os.Build.VERSION.RELEASE} · SDK ${android.os.Build.VERSION.SDK_INT}")
         d("boot", "Device ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}")
         d("boot", "session=$sessionId")
     }
 
-    private fun setupFiles(ctx: Context) {
-        val customUriStr = SettingsPrefs.getString(ctx, "custom_download_uri", "")
-        customTreeUri = if (customUriStr.isNotBlank()) Uri.parse(customUriStr) else null
-
-        val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
-        val sessionDir = File(dir, "sess_$sessionId").apply { mkdirs() }
-
-        internalLogFile = File(sessionDir, "log.txt")
-        internalNetFile = File(sessionDir, "net.txt")
-        
-        internalLogSize = if (internalLogFile!!.exists()) internalLogFile!!.length() else 0L
-        internalNetSize = if (internalNetFile!!.exists()) internalNetFile!!.length() else 0L
-        
-        logIndex = 0
-        netIndex = 0
-
-    if (customTreeUri != null) {
-    var customLogCreated = false
-    try {
-        val parent = DocumentFile.fromTreeUri(ctx, customTreeUri!!)
-        if (parent != null) {
-            var harvesterDir = parent.findFile("Harvester")
-            if (harvesterDir == null || !harvesterDir.isDirectory) {
-                harvesterDir = parent.createDirectory("Harvester")
-            }
-            if (harvesterDir != null) {
-                var sDir = harvesterDir.findFile("sess_$sessionId")
-                if (sDir == null || !sDir.isDirectory) {
-                    sDir = harvesterDir.createDirectory("sess_$sessionId")
-                }
-                if (sDir != null) {
-                    customLogDoc = sDir.findFile("log.txt") ?: sDir.createFile("text/plain", "log.txt")
-                    customNetDoc = sDir.findFile("net.txt") ?: sDir.createFile("text/plain", "net.txt")
-                    if (customLogDoc != null && customNetDoc != null) {
-                        customLogCreated = true
-                    }
-                }
-            }
-        }
-    } catch (e: Exception) {
-        internalLogFile?.appendText("[diag-log] Custom location setup exception: ${e.message}\n")
-    }
-    if (!customLogCreated) {
-        internalLogFile?.appendText("[diag-log] Custom location setup failed: Could not create session or file in selected tree URI.\n")
-        customTreeUri = null
-    }
-    }
-    }
-
-    private fun renameCrashFiles(ctx: Context, prevSessionId: String) {
-        if (prevSessionId.isBlank()) return
-        val dir = ctx.getExternalFilesDir(null) ?: ctx.filesDir
-        val sessionDir = File(dir, "sess_$prevSessionId")
-        if (!sessionDir.exists()) return
-        val time = fileNameFormat.format(Date())
-        File(sessionDir, "log.txt").takeIf { it.exists() }?.renameTo(File(sessionDir, "crash_log_$time.txt"))
-        File(sessionDir, "net.txt").takeIf { it.exists() }?.renameTo(File(sessionDir, "crash_net_$time.txt"))
-    }
-
-    private fun rotateFile(ctx: Context, isNet: Boolean) {
-        val sessionDir = internalLogFile?.parentFile ?: return
-        if (isNet) {
-            netIndex++
-            internalNetFile = File(sessionDir, "net($netIndex).txt")
-            internalNetSize = 0L
-            if (customTreeUri != null) {
-                val parent = DocumentFile.fromTreeUri(ctx, customTreeUri!!)?.findFile("Harvester")?.findFile("sess_$sessionId")
-                customNetDoc = parent?.createFile("text/plain", "net($netIndex).txt")
-            }
-        } else {
-            logIndex++
-            internalLogFile = File(sessionDir, "log($logIndex).txt")
-            internalLogSize = 0L
-            if (customTreeUri != null) {
-                val parent = DocumentFile.fromTreeUri(ctx, customTreeUri!!)?.findFile("Harvester")?.findFile("sess_$sessionId")
-                customLogDoc = parent?.createFile("text/plain", "log($logIndex).txt")
-            }
-        }
-    }
-
     fun endSession(ctx: Context) {
         scope.launch {
             fileMutex.withLock {
-                renameSessionFiles(ctx)
+                fileWriter.renameSessionFiles()
             }
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_ACTIVE, false)
                 .putBoolean(KEY_CRASHED, false)
                 .apply()
-            pruneOldSessions(ctx)
+            fileWriter.pruneOldSessions(ctx)
         }
     }
 
@@ -190,33 +100,6 @@ object UHLog {
             .edit()
             .putBoolean(KEY_CRASHED, false)
             .apply()
-    }
-
-    private fun renameSessionFiles(ctx: Context) {
-        val time = fileNameFormat.format(Date())
-        val sessionDir = internalLogFile?.parentFile ?: return
-        val version = BuildConfig.VERSION_NAME
-
-        internalLogFile?.takeIf { it.exists() }?.renameTo(File(sessionDir, "log_v${version}_$time.txt"))
-        internalNetFile?.takeIf { it.exists() }?.renameTo(File(sessionDir, "net_v${version}_$time.txt"))
-        
-        if (internalLogSize > 0 && internalLogFile?.length() == 0L) {
-            for (i in 1..logIndex) {
-                File(sessionDir, "log($i).txt").takeIf { it.exists() }?.renameTo(File(sessionDir, "log_v${version}_${time}_($i).txt"))
-            }
-        }
-        if (internalNetSize > 0 && internalNetFile?.length() == 0L) {
-            for (i in 1..netIndex) {
-                File(sessionDir, "net($i).txt").takeIf { it.exists() }?.renameTo(File(sessionDir, "net_v${version}_${time}_($i).txt"))
-            }
-        }
-    }
-
-    private fun pruneOldSessions(ctx: Context) {
-        val ext = ctx.getExternalFilesDir(null) ?: ctx.filesDir
-        val all = ext.listFiles { f -> f.isDirectory && f.name.startsWith("sess_") }
-            ?.sortedByDescending { it.lastModified() } ?: return
-        all.drop(4).forEach { it.deleteRecursively() }
     }
 
     private fun newSessionId(now: Long): String =
@@ -248,50 +131,20 @@ object UHLog {
 
     private fun write(tag: String, msg: String) {
         if (privateModeMuted) return
-        val line = "${timeFormat.format(Date())} [$tag] $msg\n"
-        
+        val ts = synchronized(timeFormat) { timeFormat.format(Date()) }
+        val line = "$ts [$tag] $msg\n"
+
         for (l in listeners) {
             try { l(line) } catch (_: Exception) {}
         }
         try { Log.d(TAG, line) } catch (_: Exception) {}
 
+        val currentSession = sessionId
+        val ctx = appContext
         scope.launch {
             fileMutex.withLock {
-                try {
-                    if (tag == "net") {
-                        internalNetFile?.appendText(line)
-                        internalNetSize += line.length
-                        if (internalNetSize >= MAX_FILE_SIZE) {
-                            appContext?.let { rotateFile(it, true) }
-                        }
-                    } else {
-                        internalLogFile?.appendText(line)
-                        internalLogSize += line.length
-                        if (internalLogSize >= MAX_FILE_SIZE) {
-                            appContext?.let { rotateFile(it, false) }
-                        }
-                    }
-                } catch (e: Exception) {}
-                mirrorToPublic(line)
+                fileWriter.appendLine(ctx, currentSession, tag, line)
             }
-        }
-    }
-
-    private fun mirrorToPublic(text: String) {
-        val ctx = appContext ?: return
-        if (customTreeUri == null) return
-        
-        try {
-            val targetDoc = if (text.contains("[net]")) customNetDoc else customLogDoc
-            targetDoc?.uri?.let { uri ->
-                ctx.contentResolver.openOutputStream(uri, "wa")?.use { 
-                    it.write(text.toByteArray()) 
-                }
-            }
-        } catch (e: Exception) {
-            try {
-                internalLogFile?.appendText("[diag-log] Custom location write failed: ${e.message}\n")
-            } catch (_: Exception) {}
         }
     }
 
@@ -306,28 +159,45 @@ object UHLog {
         t.stackTrace.take(25).forEach { write(tag, "  at $it") }
     }
 
-    fun snapshot(): String {
-        return try { internalLogFile?.readText() ?: "" } catch (_: Exception) { "" }
-    }
-    
+    fun snapshot(): String = fileWriter.readSnapshot()
     fun size(): Int = snapshot().lines().size
-    fun fileSize(): Long = internalLogFile?.length() ?: 0L
+    fun fileSize(): Long = fileWriter.currentFileSize()
 
     fun clear() {
+        val currentSession = sessionId
+        val ctx = appContext
         scope.launch {
             fileMutex.withLock {
-                try {
-                    internalLogFile?.delete()
-                    internalNetFile?.delete()
-                    appContext?.let { setupFiles(it) }
-                } catch (_: Exception) {}
+                fileWriter.clearAndReinit(ctx, currentSession)
             }
         }
     }
 
     fun writeLeakLog(msg: String) {
         if (privateModeMuted) return
-        val clean = msg.replace("\n", " ")
-        write("leak", "ERROR: $clean")
+        val clean = msg.replace("\n", " ").trim()
+        reportLeak(
+            source = "Leak",
+            signature = clean.take(120),
+            summary = clean,
+            detail = null,
+        )
+    }
+
+    fun reportLeak(
+        source: String,
+        signature: String,
+        summary: String,
+        detail: String? = null,
+    ) {
+        if (privateModeMuted) return
+        UhLeakReporter.recordAndNotify(
+            context = appContext,
+            source = source,
+            signature = signature,
+            summary = summary,
+            detail = detail,
+            writeLine = { entry -> write("leak", "ERROR: $entry") },
+        )
     }
 }

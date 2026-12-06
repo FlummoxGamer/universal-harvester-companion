@@ -7,5 +7,17 @@
             android:name="leakcanary.internal.MainProcessAppWatcherInstaller"
             android:authorities="${applicationId}.leakcanary-installer"
             tools:node="remove" />
+
+        <activity
+            android:name="leakcanary.internal.activity.LeakActivity"
+            tools:node="remove" />
+
+        <activity-alias
+            android:name="leakcanary.internal.activity.LeakLauncherActivity"
+            tools:node="remove" />
+
+        <activity
+            android:name="leakcanary.internal.RequestPermissionActivity"
+            tools:node="remove" />
     </application>
 </manifest>

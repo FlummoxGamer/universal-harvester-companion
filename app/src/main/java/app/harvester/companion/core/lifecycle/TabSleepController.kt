@@ -80,18 +80,24 @@ internal class TabSleepController(
     fun wakeFromSleepMode() {
         sleepJob?.cancel()
         sleepJob = null
-        val wasSleeping = isSleeping
         isSleeping = false
         scope.launch(Dispatchers.Main) {
             val state = components.store.state
             val selectedTab = state.tabs.firstOrNull { it.id == state.selectedTabId }
-            if (wasSleeping) {
-                setGeckoSessionActive(selectedTab?.engineState?.engineSession, true)
-            }
+            setGeckoSessionActive(selectedTab?.engineState?.engineSession, true)
             onWakeAutomations()
             SessionService.startOrUpdate(app, isSleeping = false, hasTabs = components.store.state.tabs.isNotEmpty())
             components.resumePendingNetworkDownloads()
         }
+    }
+
+    fun ensureSelectedTabAwake() {
+        sleepJob?.cancel()
+        sleepJob = null
+        isSleeping = false
+        val state = components.store.state
+        val selectedTab = state.tabs.firstOrNull { it.id == state.selectedTabId }
+        setGeckoSessionActive(selectedTab?.engineState?.engineSession, true)
     }
 
     @Suppress("DEPRECATION")

@@ -112,10 +112,11 @@
     function sanitizeGeckoUserAgent(rawUa) {
         if (!rawUa || typeof rawUa !== "string") return rawUa;
         let ua = rawUa.replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
-        // Crowd-blend Android OS & device tokens to the universal frozen Android 10 Mobile token
-        // while keeping genuine Gecko/Firefox engine versions intact (zero TLS/feature mismatch).
-        ua = ua.replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:(\d+)\.\d+\)/i, "(Android 10; Mobile; rv:$1.0)");
-        ua = ua.replace(/Gecko\/[\d.]+/i, "Gecko/109.0");
+        // Crowd-blend Android OS and device tokens while keeping genuine engine versions aligned
+        const rvMatch = ua.match(/rv:(\d+)\.\d+/i) || ua.match(/Firefox\/(\d+)\.\d+/i);
+        const major = rvMatch ? rvMatch[1] : "140";
+        ua = ua.replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:\d+\.\d+\)/i, "(Android 10; Mobile; rv:" + major + ".0)");
+        ua = ua.replace(/Gecko\/[\d.]+/i, "Gecko/" + major + ".0");
         return ua;
     }
 

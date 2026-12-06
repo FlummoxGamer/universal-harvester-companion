@@ -26,15 +26,11 @@ import app.harvester.companion.browser.menu.OcrResultDialog
 import app.harvester.companion.browser.menu.UserscriptInstallSheet
 import app.harvester.companion.browser.privacy.BlockedRedirectToast
 import app.harvester.companion.browser.privacy.HomographWarningBanner
-import app.harvester.companion.browser.privacy.IspBlockBanner
 import app.harvester.companion.browser.reader.ReaderControlsSheet
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
-import app.harvester.companion.privacy.DohProvider
-import app.harvester.companion.privacy.IspBlockRecoveryState
 import app.harvester.companion.privacy.UhHomographDetector
 import app.harvester.companion.privacy.UhNavigationCompatState
-import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.userscript.UserscriptInstallCoordinator
 import kotlinx.coroutines.delay
@@ -76,7 +72,6 @@ fun BrowserOverlays(
     val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
     val renamePrompt by (renamePromptFlow?.collectAsState() ?: remember { mutableStateOf(null) })
     val pendingUserscript by UserscriptInstallCoordinator.pendingInstall.collectAsState()
-    val ispBlockEvent by IspBlockRecoveryState.event.collectAsState()
 
     val selectedTab = browserState.selectedTab
     val tabId = selectedTab?.id.orEmpty()
@@ -170,29 +165,6 @@ fun BrowserOverlays(
                 }
             }
 
-            AnimatedVisibility(
-                visible = ispBlockEvent != null,
-                enter = fadeIn() + slideInVertically { if (isBarBottom) it / 2 else -it / 2 },
-                exit = fadeOut() + slideOutVertically { if (isBarBottom) it / 2 else -it / 2 },
-            ) {
-                ispBlockEvent?.let { ev ->
-                    IspBlockBanner(
-                        event = ev,
-                        onEnableSmartDns = {
-                            SettingsPrefs.setInt(context, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.SMART_AUTO.code)
-                            SettingsPrefs.setBool(context, SettingsPrefs.K_ADV_SECURE_DNS, true)
-                            UhPrivacyController.applyAllToEngine(context)
-                            IspBlockRecoveryState.clearAll()
-                            if (tabId.isNotBlank()) {
-                                components.useCases.sessionUseCases.reload(tabId)
-                            } else if (ev.url.isNotBlank()) {
-                                components.useCases.sessionUseCases.loadUrl(ev.url)
-                            }
-                        },
-                        onDismiss = { IspBlockRecoveryState.dismiss(ev.host) },
-                    )
-                }
-            }
 
             AnimatedVisibility(
                 visible = blockedRedirect != null,

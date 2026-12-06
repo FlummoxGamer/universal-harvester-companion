@@ -114,6 +114,11 @@ object GeckoWebExtensionBridge {
         } catch (_: Exception) {}
     }
 
+    fun syncUserscriptsRegistry() {
+        val ctx = appContext ?: return
+        userscriptDelegate.syncUserscriptRegistry(ctx) { activeBridgePort }
+    }
+
     fun toggleDevTools(darkTheme: Boolean = true) {
         val port = activeBridgePort ?: return
         try {
@@ -272,6 +277,7 @@ object GeckoWebExtensionBridge {
             })
             appContext?.let { ctx ->
                 privacyDelegate.syncInitialRules(ctx) { activeBridgePort }
+                userscriptDelegate.syncUserscriptRegistry(ctx) { activeBridgePort }
             }
         }
 

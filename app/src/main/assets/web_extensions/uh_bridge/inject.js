@@ -5,7 +5,7 @@
     // -------------------------------------------------------------------------
     // 1. On-Demand Network Capture (ONLY hooked when DevTools or Capture starts
     //    so window.fetch / XMLHttpRequest stay pristine [native code] for
-    //    Cloudflare Turnstile, anti-bot scripts, and streaming players)
+    //    verification challenges, anti-bot scripts, and streaming players)
     // -------------------------------------------------------------------------
     const MAX_NET_ENTRIES = 200;
     const earlyNetLog = (window.__uhEarlyNetLog = window.__uhEarlyNetLog || []);

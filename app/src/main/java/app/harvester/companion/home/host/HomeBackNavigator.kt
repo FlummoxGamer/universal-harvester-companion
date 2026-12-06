@@ -23,6 +23,9 @@ internal class HomeBackNavigator(
                     browserViewModel.exitEditMode()
                     return
                 }
+                if (browserViewModel.wasEditModeRecentlyDismissed()) {
+                    return
+                }
                 if (browserViewModel.isImmersiveFullscreen.value) {
                     browserViewModel.setImmersiveFullscreen(false)
                     return
@@ -41,12 +44,16 @@ internal class HomeBackNavigator(
                 if (activeBrowser != null) {
                     if (activeBrowser.onBackPressed()) return
                     if (controller != null && controller.currentDestination?.id == R.id.browserFragment) {
-                        controller.popBackStack()
+                        if (!controller.popBackStack(R.id.homeFragment, false)) {
+                            runCatching { controller.navigate(R.id.homeFragment) }
+                        }
                         return
                     }
                 }
                 if (controller != null && controller.currentDestination?.id != R.id.homeFragment) {
                     if (controller.popBackStack()) return
+                    runCatching { controller.navigate(R.id.homeFragment) }
+                    return
                 }
                 isEnabled = false
                 activity.onBackPressedDispatcher.onBackPressed()

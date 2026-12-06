@@ -156,10 +156,8 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         ThemePrefs.applyNightModeOnly(this)
         SettingsPrefs.runDefaultsMigrationIfNeeded(this)
 
-        // Install LeakCanary early in dev builds so any Activity (even non-Home) sees an initialized AppWatcher.
-        if (BuildConfig.ENABLE_DEV_DIAGNOSTICS || BuildConfig.DEBUG) {
-            LeakCanarySetup.setup(this)
-        }
+        // Install Dev silent LeakCanary or Stable zero-freeze UhLeakWatcher before any Activity launches.
+        LeakCanarySetup.setup(this)
 
         // Arm crash handler, logging, and housekeeping off the main thread so Frame 1 paints fast.
         applicationScope.launch {
@@ -171,9 +169,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
         }
 
         visualCompletenessQueue.enqueue {
-            if (BuildConfig.ENABLE_DEV_DIAGNOSTICS || BuildConfig.DEBUG) {
-                StrictModeManager.enableStrictMode(true)
-            }
+            StrictModeManager.enableStrictMode(true)
             schedulePeriodicCleanupWorker()
         }
     }

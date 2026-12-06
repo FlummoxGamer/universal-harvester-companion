@@ -2,29 +2,27 @@ package app.harvester.companion
 
 import android.content.Context
 import android.net.Uri
-import android.util.Base64
 import app.harvester.companion.core.network.UhHttpClient
+import app.harvester.companion.userscript.UserscriptDependencyCache
 import app.harvester.companion.userscript.UserscriptLogStore
 import app.harvester.companion.userscript.UserscriptMatcher
 import app.harvester.companion.userscript.UserscriptParser
+import app.harvester.companion.userscript.UserscriptRegistryBuilder
 import app.harvester.companion.userscript.UserscriptSecurityGuard
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.zip.ZipInputStream
 
 /**
- * Modular host facade for UH Userscript storage, matching, background `@require`/`@resource`
- * caching, and CSP-proof sandbox payload assembly.
- * Delegates parsing, matching, security, logging, and updates to `app.harvester.companion.userscript.*`.
+ * Slim host facade for UH Userscript storage, lifecycle, and native Gecko registry synchronization.
+ * Delegates dependency caching to [UserscriptDependencyCache] and payload assembly to [UserscriptRegistryBuilder].
  */
 object UserscriptManager {
 
+    @Volatile
     private var cachedScripts: List<Script>? = null
-    private val hookCache = ConcurrentHashMap<String, String>()
     private val bgExecutor = Executors.newFixedThreadPool(2)
 
     fun invalidateCache() {
@@ -90,7 +88,7 @@ object UserscriptManager {
     }
 
     fun matchingScripts(ctx: Context, url: String): List<Script> {
-        if (isBadUrl(url)) return emptyList()
+        if (UserscriptRegistryBuilder.isBadUrl(url)) return emptyList()
         return loadScripts(ctx).filter { UserscriptMatcher.matchesScript(it, url) }
     }
 
@@ -106,20 +104,21 @@ object UserscriptManager {
         invalidateCache()
         return try {
             val dir = File(ctx.filesDir, "scripts").apply { mkdirs() }
-            val safe = sanitizeScriptId(name)
+            val safe = UserscriptDependencyCache.sanitizeScriptId(name)
             File(dir, "$safe.js").writeText(body)
             val parsed = parse(safe, body, body.toByteArray().size.toLong())
             val appCtx = ctx.applicationContext
-            // Always prefetch @require and @resource on background IO threads (never block UI)
+            UserscriptStore.markDirty(appCtx)
             bgExecutor.execute {
                 try {
-                    cacheRequires(appCtx, parsed)
-                    prefetchResourcesSync(appCtx, parsed)
+                    UserscriptDependencyCache.cacheRequires(appCtx, parsed)
+                    UserscriptDependencyCache.prefetchResourcesSync(appCtx, parsed)
                 } catch (e: Exception) {
                     UHLog.w("userscript", "Background dependency prefetch failed: ${e.message}")
+                } finally {
+                    GeckoWebExtensionBridge.syncUserscriptsRegistry()
                 }
             }
-            UserscriptStore.markDirty(ctx)
             true
         } catch (e: Exception) {
             UHLog.throwable("userscript", "install failed", e)
@@ -212,8 +211,7 @@ object UserscriptManager {
     fun uninstall(ctx: Context, name: String): Boolean {
         invalidateCache()
         return try {
-            val safe = sanitizeScriptId(name)
-            File(ctx.filesDir, "requires/$safe").deleteRecursively()
+            UserscriptDependencyCache.deleteRequires(ctx, name)
             File(File(ctx.filesDir, "scripts"), "$name.js").delete().also {
                 UserscriptStore.forget(ctx, name)
                 MenuCommandStore.clearScript(name)
@@ -233,230 +231,15 @@ object UserscriptManager {
     fun prefetchResources(ctx: Context, script: Script) {
         if (script.resources.isEmpty()) return
         val appCtx = ctx.applicationContext
-        bgExecutor.execute { prefetchResourcesSync(appCtx, script) }
-    }
-
-    private fun prefetchResourcesSync(ctx: Context, script: Script) {
-        for ((name, url) in script.resources) {
-            if (!UserscriptSecurityGuard.isHttpOrHttps(url)) continue
-            try {
-                ResourceStore.ensureFetched(ctx, script.name, name, url)
-            } catch (_: Exception) {}
+        bgExecutor.execute {
+            UserscriptDependencyCache.prefetchResourcesSync(appCtx, script)
+            GeckoWebExtensionBridge.syncUserscriptsRegistry()
         }
     }
 
-    /**
-     * Builds the structured payload consumed by `bg_userscript_injector.js` and `cs_userscript_gm.js`.
-     * Runs on `Dispatchers.IO` via [app.harvester.companion.bridge.BridgeUserscriptDelegate].
-     */
-    fun buildGeckoScriptPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {
-        val out = JSONObject()
-        if (isBadUrl(url)) return out
+    fun buildFullRegistryPayload(ctx: Context): JSONObject =
+        UserscriptRegistryBuilder.buildFullRegistryPayload(ctx)
 
-        val host = UserscriptSecurityGuard.extractHost(url)
-        val matched = matchingScripts(ctx, url).filter { s ->
-            UserscriptStore.isEnabledForHost(ctx, s.name, host) && (!s.noFrames || isTopFrame)
-        }
-
-        // Capture hooks only when SessionRecorder has enabled categories (page-world hooks)
-        if (isTopFrame) {
-            val enabledHooks = SessionRecorder.ALL_CATEGORIES.filter { SessionRecorder.isEnabled(it) }
-            if (enabledHooks.isNotEmpty()) {
-                val bootSb = StringBuilder()
-                for (hook in enabledHooks) {
-                    val body = loadHook(ctx, hook)
-                    if (body.isNotBlank()) bootSb.append(body).append("\n")
-                }
-                if (bootSb.isNotEmpty()) out.put("bootPayload", bootSb.toString())
-            }
-        }
-
-        val gmData = buildGmDataJson(ctx, matched)
-        val resData = buildResourceDataJson(ctx, matched)
-        val packets = JSONArray()
-
-        for (script in matched) {
-            ensureRequiresCachedOnIo(ctx, script)
-            val requiresArr = loadCachedRequiresArray(ctx, script)
-            val packet = JSONObject().apply {
-                put("name", script.name)
-                put("displayName", script.displayName)
-                put("runAt", script.runAt)
-                put("code", script.body)
-                put("requires", requiresArr)
-                put("grants", JSONArray(script.grants))
-                put("connects", JSONArray(script.connects))
-                put("usesSystemjs", script.usesSystemjs)
-                put("meta", buildScriptMetaJson(script))
-            }
-            packets.put(packet)
-        }
-
-        out.put("gmData", gmData)
-        out.put("resources", resData)
-        out.put("packets", packets)
-        return out
-    }
-
-    private fun ensureRequiresCachedOnIo(ctx: Context, script: Script) {
-        if (script.requires.isEmpty()) return
-        val dir = requiresDir(ctx, script.name)
-        val existing = dir.listFiles { f -> f.isFile && f.name.startsWith("req_") }?.size ?: 0
-        if (existing < script.requires.size) {
-            cacheRequires(ctx, script)
-        }
-    }
-
-    private fun requiresDir(ctx: Context, scriptName: String): File {
-        val safe = sanitizeScriptId(scriptName)
-        return File(ctx.filesDir, "requires/$safe").apply { mkdirs() }
-    }
-
-    private fun cacheRequires(ctx: Context, script: Script) {
-        val dir = requiresDir(ctx, script.name)
-        try { dir.listFiles()?.forEach { it.delete() } } catch (_: Exception) {}
-        script.requires.forEachIndexed { idx, url ->
-            val target = File(dir, "req_${idx.toString().padStart(3, '0')}.js")
-            try {
-                if (url.startsWith("data:")) {
-                    val decoded = decodeDataUrl(url) ?: return@forEachIndexed
-                    target.writeText(decoded)
-                } else if (UserscriptSecurityGuard.isAllowedNetworkUrl(url)) {
-                    val req = Request.Builder()
-                        .url(url)
-                        .header("User-Agent", UhHttpClient.DEFAULT_USER_AGENT)
-                        .build()
-                    UhHttpClient.client.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful && resp.body != null) {
-                            resp.body!!.byteStream().use { input ->
-                                target.outputStream().use { input.copyTo(it) }
-                            }
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                UHLog.w("userscript", "require fetch failed idx=$idx url=$url: ${e.message}")
-            }
-        }
-    }
-
-    private fun loadCachedRequiresArray(ctx: Context, script: Script): JSONArray {
-        val arr = JSONArray()
-        if (script.requires.isEmpty()) return arr
-        val dir = requiresDir(ctx, script.name)
-        val files = dir.listFiles { f -> f.isFile && f.name.startsWith("req_") }
-            ?.sortedBy { it.name } ?: return arr
-        for (f in files) {
-            try {
-                val txt = f.readText()
-                if (txt.isNotBlank()) arr.put(txt)
-            } catch (_: Exception) {}
-        }
-        return arr
-    }
-
-    private fun decodeDataUrl(url: String): String? = try {
-        val comma = url.indexOf(',')
-        if (comma < 0) null else {
-            val meta = url.substring(5, comma)
-            val data = url.substring(comma + 1)
-            if (meta.contains("base64", ignoreCase = true)) {
-                String(Base64.decode(data, Base64.DEFAULT), Charsets.UTF_8)
-            } else {
-                java.net.URLDecoder.decode(data, "UTF-8")
-            }
-        }
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun buildGmDataJson(ctx: Context, scripts: List<Script>): JSONObject {
-        val root = JSONObject()
-        if (scripts.isEmpty()) return root
-        val allowedNames = scripts.map { it.name }.toSet()
-        val prefs = ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE)
-        for ((k, v) in prefs.all) {
-            val parts = k.split("::", limit = 2)
-            if (parts.size == 2 && parts[0] in allowedNames) {
-                val script = parts[0]
-                val key = parts[1]
-                if (!root.has(script)) root.put(script, JSONObject())
-                root.getJSONObject(script).put(key, v?.toString() ?: "")
-            }
-        }
-        return root
-    }
-
-    private fun buildResourceDataJson(ctx: Context, scripts: List<Script>): JSONObject {
-        val root = JSONObject()
-        for (s in scripts) {
-            if (s.resources.isEmpty()) continue
-            val sObj = JSONObject()
-            for ((resName, resUrl) in s.resources) {
-                var txt = ResourceStore.getText(ctx, s.name, resName)
-                var url = ResourceStore.getUrl(ctx, s.name, resName)
-                if (txt == null && url == null && UserscriptSecurityGuard.isHttpOrHttps(resUrl)) {
-                    try {
-                        ResourceStore.ensureFetched(ctx, s.name, resName, resUrl)
-                        txt = ResourceStore.getText(ctx, s.name, resName)
-                        url = ResourceStore.getUrl(ctx, s.name, resName)
-                    } catch (_: Exception) {}
-                }
-                val entry = JSONObject()
-                if (txt != null) entry.put("text", txt)
-                if (url != null) entry.put("url", url)
-                sObj.put(resName, entry)
-            }
-            root.put(s.name, sObj)
-        }
-        return root
-    }
-
-    private fun buildScriptMetaJson(script: Script): JSONObject = JSONObject().apply {
-        put("name", script.name)
-        put("displayName", script.displayName)
-        put("namespace", script.namespace)
-        put("description", script.description)
-        put("version", script.version)
-        put("author", script.author)
-        put("homepage", script.homepage)
-        put("homepageURL", script.homepage)
-        put("supportURL", script.supportUrl)
-        put("updateURL", script.updateUrl)
-        put("downloadURL", script.downloadUrl)
-        put("icon", script.icon)
-        put("runAt", script.runAt)
-        put("matches", JSONArray(script.patterns))
-        put("includes", JSONArray(script.includes))
-        put("excludes", JSONArray(script.excludes))
-        put("grants", JSONArray(script.grants))
-        put("connects", JSONArray(script.connects))
-        put("resources", JSONObject(script.resources))
-    }
-
-    private fun sanitizeScriptId(name: String): String =
-        name.replace(Regex("""[^a-zA-Z0-9_\-]"""), "_").take(80).ifBlank { "script_${System.currentTimeMillis()}" }
-
-    private fun isBadUrl(url: String): Boolean {
-        if (url.isBlank() || url == "about:blank") return true
-        return url.startsWith("chrome-error://") ||
-            url.startsWith("chrome://") ||
-            url.startsWith("moz-extension://") ||
-            url.startsWith("data:") ||
-            url.startsWith("blob:") ||
-            url.startsWith("javascript:")
-    }
-
-    private fun loadAsset(ctx: Context, path: String): String {
-        hookCache[path]?.let { return it }
-        val body = try {
-            ctx.assets.open(path).bufferedReader().use { it.readText() }
-        } catch (_: Exception) {
-            ""
-        }
-        if (body.isNotBlank()) hookCache[path] = body
-        return body
-    }
-
-    private fun loadHook(ctx: Context, name: String): String = loadAsset(ctx, "hooks/$name.js")
+    fun buildGeckoScriptPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject =
+        UserscriptRegistryBuilder.buildPerUrlPayload(ctx, url, isTopFrame)
 }

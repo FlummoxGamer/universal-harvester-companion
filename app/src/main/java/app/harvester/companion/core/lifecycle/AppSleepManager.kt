@@ -81,6 +81,11 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         }
     }
 
+    fun ensureSelectedTabAwake() {
+        if (!initialized.get()) return
+        sleepController.ensureSelectedTabAwake()
+    }
+
     fun persistNow() {
         if (!initialized.get()) return
         snapshotManager.persistNow()
@@ -94,8 +99,12 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
     override fun onActivityStarted(activity: Activity) {
         val prev = startedActivities
         startedActivities = prev + 1
-        if (prev == 0 && initialized.get()) {
-            sleepController.wakeFromSleepMode()
+        if (initialized.get()) {
+            if (prev == 0) {
+                sleepController.wakeFromSleepMode()
+            } else {
+                sleepController.ensureSelectedTabAwake()
+            }
         }
     }
 
@@ -129,7 +138,11 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
 
     override fun onConfigurationChanged(newConfig: Configuration) {}
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
-    override fun onActivityResumed(activity: Activity) {}
+    override fun onActivityResumed(activity: Activity) {
+        if (initialized.get()) {
+            sleepController.ensureSelectedTabAwake()
+        }
+    }
     override fun onActivityPaused(activity: Activity) {
         if (SessionRecorder.isActive()) {
             runCatching { SessionRecorder.save(app) }

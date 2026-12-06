@@ -31,14 +31,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.privacy.DohProvider
-import app.harvester.companion.privacy.DohTier
+import app.harvester.companion.privacy.UhDohConfig
 
 /**
- * Tiered Secure DNS (DoH) picker dialog ranking resolvers by protection level
- * and highlighting the recommended default provider.
+ * Clean, modern Secure DNS (DoH) resolver picker ordered silently by recommendation
+ * with zero duplicate providers, zero tier headers, and single-line badge formatting.
  */
 @Composable
 internal fun SecureDnsPickerDialog(
@@ -49,20 +50,24 @@ internal fun SecureDnsPickerDialog(
 ) {
     val context = LocalContext.current
     var draftCustomUrl by remember(initialCustomUrl) { mutableStateOf(initialCustomUrl) }
-    var selectedCode by remember(initialCode) { mutableIntStateOf(initialCode) }
-    val grouped = remember {
-        DohTier.entries.map { tier -> tier to DohProvider.entries.filter { it.tier == tier } }
-    }
+    var selectedCode by remember(initialCode) { mutableIntStateOf(DohProvider.fromCode(initialCode).code) }
+    val providers = remember { DohProvider.entries }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Column {
-                Text("Secure DNS (DoH + ECH)", color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    text = "Encrypted DNS bypasses ISP blocks and works even if ad blocking is paused.",
+                    text = "Secure DNS",
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Encrypts DNS lookups with DoH & ECH and yields to active VPNs.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                 )
             }
         },
@@ -73,58 +78,58 @@ internal fun SecureDnsPickerDialog(
                     .heightIn(max = 420.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                grouped.forEachIndexed { tierIdx, (tier, providers) ->
-                    if (tierIdx > 0) Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = tier.title,
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                    )
-                    providers.forEach { provider ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .clickable { selectedCode = provider.code }
-                                .padding(vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(
-                                selected = selectedCode == provider.code,
-                                onClick = { selectedCode = provider.code },
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                providers.forEach { provider ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { selectedCode = provider.code }
+                            .padding(vertical = 7.dp, horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = selectedCode == provider.code,
+                            onClick = { selectedCode = provider.code },
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = provider.label,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (provider.recommended) {
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = provider.label,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                    )
-                                    if (provider.recommended) {
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = "Recommended",
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                                        )
-                                    }
-                                }
-                                if (provider.summary.isNotBlank()) {
-                                    Text(
-                                        text = provider.summary,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 11.5.sp,
+                                        text = "Recommended",
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(MaterialTheme.colorScheme.primaryContainer)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
                                     )
                                 }
+                            }
+                            if (provider.summary.isNotBlank()) {
+                                Text(
+                                    text = provider.summary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -135,7 +140,7 @@ internal fun SecureDnsPickerDialog(
                     OutlinedTextField(
                         value = draftCustomUrl,
                         onValueChange = { draftCustomUrl = it },
-                        label = { Text("Custom DoH Endpoint") },
+                        label = { Text("Custom DoH URL") },
                         placeholder = { Text("https://dns.example.com/dns-query") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -147,8 +152,8 @@ internal fun SecureDnsPickerDialog(
             TextButton(
                 onClick = {
                     val trimmed = draftCustomUrl.trim()
-                    if (selectedCode == DohProvider.CUSTOM.code && !trimmed.startsWith("https://")) {
-                        Toast.makeText(context, "Custom DoH URL must start with https://", Toast.LENGTH_SHORT).show()
+                    if (selectedCode == DohProvider.CUSTOM.code && !UhDohConfig.isValidCustomDohUrl(trimmed)) {
+                        Toast.makeText(context, "Enter a valid https:// DoH URL", Toast.LENGTH_SHORT).show()
                         return@TextButton
                     }
                     onSave(selectedCode, trimmed)
@@ -163,6 +168,6 @@ internal fun SecureDnsPickerDialog(
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
     )
 }

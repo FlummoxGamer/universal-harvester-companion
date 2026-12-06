@@ -1,12 +1,15 @@
-## What's New in 2.4.161
+## What's New in 2.4.162
 
 ### Features & Improvements
-- **Fast Non-Debuggable Dev CI Pipeline**: Added a dedicated non-debuggable D8 `fastRelease` build type for `dev` CI builds to preserve release-grade runtime speed and unobfuscated diagnostic traces while keeping full R8 minification on `stable` and exposing an on-demand `enable_r8` workflow toggle in GitHub Actions.
-- **Flagship UH Browser README**: Rewrote the repository README to accurately showcase UH Shield, Anti-Fingerprinting, Smart DNS, WebExtensions, Native Userscripts, Built-in DevTools Pro, Reader Mode with Neural TTS, and Page Translation.
+- **Redesigned Secure DNS & Silent ISP Recovery**: Simplified the Secure DNS selector into a clean, deduplicated, ranked provider list with single-line badges, enabled Strict DoH by default with automatic secondary failover, ECH support, and VPN/Private-DNS yield, and replaced the slow ISP-block banner with near-instant silent session DoH recovery.
+- **Native Pre-Registered Userscript Runtime**: Rebuilt the userscript engine on native browser content-script pre-registration with dual-world execution (CSP-safe page-world execution for `@grant none` scripts and isolated sandboxed `GM_*` / `unsafeWindow` execution for privileged scripts), live console/error streaming, and modular script caching.
+- **Unified Anti-Fingerprinting Hardening**: Expanded protections under the single Anti-Fingerprinting switch with native engine protection, aligned UA and `Accept-Language` headers, crowd-blended screen and `matchMedia` geometry, storage quota and sensor permissions normalization, 1ms timer coarsening, and `Intl` locale alignment.
+- **Silent Background Leak Diagnostics (Dev & Stable)**: Kept Dev leak analysis completely silent in the background with all real leaks logged and stripped standalone launcher/app-info UI entries, added a lightweight zero-freeze native leak watcher for Stable builds, and unified deduplicated leak logs with tap-to-open diagnostic notifications.
+- **Updated Documentation & Legal Notices**: Streamlined `README.md`, completed `LICENSE` copyright attribution, and expanded `NOTICE` with full third-party open-source attributions.
 
 ### Bug Fixes
-- **ISP Block Banner Icon Fix**: Added the missing brand-neutral `uh_ic_close_24` vector drawable to fix the `IspBlockBanner` compilation error.
-- **Parallel KSP Room Schema Fix**: Serialized multi-variant KSP tasks so parallel Gradle Configuration Cache builds cannot race while writing shared Room schema JSON files.
+- **Background Resume Blank-Screen Fix**: Fixed solid white/black screen hangs after leaving the browser in the background by deterministically waking active engine sessions, removing opaque background curtains over the compositor surface, shortening the first-paint cover failsafe, and automatically recovering crashed or background-killed renderer processes.
+- **Address Bar Back-Button Fix**: Fixed an issue where tapping the address bar and pressing Back could close the app by adding direct search-overlay back handling, edit-dismissal double-back protection, and safe navigation back to Home.
 
 ### Performance & Stability
-- **CI Cache Preservation & Build Acceleration**: Removed the aggressive 2-cache branch pruning step that was wiping active Gradle caches between runs, enabled Gradle Configuration Cache with safe warning fallback plus Kotlin/KSP incremental caching, made CI environment detection configuration-cache safe, and tuned GitHub Actions JVM and Kotlin daemon memory allocations.
+- **Modular Architecture & Dead Code Cleanup**: Split large privacy, userscript, and logging modules into focused components, fixed StrictMode VM executor reuse, and removed unused legacy WebView files.

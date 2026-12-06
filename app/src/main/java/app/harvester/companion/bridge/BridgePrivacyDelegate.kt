@@ -268,6 +268,11 @@ internal class BridgePrivacyDelegate(
             val reqType = json.optString("reqType", "")
             val error = json.optString("error", "")
             when (stage) {
+                "BEFORE_NAVIGATE" -> {
+                    if (url.isNotBlank()) {
+                        IspBlockRecoveryState.onMainFrameStarted(ctx, url)
+                    }
+                }
                 "COMMITTED", "COMPLETED" -> {
                     val host = UhShieldEngine.normalizeHost(url)
                     if (url.isNotBlank() && host.isNotBlank()) {

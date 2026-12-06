@@ -135,6 +135,10 @@ fun UhGlobalToolbar(
         }
     }
 
+    androidx.activity.compose.BackHandler(enabled = isEditing) {
+        onDismiss()
+    }
+
     if (!isHome && !isBrowser && !isEditing) {
         return
     }

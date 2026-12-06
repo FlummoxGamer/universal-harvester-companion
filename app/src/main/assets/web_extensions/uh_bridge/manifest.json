@@ -33,6 +33,7 @@
                 "cs_fp_utils.js",
                 "cs_fp_graphics.js",
                 "cs_fp_sensors.js",
+                "cs_fp_surface.js",
                 "cs_fp_audio_fonts.js",
                 "cs_fp_popup_guard.js",
                 "cs_fp_csp_fallback.js",
@@ -48,7 +49,9 @@
                 "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "cs_media_pip.js",
+                "cs_userscript_core.js",
                 "cs_userscript_gm.js",
+                "cs_userscript_env.js",
                 "cs_userscript_install.js",
                 "content.js"
             ],

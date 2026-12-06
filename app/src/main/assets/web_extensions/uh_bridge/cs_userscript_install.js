@@ -46,7 +46,7 @@
         }
     }
 
-    // 2. Intercept clicks on *.user.js install links (GreasyFork, GitHub Raw, OpenUserJS, etc.)
+    // 2. Intercept clicks on *.user.js install links across script repositories
     document.addEventListener("click", (ev) => {
         try {
             if (ev.defaultPrevented || ev.button !== 0 || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
