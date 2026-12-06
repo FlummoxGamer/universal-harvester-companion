@@ -15,8 +15,8 @@ android {
     // RELEASE CHECKLIST (EVERY BATCH):
     // 1. Bump versionCode (+1) and versionName on every batch.
     // 2. Update /RELEASE_NOTES.md with full categorized notes (Features & Improvements, Bug Fixes, Performance & Stability).
-    versionCode = 230
-    versionName = "2.4.160"
+    versionCode = 231
+    versionName = "2.4.161"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -29,7 +29,7 @@ android {
     buildConfigField("String", "AMO_SERVER_URL", "\"https://services.addons.mozilla.org\"")
 }
 
-    val isGitHubCi = System.getenv("GITHUB_ACTIONS") == "true"
+    val isGitHubCi = providers.environmentVariable("GITHUB_ACTIONS").orNull == "true"
 
     flavorDimensions += "version"
     productFlavors {
@@ -122,6 +122,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+        }
+        // Non-debuggable D8 build for fast dev CI with full release ART speed
+        create("fastRelease") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            isMinifyEnabled = false
+            isShrinkResources = false
+            matchingFallbacks += listOf("release")
         }
     }
 }
@@ -230,13 +238,25 @@ dependencies {
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
 }
 
+// Serialize KSP variant tasks so parallel builds cannot race on shared Room schema JSON files.
+val kspVariantOrder = listOf(
+    "kspStableDebugKotlin",
+    "kspDevDebugKotlin",
+    "kspStableFastReleaseKotlin",
+    "kspDevFastReleaseKotlin",
+    "kspStableReleaseKotlin",
+    "kspDevReleaseKotlin",
+)
+
 tasks.configureEach {
     if (name.startsWith("check") && name.endsWith("AarMetadata")) {
         enabled = false
     }
-}
-tasks.matching { it.name.startsWith("check") && it.name.endsWith("AarMetadata") }.configureEach {
-    enabled = false
+    val orderIdx = kspVariantOrder.indexOf(name)
+    if (orderIdx > 0) {
+        val predecessors = kspVariantOrder.subList(0, orderIdx).toSet()
+        mustRunAfter(tasks.matching { it.name in predecessors })
+    }
 }
 configurations.all {
     exclude(group = "org.mozilla.telemetry", module = "glean-native")

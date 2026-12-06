@@ -1,98 +1,97 @@
-# Universal Harvester Companion
+<div align="center">
 
-A fast, lightweight Android browser with built-in userscript support and capture tools.
+# UH Browser
 
-## Overview
+**A fast, privacy-first Android browser built for speed, defense, and power-user control.**
 
-Universal Harvester is a browser for Android built on the system WebView. It focuses on three things: fast browsing, full userscript compatibility, and the ability to inspect what pages and scripts are doing underneath.
+[![Platform](https://img.shields.io/badge/Android-10%2B%20%28API%2029%2B%29-3DDC84?style=flat-square&logo=android&logoColor=white)](#download--install)
+[![Stack](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#build-from-source)
+[![Engine](https://img.shields.io/badge/Engine-GeckoView-0F172A?style=flat-square)](#tech-stack)
+[![License](https://img.shields.io/badge/License-Apache%202.0-2563EB?style=flat-square)](LICENSE)
 
-## Features
+[Features](#highlights) · [Screenshots](#screenshots) · [Download & Install](#download--install) · [Build from Source](#build-from-source)
 
-**Browser**
-- Multi-tab browsing
-- Incognito tabs with isolated session, cleared when closed
-- Tab groups
-- Address bar at top or bottom
-- Search engine picker — Brave, Google, Bing, Yahoo, DuckDuckGo, Yandex, plus custom engines
-- Browsing history with inline suggestions
-- Built-in downloads manager
-- Light and dark theme that follows your device
+</div>
 
-**Userscripts**
-- Install from URL, local file, or by pasting the script
-- Full userscript API compatibility, including:
-  - Value storage (get / set / delete / list)
-  - Cross-origin HTTP requests
-  - File downloads
-  - Opening tabs
-  - Menu commands (shown in a bottom sheet)
-  - Notifications and clipboard access
-  - Style and element injection
-  - Cross-frame value change events
-  - Cookie access
-  - Access to the page's real window object
-- Support for SystemJS-bundled userscripts
-- Per-script enable / disable
-- Built-in editor for modifying scripts
-- Address bar icon shows the commands of the scripts running on the current page
+---
 
-**Capture Tools**
-- Request headers
-- WebAssembly module dumps
-- Crypto calls
-- Base64 and text decoding
-- Session-based recording — all events saved to one JSON per session
-- Automatic filtering of noise (empty payloads, duplicate entries, thumbnail maps)
-- Raw mode available when you need every event
+## Highlights
 
-**Logs**
-- Diagnostic log for crashes, navigation, and script errors
-- Network log for API calls, POST data, and third-party domains
-- Verbose logging toggle
-- Save logs to Downloads
+UH Browser pairs a modern GeckoView rendering engine with a native Kotlin and Jetpack Compose interface—delivering built-in ad and tracker defense, desktop-grade extensibility, and on-device reading and translation tools in a single compact Android browser.
 
-## Installation
+| Privacy & Protection | Power-User Tooling | Reading, Media & Tabs |
+| :--- | :--- | :--- |
+| **UH Shield** — multi-pack network, cosmetic, popup, redirect, and malware blocking with CNAME unmasking and visual element picker | **WebExtensions** — install and manage full browser add-ons directly on mobile | **Reader Mode & Neural TTS** — distraction-free article view with natural neural speech and background playback controls |
+| **Anti-Fingerprinting** — crowd-blended static traits plus deterministic per-origin Canvas, WebGL, Audio, Font, and ClientRects farbling | **Native Userscript Engine** — CSP-safe injection, full `GM_*` API surface, built-in editor, and per-page menu commands | **Page Translation** — fast on-device offline language packs paired with multi-provider cloud translation |
+| **VPN-Safe Smart DNS** — encrypted DNS-over-HTTPS with automatic VPN detection and 1-tap ISP block recovery | **Built-in DevTools Pro** — live DOM, Console, Network, Storage, Timing inspectors, plus session capture & diagnostics | **Modern Browsing UX** — tab groups, isolated biometric-locked private mode, custom wallpapers, PiP video, and multi-threaded downloads |
 
-1. Download the latest APK from Releases.
-2. Install on your device. You may need to allow installation from unknown sources.
-3. Open the app.
+### Core Capabilities
 
-## Updating
+- **Privacy Shield, Anti-Fingerprinting & Smart DNS**: Automatic filter list syncing, video-player popup and click-catcher defense, homograph/IDN phishing warnings, HTTPS upgrade fallback, isolated private sessions, and VPN-aware encrypted DNS with instant ISP block recovery.
+- **Extensions, Userscripts & Built-in DevTools**: Full add-on discovery and permission controls, native userscript runtime with zero `EvalError` failures on strict-CSP pages, and an integrated developer console for inspecting live DOM trees, network payloads, storage, and performance timings.
+- **Reader Mode, Neural TTS & Page Translation**: Clean typography controls, word-tracked read-aloud with lock-screen media controls, offline and online full-page translation, custom search engines, and **UH Crash Guard** with Safe Mode recovery.
 
-Tap **Check for app update** in Settings → About. Updates install in place without losing your data.
+---
 
-## Usage
+## Screenshots
 
-- **Browse** — type a URL or search term in the address bar.
-- **Install a userscript** — tap the puzzle icon in the address bar, or open Scripts from the menu.
-- **Run a script** — scripts run automatically on the pages they match. If a script registers menu commands, tap the puzzle icon to see them.
-- **Capture data** — open Capture Tools from the menu, choose what to record, start a session, browse, then stop and save.
-- **View logs** — Settings → About → Logs.
+> *Visual previews coming soon — drop screenshots into `docs/screenshots/` and link them below.*
 
-## Files
+| Home & Wallpapers | Browsing & UH Shield | Tab Groups | Reader & DevTools |
+| :---: | :---: | :---: | :---: |
+| *Home preview* | *Shield preview* | *Tabs preview* | *Tools preview* |
 
-Session captures and logs are saved to:
+---
 
-Download/Harvester/sess_<timestamp>/
+## Download & Install
 
-├── session.json    (all captured events)
+### Requirements
+- **Android 10 (API 29) or newer**
+- Architecture: `arm64-v8a` (most modern devices) or `armeabi-v7a`
 
-├── log.txt         (diagnostic log)
+### Channels
+- **Stable (`UH`)** — Full R8-optimized production releases from the latest GitHub Release.
+- **Dev (`UH Dev`)** — Pre-release testing builds that install side-by-side (`app.harvester.companion.dev`) with extra diagnostics enabled.
 
-└── net.txt         (network log)
+### Installing & Updating
+1. Download the matching APK (`arm64-v8a` or `armeabi-v7a`) from **GitHub Releases**.
+2. Open the APK on your device (allow installs from your browser or file manager if prompted).
+3. To update later, open **Settings → About → System Update** to download and verify signed in-place updates automatically without losing your tabs, scripts, or settings.
 
+---
 
-## Requirements
+## Build from Source
 
-- Android 8.0 or newer
-- Updated Android System WebView (available from Play Store)
+### Tech Stack
 
-## Notes
+| Layer | Technology |
+| :--- | :--- |
+| **Language & UI** | Kotlin, Jetpack Compose (Material 3) |
+| **Rendering Engine** | GeckoView & Android Components |
+| **Storage & Media** | Room (KSP), Paging 3, Media3 / ExoPlayer, Coil, FFmpegKit |
+| **On-Device Intelligence** | On-device OCR, Language ID, and Offline Translation |
+| **Reliability** | UH Crash Guard (native crash & ANR capture) + Safe Mode |
 
-- Play Protect may warn on first install. This is because the app is signed with a self-generated key. Tap "Install anyway" to proceed.
-- Session files can grow large during heavy capture. Use the built-in filters or stop sessions regularly.
+### Prerequisites
+- JDK 17
+- Android SDK (Compile SDK 36, Min SDK 29)
+- Gradle 9.x
 
+### Gradle Commands
+
+```bash
+# Fast non-debuggable D8 build for rapid dev testing
+gradle assembleDevFastRelease
+
+# Full R8-minified dev build
+gradle assembleDevRelease
+
+# Production R8-minified stable build
+gradle assembleStableRelease
+```
+
+---
 
 ## License
 
-Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) for the full text.
+Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) for details.

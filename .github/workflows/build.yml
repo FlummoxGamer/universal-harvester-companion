@@ -4,6 +4,12 @@ on:
   push:
     branches: [ main, dev ]
   workflow_dispatch:
+    inputs:
+      enable_r8:
+        description: 'Run full R8 minification & resource shrinking on dev build'
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: build-v2-${{ github.ref }}
@@ -46,16 +52,24 @@ jobs:
 
       - name: Set Build Variables
         id: vars
+        env:
+          ENABLE_R8: ${{ inputs.enable_r8 || false }}
         run: |
           if [ "${{ github.ref }}" == "refs/heads/dev" ]; then
             echo "FLAVOR=dev" >> $GITHUB_OUTPUT
             echo "FLAVOR_CAP=Dev" >> $GITHUB_OUTPUT
-            echo "BUILD_TYPE=Release" >> $GITHUB_OUTPUT
-            echo "APK_SUFFIX=release" >> $GITHUB_OUTPUT
+            if [ "$ENABLE_R8" == "true" ]; then
+              echo "BUILD_TYPE=Release" >> $GITHUB_OUTPUT
+              echo "APK_SUFFIX=release" >> $GITHUB_OUTPUT
+              echo "RELEASE_NOTES=⚠️ WARNING: This is a DEV TESTING build (full R8 optimized with diagnostics)." >> $GITHUB_OUTPUT
+            else
+              echo "BUILD_TYPE=FastRelease" >> $GITHUB_OUTPUT
+              echo "APK_SUFFIX=fastRelease" >> $GITHUB_OUTPUT
+              echo "RELEASE_NOTES=⚠️ WARNING: This is a DEV TESTING build (fast non-debuggable D8 with diagnostics)." >> $GITHUB_OUTPUT
+            fi
             echo "TARGET_BRANCH=builds-dev" >> $GITHUB_OUTPUT
             echo "VERSION_FILE=version-dev.json" >> $GITHUB_OUTPUT
             echo "RELEASE_PREFIX=[DEV ONLY] " >> $GITHUB_OUTPUT
-            echo "RELEASE_NOTES=⚠️ WARNING: This is a DEV TESTING build (R8 optimized with diagnostics)." >> $GITHUB_OUTPUT
           else
             echo "FLAVOR=stable" >> $GITHUB_OUTPUT
             echo "FLAVOR_CAP=Stable" >> $GITHUB_OUTPUT
@@ -71,7 +85,10 @@ jobs:
         working-directory: src
         run: |
           set -o pipefail
-          gradle assemble${{ steps.vars.outputs.FLAVOR_CAP }}${{ steps.vars.outputs.BUILD_TYPE }} | tee build.log
+          gradle assemble${{ steps.vars.outputs.FLAVOR_CAP }}${{ steps.vars.outputs.BUILD_TYPE }} \
+            --build-cache \
+            -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -Djava.net.preferIPv4Stack=true" \
+            -Pkotlin.daemon.jvm.options=-Xmx3072m | tee build.log
           echo "=========================================================="
           echo "CACHE SUMMARY:"
           echo "Tasks from cache: $(grep -c 'FROM-CACHE' build.log || true)"
@@ -410,29 +427,3 @@ jobs:
           git commit -m "Build $VN ($VC)"
           git push origin $TARGET_BRANCH --force
 
-      - name: Prune old branch caches
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          REPO="${{ github.repository }}"
-          REF="${{ github.ref }}"
-          echo "Checking Actions caches for $REF (retaining latest 2)..."
-          CACHES=$(gh cache list --repo "$REPO" --ref "$REF" --sort last_accessed_at --order desc --limit 100 --json id,key,sizeInBytes)
-          TOTAL=$(echo "$CACHES" | jq 'length')
-          echo "Found $TOTAL cache(s) on $REF."
-          if [ "$TOTAL" -gt 2 ]; then
-            TO_DELETE=$(echo "$CACHES" | jq -r '.[2:] | .[].id')
-            FREED_BYTES=$(echo "$CACHES" | jq '[.[2:] | .[].sizeInBytes] | add // 0')
-            DELETED=0
-            for ID in $TO_DELETE; do
-              if gh cache delete "$ID" --repo "$REPO"; then
-                DELETED=$((DELETED + 1))
-              fi
-            done
-            FREED_MB=$(awk "BEGIN { printf \"%.1f\", $FREED_BYTES / 1048576 }")
-            echo "Pruned $DELETED stale cache(s) (~${FREED_MB} MB reclaimed)."
-          else
-            echo "Cache usage within retention limit; nothing to prune."
-          fi
