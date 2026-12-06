@@ -85,11 +85,16 @@
 
                         // Normalize Accept-Language to crowd-blended Gecko format matching navigator.languages
                         if (lname === "accept-language" && fpActive && h.value) {
-                            const primaryMatch = String(h.value).trim().match(/^([a-z]{2,3})(?:-[A-Za-z0-9]{2,4})?/i);
-                            const baseLang = primaryMatch ? primaryMatch[1].toLowerCase() : "en";
-                            const normalizedLang = baseLang === "en"
-                                ? "en-US,en;q=0.5"
-                                : (baseLang + ",en-US;q=0.7,en;q=0.3");
+                            let normalizedLang;
+                            if (shieldState.strictFingerprint) {
+                                normalizedLang = "en-US,en;q=0.5";
+                            } else {
+                                const primaryMatch = String(h.value).trim().match(/^([a-z]{2,3})(?:-[A-Za-z0-9]{2,4})?/i);
+                                const baseLang = primaryMatch ? primaryMatch[1].toLowerCase() : "en";
+                                normalizedLang = baseLang === "en"
+                                    ? "en-US,en;q=0.5"
+                                    : (baseLang + ",en-US;q=0.7,en;q=0.3");
+                            }
                             if (h.value !== normalizedLang) {
                                 headers.push({ name: h.name, value: normalizedLang });
                                 modified = true;

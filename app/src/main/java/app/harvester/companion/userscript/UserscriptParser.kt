@@ -4,8 +4,8 @@ import app.harvester.companion.UserscriptManager
 
 /**
  * Spec-compliant userscript metadata parser (`==UserScript==` block).
- * Accepts optional whitespace after `//` (`//@match`, `// @match`, tabs) and parses
- * full update, resource, match/include, exclude, grant, and connect directives.
+ * Parses full match/include/exclude, grant, connect, require (including data: URIs),
+ * resource, inject-into, sandbox, unwrap, and raw header metadata.
  */
 object UserscriptParser {
 
@@ -41,6 +41,9 @@ object UserscriptParser {
         var downloadUrl = ""
         var icon = ""
         var runAt = "document-end"
+        var injectInto = "auto"
+        var sandbox = ""
+        var unwrap = false
         var noFrames = false
 
         val matchPatterns = mutableListOf<String>()
@@ -51,6 +54,7 @@ object UserscriptParser {
         val connects = mutableListOf<String>()
         val requires = mutableListOf<String>()
         val resources = linkedMapOf<String, String>()
+        val metaLines = mutableListOf<String>()
 
         var inHeader = false
         var lineNo = 0
@@ -64,6 +68,7 @@ object UserscriptParser {
                 continue
             }
             if (t.contains("==/UserScript==")) break
+            metaLines.add(rawLine)
 
             val match = HEADER_LINE_RE.find(t) ?: continue
             val isLocalized = t.substringAfter('@').substringBefore(' ').substringBefore('\t').contains(':')
@@ -96,6 +101,9 @@ object UserscriptParser {
                     if (value.isNotBlank() && icon.isEmpty()) icon = value
                 }
                 "run-at" -> if (value.isNotBlank()) runAt = normalizeRunAt(value)
+                "inject-into" -> if (value.isNotBlank()) injectInto = normalizeInjectInto(value)
+                "sandbox" -> if (value.isNotBlank()) sandbox = value.trim()
+                "unwrap" -> unwrap = true
                 "match" -> if (value.isNotBlank()) matchPatterns.add(value)
                 "include" -> if (value.isNotBlank()) includePatterns.add(value)
                 "exclude-match" -> if (value.isNotBlank()) excludeMatchPatterns.add(value)
@@ -115,7 +123,6 @@ object UserscriptParser {
             }
         }
 
-        // Fallback scan if script omitted ==UserScript== delimiters
         if (!inHeader) {
             var fbLine = 0
             for (rawLine in body.lineSequence()) {
@@ -166,6 +173,10 @@ object UserscriptParser {
             updateUrl = updateUrl,
             downloadUrl = downloadUrl,
             supportUrl = supportUrl,
+            injectInto = injectInto,
+            sandbox = sandbox,
+            unwrap = unwrap,
+            scriptMetaStr = metaLines.joinToString("\n"),
         )
     }
 
@@ -175,5 +186,11 @@ object UserscriptParser {
         "document-end" -> "document-end"
         "document-idle", "context-menu" -> "document-idle"
         else -> "document-end"
+    }
+
+    fun normalizeInjectInto(raw: String): String = when (raw.lowercase().trim()) {
+        "page" -> "page"
+        "content" -> "content"
+        else -> "auto"
     }
 }

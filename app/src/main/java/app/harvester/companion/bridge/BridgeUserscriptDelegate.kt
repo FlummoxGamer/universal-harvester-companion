@@ -129,6 +129,52 @@ internal class BridgeUserscriptDelegate(
             GeckoResult.fromValue(true)
         }
 
+        "GM_setValues" -> {
+            val script = json.optString("script")
+            val values = json.optJSONObject("values")
+            if (script.isNotBlank() && values != null) {
+                val prefs = ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE)
+                val prefix = "$script::"
+                var existingKeys = prefs.all.keys.count { it.startsWith(prefix) }
+                val editor = prefs.edit()
+                val keys = values.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    if (key.isBlank()) continue
+                    val value = values.optString(key, "null")
+                    val valueBytes = value.toByteArray(Charsets.UTF_8).size
+                    if (valueBytes > UserscriptSecurityGuard.MAX_GM_VALUE_BYTES) {
+                        UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "GM_setValues value for '$key' exceeds 2 MB limit")
+                        continue
+                    }
+                    val fullKey = "$prefix$key"
+                    if (prefs.contains(fullKey) || existingKeys < UserscriptSecurityGuard.MAX_GM_KEYS_PER_SCRIPT) {
+                        if (!prefs.contains(fullKey)) existingKeys++
+                        editor.putString(fullKey, value)
+                    } else {
+                        UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "GM_setValues key quota reached")
+                        break
+                    }
+                }
+                editor.apply()
+            }
+            GeckoResult.fromValue(true)
+        }
+
+        "GM_deleteValues" -> {
+            val script = json.optString("script")
+            val keysArr = json.optJSONArray("keys")
+            if (script.isNotBlank() && keysArr != null && keysArr.length() > 0) {
+                val editor = ctx.getSharedPreferences("uh_gm", Context.MODE_PRIVATE).edit()
+                for (i in 0 until keysArr.length()) {
+                    val key = keysArr.optString(i)
+                    if (key.isNotBlank()) editor.remove("$script::$key")
+                }
+                editor.apply()
+            }
+            GeckoResult.fromValue(true)
+        }
+
         "GM_xmlhttpRequest" -> {
             val result = GeckoResult<Any>()
             scope.launch {
@@ -200,8 +246,24 @@ internal class BridgeUserscriptDelegate(
             val script = json.optString("script")
             val name = json.optString("name")
             val id = json.optString("id")
+            val accessKey = json.optString("accessKey", "")
+            val title = json.optString("title", "")
+            val autoClose = json.optBoolean("autoClose", true)
+            val checked = if (json.has("checked") && !json.isNull("checked")) {
+                json.optBoolean("checked")
+            } else {
+                null
+            }
             if (script.isNotBlank() && id.isNotBlank()) {
-                MenuCommandStore.register(script, id, name, "")
+                MenuCommandStore.register(
+                    script = script,
+                    id = id,
+                    name = name,
+                    accessKey = accessKey,
+                    checked = checked,
+                    autoClose = autoClose,
+                    title = title,
+                )
             }
             GeckoResult.fromValue(true)
         }
@@ -271,25 +333,41 @@ internal class BridgeUserscriptDelegate(
         else -> null
     }
 
-    private fun executeGmXhr(params: JSONObject): JSONObject {
+    private fun executeGmXhr(ctx: Context, params: JSONObject): JSONObject {
         val script = params.optString("script", "userscript")
         val url = params.optString("url")
         val pageUrl = params.optString("pageUrl")
         val method = params.optString("method", "GET").uppercase()
         val headersJson = params.optString("headers")
         val data = params.optString("data")
+        val dataBase64 = params.optString("dataBase64")
         val responseType = params.optString("responseType", "text").lowercase()
+        val overrideMimeType = params.optString("overrideMimeType")
+        val anonymous = params.optBoolean("anonymous", false)
+        val explicitCookie = params.optString("cookie")
+        val basicUser = params.optString("user")
+        val basicPass = params.optString("password")
         val timeoutMs = params.optLong("timeout", 0L).coerceIn(0L, 60_000L)
+
+        val connectsArr = params.optJSONArray("connects")
+        val connects = buildList {
+            if (connectsArr != null) {
+                for (i in 0 until connectsArr.length()) {
+                    val c = connectsArr.optString(i).trim()
+                    if (c.isNotEmpty()) add(c)
+                }
+            }
+            val cfg = app.harvester.companion.userscript.UserscriptSettingsStore.getScript(ctx, script)
+            addAll(cfg.customConnects)
+        }.distinct()
 
         val out = JSONObject()
         if (url.isBlank()) {
             out.put("error", "Blank URL")
             return out
         }
-        // Allow all public HTTP(S) destinations for full userscript power while strictly blocking
-        // file://, content://, intent://, and remote-to-LAN/loopback exfiltration to protect the APK.
-        if (!UserscriptSecurityGuard.isAllowedNetworkUrl(url, pageUrl)) {
-            val reason = "Blocked by APK security guard: $url"
+        if (!UserscriptSecurityGuard.isAllowedByConnect(url, pageUrl, connects)) {
+            val reason = "Blocked by @connect / security guard: $url"
             UserscriptLogStore.record(script, UserscriptLogLevel.WARN, reason, pageUrl)
             out.put("error", reason)
             return out
@@ -298,20 +376,33 @@ internal class BridgeUserscriptDelegate(
         return try {
             val builder = Request.Builder().url(url)
             var explicitContentType: String? = null
+            var hasAuthHeader = false
+            var hasCookieHeader = false
             if (headersJson.isNotBlank()) {
                 val hdrs = JSONObject(headersJson)
                 for (k in hdrs.keys()) {
                     val v = hdrs.optString(k)
-                    if (k.equals("Content-Type", ignoreCase = true)) {
-                        explicitContentType = v
-                    }
+                    if (k.equals("Content-Type", ignoreCase = true)) explicitContentType = v
+                    if (k.equals("Authorization", ignoreCase = true)) hasAuthHeader = true
+                    if (k.equals("Cookie", ignoreCase = true)) hasCookieHeader = true
                     builder.header(k, v)
                 }
             }
+            if (!hasAuthHeader && (basicUser.isNotEmpty() || basicPass.isNotEmpty())) {
+                val creds = Base64.encodeToString("$basicUser:$basicPass".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                builder.header("Authorization", "Basic $creds")
+            }
+            if (!anonymous && !hasCookieHeader && explicitCookie.isNotBlank()) {
+                builder.header("Cookie", explicitCookie)
+            }
             if (method in listOf("POST", "PUT", "PATCH", "DELETE")) {
                 val mediaType = (explicitContentType ?: "application/x-www-form-urlencoded; charset=utf-8").toMediaTypeOrNull()
-                val reqBody = data.toByteArray(Charsets.UTF_8).toRequestBody(mediaType)
-                builder.method(method, reqBody)
+                val reqBytes = if (dataBase64.isNotBlank()) {
+                    Base64.decode(dataBase64, Base64.DEFAULT)
+                } else {
+                    data.toByteArray(Charsets.UTF_8)
+                }
+                builder.method(method, reqBytes.toRequestBody(mediaType))
             } else {
                 builder.method(method, null)
             }
@@ -330,7 +421,7 @@ internal class BridgeUserscriptDelegate(
                 for (i in 0 until resp.headers.size) {
                     headersSb.append(resp.headers.name(i)).append(": ").append(resp.headers.value(i)).append("\r\n")
                 }
-                val contentType = resp.header("Content-Type").orEmpty()
+                val contentType = overrideMimeType.ifBlank { resp.header("Content-Type").orEmpty() }
                 out.put("status", resp.code)
                 out.put("statusText", resp.message.ifBlank { resp.code.toString() })
                 out.put("contentType", contentType)

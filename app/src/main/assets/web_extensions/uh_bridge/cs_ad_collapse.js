@@ -212,6 +212,7 @@
     }
 
     let lastUserScrollAt = 0;
+    let collapseTimer = 0;
     const markScroll = () => {
         lastUserScrollAt = performance.now();
     };
@@ -221,11 +222,11 @@
     } catch (_e) {}
 
     function isUserScrolling() {
-        return (performance.now() - lastUserScrollAt) < 240;
+        return (performance.now() - lastUserScrollAt) < 280;
     }
 
     function scanAndCollapseAdBanners(rootNode) {
-        if (C.isCompatOrPaused()) return;
+        if (C.isCompatOrPaused() || isUserScrolling()) return;
         const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
         if (!shieldOn && C.blockedUrls.size === 0) return;
         const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
@@ -233,8 +234,9 @@
         const budgetStart = performance.now();
         try {
             const nodes = scope.querySelectorAll("img, iframe, object, embed, video, source");
-            for (let i = 0; i < nodes.length; i++) {
-                if ((i & 31) === 31 && (performance.now() - budgetStart) > 3.2) break;
+            const nodeLimit = Math.min(nodes.length, scope === document ? 240 : 120);
+            for (let i = 0; i < nodeLimit; i++) {
+                if ((i & 31) === 31 && (performance.now() - budgetStart) > 2.8) break;
                 const el = nodes[i];
                 if (el.dataset && el.dataset.uhCollapsed === "1") continue;
                 const src = el.currentSrc || el.src || el.getAttribute("src") || el.getAttribute("data-src") || el.getAttribute("data") || "";
@@ -253,7 +255,7 @@
                     }
                 }
             }
-            if ((performance.now() - budgetStart) <= 3.2) sweepEmptyAdPlaceholders(scope, budgetStart);
+            if ((performance.now() - budgetStart) <= 2.8) sweepEmptyAdPlaceholders(scope, budgetStart);
         } catch (_e) {}
         if (collapsedCount > 0) {
             api.runtime.sendMessage({
@@ -264,21 +266,25 @@
     }
 
     function scheduleCollapseSweep() {
-        if (C.isCompatOrPaused() || collapseRaf) return;
-        collapseRaf = requestAnimationFrame(() => {
-            collapseRaf = 0;
+        if (C.isCompatOrPaused() || collapseRaf || collapseTimer) return;
+        collapseTimer = setTimeout(() => {
+            collapseTimer = 0;
             if (C.isCompatOrPaused()) return;
             if (isUserScrolling()) {
-                setTimeout(scheduleCollapseSweep, 240);
+                scheduleCollapseSweep();
                 return;
             }
-            if (C.runRemoveSelectors) C.runRemoveSelectors();
-            scanAndCollapseAdBanners(document);
-            if (isTopFrame) {
-                if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
-                if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
-            }
-        });
+            collapseRaf = requestAnimationFrame(() => {
+                collapseRaf = 0;
+                if (C.isCompatOrPaused() || isUserScrolling()) return;
+                if (C.runRemoveSelectors) C.runRemoveSelectors();
+                scanAndCollapseAdBanners(document);
+                if (isTopFrame) {
+                    if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
+                    if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
+                }
+            });
+        }, 180);
     }
 
     document.addEventListener("error", (ev) => {

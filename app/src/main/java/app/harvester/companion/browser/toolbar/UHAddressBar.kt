@@ -1,21 +1,15 @@
 package app.harvester.companion.browser.toolbar
 
 import android.content.res.Configuration
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,9 +23,6 @@ import androidx.compose.foundation.text.input.placeCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -40,10 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,9 +40,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -73,7 +58,11 @@ import app.harvester.companion.SettingsPrefs
 import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Slim host composable for the UH address bar pill.
+ * Delegates swipe-for-fullscreen gestures to [swipeForFullscreenGesture]
+ * and the tab counter / quick-tab menu to [UhAddressBarTabBadge].
+ */
 @Composable
 fun UHAddressBar(
     url: String,
@@ -125,7 +114,6 @@ fun UHAddressBar(
     val pillHeight = if (isLandscape) 40.dp else 46.dp
     val showFullUrl = SettingsPrefs.getBool(context, SettingsPrefs.K_SHOW_FULL_URL, false)
     val keyboardController = LocalSoftwareKeyboardController.current
-    var showTabQuickMenu by remember { mutableStateOf(false) }
 
     fun formatUrl(rawUrl: String): String {
         var cleanUrl = rawUrl
@@ -180,44 +168,21 @@ fun UHAddressBar(
     }
     val outerBarColor = if (isWallpaperActive || isEditing) Color.Transparent else MaterialTheme.colorScheme.background
     val hasPageUrl = !isWallpaperActive && url.isNotBlank() && url != "about:blank"
-
     val pillBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
     val swipeThresholdPx = with(LocalDensity.current) { 22.dp.toPx() }
-    val swipeFullscreenModifier = if (swipeFullscreenEnabled && !isEditing && hasPageUrl) {
-        Modifier.pointerInput(isBarBottom, swipeFullscreenEnabled, hasPageUrl) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                val startPos = down.position
-                var triggered = false
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    val dx = change.position.x - startPos.x
-                    val dy = change.position.y - startPos.y
-                    if (!triggered && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.15f) {
-                        val shouldEnter = if (isBarBottom) dy > swipeThresholdPx else (dy > swipeThresholdPx || dy < -swipeThresholdPx)
-                        if (shouldEnter) {
-                            triggered = true
-                            change.consume()
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onEnterImmersiveFullscreen()
-                            break
-                        }
-                    }
-                }
-            }
-        }
-    } else {
-        Modifier
-    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(outerBarColor)
             .then(modifier)
-            .then(swipeFullscreenModifier)
+            .swipeForFullscreenGesture(
+                enabled = swipeFullscreenEnabled && !isEditing && hasPageUrl,
+                isBarBottom = isBarBottom,
+                swipeThresholdPx = swipeThresholdPx,
+                haptic = haptic,
+                onEnterImmersiveFullscreen = onEnterImmersiveFullscreen,
+            )
             .height(barHeight)
             .padding(horizontal = if (isLandscape) 12.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -234,10 +199,9 @@ fun UHAddressBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(pillHeight)
-                    .padding(start = 6.dp, end = 6.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Userscripts Button (clean icon without overlapping numeric badge)
                 Box(
                     modifier = Modifier
                         .size(34.dp)
@@ -260,7 +224,6 @@ fun UHAddressBar(
                     )
                 }
 
-                // Security Shield or Search Engine selector
                 Box(
                     modifier = Modifier
                         .size(32.dp)
@@ -307,7 +270,6 @@ fun UHAddressBar(
 
                 Spacer(modifier = Modifier.width(2.dp))
 
-                // URL Text or Editable Input
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -398,7 +360,6 @@ fun UHAddressBar(
                     }
                 }
 
-                // Inline Dynamic Mode Badge + Reader Mode + Reload/Stop when browsing
                 if (!isEditing && hasPageUrl) {
                     if (isDesktopMode || zoomPercent != 100) {
                         val badgeLabel = buildString {
@@ -464,176 +425,23 @@ fun UHAddressBar(
                     }
                 }
 
-                // Tab Counter Badge (identical normal theme colors across Normal & Private)
-                val tabBadgeColor = MaterialTheme.colorScheme.onSurface
-                Box {
-                    Box(
-                        modifier = Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(23.dp)
-                            .clip(RoundedCornerShape(7.dp))
-                            .border(1.8.dp, tabBadgeColor, RoundedCornerShape(7.dp))
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = onTabCountClick,
-                                onLongClick = {
-                                    if (!isEditing) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        showTabQuickMenu = true
-                                    }
-                                }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (tabCount > 99) "∞" else "$tabCount",
-                            color = tabBadgeColor,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
+                UhAddressBarTabBadge(
+                    tabCount = tabCount,
+                    isEditing = isEditing,
+                    hasPageUrl = hasPageUrl,
+                    isPrivate = isPrivate,
+                    isCurrentTabPinned = isCurrentTabPinned,
+                    isCurrentTabMuted = isCurrentTabMuted,
+                    onTabCountClick = onTabCountClick,
+                    onQuickNewTab = onQuickNewTab,
+                    onQuickNewPrivateTab = onQuickNewPrivateTab,
+                    onQuickDuplicateTab = onQuickDuplicateTab,
+                    onQuickTogglePinTab = onQuickTogglePinTab,
+                    onQuickToggleMuteTab = onQuickToggleMuteTab,
+                    onQuickCloseCurrentTab = onQuickCloseCurrentTab,
+                    onQuickCloseAllTabs = onQuickCloseAllTabs,
+                )
 
-                    DropdownMenu(
-                        expanded = showTabQuickMenu,
-                        onDismissRequest = { showTabQuickMenu = false },
-                        containerColor = MaterialTheme.colorScheme.background,
-                        shape = RoundedCornerShape(16.dp)
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("New tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_plus_24),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                showTabQuickMenu = false
-                                onQuickNewTab()
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("New private tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
-                                    contentDescription = null,
-                                    tint = Color(0xFFA78BFA),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            },
-                            onClick = {
-                                showTabQuickMenu = false
-                                onQuickNewPrivateTab()
-                            }
-                        )
-                        if (hasPageUrl) {
-                            DropdownMenuItem(
-                                text = { Text("Duplicate tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_copy_24),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showTabQuickMenu = false
-                                    onQuickDuplicateTab()
-                                }
-                            )
-                        }
-                        if (!isPrivate && tabCount > 0) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isCurrentTabPinned) "Unpin tab" else "Pin tab",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_pin_24),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showTabQuickMenu = false
-                                    onQuickTogglePinTab()
-                                }
-                            )
-                        }
-                        if (hasPageUrl) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isCurrentTabMuted) "Unmute tab" else "Mute tab",
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(
-                                            id = if (isCurrentTabMuted) R.drawable.uh_ic_volume_on_24 else R.drawable.uh_ic_volume_off_24
-                                        ),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showTabQuickMenu = false
-                                    onQuickToggleMuteTab()
-                                }
-                            )
-                        }
-                        if (tabCount > 0) {
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
-                            DropdownMenuItem(
-                                text = { Text("Close current tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.fx_ic_close_24),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showTabQuickMenu = false
-                                    onQuickCloseCurrentTab()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (isPrivate) "Close all private tabs" else "Close all tabs",
-                                        color = MaterialTheme.colorScheme.error,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.fx_ic_delete_24),
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showTabQuickMenu = false
-                                    onQuickCloseAllTabs()
-                                }
-                            )
-                        }
-                    }
-                }
-
-                // 3-Dot Menu
                 IconButton(onClick = onMenuClick, modifier = Modifier.size(32.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.ic_menu),

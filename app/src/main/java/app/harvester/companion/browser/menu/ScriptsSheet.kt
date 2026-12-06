@@ -31,12 +31,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,24 +61,49 @@ import app.harvester.companion.UserscriptStore
 import app.harvester.companion.settings.addons.ScriptEditorActivity
 import app.harvester.companion.settings.addons.ScriptErrorViewerDialog
 import app.harvester.companion.settings.addons.ScriptsActivity
+import app.harvester.companion.settings.addons.UserscriptGlobalSettingsSheet
+import app.harvester.companion.settings.addons.UserscriptPerScriptSettingsSheet
+import app.harvester.companion.userscript.PendingUserscriptInstall
+import app.harvester.companion.userscript.UserscriptInstallCoordinator
 import app.harvester.companion.userscript.UserscriptLogLevel
 import app.harvester.companion.userscript.UserscriptLogStore
 import java.net.URI
 
+/**
+ * Slim host bottom sheet for active userscripts.
+ * Cards are modularized in [ScriptSheetCard], commands open in [ScriptCommandsModal],
+ * and disabling a script always toggles it globally.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScriptsSheet(
     currentUrl: String,
     onOpenCaptureSheet: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var refreshTick by remember { mutableIntStateOf(0) }
     var showAllScripts by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
+    var showGlobalSettings by remember { mutableStateOf(false) }
+    var pendingPasteInstall by remember { mutableStateOf<PendingUserscriptInstall?>(null) }
+    var commandsTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
+    var settingsTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
     var logTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
     val allLogs by UserscriptLogStore.logsFlow.collectAsState()
+
+    DisposableEffect(Unit) {
+        val prev = MenuCommandStore.listener
+        val update: () -> Unit = {
+            refreshTick++
+            prev?.invoke()
+        }
+        MenuCommandStore.listener = update
+        onDispose {
+            if (MenuCommandStore.listener === update) MenuCommandStore.listener = prev
+        }
+    }
 
     val domain = remember(currentUrl) {
         try {
@@ -95,14 +118,45 @@ fun ScriptsSheet(
         if (currentUrl.isBlank() || currentUrl == "about:blank") emptyList()
         else UserscriptManager.matchingScripts(context, currentUrl)
     }
-    val commands = remember(refreshTick) { MenuCommandStore.all() }
     val isCaptureActive = remember(refreshTick) { SessionRecorder.isActive() }
+
+    commandsTarget?.let { target ->
+        ScriptCommandsModal(
+            scriptName = target.name,
+            displayName = target.displayName,
+            onDismiss = { commandsTarget = null; refreshTick++ },
+            onCloseParentSheet = onDismiss,
+        )
+    }
+
+    settingsTarget?.let { target ->
+        UserscriptPerScriptSettingsSheet(
+            script = target,
+            onChanged = { refreshTick++ },
+            onDismiss = { settingsTarget = null },
+        )
+    }
+
+    if (showGlobalSettings) {
+        UserscriptGlobalSettingsSheet(
+            onChanged = { refreshTick++ },
+            onDismiss = { showGlobalSettings = false },
+        )
+    }
 
     logTarget?.let { target ->
         ScriptErrorViewerDialog(
             scriptName = target.name,
             displayName = target.displayName,
-            onDismiss = { logTarget = null }
+            onDismiss = { logTarget = null },
+        )
+    }
+
+    pendingPasteInstall?.let { pending ->
+        UserscriptInstallSheet(
+            pending = pending,
+            onInstalled = { refreshTick++ },
+            onDismiss = { pendingPasteInstall = null },
         )
     }
 
@@ -120,23 +174,22 @@ fun ScriptsSheet(
                     },
                     minLines = 6,
                     maxLines = 12,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
                 )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showPasteDialog = false
-                        if (code.isNotBlank() && UserscriptManager.installFromText(context, code)) {
-                            GeckoWebExtensionBridge.reloadScriptsOnActiveTab()
-                            Toast.makeText(context, "Script installed", Toast.LENGTH_SHORT).show()
-                            refreshTick++
+                        val pending = UserscriptInstallCoordinator.buildPendingInstall(context, "", code)
+                        if (pending != null) {
+                            pendingPasteInstall = pending
                         } else {
                             Toast.makeText(context, "Invalid or empty script", Toast.LENGTH_SHORT).show()
                         }
                     }
                 ) {
-                    Text("Install", color = MaterialTheme.colorScheme.primary)
+                    Text("Review & Install", color = MaterialTheme.colorScheme.primary)
                 }
             },
             dismissButton = {
@@ -145,7 +198,7 @@ fun ScriptsSheet(
                 }
             },
             containerColor = MaterialTheme.colorScheme.background,
-            shape = RoundedCornerShape(20.dp)
+            shape = RoundedCornerShape(20.dp),
         )
     }
 
@@ -153,11 +206,11 @@ fun ScriptsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
     ) {
         Box(
             modifier = Modifier.fillMaxWidth(),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             Column(
                 modifier = Modifier
@@ -165,20 +218,20 @@ fun ScriptsSheet(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 18.dp, vertical = 6.dp)
-                    .navigationBarsPadding()
+                    .navigationBarsPadding(),
             ) {
-                // Header: title + domain badge + capture quick toggle pill
+                // Header: title + domain + universal settings icon + capture pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Userscripts",
                             color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
                         )
                         if (domain.isNotBlank()) {
                             Text(
@@ -186,109 +239,73 @@ fun ScriptsSheet(
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 12.sp,
                                 maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
 
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isCaptureActive) Color(0xFF4ADE80).copy(alpha = 0.16f)
-                                else MaterialTheme.colorScheme.surface
-                            )
-                            .border(
-                                1.dp,
-                                if (isCaptureActive) Color(0xFF4ADE80) else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable {
-                                onDismiss()
-                                onOpenCaptureSheet()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Box(
+                        Row(
                             modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(if (isCaptureActive) Color(0xFF4ADE80) else Color(0xFF8A96A8))
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (isCaptureActive) "Capture (${SessionRecorder.count()})" else "Capture",
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-
-                // Live Menu Commands (GM_registerMenuCommand)
-                if (commands.isNotEmpty()) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = "Script Commands",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        commands.forEach { cmd ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .clickable {
-                                        GeckoWebExtensionBridge.runMenuCommand(cmd.id)
-                                        onDismiss()
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_lightning_24),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isCaptureActive) Color(0xFF4ADE80).copy(alpha = 0.16f)
+                                    else MaterialTheme.colorScheme.surface
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = cmd.name,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = cmd.script,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontSize = 10.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                .border(
+                                    1.dp,
+                                    if (isCaptureActive) Color(0xFF4ADE80)
+                                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable {
+                                    onDismiss()
+                                    onOpenCaptureSheet()
                                 }
-                            }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCaptureActive) Color(0xFF4ADE80) else Color(0xFF8A96A8))
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCaptureActive) "Capture (${SessionRecorder.count()})" else "Capture",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+
+                        IconButton(
+                            onClick = { showGlobalSettings = true },
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                                contentDescription = "Userscript settings",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp),
+                            )
                         }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Matched Scripts section
                 Text(
                     text = if (domain.isNotBlank()) "Matching This Site (${matchedScripts.size})" else "Installed Scripts (${allScripts.size})",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 val primaryList = if (domain.isNotBlank()) matchedScripts else allScripts
                 if (primaryList.isEmpty()) {
@@ -297,40 +314,31 @@ fun ScriptsSheet(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .padding(14.dp)
+                            .padding(14.dp),
                     ) {
                         Text(
                             text = if (domain.isNotBlank()) "No userscripts match $domain yet." else "No userscripts installed yet.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
+                            fontSize = 13.sp,
                         )
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         primaryList.forEach { script ->
-                            val globalOn = UserscriptStore.isEnabled(context, script.name)
-                            val siteDisabled = domain.isNotBlank() && UserscriptStore.isDisabledForHost(context, script.name, domain)
-                            val effectiveOn = globalOn && !siteDisabled
+                            val enabled = UserscriptStore.isEnabled(context, script.name)
+                            val cmdCount = MenuCommandStore.countForScript(script.name)
                             val errCount = allLogs.count { it.scriptName == script.name && it.level == UserscriptLogLevel.ERROR }
-                            ScriptSheetRow(
+                            ScriptSheetCard(
                                 script = script,
-                                domain = domain,
-                                enabled = effectiveOn,
-                                pausedForSiteOnly = globalOn && siteDisabled,
+                                enabled = enabled,
+                                commandCount = cmdCount,
                                 errorCount = errCount,
-                                onToggle = { checked ->
-                                    if (domain.isNotBlank()) {
-                                        if (checked) {
-                                            if (!globalOn) UserscriptStore.setEnabled(context, script.name, true)
-                                            UserscriptStore.setDisabledForHost(context, script.name, domain, false)
-                                        } else {
-                                            UserscriptStore.setDisabledForHost(context, script.name, domain, true)
-                                        }
-                                    } else {
-                                        UserscriptStore.setEnabled(context, script.name, checked)
-                                    }
+                                onToggleGlobal = { checked ->
+                                    UserscriptStore.setEnabled(context, script.name, checked)
                                     refreshTick++
                                 },
+                                onOpenCommands = { commandsTarget = script },
+                                onOpenSettings = { settingsTarget = script },
                                 onLogs = { logTarget = script },
                                 onEdit = {
                                     onDismiss()
@@ -338,42 +346,43 @@ fun ScriptsSheet(
                                         Intent(context, ScriptEditorActivity::class.java)
                                             .putExtra("name", script.name)
                                     )
-                                }
+                                },
                             )
                         }
                     }
                 }
 
-                // Expandable All Installed Scripts when browsing a site
                 if (domain.isNotBlank() && allScripts.size > matchedScripts.size) {
                     Spacer(modifier = Modifier.height(10.dp))
                     TextButton(
                         onClick = { showAllScripts = !showAllScripts },
-                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Text(
                             text = if (showAllScripts) "Hide other installed (${allScripts.size - matchedScripts.size})"
                             else "Show all installed (${allScripts.size})",
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
                     if (showAllScripts) {
                         val unmatched = allScripts.filter { s -> matchedScripts.none { it.name == s.name } }
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             unmatched.forEach { script ->
+                                val enabled = UserscriptStore.isEnabled(context, script.name)
                                 val errCount = allLogs.count { it.scriptName == script.name && it.level == UserscriptLogLevel.ERROR }
-                                ScriptSheetRow(
+                                ScriptSheetCard(
                                     script = script,
-                                    domain = "",
-                                    enabled = UserscriptStore.isEnabled(context, script.name),
-                                    pausedForSiteOnly = false,
+                                    enabled = enabled,
+                                    commandCount = 0,
                                     errorCount = errCount,
-                                    onToggle = { checked ->
+                                    onToggleGlobal = { checked ->
                                         UserscriptStore.setEnabled(context, script.name, checked)
                                         refreshTick++
                                     },
+                                    onOpenCommands = {},
+                                    onOpenSettings = { settingsTarget = script },
                                     onLogs = { logTarget = script },
                                     onEdit = {
                                         onDismiss()
@@ -381,7 +390,7 @@ fun ScriptsSheet(
                                             Intent(context, ScriptEditorActivity::class.java)
                                                 .putExtra("name", script.name)
                                         )
-                                    }
+                                    },
                                 )
                             }
                         }
@@ -390,10 +399,9 @@ fun ScriptsSheet(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Quick action row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (domain.isNotBlank()) {
                         Button(
@@ -403,7 +411,7 @@ fun ScriptsSheet(
                                 onDismiss()
                             },
                             shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
                         ) {
                             Text("Apply", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         }
@@ -411,7 +419,7 @@ fun ScriptsSheet(
                     OutlinedButton(
                         onClick = { showPasteDialog = true },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     ) {
                         Text("New Script", fontSize = 13.sp)
                     }
@@ -421,7 +429,7 @@ fun ScriptsSheet(
                             context.startActivity(Intent(context, ScriptsActivity::class.java))
                         },
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f),
                     ) {
                         Text("Manage All", fontSize = 13.sp)
                     }
@@ -430,100 +438,5 @@ fun ScriptsSheet(
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun ScriptSheetRow(
-    script: UserscriptManager.Script,
-    domain: String,
-    enabled: Boolean,
-    pausedForSiteOnly: Boolean,
-    errorCount: Int,
-    onToggle: (Boolean) -> Unit,
-    onLogs: () -> Unit,
-    onEdit: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            painter = painterResource(id = R.drawable.fx_ic_scripts_24),
-            contentDescription = null,
-            tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = script.displayName.ifBlank { script.name },
-                color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = buildString {
-                    if (pausedForSiteOnly && domain.isNotBlank()) {
-                        append("Paused on $domain")
-                    } else {
-                        if (script.version.isNotBlank()) append("v${script.version} · ")
-                        append(script.runAt)
-                    }
-                },
-                color = if (pausedForSiteOnly) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Default,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (errorCount > 0) {
-            Box(
-                modifier = Modifier
-                    .padding(end = 4.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .clickable(onClick = onLogs)
-                    .padding(horizontal = 6.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = "$errorCount err",
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
-        IconButton(onClick = onLogs, modifier = Modifier.size(30.dp)) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_code),
-                contentDescription = "Script logs",
-                tint = if (errorCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        IconButton(onClick = onEdit, modifier = Modifier.size(30.dp)) {
-            Icon(
-                painter = painterResource(id = R.drawable.fx_ic_edit_24),
-                contentDescription = "Edit Script",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        Switch(
-            checked = enabled,
-            onCheckedChange = onToggle,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.background,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
-            )
-        )
     }
 }

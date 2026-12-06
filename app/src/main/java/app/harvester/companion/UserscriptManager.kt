@@ -57,6 +57,10 @@ object UserscriptManager {
         val updateUrl: String = "",
         val downloadUrl: String = "",
         val supportUrl: String = "",
+        val injectInto: String = "auto",
+        val sandbox: String = "",
+        val unwrap: Boolean = false,
+        val scriptMetaStr: String = "",
     )
 
     fun loadScripts(ctx: Context): List<Script> {
@@ -89,12 +93,11 @@ object UserscriptManager {
 
     fun matchingScripts(ctx: Context, url: String): List<Script> {
         if (UserscriptRegistryBuilder.isBadUrl(url)) return emptyList()
-        return loadScripts(ctx).filter { UserscriptMatcher.matchesScript(it, url) }
+        return loadScripts(ctx).filter { UserscriptMatcher.matchesScript(ctx, it, url) }
     }
 
     fun matchingEnabledCount(ctx: Context, url: String): Int {
-        val host = UserscriptSecurityGuard.extractHost(url)
-        return matchingScripts(ctx, url).count { UserscriptStore.isEnabledForHost(ctx, it.name, host) }
+        return matchingScripts(ctx, url).count { UserscriptStore.isEnabled(ctx, it.name) }
     }
 
     fun parse(name: String, body: String, fileSize: Long = 0L): Script =
@@ -214,6 +217,7 @@ object UserscriptManager {
             UserscriptDependencyCache.deleteRequires(ctx, name)
             File(File(ctx.filesDir, "scripts"), "$name.js").delete().also {
                 UserscriptStore.forget(ctx, name)
+                app.harvester.companion.userscript.UserscriptSettingsStore.forgetScript(ctx, name)
                 MenuCommandStore.clearScript(name)
                 UserscriptLogStore.clearScript(name)
             }

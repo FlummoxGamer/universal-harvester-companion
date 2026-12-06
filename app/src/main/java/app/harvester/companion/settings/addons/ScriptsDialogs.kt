@@ -1,6 +1,9 @@
 package app.harvester.companion.settings.addons
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,9 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -27,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,7 +64,7 @@ internal fun InstallOptionsDialog(
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
     )
 }
 
@@ -82,12 +84,12 @@ internal fun InstallFromUrlDialog(
                 label = { Text("Userscript URL") },
                 placeholder = { Text("https://example.com/script.user.js") },
                 singleLine = true,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
             TextButton(onClick = { onInstall(url.trim()) }) {
-                Text("Install", color = MaterialTheme.colorScheme.primary)
+                Text("Continue", color = MaterialTheme.colorScheme.primary)
             }
         },
         dismissButton = {
@@ -96,7 +98,7 @@ internal fun InstallFromUrlDialog(
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
     )
 }
 
@@ -118,12 +120,12 @@ internal fun InstallFromTextDialog(
                 },
                 minLines = 8,
                 maxLines = 14,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {
             TextButton(onClick = { onInstall(body) }) {
-                Text("Install", color = MaterialTheme.colorScheme.primary)
+                Text("Review & Install", color = MaterialTheme.colorScheme.primary)
             }
         },
         dismissButton = {
@@ -132,42 +134,126 @@ internal fun InstallFromTextDialog(
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
+    )
+}
+
+/**
+ * Streamlined, bloat-free script info dialog showing only clean human-readable essentials.
+ * Detailed rules, permissions, and execution overrides live in Per-Script Settings.
+ */
+@Composable
+internal fun ScriptInfoDialog(
+    row: ScriptRowUi,
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = row.displayName.ifBlank { row.name },
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (row.description.isNotBlank()) {
+                    Text(
+                        text = row.description,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontSize = 13.sp,
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    if (row.version.isNotBlank()) InfoKeyVal("Version", "v${row.version}")
+                    if (row.author.isNotBlank()) InfoKeyVal("Author", row.author)
+                    if (row.siteSummary.isNotBlank()) InfoKeyVal("Scope", row.siteSummary)
+                    InfoKeyVal("Size", formatSize(row.fileSize))
+                }
+                if (row.homepage.isNotBlank()) {
+                    Text(
+                        text = "Open Homepage",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.homepage)))
+                                }
+                            }
+                            .padding(vertical = 2.dp),
+                    )
+                }
+                if (row.supportUrl.isNotBlank() && row.supportUrl != row.homepage) {
+                    Text(
+                        text = "Support Page",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(row.supportUrl)))
+                                }
+                            }
+                            .padding(vertical = 2.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done", color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onOpenSettings()
+                }
+            ) {
+                Text("Settings", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = RoundedCornerShape(20.dp),
     )
 }
 
 @Composable
-internal fun ScriptInfoDialog(
-    row: ScriptRowUi,
-    onClearDisabledHosts: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(row.displayName.ifBlank { row.name }, color = MaterialTheme.colorScheme.onSurface) },
-        text = {
-            Text(
-                text = buildInfoText(row),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 13.sp,
-                modifier = Modifier.verticalScroll(rememberScrollState())
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("OK", color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        dismissButton = if (row.disabledHosts.isNotEmpty()) {
-            {
-                TextButton(onClick = onClearDisabledHosts) {
-                    Text("Reset site pauses", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        } else null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp)
-    )
+private fun InfoKeyVal(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp,
+        )
+        Text(
+            text = value,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -190,7 +276,7 @@ internal fun DeleteScriptDialog(
             }
         },
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
     )
 }
 
@@ -216,12 +302,12 @@ fun ScriptErrorViewerDialog(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = "Live runtime console & errors",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp
+                    fontSize = 12.sp,
                 )
             }
         },
@@ -230,14 +316,14 @@ fun ScriptErrorViewerDialog(
                 Text(
                     text = "No runtime errors or GM_log messages recorded for this script yet.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 13.sp
+                    fontSize = 13.sp,
                 )
             } else {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 340.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(logs, key = { it.id }) { entry ->
                         val bg = when (entry.level) {
@@ -255,22 +341,22 @@ fun ScriptErrorViewerDialog(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(bg)
-                                .padding(10.dp)
+                                .padding(10.dp),
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
                                     text = entry.level.name,
                                     color = accent,
                                     fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
                                 )
                                 Text(
                                     text = timeFmt.format(Date(entry.timestampMs)),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 10.sp
+                                    fontSize = 10.sp,
                                 )
                             }
                             Spacer(modifier = Modifier.height(3.dp))
@@ -278,7 +364,7 @@ fun ScriptErrorViewerDialog(
                                 text = entry.message,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
                             )
                             if (entry.pageUrl.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(2.dp))
@@ -287,7 +373,7 @@ fun ScriptErrorViewerDialog(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 10.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -308,6 +394,6 @@ fun ScriptErrorViewerDialog(
             }
         } else null,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = RoundedCornerShape(20.dp)
+        shape = RoundedCornerShape(20.dp),
     )
 }

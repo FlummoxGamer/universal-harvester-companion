@@ -172,7 +172,7 @@
             }
         } catch (_e) {}
 
-        // 2) Fallback-Locked System Font Probe & FontFaceSet Defense
+        // 2) Local Font Enumeration & SVG Text Probe Defense (zero-reflow: no offsetWidth/offsetHeight hooks)
         try {
             var STANDARD_ANDROID_FONTS = {
                 "roboto": 1, "noto sans": 1, "noto serif": 1, "noto color emoji": 1,
@@ -180,82 +180,6 @@
                 "sans-serif": 1, "serif": 1, "monospace": 1, "cursive": 1, "fantasy": 1,
                 "system-ui": 1, "ui-sans-serif": 1, "ui-serif": 1, "ui-monospace": 1
             };
-            var GENERIC_FALLBACKS = { "sans-serif": 1, "serif": 1, "monospace": 1, "cursive": 1, "fantasy": 1 };
-            var origOffsetWDesc = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, "offsetWidth");
-            var origOffsetHDesc = Object.getOwnPropertyDescriptor(win.HTMLElement.prototype, "offsetHeight");
-            var fallbackMetricCache = Object.create(null);
-
-            var parseFontProbeFallback = function (el) {
-                if (!el || !el.style || el.children.length !== 0) return null;
-                var ff = el.style.fontFamily || "";
-                if (!ff || ff.indexOf(",") < 0) return null;
-                var tag = el.tagName;
-                if (tag !== "SPAN" && tag !== "DIV" && tag !== "P") return null;
-                var fs = parseFloat(el.style.fontSize || "0");
-                var isProbe = el.style.visibility === "hidden" || el.style.position === "absolute" || fs >= 32;
-                if (!isProbe) return null;
-                var parts = ff.split(",");
-                if (parts.length < 2) return null;
-                var primary = parts[0].trim().replace(/^['"]|['"]$/g, "").toLowerCase();
-                var fallback = parts[parts.length - 1].trim().replace(/^['"]|['"]$/g, "").toLowerCase();
-                if (!primary || STANDARD_ANDROID_FONTS[primary] || !GENERIC_FALLBACKS[fallback]) return null;
-                return fallback;
-            };
-
-            var measureFallbackBaseline = function (el, fallbackFamily, origW, origH) {
-                var txt = (el.textContent || "").slice(0, 80);
-                var key = fallbackFamily + "|" + (el.style.fontSize || "") + "|" + (el.style.fontWeight || "") + "|" + txt;
-                if (fallbackMetricCache[key]) return fallbackMetricCache[key];
-                var prevFF = el.style.fontFamily;
-                try {
-                    el.style.fontFamily = fallbackFamily;
-                    var m = { w: origW.call(el), h: origH.call(el) };
-                    fallbackMetricCache[key] = m;
-                    return m;
-                } catch (_e) {
-                    return null;
-                } finally {
-                    try { el.style.fontFamily = prevFF; } catch (_e) {}
-                }
-            };
-
-            if (origOffsetWDesc && origOffsetHDesc && typeof origOffsetWDesc.get === "function" && typeof origOffsetHDesc.get === "function") {
-                var origOW = origOffsetWDesc.get;
-                var origOH = origOffsetHDesc.get;
-                var inFontMeasure = false;
-                defineProtoGetter(win.HTMLElement.prototype, "offsetWidth", function () {
-                    if (!fpState.disabled && !inFontMeasure) {
-                        try {
-                            var fb = parseFontProbeFallback(this);
-                            if (fb) {
-                                inFontMeasure = true;
-                                var base = measureFallbackBaseline(this, fb, origOW, origOH);
-                                inFontMeasure = false;
-                                if (base) return base.w;
-                            }
-                        } catch (_e) {
-                            inFontMeasure = false;
-                        }
-                    }
-                    return origOW.call(this);
-                });
-                defineProtoGetter(win.HTMLElement.prototype, "offsetHeight", function () {
-                    if (!fpState.disabled && !inFontMeasure) {
-                        try {
-                            var fb = parseFontProbeFallback(this);
-                            if (fb) {
-                                inFontMeasure = true;
-                                var base = measureFallbackBaseline(this, fb, origOW, origOH);
-                                inFontMeasure = false;
-                                if (base) return base.h;
-                            }
-                        } catch (_e) {
-                            inFontMeasure = false;
-                        }
-                    }
-                    return origOH.call(this);
-                });
-            }
 
             if (win.document && win.document.fonts && typeof win.document.fonts.check === "function") {
                 var origFontCheck = win.document.fonts.check;

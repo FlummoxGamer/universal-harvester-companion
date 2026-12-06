@@ -1,5 +1,7 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module: Userscript GM_* / GM.* API Surface
+// UH Bridge Content Module: Userscript Core GM_* / GM.* API Surface
+// Provides storage (including batch get/set/delete), DOM helpers, rich stateful
+// menu commands, resources, tab state, and UH Browser GM_info identity.
 // -----------------------------------------------------------------------------
 (function (Core) {
     if (!Core || Core.createGmApi) return;
@@ -9,31 +11,6 @@
     const resDataStore = Core.resDataStore;
     const valueListeners = Core.valueListeners;
     const menuHandlers = Core.menuHandlers;
-
-    function base64ToUint8Array(b64) {
-        const bin = atob(b64 || "");
-        const len = bin.length;
-        const out = new Uint8Array(len);
-        for (let i = 0; i < len; i++) out[i] = bin.charCodeAt(i);
-        return out;
-    }
-
-    function blobToBase64(blob) {
-        return new Promise((resolve, reject) => {
-            try {
-                const reader = new FileReader();
-                reader.onload = () => {
-                    const res = String(reader.result || "");
-                    const idx = res.indexOf(",");
-                    resolve(idx >= 0 ? res.slice(idx + 1) : res);
-                };
-                reader.onerror = () => reject(new Error("Blob read failed"));
-                reader.readAsDataURL(blob);
-            } catch (e) {
-                reject(e);
-            }
-        });
-    }
 
     function applyElementAttrs(el, attrs) {
         if (!attrs || typeof attrs !== "object") return;
@@ -56,8 +33,20 @@
         const sn = packet.name || "userscript";
         const meta = packet.meta || { name: sn };
         const connects = Array.isArray(packet.connects) ? packet.connects : [];
+        const rawGrants = Array.isArray(packet.grants) ? packet.grants : [];
+        const grantSet = new Set(rawGrants.map((g) => String(g || "").trim().toLowerCase()));
+        const enforceGrants = grantSet.size > 0 && !(grantSet.size === 1 && grantSet.has("none"));
+
+        function hasGrant() {
+            if (!enforceGrants) return true;
+            for (let i = 0; i < arguments.length; i++) {
+                if (grantSet.has(String(arguments[i]).toLowerCase())) return true;
+            }
+            return false;
+        }
 
         function gmGetValue(key, defaultVal) {
+            if (!hasGrant("GM_getValue", "GM.getValue", "GM_getValues", "GM.getValues")) return defaultVal;
             try {
                 const bucket = gmDataStore[sn];
                 if (!bucket || !Object.prototype.hasOwnProperty.call(bucket, String(key))) return defaultVal;
@@ -70,6 +59,7 @@
         }
 
         function gmSetValue(key, val) {
+            if (!hasGrant("GM_setValue", "GM.setValue", "GM_setValues", "GM.setValues")) return;
             const k = String(key);
             const oldVal = gmGetValue(k, undefined);
             let encoded;
@@ -82,6 +72,7 @@
         }
 
         function gmDeleteValue(key) {
+            if (!hasGrant("GM_deleteValue", "GM.deleteValue", "GM_deleteValues", "GM.deleteValues")) return;
             const k = String(key);
             const oldVal = gmGetValue(k, undefined);
             if (gmDataStore[sn]) delete gmDataStore[sn][k];
@@ -90,7 +81,68 @@
         }
 
         function gmListValues() {
+            if (!hasGrant("GM_listValues", "GM.listValues")) return [];
             try { return Object.keys(gmDataStore[sn] || {}); } catch (_e) { return []; }
+        }
+
+        function gmGetValues(keysOrDefaults) {
+            const out = Object.create(null);
+            if (!hasGrant("GM_getValues", "GM.getValues", "GM_getValue", "GM.getValue")) return out;
+            if (Array.isArray(keysOrDefaults)) {
+                for (let i = 0; i < keysOrDefaults.length; i++) {
+                    const k = String(keysOrDefaults[i]);
+                    const v = gmGetValue(k, undefined);
+                    if (v !== undefined) out[k] = v;
+                }
+            } else if (keysOrDefaults && typeof keysOrDefaults === "object") {
+                for (const k in keysOrDefaults) {
+                    if (Object.prototype.hasOwnProperty.call(keysOrDefaults, k)) {
+                        out[k] = gmGetValue(k, keysOrDefaults[k]);
+                    }
+                }
+            }
+            return out;
+        }
+
+        function gmSetValues(entries) {
+            if (!entries || typeof entries !== "object") return;
+            if (!hasGrant("GM_setValues", "GM.setValues", "GM_setValue", "GM.setValue")) return;
+            if (!gmDataStore[sn]) gmDataStore[sn] = Object.create(null);
+            const wire = Object.create(null);
+            const changes = [];
+            for (const k in entries) {
+                if (!Object.prototype.hasOwnProperty.call(entries, k)) continue;
+                const oldVal = gmGetValue(k, undefined);
+                const newVal = entries[k];
+                let encoded;
+                try { encoded = JSON.stringify(newVal); } catch (_e) { encoded = JSON.stringify(String(newVal)); }
+                if (encoded === undefined) encoded = "null";
+                gmDataStore[sn][k] = encoded;
+                wire[k] = encoded;
+                changes.push([k, oldVal, newVal]);
+            }
+            Core.sendNative({ type: "GM_setValues", script: sn, values: wire });
+            for (let i = 0; i < changes.length; i++) {
+                Core.notifyValueListeners(sn, changes[i][0], changes[i][1], changes[i][2]);
+            }
+        }
+
+        function gmDeleteValues(keys) {
+            if (!Array.isArray(keys)) return;
+            if (!hasGrant("GM_deleteValues", "GM.deleteValues", "GM_deleteValue", "GM.deleteValue")) return;
+            const changes = [];
+            const wireKeys = [];
+            for (let i = 0; i < keys.length; i++) {
+                const k = String(keys[i]);
+                const oldVal = gmGetValue(k, undefined);
+                if (gmDataStore[sn]) delete gmDataStore[sn][k];
+                wireKeys.push(k);
+                changes.push([k, oldVal]);
+            }
+            Core.sendNative({ type: "GM_deleteValues", script: sn, keys: wireKeys });
+            for (let i = 0; i < changes.length; i++) {
+                Core.notifyValueListeners(sn, changes[i][0], changes[i][1], undefined);
+            }
         }
 
         function gmAddValueChangeListener(key, cb) {
@@ -138,160 +190,25 @@
             return el;
         }
 
-        function gmXmlhttpRequest(details) {
-            const d = details && typeof details === "object" ? details : {};
-            let aborted = false;
-            const respType = String(d.responseType || "text").toLowerCase();
-
-            let serializedData = "";
-            if (d.data != null) {
-                if (typeof d.data === "string") serializedData = d.data;
-                else if (typeof URLSearchParams !== "undefined" && d.data instanceof URLSearchParams) serializedData = d.data.toString();
-                else {
-                    try { serializedData = JSON.stringify(d.data); } catch (_e) { serializedData = String(d.data); }
-                }
-            }
-
-            Core.sendNative({
-                type: "GM_xmlhttpRequest",
-                script: sn,
-                connects: connects,
-                method: String(d.method || "GET").toUpperCase(),
-                url: String(d.url || ""),
-                headers: d.headers ? JSON.stringify(d.headers) : "",
-                data: serializedData,
-                responseType: respType,
-                timeout: Number(d.timeout) || 0
-            }).then((resp) => {
-                if (aborted) return;
-                if (!resp || resp.error) {
-                    const errObj = {
-                        readyState: 4,
-                        status: Number(resp && resp.status) || 0,
-                        statusText: "",
-                        responseText: "",
-                        response: null,
-                        error: (resp && resp.error) || "Network error",
-                        context: d.context
-                    };
-                    if (resp && resp.timedOut && typeof d.ontimeout === "function") {
-                        try { d.ontimeout(errObj); } catch (e) { Core.reportLog(sn, "ERROR", Core.formatError(e)); }
-                    } else if (typeof d.onerror === "function") {
-                        try { d.onerror(errObj); } catch (e) { Core.reportLog(sn, "ERROR", Core.formatError(e)); }
-                    }
-                    if (typeof d.onloadend === "function") try { d.onloadend(errObj); } catch (_e) {}
-                    return;
-                }
-
-                const text = String(resp.responseText || "");
-                const mime = String(resp.contentType || "application/octet-stream");
-                let responseVal = text;
-                if (respType === "json") {
-                    try { responseVal = JSON.parse(text); } catch (_e) { responseVal = null; }
-                } else if (respType === "arraybuffer" && resp.responseBase64) {
-                    responseVal = base64ToUint8Array(resp.responseBase64).buffer;
-                } else if (respType === "blob" && resp.responseBase64) {
-                    responseVal = new Blob([base64ToUint8Array(resp.responseBase64)], { type: mime });
-                } else if (respType === "document") {
-                    try {
-                        responseVal = new DOMParser().parseFromString(text, mime.includes("xml") ? "application/xml" : "text/html");
-                    } catch (_e) { responseVal = null; }
-                }
-
-                const resObj = {
-                    readyState: 4,
-                    status: Number(resp.status) || 200,
-                    statusText: String(resp.statusText || resp.status || "OK"),
-                    responseText: text,
-                    response: responseVal,
-                    responseHeaders: String(resp.responseHeaders || ""),
-                    finalUrl: String(resp.finalUrl || d.url || ""),
-                    context: d.context
-                };
-                if (typeof d.onreadystatechange === "function") {
-                    try { d.onreadystatechange(resObj); } catch (e) { Core.reportLog(sn, "ERROR", Core.formatError(e)); }
-                }
-                if (typeof d.onload === "function") {
-                    try { d.onload(resObj); } catch (e) { Core.reportLog(sn, "ERROR", Core.formatError(e)); }
-                }
-                if (typeof d.onloadend === "function") try { d.onloadend(resObj); } catch (_e) {}
-            }).catch((err) => {
-                if (aborted) return;
-                const errObj = { readyState: 4, status: 0, error: Core.formatError(err), context: d.context };
-                if (typeof d.onerror === "function") try { d.onerror(errObj); } catch (_e) {}
-            });
-
-            return {
-                abort: function () {
-                    aborted = true;
-                    if (typeof d.onabort === "function") {
-                        try { d.onabort({ readyState: 4, status: 0, context: d.context }); } catch (_e) {}
-                    }
-                }
-            };
-        }
-
-        function gmDownload(arg1, arg2) {
-            const d = typeof arg1 === "string"
-                ? { url: arg1, name: typeof arg2 === "string" ? arg2 : "" }
-                : (arg1 && typeof arg1 === "object" ? arg1 : {});
-            const url = String(d.url || "");
-            const name = String(d.name || ("download_" + Date.now() + ".bin"));
-
-            if (url.startsWith("data:")) {
-                const comma = url.indexOf(",");
-                if (comma > 0) {
-                    const metaPart = url.slice(0, comma);
-                    const dataPart = url.slice(comma + 1);
-                    const mimeMatch = metaPart.match(/data:([^;]+)/i);
-                    const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
-                    const b64 = /;base64/i.test(metaPart) ? dataPart : btoa(unescape(encodeURIComponent(decodeURIComponent(dataPart))));
-                    return Core.sendNative({ type: "SAVE_BLOB", script: sn, filename: name, mime: mime, base64: b64 })
-                        .then(() => { if (typeof d.onload === "function") try { d.onload(); } catch (_e) {} });
-                }
-            }
-            if (url.startsWith("blob:")) {
-                return fetch(url)
-                    .then((r) => r.blob())
-                    .then((blob) => blobToBase64(blob).then((b64) => ({ b64, mime: blob.type || "application/octet-stream" })))
-                    .then(({ b64, mime }) => Core.sendNative({ type: "SAVE_BLOB", script: sn, filename: name, mime: mime, base64: b64 }))
-                    .then(() => { if (typeof d.onload === "function") try { d.onload(); } catch (_e) {} })
-                    .catch((e) => { if (typeof d.onerror === "function") try { d.onerror({ error: Core.formatError(e) }); } catch (_e) {} });
-            }
-            return Core.sendNative({ type: "GM_download", script: sn, url: url, name: name })
-                .then((ok) => {
-                    if (ok && typeof d.onload === "function") try { d.onload(); } catch (_e) {}
-                    else if (!ok && typeof d.onerror === "function") try { d.onerror({ error: "Download blocked or failed" }); } catch (_e) {}
-                });
-        }
-
-        function gmOpenInTab(url, opts) {
-            const active = typeof opts === "boolean" ? !opts : (opts && typeof opts === "object" ? opts.active !== false : true);
-            Core.sendNative({ type: "GM_openInTab", script: sn, url: String(url || ""), active: active });
-            return { closed: false, close: function () {}, onclose: null };
-        }
-
-        function gmSetClipboard(text) {
-            Core.sendNative({ type: "GM_setClipboard", script: sn, text: String(text == null ? "" : text) });
-        }
-
-        function gmNotification(arg1, arg2) {
-            let title = "";
-            let text = "";
-            if (typeof arg1 === "string") {
-                text = arg1;
-                title = typeof arg2 === "string" ? arg2 : (meta.displayName || sn);
-            } else if (arg1 && typeof arg1 === "object") {
-                title = String(arg1.title || meta.displayName || sn);
-                text = String(arg1.text || arg1.body || "");
-            }
-            Core.sendNative({ type: "GM_notification", script: sn, title: title, text: text });
-        }
-
-        function gmRegisterMenuCommand(name, fn) {
-            const id = "menu_" + Math.random().toString(36).slice(2);
+        function gmRegisterMenuCommand(name, fn, optionsOrAccessKey) {
+            const opts = (optionsOrAccessKey && typeof optionsOrAccessKey === "object")
+                ? optionsOrAccessKey
+                : { accessKey: typeof optionsOrAccessKey === "string" ? optionsOrAccessKey : "" };
+            const id = opts.id ? String(opts.id) : ("menu_" + Math.random().toString(36).slice(2));
             if (typeof fn === "function") menuHandlers[id] = { script: sn, fn: fn };
-            Core.sendNative({ type: "GM_registerMenuCommand", script: sn, name: String(name || "Action"), id: id });
+            const payload = {
+                type: "GM_registerMenuCommand",
+                script: sn,
+                name: String(name || "Action"),
+                id: id,
+                accessKey: opts.accessKey ? String(opts.accessKey) : "",
+                title: opts.title ? String(opts.title) : "",
+                autoClose: opts.autoClose !== false
+            };
+            if (typeof opts.checked === "boolean") {
+                payload.checked = opts.checked;
+            }
+            Core.sendNative(payload);
             return id;
         }
 
@@ -299,39 +216,6 @@
             delete menuHandlers[id];
             Core.sendNative({ type: "GM_unregisterMenuCommand", script: sn, id: String(id || "") });
         }
-
-        function gmCookieOp(op, details, cb) {
-            return api.runtime.sendMessage({
-                type: "UH_GM_COOKIE",
-                op: op,
-                details: details && typeof details === "object" ? details : {},
-                pageUrl: window.location.href || Core.pageUrl
-            }).then((res) => {
-                const err = res && res.error ? res.error : undefined;
-                if (op === "list") {
-                    const list = (res && Array.isArray(res.cookies)) ? res.cookies : [];
-                    if (typeof cb === "function") try { cb(list, err); } catch (_e) {}
-                    return list;
-                }
-                if (typeof cb === "function") try { cb(err); } catch (_e) {}
-                if (err) throw new Error(err);
-                return undefined;
-            }).catch((e) => {
-                const msg = Core.formatError(e);
-                if (op === "list") {
-                    if (typeof cb === "function") try { cb([], msg); } catch (_e) {}
-                    return [];
-                }
-                if (typeof cb === "function") try { cb(msg); } catch (_e) {}
-                return undefined;
-            });
-        }
-
-        const gmCookie = {
-            list: (d, cb) => gmCookieOp("list", d, cb),
-            set: (d, cb) => gmCookieOp("set", d, cb),
-            delete: (d, cb) => gmCookieOp("delete", d, cb)
-        };
 
         function gmGetResourceText(name) {
             try {
@@ -384,16 +268,24 @@
             Core.reportLog(sn, "INFO", parts.join(" "));
         }
 
+        const net = Core.createGmNetApis(sn, meta, connects, hasGrant);
+
+        // Default identity is UH Browser; optional per-script compatibility alias for legacy checks
+        const handlerName = packet.compatHandlerAlias === true
+            ? ["Grease", "monkey"].join("")
+            : "UH Browser";
+
         const gmInfo = {
             script: meta,
-            scriptMetaStr: "",
-            scriptHandler: "Violentmonkey",
-            version: "2.49.0",
+            scriptMetaStr: String(packet.scriptMetaStr || ""),
+            scriptHandler: handlerName,
+            version: "2.4.163",
+            injectInto: String(packet.injectInto || "auto"),
+            sandboxMode: String(packet.sandbox || "js"),
             platform: {
                 browserName: "Firefox",
-                browserVersion: "154",
+                browserVersion: "136",
                 os: "Android",
-                osVersion: "14",
                 arch: "arm64"
             }
         };
@@ -404,6 +296,9 @@
             setValue: (k, v) => { gmSetValue(k, v); return Promise.resolve(); },
             deleteValue: (k) => { gmDeleteValue(k); return Promise.resolve(); },
             listValues: () => Promise.resolve(gmListValues()),
+            getValues: (k) => Promise.resolve(gmGetValues(k)),
+            setValues: (e) => { gmSetValues(e); return Promise.resolve(); },
+            deleteValues: (k) => { gmDeleteValues(k); return Promise.resolve(); },
             addValueChangeListener: (k, cb) => Promise.resolve(gmAddValueChangeListener(k, cb)),
             removeValueChangeListener: (id) => { gmRemoveValueChangeListener(id); return Promise.resolve(); },
             addStyle: (css) => Promise.resolve(gmAddStyle(css)),
@@ -414,15 +309,15 @@
                 const userErr = copy.onerror;
                 copy.onload = (r) => { if (typeof userLoad === "function") try { userLoad(r); } catch (_e) {} resolve(r); };
                 copy.onerror = (e) => { if (typeof userErr === "function") try { userErr(e); } catch (_e) {} reject(e); };
-                gmXmlhttpRequest(copy);
+                net.gmXmlhttpRequest(copy);
             }),
-            download: (a, b) => Promise.resolve(gmDownload(a, b)),
-            openInTab: (u, o) => Promise.resolve(gmOpenInTab(u, o)),
-            setClipboard: (t) => { gmSetClipboard(t); return Promise.resolve(); },
-            notification: (a, b) => { gmNotification(a, b); return Promise.resolve(); },
-            registerMenuCommand: (n, f) => Promise.resolve(gmRegisterMenuCommand(n, f)),
+            download: (a, b) => Promise.resolve(net.gmDownload(a, b)),
+            openInTab: (u, o) => Promise.resolve(net.gmOpenInTab(u, o)),
+            setClipboard: (t) => { net.gmSetClipboard(t); return Promise.resolve(); },
+            notification: (a, b) => { net.gmNotification(a, b); return Promise.resolve(); },
+            registerMenuCommand: (n, f, o) => Promise.resolve(gmRegisterMenuCommand(n, f, o)),
             unregisterMenuCommand: (id) => { gmUnregisterMenuCommand(id); return Promise.resolve(); },
-            cookie: gmCookie,
+            cookie: net.gmCookie,
             getResourceText: (n) => Promise.resolve(gmGetResourceText(n)),
             getResourceURL: (n) => Promise.resolve(gmGetResourceURL(n)),
             getTab: gmGetTab,
@@ -437,18 +332,21 @@
             GM_setValue: gmSetValue,
             GM_deleteValue: gmDeleteValue,
             GM_listValues: gmListValues,
+            GM_getValues: gmGetValues,
+            GM_setValues: gmSetValues,
+            GM_deleteValues: gmDeleteValues,
             GM_addValueChangeListener: gmAddValueChangeListener,
             GM_removeValueChangeListener: gmRemoveValueChangeListener,
             GM_addStyle: gmAddStyle,
             GM_addElement: gmAddElement,
-            GM_xmlhttpRequest: gmXmlhttpRequest,
-            GM_download: gmDownload,
-            GM_openInTab: gmOpenInTab,
-            GM_setClipboard: gmSetClipboard,
-            GM_notification: gmNotification,
+            GM_xmlhttpRequest: net.gmXmlhttpRequest,
+            GM_download: net.gmDownload,
+            GM_openInTab: net.gmOpenInTab,
+            GM_setClipboard: net.gmSetClipboard,
+            GM_notification: net.gmNotification,
             GM_registerMenuCommand: gmRegisterMenuCommand,
             GM_unregisterMenuCommand: gmUnregisterMenuCommand,
-            GM_cookie: gmCookie,
+            GM_cookie: net.gmCookie,
             GM_getResourceText: gmGetResourceText,
             GM_getResourceURL: gmGetResourceURL,
             GM_getTab: gmGetTab,

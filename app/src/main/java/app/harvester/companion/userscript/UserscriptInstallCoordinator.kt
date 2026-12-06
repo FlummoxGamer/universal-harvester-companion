@@ -7,18 +7,16 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Coordinates one-click `.user.js` web installation prompts between the GeckoView bridge
- * and the Compose browser overlay sheet.
+ * Coordinates userscript install & security-review prompts between the GeckoView bridge,
+ * manual installers, and the Compose consent/risk-report overlay sheet.
  */
 object UserscriptInstallCoordinator {
 
     private val _pendingInstall = MutableStateFlow<PendingUserscriptInstall?>(null)
     val pendingInstall: StateFlow<PendingUserscriptInstall?> = _pendingInstall.asStateFlow()
 
-    fun requestInstall(ctx: Context, sourceUrl: String, rawCode: String): Boolean {
-        if (rawCode.isBlank() || !UserscriptParser.hasUserscriptHeader(rawCode)) {
-            return false
-        }
+    fun buildPendingInstall(ctx: Context, sourceUrl: String, rawCode: String): PendingUserscriptInstall? {
+        if (rawCode.isBlank()) return null
         val fallbackName = sourceUrl
             .substringAfterLast('/')
             .substringBefore('?')
@@ -32,13 +30,22 @@ object UserscriptInstallCoordinator {
                 s.displayName.equals(parsed.displayName, true) ||
                 s.name.equals(parsed.name, true)
         }
-
-        _pendingInstall.value = PendingUserscriptInstall(
+        val report = UserscriptSecurityScanner.scanInstall(parsed, existing)
+        return PendingUserscriptInstall(
             sourceUrl = sourceUrl,
             rawCode = rawCode,
             parsed = parsed,
             existingScript = existing,
+            riskReport = report,
         )
+    }
+
+    fun requestInstall(ctx: Context, sourceUrl: String, rawCode: String): Boolean {
+        if (rawCode.isBlank() || !UserscriptParser.hasUserscriptHeader(rawCode)) {
+            return false
+        }
+        val pending = buildPendingInstall(ctx, sourceUrl, rawCode) ?: return false
+        _pendingInstall.value = pending
         return true
     }
 

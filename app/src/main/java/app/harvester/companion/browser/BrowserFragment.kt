@@ -177,27 +177,42 @@ class BrowserFragment : Fragment() {
             onHandlePageBack = ::onBackPressed,
         )
 
+        fun syncDynamicToolbar(animate: Boolean) {
+            val isHtml5Fs = components.store.state.selectedTab?.content?.fullScreen == true
+            BrowserDynamicToolbarHelper.applyDynamicToolbarMetrics(
+                engineView = engineViewRef,
+                swipeRefresh = _binding?.swipeRefresh,
+                viewModel = viewModel,
+                isHtml5Fullscreen = isHtml5Fs,
+                animate = animate,
+            )
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.isBarBottom.collect {
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        syncDynamicToolbar(animate = false)
                     }
                 }
                 launch {
                     viewModel.isAutoHideBarEnabled.collect { enabled ->
                         if (!enabled) viewModel.setToolbarAutoHidden(false)
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        syncDynamicToolbar(animate = false)
                     }
                 }
                 launch {
                     viewModel.isToolbarAutoHidden.collect {
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        // Never call requestApplyInsets here: resizing SurfaceView mid-scroll causes white frames
+                        syncDynamicToolbar(animate = true)
                     }
                 }
                 launch {
                     viewModel.chromeExtraDp.collect {
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        syncDynamicToolbar(animate = false)
                     }
                 }
                 launch {
@@ -217,6 +232,7 @@ class BrowserFragment : Fragment() {
                 launch {
                     viewModel.isImmersiveFullscreen.collect {
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        syncDynamicToolbar(animate = true)
                     }
                 }
                 launch {
@@ -232,6 +248,7 @@ class BrowserFragment : Fragment() {
                         syncRootBackground()
                         _binding?.swipeRefresh?.isEnabled = !viewModel.isInPipMode.value && !readerState.isActive
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        syncDynamicToolbar(animate = false)
                     }
                 }
                 launch {
@@ -239,6 +256,7 @@ class BrowserFragment : Fragment() {
                         val readerActive = ReaderModeManager.state.value.isActive
                         _binding?.swipeRefresh?.isEnabled = !inPip && !readerActive
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        syncDynamicToolbar(animate = false)
                     }
                 }
                 launch {
@@ -353,8 +371,6 @@ class BrowserFragment : Fragment() {
     override fun onStart() {
         super.onStart()
         app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
-        syncRootBackground()
-        recoverCompositorSurface()
         downloadCoordinator.onStart()
     }
 
@@ -369,10 +385,6 @@ class BrowserFragment : Fragment() {
         val compositor = compositorHelper ?: return
         val ev = engineViewRef ?: return
         compositor.ensureSessionActiveAndRendered(ctx, components, ev)
-        ev.asView().post {
-            if (!isAdded || _binding == null) return@post
-            compositorHelper?.ensureSessionActiveAndRendered(context, components, engineViewRef)
-        }
     }
 
     override fun onDestroyView() {

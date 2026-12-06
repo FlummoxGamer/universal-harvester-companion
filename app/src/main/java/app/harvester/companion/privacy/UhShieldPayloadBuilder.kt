@@ -32,7 +32,9 @@ internal object UhShieldPayloadBuilder {
         val darkBypassArr = JSONArray().apply {
             SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS).forEach { put(it) }
         }
-        val antiFingerprint = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_FINGERPRINT, true)
+        val fpMode = SettingsPrefs.getAntiFingerprintMode(ctx)
+        val antiFingerprint = fpMode > 0
+        val strictFingerprint = fpMode == 2
         val clearUrls = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_CLEAR_URLS, true)
         val shieldActive = state.level != ShieldLevel.OFF
         // Suppress legacy DNT signal automatically while Anti-Fingerprinting is active (avoids +2.02 bit leak)
@@ -50,8 +52,9 @@ internal object UhShieldPayloadBuilder {
             put("clearUrls", clearUrls)
             put("deAmp", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DEAMP, true))
             put("blockPopups", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true))
+            put("fpMode", fpMode)
             put("antiFingerprint", antiFingerprint)
-            put("strictFingerprint", false)
+            put("strictFingerprint", strictFingerprint)
             put("fpSessionSalt", fpSessionSalt)
             put("refererTrim", antiFingerprint || clearUrls)
             put("lanGuard", shieldActive)
@@ -315,8 +318,10 @@ internal object UhShieldPayloadBuilder {
             }
         }
 
-        val antiFingerprintPref = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_FINGERPRINT, true)
-        val antiFpActive = antiFingerprintPref && !userPaused
+        val fpModePref = SettingsPrefs.getAntiFingerprintMode(ctx)
+        val effectiveFpMode = if (userPaused) 0 else fpModePref
+        val antiFpActive = effectiveFpMode > 0
+        val strictFpActive = effectiveFpMode == 2
         val effectiveDnt = !antiFpActive && SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DNT, false)
         val blockPopupsActive = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true) && !userPaused
 
@@ -333,8 +338,9 @@ internal object UhShieldPayloadBuilder {
             put("annoyances", shieldActive && !elemhide)
             put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true) && !userPaused)
             put("blockPopups", blockPopupsActive)
+            put("fpMode", effectiveFpMode)
             put("antiFingerprint", antiFpActive)
-            put("strictFingerprint", false)
+            put("strictFingerprint", strictFpActive)
             put("dnt", effectiveDnt)
             put("fpSessionSalt", fpSessionSalt)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))

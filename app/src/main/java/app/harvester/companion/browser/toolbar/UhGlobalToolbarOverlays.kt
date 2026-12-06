@@ -1,14 +1,7 @@
 package app.harvester.companion.browser.toolbar
 
-import android.os.Bundle
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -22,10 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -46,49 +36,6 @@ import app.harvester.companion.settings.addons.UhExtensionManager
 import app.harvester.companion.settings.addons.ui.ExtensionPermissionPromptSheet
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.WebExtensionState
-import kotlin.math.abs
-
-/**
- * Invisible same-gesture edge zone to exit Swipe-for-Fullscreen by swiping vertically down.
- */
-@Composable
-internal fun ImmersiveSwipeExitEdgeZone(
-    isBarBottom: Boolean,
-    onExitFullscreen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val swipeExitThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-    Box(
-        modifier = modifier
-            .then(if (!isBarBottom) Modifier.statusBarsPadding() else Modifier)
-            .fillMaxWidth()
-            .height(42.dp)
-            .pointerInput(isBarBottom) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(
-                        requireUnconsumed = false,
-                        pass = PointerEventPass.Initial
-                    )
-                    val startX = down.position.x
-                    val startY = down.position.y
-                    var triggered = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
-                        val dx = change.position.x - startX
-                        val dy = change.position.y - startY
-                        if (!triggered && dy > swipeExitThresholdPx && dy > abs(dx) * 1.15f) {
-                            triggered = true
-                            change.consume()
-                            onExitFullscreen()
-                            break
-                        }
-                    }
-                }
-            }
-    )
-}
 
 /**
  * Global modal sheets, dialogs, and extension prompts hosted alongside UhGlobalToolbar.

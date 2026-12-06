@@ -32,8 +32,9 @@ internal class BrowserGeckoCompositorHelper(
     private val engineViewProvider: () -> EngineView?,
 ) {
     companion object {
-        private const val COVER_FAILSAFE_MS = 450L
+        private const val COVER_FAILSAFE_MS = 350L
         private const val RECOVERY_COOLDOWN_MS = 3_000L
+        private const val RESUME_COALESCE_MS = 350L
 
         private val geckoSessionField: Field? by lazy {
             runCatching {
@@ -47,6 +48,9 @@ internal class BrowserGeckoCompositorHelper(
     private var coverClearJob: Job? = null
     private var lastRecoveredTabId: String? = null
     private var lastRecoveryAtMs: Long = 0L
+    private var lastEnsureAtMs: Long = 0L
+    private var lastSessionCreateTabId: String? = null
+    private var lastSessionCreateAtMs: Long = 0L
 
     fun resolveEffectiveBgColor(context: Context): Int {
         val readerState = ReaderModeManager.state.value
@@ -123,17 +127,23 @@ internal class BrowserGeckoCompositorHelper(
     }
 
     /**
-     * Deterministically wakes the active GeckoSession, clears stuck first-paint covers,
-     * re-attaches the compositor surface via [EngineView.render], and recovers crashed/evicted tabs.
+     * Single-flight foreground wake for the active GeckoSession: clears stuck covers,
+     * wakes compositor rendering without resizing or duplicating EngineSession creation.
      */
     fun ensureSessionActiveAndRendered(
         context: Context?,
         components: Components,
         engineView: EngineView?,
     ) {
+        val now = SystemClock.elapsedRealtime()
+        if ((now - lastEnsureAtMs) < RESUME_COALESCE_MS) return
+        lastEnsureAtMs = now
+
         val ev = engineView ?: engineViewProvider() ?: return
         val androidView = ev.asView()
-        androidView.visibility = View.VISIBLE
+        if (androidView.visibility != View.VISIBLE) {
+            androidView.visibility = View.VISIBLE
+        }
         androidView.setBackgroundColor(Color.TRANSPARENT)
 
         val tab = components.store.state.selectedTab ?: return
@@ -141,7 +151,7 @@ internal class BrowserGeckoCompositorHelper(
             applyClearColor(tab, resolveEffectiveBgColor(context))
         }
 
-        if (!tab.content.loading || tab.content.progress >= 32) {
+        if (!tab.content.loading || tab.content.progress >= 25) {
             clearCover(ev)
         }
 
@@ -153,6 +163,11 @@ internal class BrowserGeckoCompositorHelper(
         val engineSession = tab.engineState.engineSession
         if (engineSession == null) {
             if (tab.content.url.isNotBlank() && tab.content.url != "about:blank") {
+                if (lastSessionCreateTabId == tab.id && (now - lastSessionCreateAtMs) < RECOVERY_COOLDOWN_MS) {
+                    return
+                }
+                lastSessionCreateTabId = tab.id
+                lastSessionCreateAtMs = now
                 UHLog.w("gecko_recover", "Selected tab missing EngineSession on resume; recreating for ${tab.id}")
                 components.store.dispatch(EngineAction.CreateEngineSessionAction(tab.id))
                 components.useCases.sessionUseCases.reload(tab.id)
@@ -162,7 +177,6 @@ internal class BrowserGeckoCompositorHelper(
 
         setSessionActive(engineSession, true)
         runCatching { ev.render(engineSession) }
-        androidView.requestLayout()
         androidView.invalidate()
     }
 

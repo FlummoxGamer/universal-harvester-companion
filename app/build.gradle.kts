@@ -16,8 +16,8 @@ android {
     // 1. Bump versionCode (+1) and versionName on every batch.
     // 2. Update /RELEASE_NOTES.md with user-facing feature additions, bug fixes, and issue fixes only
     //    (never include GitHub workflow/CI/build upgrades, file changes, or internal repo plumbing).
-    versionCode = 232
-    versionName = "2.4.162"
+    versionCode = 233
+    versionName = "2.4.163"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

@@ -14,13 +14,14 @@ prefs:
   network.trr.disable-ECS: true
   media.peerconnection.ice.default_address_only: true
   media.peerconnection.ice.no_host: true
-  privacy.fingerprintingProtection: true
-  privacy.fingerprintingProtection.pbmode: true
+  privacy.fingerprintingProtection: false
+  privacy.fingerprintingProtection.pbmode: false
   privacy.fingerprintingProtection.overrides: "+AllTargets,-CSSPrefersColorScheme,-JSDateTimeUTC"
   privacy.bounceTrackingProtection.mode: 1
   gfx.webrender.all: true
   image.decode-immediately.enabled: false
-  image.mem.decode_bytes_at_a_time: 65536
+  image.mem.decode_bytes_at_a_time: 262144
+  image.mem.surfacecache.max_size_kb: 262144
   layout.css.content-visibility.enabled: true
   general.smoothScroll: true
   apz.allow_zooming: true

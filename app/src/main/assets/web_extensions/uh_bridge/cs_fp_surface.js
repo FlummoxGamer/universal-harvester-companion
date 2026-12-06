@@ -12,25 +12,34 @@
         var cloak = utils.cloak;
         var defineProtoGetter = utils.defineProtoGetter;
 
-        // 1) Crowd-blended Screen & DPR Lockstep (eliminates exact OEM screen & DPR contradictions)
+        // 1) Crowd-blended Android Screen & DPR Lockstep
         var targetDpr = 2;
-        var bucketW = 390;
-        var bucketH = 844;
+        var bucketW = 360;
+        var bucketH = 800;
         try {
-            var realDpr = Number(win.devicePixelRatio) || 2;
-            targetDpr = realDpr >= 2.6 ? 3 : 2;
-            var realW = (win.screen && Number(win.screen.width)) || 390;
-            var realH = (win.screen && Number(win.screen.height)) || 844;
-            var isLandscape = realW > realH;
-            var baseShort = targetDpr === 3 ? 412 : 390;
-            var baseLong = targetDpr === 3 ? 915 : 844;
-            bucketW = isLandscape ? baseLong : baseShort;
-            bucketH = isLandscape ? baseShort : baseLong;
+            var computeMetrics = function () {
+                if (fpState.strict) {
+                    targetDpr = 2;
+                    bucketW = 360;
+                    bucketH = 800;
+                    return;
+                }
+                var realDpr = Number(win.devicePixelRatio) || 2;
+                targetDpr = realDpr >= 2.6 ? 3 : 2;
+                var realW = (win.screen && Number(win.screen.width)) || 360;
+                var realH = (win.screen && Number(win.screen.height)) || 800;
+                var isLandscape = realW > realH;
+                var baseShort = targetDpr === 3 ? 412 : 360;
+                var baseLong = targetDpr === 3 ? 915 : 800;
+                bucketW = isLandscape ? baseLong : baseShort;
+                bucketH = isLandscape ? baseShort : baseLong;
+            };
+            computeMetrics();
 
             var origDprDesc = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
             defineProtoGetter(win, "devicePixelRatio", function () {
                 if (fpState.disabled && origDprDesc && origDprDesc.get) return origDprDesc.get.call(this);
-                return targetDpr;
+                return fpState.strict ? 2 : targetDpr;
             });
 
             var scrProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || (win.screen && Object.getPrototypeOf(win.screen));
@@ -175,13 +184,15 @@
             }
         } catch (_e) {}
 
-        // 5) 1ms High-Resolution Timer Coarsening (anti-timing / CPU cache side-channel defense)
+        // 5) High-Resolution Timer Coarsening (1ms Standard / 2ms Strict)
         try {
             if (win.Performance && win.Performance.prototype && typeof win.Performance.prototype.now === "function") {
                 var origNow = win.Performance.prototype.now;
                 win.Performance.prototype.now = cloak(function now() {
                     var v = origNow.apply(this, arguments);
-                    return fpState.disabled ? v : Math.floor(v);
+                    if (fpState.disabled) return v;
+                    var step = fpState.strict ? 2 : 1;
+                    return Math.floor(v / step) * step;
                 }, "now");
             }
             if (win.Event && win.Event.prototype) {
@@ -190,13 +201,15 @@
                     var origTs = tsDesc.get;
                     defineProtoGetter(win.Event.prototype, "timeStamp", function () {
                         var v = origTs.call(this);
-                        return fpState.disabled || typeof v !== "number" ? v : Math.floor(v);
+                        if (fpState.disabled || typeof v !== "number") return v;
+                        var step = fpState.strict ? 2 : 1;
+                        return Math.floor(v / step) * step;
                     });
                 }
             }
         } catch (_e) {}
 
-        // 6) Intl Locale & Calendar Alignment (matches crowd-blended navigator.language)
+        // 6) Intl Locale & Calendar Alignment (matches navigator.language)
         try {
             if (win.Intl && win.Intl.DateTimeFormat && win.Intl.DateTimeFormat.prototype &&
                 typeof win.Intl.DateTimeFormat.prototype.resolvedOptions === "function") {
@@ -205,7 +218,7 @@
                     var opts = origResolved.apply(this, arguments);
                     if (fpState.disabled || !opts || typeof opts !== "object") return opts;
                     try {
-                        opts.locale = fpState.crowdLang || "en-US";
+                        opts.locale = fpState.strict ? "en-US" : (fpState.crowdLang || "en-US");
                         opts.calendar = "gregory";
                         opts.numberingSystem = "latn";
                     } catch (_e) {}

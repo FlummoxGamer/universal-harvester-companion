@@ -111,13 +111,15 @@
 
     function sanitizeGeckoUserAgent(rawUa) {
         if (!rawUa || typeof rawUa !== "string") return rawUa;
-        let ua = rawUa.replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
-        // Crowd-blend Android OS and device tokens while keeping genuine engine versions aligned
-        const rvMatch = ua.match(/rv:(\d+)\.\d+/i) || ua.match(/Firefox\/(\d+)\.\d+/i);
-        const major = rvMatch ? rvMatch[1] : "140";
-        ua = ua.replace(/\(Android\s+[^;)]+;\s*(?:[^)]*?\bMobile\b[^)]*?)?;\s*rv:\d+\.\d+\)/i, "(Android 10; Mobile; rv:" + major + ".0)");
-        ua = ua.replace(/Gecko\/[\d.]+/i, "Gecko/" + major + ".0");
-        return ua;
+        const cleaned = rawUa.replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
+        if (!/Gecko\//i.test(cleaned) && !/Firefox\//i.test(cleaned)) {
+            return cleaned;
+        }
+        // Crowd-blend to mainstream Firefox release token to eliminate bleeding-edge version uniqueness
+        if (/Mobile|Android/i.test(cleaned)) {
+            return "Mozilla/5.0 (Android 10; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0";
+        }
+        return "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0";
     }
 
     function createEmptyRuleEngine() {

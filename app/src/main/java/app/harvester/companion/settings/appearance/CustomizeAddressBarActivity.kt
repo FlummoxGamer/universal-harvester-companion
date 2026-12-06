@@ -86,7 +86,11 @@ fun CustomizeAddressBarScreen(onBack: () -> Unit = {}) {
             UhSettingsDivider()
             SettingsSwitchRow(
                 title = "Swipe for Fullscreen",
-                subtitle = "Swipe down on the address bar to hide it. Swipe down on that same edge again to bring it back.",
+                subtitle = if (isBottom) {
+                    "Swipe down on the address bar to enter fullscreen. Tap the corner icon or swipe the edge to exit."
+                } else {
+                    "Swipe up on the address bar to enter fullscreen. Tap the corner icon or swipe down from the top edge to exit."
+                },
                 key = SettingsPrefs.K_SWIPE_FULLSCREEN,
                 default = true,
                 insideCard = true

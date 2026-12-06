@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module: Userscript Dual-World Runner, Matcher & Console Tap
-// Exposes globalThis.__uhUsBridge for pre-registered Gecko userscripts and
-// wires menu command invocation & manual rerun onto globalThis.__uhCs.
+// UH Bridge Content Module: Userscript Dual-World Runner, Sandbox Proxy & SPA Hook
+// Preserves native constructors (never .bind()-ing MutationObserver/URL/Promise),
+// isolates sandbox globals, supports window.onurlchange, and runs MAIN-world scripts.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -12,8 +12,10 @@
     const api = Core.api;
     const executedScripts = new Set();
     const MAIN_LOG_EVENT = "__uh_us_main_log_v1";
+    const urlChangeListeners = new Set();
+    let urlChangeInstalled = false;
+    let lastObservedUrl = window.location.href || "";
 
-    // Bridge console/error telemetry emitted from @grant none MAIN-world scripts
     try {
         document.addEventListener(MAIN_LOG_EVENT, function (ev) {
             const d = ev && ev.detail;
@@ -21,6 +23,41 @@
             Core.reportLog(d.script || "userscript", d.level || "INFO", d.message || "");
         });
     } catch (_e) {}
+
+    function notifyUrlChange() {
+        const cur = window.location.href || "";
+        if (!cur || cur === lastObservedUrl) return;
+        lastObservedUrl = cur;
+        urlChangeListeners.forEach((cb) => {
+            try { cb({ url: cur }); } catch (_e) {}
+        });
+    }
+
+    function ensureUrlChangeHook() {
+        if (urlChangeInstalled) return;
+        urlChangeInstalled = true;
+        try {
+            window.addEventListener("popstate", notifyUrlChange);
+            window.addEventListener("hashchange", notifyUrlChange);
+            const h = window.history;
+            if (h && typeof h.pushState === "function") {
+                const origPush = h.pushState;
+                h.pushState = function () {
+                    const r = origPush.apply(this, arguments);
+                    notifyUrlChange();
+                    return r;
+                };
+            }
+            if (h && typeof h.replaceState === "function") {
+                const origReplace = h.replaceState;
+                h.replaceState = function () {
+                    const r = origReplace.apply(this, arguments);
+                    notifyUrlChange();
+                    return r;
+                };
+            }
+        } catch (_e) {}
+    }
 
     function normalizeHost(urlStr) {
         try {
@@ -43,7 +80,6 @@
         if (rule === "*" || rule === "<all_urls>") {
             return parsed.protocol === "http:" || parsed.protocol === "https:";
         }
-        // /regex/flags syntax
         const regexLit = rule.match(/^\/(.+)\/([gimsuy]*)$/);
         if (regexLit) {
             try {
@@ -52,7 +88,6 @@
                 return false;
             }
         }
-        // Standard scheme://host/path match pattern
         const m = rule.match(/^(\*|https?|file|ftp):\/\/([^/]+)(\/.*)?$/i);
         if (m) {
             const patScheme = m[1].toLowerCase();
@@ -168,39 +203,122 @@
         };
     }
 
+    function isLikelyConstructor(fn, prop) {
+        if (typeof fn !== "function") return false;
+        // Native DOM/JS methods (setTimeout, fetch, addEventListener, getComputedStyle) have no .prototype.
+        // Constructors (MutationObserver, URL, Promise, Error, Blob, CustomEvent, Array, Map...) have .prototype.
+        if (fn.prototype && typeof fn.prototype === "object") return true;
+        if (typeof prop === "string" && prop.length > 0 && prop[0] >= "A" && prop[0] <= "Z") return true;
+        return false;
+    }
+
     function createWindowProxy(unsafeWin, gmApi, scriptConsole) {
         const customProps = Object.create(null);
-        return new Proxy(window, {
-            get: function (target, prop, receiver) {
+        const boundMethodCache = new Map();
+        let onUrlChangeHandler = null;
+        const localUrlListeners = new Set();
+
+        const proxy = new Proxy(window, {
+            get: function (target, prop) {
+                if (prop === Symbol.unscopables) return undefined;
+                if (prop === "window" || prop === "self" || prop === "globalThis") return proxy;
                 if (prop === "unsafeWindow") return unsafeWin;
                 if (prop === "console") return scriptConsole;
                 if (prop === "GM") return gmApi.GM;
                 if (prop === "GM_info") return gmApi.GM_info;
+                if (prop === "onurlchange") return onUrlChangeHandler;
+                if (prop === "addEventListener") {
+                    return function (type, listener, options) {
+                        if (type === "urlchange" && typeof listener === "function") {
+                            ensureUrlChangeHook();
+                            urlChangeListeners.add(listener);
+                            localUrlListeners.add(listener);
+                            return;
+                        }
+                        return target.addEventListener(type, listener, options);
+                    };
+                }
+                if (prop === "removeEventListener") {
+                    return function (type, listener, options) {
+                        if (type === "urlchange" && typeof listener === "function") {
+                            urlChangeListeners.delete(listener);
+                            localUrlListeners.delete(listener);
+                            return;
+                        }
+                        return target.removeEventListener(type, listener, options);
+                    };
+                }
+                if (prop === "close") {
+                    return function () { try { target.close(); } catch (_e) {} };
+                }
+                if (prop === "focus") {
+                    return function () { try { target.focus(); } catch (_e) {} };
+                }
                 if (prop in customProps) return customProps[prop];
+
                 const val = Reflect.get(target, prop, target);
                 if (typeof val === "function") {
-                    try {
-                        // Bind native window methods (setTimeout, fetch, addEventListener, etc.) to avoid Illegal invocation
-                        return val.bind(target);
-                    } catch (_e) {
+                    if (isLikelyConstructor(val, prop)) {
                         return val;
                     }
+                    let bound = boundMethodCache.get(val);
+                    if (!bound) {
+                        try {
+                            bound = val.bind(target);
+                            boundMethodCache.set(val, bound);
+                        } catch (_e) {
+                            return val;
+                        }
+                    }
+                    return bound;
                 }
-                return val !== undefined ? val : Reflect.get(unsafeWin, prop);
+                if (val !== undefined) return val;
+                try { return Reflect.get(unsafeWin, prop); } catch (_e) { return undefined; }
             },
             set: function (_target, prop, value) {
+                if (prop === "onurlchange") {
+                    if (onUrlChangeHandler) urlChangeListeners.delete(onUrlChangeHandler);
+                    onUrlChangeHandler = typeof value === "function" ? value : null;
+                    if (onUrlChangeHandler) {
+                        ensureUrlChangeHook();
+                        urlChangeListeners.add(onUrlChangeHandler);
+                    }
+                    return true;
+                }
+                // Keep sandbox assignments isolated inside customProps (do not leak onto unsafeWindow)
                 customProps[prop] = value;
-                try { unsafeWin[prop] = value; } catch (_e) {}
                 return true;
             },
             has: function (target, prop) {
-                return (prop in customProps) || (prop in target) || (prop in unsafeWin);
+                if (prop === "onurlchange" || prop === "unsafeWindow" || prop === "GM" || prop === "GM_info") return true;
+                if (prop in customProps) return true;
+                if (prop in target) return true;
+                try { return prop in unsafeWin; } catch (_e) { return false; }
             },
             deleteProperty: function (_target, prop) {
+                if (prop === "onurlchange" && onUrlChangeHandler) {
+                    urlChangeListeners.delete(onUrlChangeHandler);
+                    onUrlChangeHandler = null;
+                }
                 delete customProps[prop];
+                return true;
+            },
+            getOwnPropertyDescriptor: function (target, prop) {
+                if (prop in customProps) {
+                    return { value: customProps[prop], writable: true, enumerable: true, configurable: true };
+                }
+                return Reflect.getOwnPropertyDescriptor(target, prop);
+            },
+            defineProperty: function (_target, prop, desc) {
+                if (desc && "value" in desc) {
+                    customProps[prop] = desc.value;
+                } else if (desc && typeof desc.get === "function") {
+                    try { Object.defineProperty(customProps, prop, desc); } catch (_e) {}
+                }
                 return true;
             }
         });
+        return proxy;
     }
 
     function createEnv(packetMeta, isGrantNone) {
@@ -208,7 +326,7 @@
         const unsafeWin = window.wrappedJSObject || window;
         const gm = typeof Core.createGmApi === "function" ? Core.createGmApi(packetMeta || { name: sn }) : {};
         const scriptConsole = createScriptConsole(sn);
-        const winProxy = isGrantNone ? unsafeWin : createWindowProxy(unsafeWin, gm, scriptConsole);
+        const winProxy = isGrantNone ? createWindowProxy(unsafeWin, gm, scriptConsole) : createWindowProxy(unsafeWin, gm, scriptConsole);
         return {
             winProxy,
             unsafeWindow: unsafeWin,
@@ -217,54 +335,54 @@
         };
     }
 
-    /**
-     * Attempts direct MAIN-world execution for @grant none scripts so they interact natively
-     * with page globals. Uses a synchronous execution marker to detect strict page CSP blocks;
-     * if CSP blocks inline execution, returns false so the caller seamlessly runs in the
-     * CSP-immune content-script sandbox with wrappedJSObject access.
-     */
-    function tryRunInMainWorld(scriptName, combinedBody, gmInfo) {
+    function tryRunInMainWorld(scriptName, combinedBody, gmInfo, unwrap) {
         try {
             const parent = document.head || document.documentElement;
             if (!parent) return false;
             const markerAttr = "data-uh-us-ran-" + Math.random().toString(36).slice(2, 10);
-            const wrapped = [
-                "(function(){",
-                "  var __root = document.documentElement;",
-                "  if (__root) __root.setAttribute(" + JSON.stringify(markerAttr) + ", '1');",
-                "  var __sn = " + JSON.stringify(String(scriptName || "userscript")) + ";",
-                "  var __emit = function(lvl, msg){",
-                "    try { document.dispatchEvent(new CustomEvent(" + JSON.stringify(MAIN_LOG_EVENT) + ", { detail: { script: __sn, level: lvl, message: String(msg || '') } })); } catch(_e) {}",
-                "  };",
-                "  var __fmt = function(args){",
-                "    var out = [];",
-                "    for (var i = 0; i < args.length; i++) {",
-                "      var a = args[i];",
-                "      if (a instanceof Error) out.push((a.name || 'Error') + ': ' + a.message);",
-                "      else if (typeof a === 'object' && a !== null) { try { out.push(JSON.stringify(a)); } catch(_e) { out.push(String(a)); } }",
-                "      else out.push(String(a));",
-                "    }",
-                "    return out.join(' ');",
-                "  };",
-                "  var __baseCon = window.console || console;",
-                "  var __con = {",
-                "    log: function(){ try{__baseCon.log.apply(__baseCon, arguments);}catch(_e){} __emit('INFO', __fmt(arguments)); },",
-                "    info: function(){ try{__baseCon.info.apply(__baseCon, arguments);}catch(_e){} __emit('INFO', __fmt(arguments)); },",
-                "    debug: function(){ try{__baseCon.debug.apply(__baseCon, arguments);}catch(_e){} __emit('INFO', __fmt(arguments)); },",
-                "    warn: function(){ try{__baseCon.warn.apply(__baseCon, arguments);}catch(_e){} __emit('WARN', __fmt(arguments)); },",
-                "    error: function(){ try{__baseCon.error.apply(__baseCon, arguments);}catch(_e){} __emit('ERROR', __fmt(arguments)); }",
-                "  };",
-                "  var GM_info = " + JSON.stringify(gmInfo || {}) + ";",
-                "  try {",
-                "    (function(window, self, globalThis, unsafeWindow, console, GM_info){",
-                String(combinedBody || ""),
-                "\n    }).call(window, window, window, window, window, __con, GM_info);",
-                "  } catch (__err) {",
-                "    __emit('ERROR', (__err && (__err.stack || __err.message)) ? String(__err.stack || __err.message) : String(__err));",
-                "  }",
-                "})();",
-                "//# sourceURL=uh-userscript-main://" + encodeURIComponent(String(scriptName || "userscript")) + ".user.js"
-            ].join("\n");
+            const wrapped = unwrap
+                ? [
+                    "(function(){var r=document.documentElement;if(r)r.setAttribute(" + JSON.stringify(markerAttr) + ",'1');})();",
+                    String(combinedBody || ""),
+                    "//# sourceURL=uh-userscript-main://" + encodeURIComponent(String(scriptName || "userscript")) + ".user.js"
+                ].join("\n")
+                : [
+                    "(function(){",
+                    "  var __root = document.documentElement;",
+                    "  if (__root) __root.setAttribute(" + JSON.stringify(markerAttr) + ", '1');",
+                    "  var __sn = " + JSON.stringify(String(scriptName || "userscript")) + ";",
+                    "  var __emit = function(lvl, msg){",
+                    "    try { document.dispatchEvent(new CustomEvent(" + JSON.stringify(MAIN_LOG_EVENT) + ", { detail: { script: __sn, level: lvl, message: String(msg || '') } })); } catch(_e) {}",
+                    "  };",
+                    "  var __fmt = function(args){",
+                    "    var out = [];",
+                    "    for (var i = 0; i < args.length; i++) {",
+                    "      var a = args[i];",
+                    "      if (a instanceof Error) out.push((a.name || 'Error') + ': ' + a.message);",
+                    "      else if (typeof a === 'object' && a !== null) { try { out.push(JSON.stringify(a)); } catch(_e) { out.push(String(a)); } }",
+                    "      else out.push(String(a));",
+                    "    }",
+                    "    return out.join(' ');",
+                    "  };",
+                    "  var __baseCon = window.console || console;",
+                    "  var __con = {",
+                    "    log: function(){ try{__baseCon.log.apply(__baseCon, arguments);}catch(_e){} __emit('INFO', __fmt(arguments)); },",
+                    "    info: function(){ try{__baseCon.info.apply(__baseCon, arguments);}catch(_e){} __emit('INFO', __fmt(arguments)); },",
+                    "    debug: function(){ try{__baseCon.debug.apply(__baseCon, arguments);}catch(_e){} __emit('INFO', __fmt(arguments)); },",
+                    "    warn: function(){ try{__baseCon.warn.apply(__baseCon, arguments);}catch(_e){} __emit('WARN', __fmt(arguments)); },",
+                    "    error: function(){ try{__baseCon.error.apply(__baseCon, arguments);}catch(_e){} __emit('ERROR', __fmt(arguments)); }",
+                    "  };",
+                    "  var GM_info = " + JSON.stringify(gmInfo || {}) + ";",
+                    "  try {",
+                    "    (function(window, self, globalThis, unsafeWindow, console, GM_info){",
+                    String(combinedBody || ""),
+                    "\n    }).call(window, window, window, window, window, __con, GM_info);",
+                    "  } catch (__err) {",
+                    "    __emit('ERROR', (__err && (__err.stack || __err.message)) ? String(__err.stack || __err.message) : String(__err));",
+                    "  }",
+                    "})();",
+                    "//# sourceURL=uh-userscript-main://" + encodeURIComponent(String(scriptName || "userscript")) + ".user.js"
+                ].join("\n");
 
             const scriptEl = document.createElement("script");
             scriptEl.textContent = wrapped;
@@ -295,7 +413,6 @@
         reportError
     };
 
-    // Wire menu commands & manual reload onto shared content-script host
     const C = root.__uhCs || (root.__uhCs = {});
     C.runMenuCommand = function (commandId) {
         const entry = Core.menuHandlers[commandId];
@@ -317,7 +434,6 @@
         }).catch(() => {});
     };
 
-    // Request optional capture boot hooks on top frame when capture session is active
     if (window === window.top && /^https?:\/\//i.test(window.location.href || "")) {
         api.runtime.sendMessage({
             type: "UH_USERSCRIPT_BOOT_HOOKS",

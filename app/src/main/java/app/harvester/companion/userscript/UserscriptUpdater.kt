@@ -1,6 +1,8 @@
 package app.harvester.companion.userscript
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import app.harvester.companion.UHLog
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.core.network.UhHttpClient
@@ -9,23 +11,42 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 
 /**
- * Checks and installs userscript updates via `@updateURL` and `@downloadURL`.
+ * Checks and installs userscript updates via `@updateURL` and `@downloadURL`
+ * (or per-script custom URLs), honoring auto-update cadence, Wi-Fi-only policy,
+ * and security-scan / permission-escalation confirmation gates.
  */
 object UserscriptUpdater {
 
     private const val PREF_LAST_AUTO_UPDATE_MS = "userscript_last_auto_update_ms"
-    private const val AUTO_UPDATE_INTERVAL_MS = 24L * 60 * 60 * 1000
     private const val MAX_REMOTE_SCRIPT_BYTES = 4 * 1024 * 1024
 
-    /** Runs at most once per 24 hours in the background to refresh scripts declaring @updateURL/@downloadURL. */
     suspend fun autoUpdateIfDue(ctx: Context) = withContext(Dispatchers.IO) {
+        val global = UserscriptSettingsStore.getGlobal(ctx)
+        if (!global.autoUpdateEnabled || global.autoUpdateIntervalHours <= 0) return@withContext
+        if (global.updateOnWifiOnly && !isOnWifi(ctx)) return@withContext
+
         val prefs = ctx.getSharedPreferences("uh_userscript_updater", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
+        val intervalMs = global.autoUpdateIntervalHours.toLong() * 60L * 60L * 1000L
         val last = prefs.getLong(PREF_LAST_AUTO_UPDATE_MS, 0L)
-        if (now - last < AUTO_UPDATE_INTERVAL_MS) return@withContext
+        if (now - last < intervalMs) return@withContext
         prefs.edit().putLong(PREF_LAST_AUTO_UPDATE_MS, now).apply()
-        val results = checkAllUpdates(ctx)
+
+        val scripts = UserscriptManager.loadScripts(ctx).filter { s ->
+            val cfg = UserscriptSettingsStore.getScript(ctx, s.name)
+            cfg.autoUpdateMode != "off" && (
+                cfg.customUpdateUrl.isNotBlank() ||
+                    cfg.customDownloadUrl.isNotBlank() ||
+                    s.updateUrl.isNotBlank() ||
+                    s.downloadUrl.isNotBlank()
+                )
+        }
+        val results = scripts.map { checkAndUpdateScript(ctx, it, isBackgroundAuto = true) }
         val updatedCount = results.count { it.updated }
+        val flagged = results.firstOrNull { it.needsConfirmation && !it.pendingCode.isNullOrBlank() }
+        if (flagged != null && flagged.pendingCode != null) {
+            UserscriptInstallCoordinator.requestInstall(ctx, flagged.sourceUrl, flagged.pendingCode)
+        }
         if (updatedCount > 0) {
             UHLog.i("userscript", "Auto-updated $updatedCount userscript(s)")
         }
@@ -33,16 +54,30 @@ object UserscriptUpdater {
 
     suspend fun checkAllUpdates(ctx: Context): List<UserscriptUpdateResult> = withContext(Dispatchers.IO) {
         val scripts = UserscriptManager.loadScripts(ctx)
-        scripts.filter { it.updateUrl.isNotBlank() || it.downloadUrl.isNotBlank() }
-            .map { checkAndUpdateScript(ctx, it) }
+        scripts.filter { s ->
+            val cfg = UserscriptSettingsStore.getScript(ctx, s.name)
+            cfg.customUpdateUrl.isNotBlank() ||
+                cfg.customDownloadUrl.isNotBlank() ||
+                s.updateUrl.isNotBlank() ||
+                s.downloadUrl.isNotBlank()
+        }.map { checkAndUpdateScript(ctx, it, isBackgroundAuto = false) }
     }
 
     suspend fun checkAndUpdateScript(
         ctx: Context,
         script: UserscriptManager.Script,
+        isBackgroundAuto: Boolean = false,
+        forceApplyFlagged: Boolean = false,
     ): UserscriptUpdateResult = withContext(Dispatchers.IO) {
-        val metaUrl = script.updateUrl.ifBlank { script.downloadUrl }
-        val codeUrl = script.downloadUrl.ifBlank { script.updateUrl }
+        val global = UserscriptSettingsStore.getGlobal(ctx)
+        val cfg = UserscriptSettingsStore.getScript(ctx, script.name)
+        val metaUrl = cfg.customUpdateUrl.ifBlank { script.updateUrl }.ifBlank {
+            cfg.customDownloadUrl.ifBlank { script.downloadUrl }
+        }
+        val codeUrl = cfg.customDownloadUrl.ifBlank { script.downloadUrl }.ifBlank {
+            cfg.customUpdateUrl.ifBlank { script.updateUrl }
+        }
+
         if (metaUrl.isBlank() || !UserscriptSecurityGuard.isAllowedNetworkUrl(metaUrl)) {
             return@withContext UserscriptUpdateResult(
                 scriptName = script.name,
@@ -86,6 +121,33 @@ object UserscriptUpdater {
                     )
             }
 
+            // Security & permission-escalation scan before applying update
+            val parsedNew = UserscriptParser.parse(script.name, fullCode, fullCode.toByteArray().size.toLong())
+            val riskReport = UserscriptSecurityScanner.scanInstall(parsedNew, script)
+            val shouldGate = !forceApplyFlagged && (
+                (global.securityScanEnabled && riskReport.level != UserscriptRiskLevel.LOW) ||
+                    (global.warnOnUpdateEscalation && (riskReport.addedCapabilities.isNotEmpty() || riskReport.addedHosts.isNotEmpty()))
+                )
+
+            if (shouldGate) {
+                UHLog.w(
+                    "userscript",
+                    "Held update for ${script.name} (v$remoteVersion): security risk=${riskReport.level}, findings=${riskReport.findings.size}"
+                )
+                return@withContext UserscriptUpdateResult(
+                    scriptName = script.name,
+                    displayName = script.displayName,
+                    currentVersion = script.version,
+                    latestVersion = remoteVersion,
+                    updated = false,
+                    needsConfirmation = true,
+                    riskReport = riskReport,
+                    pendingCode = fullCode,
+                    sourceUrl = codeUrl,
+                    error = if (isBackgroundAuto) "Update requires security review" else null,
+                )
+            }
+
             val ok = UserscriptManager.install(ctx, script.name, fullCode)
             UserscriptUpdateResult(
                 scriptName = script.name,
@@ -105,6 +167,18 @@ object UserscriptUpdater {
                 updated = false,
                 error = e.message ?: "Update error",
             )
+        }
+    }
+
+    private fun isOnWifi(ctx: Context): Boolean {
+        return try {
+            val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+            val net = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(net) ?: return false
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+        } catch (_: Exception) {
+            true
         }
     }
 

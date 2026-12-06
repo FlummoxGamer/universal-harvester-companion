@@ -84,6 +84,7 @@
 
     function bustInterstitialAdWalls() {
         if (!C.isTopFrame || C.isCompatOrPaused() || C.isCaptchaHost()) return;
+        if (C.isUserScrolling && C.isUserScrolling()) return;
         const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
         if (!shieldOn || !document.body) return;
         const vw = window.innerWidth || 0;
@@ -91,13 +92,17 @@
         if (vw < 200 || vh < 200) return;
 
         const toHide = [];
+        const budgetStart = performance.now();
         try {
             const candidates = document.querySelectorAll("div, section, aside, dialog, ins");
-            const limit = Math.min(candidates.length, 160);
+            const limit = Math.min(candidates.length, 120);
             for (let i = 0; i < limit; i++) {
+                if ((i & 15) === 15 && (performance.now() - budgetStart) > 2.4) break;
                 const el = candidates[i];
                 if (!el || (el.dataset && el.dataset.uhCollapsed === "1") || checkedFloatingEls.has(el)) continue;
                 checkedFloatingEls.add(el);
+                const idCls = ((el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
+                if (SAFE_MODAL_RE.test(idCls)) continue;
                 const cs = getComputedStyle(el);
                 if (cs.display === "none" || cs.visibility === "hidden") continue;
                 if (cs.position !== "fixed" && cs.position !== "sticky") continue;
@@ -109,8 +114,6 @@
                 if (el.querySelector("video, audio, form, input[type='password'], input[type='email'], .cf-turnstile")) {
                     continue;
                 }
-                const idCls = ((el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
-                if (SAFE_MODAL_RE.test(idCls)) continue;
 
                 const text = (el.textContent || "").trim().slice(0, 400);
                 const isTransparentTrap = (parseFloat(cs.opacity) < 0.08 || cs.backgroundColor === "rgba(0, 0, 0, 0)" || cs.backgroundColor === "transparent") && text.length === 0;
@@ -140,12 +143,14 @@
 
     function runAnnoyanceKillers() {
         if (!C.isTopFrame || !document.body || C.isCompatOrPaused() || C.isCaptchaHost()) return;
+        if (C.isUserScrolling && C.isUserScrolling()) return;
         const st = C.pageProtectState;
         const shieldOn = st && (st.shieldLevel || 0) > 0;
         if (!shieldOn || st.annoyances === false) return;
 
         let killed = 0;
         const toCollapse = [];
+        const budgetStart = performance.now();
 
         try {
             const directNodes = document.querySelectorAll(ANNOYANCE_DIRECT_SELECTORS);
@@ -162,18 +167,20 @@
             const vh = window.innerHeight || 0;
             if (vw >= 200 && vh >= 200) {
                 const nodes = document.querySelectorAll("div, section, aside, dialog");
-                const limit = Math.min(nodes.length, 140);
+                const limit = Math.min(nodes.length, 110);
                 for (let i = 0; i < limit; i++) {
+                    if ((i & 15) === 15 && (performance.now() - budgetStart) > 2.4) break;
                     const el = nodes[i];
                     if (!el || (el.dataset && el.dataset.uhCollapsed === "1") || checkedFloatingEls.has(el)) continue;
+                    checkedFloatingEls.add(el);
+                    const idCls = ((el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
+                    if (SAFE_MODAL_RE.test(idCls)) continue;
                     const cs = getComputedStyle(el);
                     if (cs.display === "none" || cs.visibility === "hidden") continue;
                     if (cs.position !== "fixed" && cs.position !== "sticky") continue;
                     const z = parseInt(cs.zIndex, 10) || 0;
                     if (z < 50) continue;
 
-                    const idCls = ((el.id || "") + " " + (typeof el.className === "string" ? el.className : "")).toLowerCase();
-                    if (SAFE_MODAL_RE.test(idCls)) continue;
                     if (el.querySelector("video, audio, input[type='password'], .cf-turnstile")) continue;
 
                     const rect = el.getBoundingClientRect();

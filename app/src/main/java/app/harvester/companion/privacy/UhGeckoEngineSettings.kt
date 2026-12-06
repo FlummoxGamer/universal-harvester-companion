@@ -49,7 +49,8 @@ internal object UhGeckoEngineSettings {
         val clearUrls = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_CLEAR_URLS, true)
         val backgroundPlay = SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true)
         val gpc = SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_GPC, true)
-        val antiFingerprint = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_FINGERPRINT, true)
+        val fpMode = SettingsPrefs.getAntiFingerprintMode(ctx)
+        val nativeStrictFpp = fpMode == 2
 
         return DefaultSettings(
             remoteDebuggingEnabled = false,
@@ -66,8 +67,8 @@ internal object UhGeckoEngineSettings {
             trackingProtectionPolicy = buildTrackingProtectionPolicy(ctx),
             httpsOnlyMode = buildHttpsOnlyMode(ctx),
             globalPrivacyControlEnabled = gpc,
-            fingerprintingProtection = antiFingerprint,
-            fingerprintingProtectionPrivateBrowsing = true,
+            fingerprintingProtection = nativeStrictFpp,
+            fingerprintingProtectionPrivateBrowsing = nativeStrictFpp,
             queryParameterStripping = clearUrls,
             queryParameterStrippingPrivateBrowsing = true,
             dohSettingsMode = doh.mode,
@@ -92,8 +93,9 @@ internal object UhGeckoEngineSettings {
         ) == ShieldLevel.OFF
         val httpExc = !isPrivate && url.isNotBlank() && UhShieldEngine.isHttpException(url)
         val baseClearUrls = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_CLEAR_URLS, true)
-        val antiFingerprint = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_FINGERPRINT, true)
-        val targetFingerprint = if (isPrivate) true else (antiFingerprint && !paused && !shieldOff)
+        val fpMode = SettingsPrefs.getAntiFingerprintMode(app)
+        val nativeStrictFpp = fpMode == 2
+        val targetFingerprint = if (isPrivate) nativeStrictFpp else (nativeStrictFpp && !paused && !shieldOff)
         val targetQueryStrip = if (isPrivate) true else (baseClearUrls && !paused && !shieldOff)
         val targetHttpsMode = when {
             isPrivate -> Engine.HttpsOnlyMode.ENABLED
@@ -116,7 +118,7 @@ internal object UhGeckoEngineSettings {
                 if (s.fingerprintingProtection != targetFingerprint) {
                     s.fingerprintingProtection = targetFingerprint
                 }
-                s.fingerprintingProtectionPrivateBrowsing = true
+                s.fingerprintingProtectionPrivateBrowsing = nativeStrictFpp
                 if (s.queryParameterStripping != targetQueryStrip) {
                     s.queryParameterStripping = targetQueryStrip
                 }
@@ -152,7 +154,8 @@ internal object UhGeckoEngineSettings {
                 val clearUrls = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_CLEAR_URLS, true)
                 val backgroundPlay = SettingsPrefs.getBool(app, SettingsPrefs.K_BACKGROUND_PLAY, true)
                 val gpc = SettingsPrefs.getBool(app, SettingsPrefs.K_ADV_GPC, true)
-                val antiFingerprint = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_FINGERPRINT, true)
+                val fpMode = SettingsPrefs.getAntiFingerprintMode(app)
+                val nativeStrictFpp = fpMode == 2
 
                 val pausedActive = !activeTabIsPrivate && activeTabUrl.isNotBlank() && UhShieldEngine.isSitePaused(activeTabUrl)
                 val shieldOffActive = !activeTabIsPrivate && ShieldLevel.fromCode(
@@ -176,8 +179,8 @@ internal object UhGeckoEngineSettings {
                     else -> buildHttpsOnlyMode(app)
                 }
                 s.globalPrivacyControlEnabled = gpc
-                s.fingerprintingProtection = if (activeTabIsPrivate) true else (antiFingerprint && !pausedActive && !shieldOffActive)
-                s.fingerprintingProtectionPrivateBrowsing = true
+                s.fingerprintingProtection = if (activeTabIsPrivate) nativeStrictFpp else (nativeStrictFpp && !pausedActive && !shieldOffActive)
+                s.fingerprintingProtectionPrivateBrowsing = nativeStrictFpp
                 s.queryParameterStripping = if (activeTabIsPrivate) true else (clearUrls && !pausedActive && !shieldOffActive)
                 s.queryParameterStrippingPrivateBrowsing = true
                 s.javascriptEnabled = true

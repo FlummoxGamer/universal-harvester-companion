@@ -237,13 +237,37 @@ object SettingsPrefs {
     const val K_PG_HTTPS = "pg_https"               // Boolean legacy + K_PG_HTTPS_MODE: 0=Off, 1=Private, 2=Always
     const val K_PG_HTTPS_MODE = "pg_https_mode"
     const val K_PG_FINGERPRINT = "pg_fingerprint"
+    const val K_PG_FP_MODE = "pg_fingerprint_mode"  // 0 = Off, 1 = Standard (default), 2 = Strict
     const val K_PG_SCRIPT = "pg_script"             // Global Block JavaScript
     const val K_PG_COOKIES = "pg_cookies"           // 0 = Total Cookie Protection (default), 1 = Block All 3P, 2 = Block All, 3 = Allow All
     const val K_PG_COOKIE_BANNERS = "pg_cookie_banners" // Auto-reject cookie banners
     const val K_PG_REDIRECT = "pg_redirect"         // 0 = Stop redirecting to app, 1 = Ask, 2 = Always allow
     const val K_PG_POPUP_BLOCK = "pg_popup_block"   // Block popups & ad-tab hijacks
     const val K_PG_CLEAR_URLS = "pg_clear_urls"     // Strip tracking URL parameters
-    const val K_PG_FP_STRICT = "pg_fingerprint_strict" // Opt-in UTC timezone, uniform language & screen bucketing
+    const val K_PG_FP_STRICT = "pg_fingerprint_strict" // Legacy strict flag mirrored by K_PG_FP_MODE == 2
+
+    fun getAntiFingerprintMode(ctx: Context): Int {
+        val prefs = p(ctx)
+        if (prefs.contains(K_PG_FP_MODE)) {
+            return prefs.getInt(K_PG_FP_MODE, 1).coerceIn(0, 2)
+        }
+        val legacyOn = prefs.getBoolean(K_PG_FINGERPRINT, true)
+        val legacyStrict = prefs.getBoolean(K_PG_FP_STRICT, false)
+        return when {
+            !legacyOn -> 0
+            legacyStrict -> 2
+            else -> 1
+        }
+    }
+
+    fun setAntiFingerprintMode(ctx: Context, mode: Int) {
+        val clamped = mode.coerceIn(0, 2)
+        p(ctx).edit()
+            .putInt(K_PG_FP_MODE, clamped)
+            .putBoolean(K_PG_FINGERPRINT, clamped > 0)
+            .putBoolean(K_PG_FP_STRICT, clamped == 2)
+            .apply()
+    }
     const val K_PG_AUTO_SHRED = "pg_auto_shred"     // Opt-in auto-clear site data when last tab closes
     const val K_PG_AUTO_SHRED_ALLOW_HOSTS = "pg_auto_shred_allow_hosts"
     const val K_PG_LAN_GUARD = "pg_lan_guard"       // Silent public-to-LAN port-scan blocker

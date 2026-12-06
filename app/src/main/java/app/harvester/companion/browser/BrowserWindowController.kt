@@ -46,16 +46,20 @@ internal object BrowserWindowController {
             }
             val density = v.resources.displayMetrics.density
             val isLandscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-            // Exact match with UHAddressBar barHeight (50dp landscape, 58dp portrait) + docked strips
-            val isAutoHidden = viewModel.isToolbarAutoHidden.value && viewModel.isAutoHideBarEnabled.value
-            val toolbarClearancePx = if (isAutoHidden) 0 else ((if (isLandscape) 50f else 58f) * density).toInt()
-            val extra = viewModel.chromeExtraDp.value
-            val extraTopPx = if (isAutoHidden && !viewModel.isBarBottom.value) 0 else (extra.topDp * density).toInt()
-            val extraBottomPx = if (isAutoHidden && viewModel.isBarBottom.value) 0 else (extra.bottomDp * density).toInt()
+            val isAutoHide = viewModel.isAutoHideBarEnabled.value
             val isBottom = viewModel.isBarBottom.value
+            val extra = viewModel.chromeExtraDp.value
+            // Keep SurfaceView dimensions constant when auto-hide is enabled (EngineView handles clipping)
+            val toolbarClearancePx = if (isAutoHide) 0 else ((if (isLandscape) 50f else 58f) * density).toInt()
+            val extraTopPx = if (isAutoHide && !isBottom) 0 else (extra.topDp * density).toInt()
+            val extraBottomPx = if (isAutoHide && isBottom) 0 else (extra.bottomDp * density).toInt()
             val topPadding = bars.top + (if (!isBottom) toolbarClearancePx else 0) + extraTopPx
             val bottomPadding = bars.bottom + (if (isBottom) toolbarClearancePx else 0) + extraBottomPx
-            v.setPadding(bars.left, topPadding, bars.right, bottomPadding)
+            if (v.paddingLeft != bars.left || v.paddingTop != topPadding ||
+                v.paddingRight != bars.right || v.paddingBottom != bottomPadding
+            ) {
+                v.setPadding(bars.left, topPadding, bars.right, bottomPadding)
+            }
             insets
         }
         ViewCompat.requestApplyInsets(browserLayout)

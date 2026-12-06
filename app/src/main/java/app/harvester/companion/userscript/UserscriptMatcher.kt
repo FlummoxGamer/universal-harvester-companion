@@ -1,5 +1,6 @@
 package app.harvester.companion.userscript
 
+import android.content.Context
 import app.harvester.companion.UserscriptManager
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
@@ -22,6 +23,18 @@ object UserscriptMatcher {
         val hostPort: String,
         val pathAndQuery: String,
     )
+
+    fun matchesScript(ctx: Context, script: UserscriptManager.Script, url: String): Boolean {
+        val parsed = parseUrl(url) ?: return false
+        val cfg = UserscriptSettingsStore.getScript(ctx, script.name)
+        val patterns = UserscriptSettingsStore.effectivePatterns(script, cfg)
+        val excludes = UserscriptSettingsStore.effectiveExcludes(script, cfg)
+        if (patterns.isEmpty()) return false
+        val included = patterns.any { matchPattern(it, parsed) || includePattern(it, parsed) }
+        if (!included) return false
+        val excluded = excludes.any { matchPattern(it, parsed) || includePattern(it, parsed) }
+        return !excluded
+    }
 
     fun matchesScript(script: UserscriptManager.Script, url: String): Boolean {
         val parsed = parseUrl(url) ?: return false

@@ -73,10 +73,14 @@ class PrivacyGuardActivity : AppCompatActivity() {
                 var redirectChoice by remember {
                     mutableIntStateOf(SettingsPrefs.getInt(context, SettingsPrefs.K_PG_REDIRECT, 0))
                 }
+                var fpMode by remember {
+                    mutableIntStateOf(SettingsPrefs.getAntiFingerprintMode(context))
+                }
 
                 var showShieldDialog by remember { mutableStateOf(false) }
                 var showHttpsDialog by remember { mutableStateOf(false) }
                 var showCookieDialog by remember { mutableStateOf(false) }
+                var showFpDialog by remember { mutableStateOf(false) }
                 var showRedirectDialog by remember { mutableStateOf(false) }
                 var showResetStatsDialog by remember { mutableStateOf(false) }
 
@@ -91,6 +95,11 @@ class PrivacyGuardActivity : AppCompatActivity() {
                     "Block All Third-Party Cookies" to "Only allow first-party site cookies",
                     "Block All Cookies" to "Maximum privacy — may break logins on some sites",
                     "Allow All Cookies" to "No cookie restrictions",
+                )
+                val fpOptions = listOf(
+                    "Off" to "Use native browser traits without fingerprint masking",
+                    "Standard (Recommended)" to "Randomizes canvas, WebGL & audio per visit and aligns Android browser headers with full compatibility",
+                    "Strict" to "Maximum protection — adds standardized screen/viewport, strict font allowlist & engine fingerprinting hardening",
                 )
                 val redirectOptions = listOf(
                     "Block App Redirects" to "Keep links inside UH (Private tabs always block automatic app launches)",
@@ -126,6 +135,21 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             showHttpsDialog = false
                         },
                         onDismiss = { showHttpsDialog = false },
+                    )
+                }
+
+                if (showFpDialog) {
+                    ChoiceDialogWithSummary(
+                        title = "Anti-Fingerprinting",
+                        options = fpOptions,
+                        selectedIndex = fpMode.coerceIn(0, fpOptions.lastIndex),
+                        onSelect = { idx ->
+                            fpMode = idx
+                            SettingsPrefs.setAntiFingerprintMode(context, idx)
+                            UhPrivacyController.applyAllToEngine(context)
+                            showFpDialog = false
+                        },
+                        onDismiss = { showFpDialog = false },
                     )
                 }
 
@@ -254,14 +278,13 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             onClick = { showCookieDialog = true },
                         )
                         UhSettingsDivider()
-                        SettingsSwitchRow(
+                        SettingsRow(
                             title = "Anti-Fingerprinting",
-                            subtitle = "Mask and randomize canvas, WebGL, audio & font signals",
-                            key = SettingsPrefs.K_PG_FINGERPRINT,
-                            default = true,
+                            subtitle = fpOptions.getOrElse(fpMode) { fpOptions[1] }.first,
                             iconRes = R.drawable.uh_ic_pg_fingerprint_24,
+                            showChevron = true,
                             insideCard = true,
-                            onChanged = { UhPrivacyController.applyAllToEngine(context) },
+                            onClick = { showFpDialog = true },
                         )
                         UhSettingsDivider()
                         SettingsSwitchRow(
