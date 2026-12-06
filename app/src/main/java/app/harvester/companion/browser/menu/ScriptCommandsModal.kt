@@ -127,7 +127,7 @@ fun ScriptCommandsModal(
                 ) {
                     items(commands, key = { it.id }) { cmd ->
                         val isToggle = cmd.checked != null
-                        val trigger = {
+                        val trigger: () -> Unit = {
                             GeckoWebExtensionBridge.runMenuCommand(cmd.id)
                             if (!isToggle && cmd.autoClose) {
                                 onDismiss()

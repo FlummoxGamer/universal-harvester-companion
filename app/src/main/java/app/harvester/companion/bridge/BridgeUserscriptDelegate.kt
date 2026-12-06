@@ -178,7 +178,7 @@ internal class BridgeUserscriptDelegate(
         "GM_xmlhttpRequest" -> {
             val result = GeckoResult<Any>()
             scope.launch {
-                val xhrResult = executeGmXhr(json)
+                val xhrResult = executeGmXhr(ctx, json)
                 mainHandler.post { result.complete(xhrResult) }
             }
             result

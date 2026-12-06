@@ -36,7 +36,7 @@ internal fun UhToolbarDockStack(
     browserState: BrowserState,
     selectedTab: TabSessionState?,
     allGroups: List<TabGroup>,
-    pinnedTabIds: Set<String>,
+    pinnedTabIds: List<String>,
     activeGroup: TabGroup?,
     activeGroupMembers: List<TabSessionState>,
     actions: UhToolbarActions,
