@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
+import android.os.Build
 import app.harvester.companion.BuildConfig
 import java.io.File
 import java.security.MessageDigest
@@ -153,7 +154,11 @@ internal object UpdateIntegrityVerifier {
     @Suppress("DEPRECATION")
     private fun getArchivePackageInfo(pm: PackageManager, apkPath: String): PackageInfo? {
         return try {
-            val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
             pm.getPackageArchiveInfo(apkPath, flags)
         } catch (_: Exception) {
             null
@@ -163,7 +168,11 @@ internal object UpdateIntegrityVerifier {
     @Suppress("DEPRECATION")
     private fun getInstalledCertDigests(pm: PackageManager, pkg: String): Set<String> {
         return try {
-            val flags = PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
             val info = pm.getPackageInfo(pkg, flags)
             extractCertDigests(info)
         } catch (_: Exception) {
@@ -173,10 +182,13 @@ internal object UpdateIntegrityVerifier {
 
     @Suppress("DEPRECATION")
     private fun extractCertDigests(info: PackageInfo): Set<String> {
-        val signatures: Array<out Signature>? =
+        val signatures: Array<out Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             info.signingInfo?.apkContentsSigners
                 ?: info.signingInfo?.signingCertificateHistory
                 ?: info.signatures
+        } else {
+            info.signatures
+        }
         if (signatures.isNullOrEmpty()) return emptySet()
         return signatures.mapNotNull { sig ->
             runCatching {

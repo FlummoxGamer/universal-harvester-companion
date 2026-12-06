@@ -150,7 +150,6 @@ internal object UhGeckoEngineSettings {
                 val s = eng.settings
                 val doh = UhDohConfig.resolve(app)
                 val clearUrls = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_CLEAR_URLS, true)
-                val cookieBanners = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_COOKIE_BANNERS, true)
                 val backgroundPlay = SettingsPrefs.getBool(app, SettingsPrefs.K_BACKGROUND_PLAY, true)
                 val gpc = SettingsPrefs.getBool(app, SettingsPrefs.K_ADV_GPC, true)
                 val antiFingerprint = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_FINGERPRINT, true)
@@ -191,7 +190,7 @@ internal object UhGeckoEngineSettings {
                     org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
                 }
                 UhDohConfig.applyToEngineAndRuntime(s, runtimeSettings, doh)
-                UhWebRtcAndTrackingPolicy.applyNativeCookieBannerModeIfSupported(s, cookieBanners)
+                UhWebRtcAndTrackingPolicy.applyContentBlockingRuntimeSettings(app, runtimeSettings)
                 applyTextScale(app, eng, mainHandler)
             } catch (e: Exception) {
                 UHLog.w("privacy", "Error applying live settings to GeckoEngine: ${e.message}")

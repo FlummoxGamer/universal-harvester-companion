@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.UHLog
 import kotlinx.coroutines.CancellationException
@@ -146,7 +147,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             }
         }
 
-        if (shouldUseScopedStorage) {
+        if (shouldUseScopedStorage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
             val relativePath = resolveRelativePath(download.directoryPath)
             val candidateNames = listOf(fileName, "$fileName.part", "$fileName.crdownload", "$fileName.partial")
@@ -194,7 +195,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
             )
         }
 
-        if (shouldUseScopedStorage) {
+        if (shouldUseScopedStorage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             useScopedStorageStream(download, append, onUpdateState, block)
         } else {
             useLegacyStorageStream(download, append, onUpdateState, block)
@@ -243,6 +244,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun useScopedStorageStream(
         download: DownloadState,
         append: Boolean,
@@ -441,6 +443,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun findExistingMediaEntry(
         collection: Uri,
         fileName: String,
@@ -470,6 +473,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         return queryMediaEntries(collection, projection, nameOnlySelection, arrayOf(fileName))
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun queryMediaEntries(
         collection: Uri,
         projection: Array<String>,
@@ -529,6 +533,7 @@ class UhDownloadFileWriter(private val context: Context) : DownloadFileWriter {
         return null
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun cleanupZeroBytePendingEntries(
         collection: Uri,
         fileName: String,

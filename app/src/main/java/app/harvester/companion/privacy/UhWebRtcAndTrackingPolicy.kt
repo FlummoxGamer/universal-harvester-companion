@@ -10,7 +10,6 @@ import mozilla.components.concept.engine.EngineSession.SafeBrowsingPolicy
 import mozilla.components.concept.engine.EngineSession.TrackingProtectionPolicy
 import mozilla.components.concept.engine.EngineSession.TrackingProtectionPolicy.CookiePolicy
 import mozilla.components.concept.engine.EngineSession.TrackingProtectionPolicy.TrackingCategory
-import mozilla.components.concept.engine.Settings
 import mozilla.components.concept.engine.mediaquery.PreferredColorScheme
 
 /**
@@ -69,9 +68,6 @@ internal object UhWebRtcAndTrackingPolicy {
             cookiePolicy = CookiePolicy.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS,
             cookiePurging = true,
             strictSocialTrackingProtection = true,
-            bounceTrackingProtectionMode = TrackingProtectionPolicy.BounceTrackingProtectionMode.ENABLED,
-            allowListBaselineTrackingProtection = false,
-            allowListConvenienceTrackingProtection = false,
         )
     }
 
@@ -115,9 +111,6 @@ internal object UhWebRtcAndTrackingPolicy {
             cookiePolicy = cookiePolicy,
             cookiePurging = true,
             strictSocialTrackingProtection = level == ShieldLevel.AGGRESSIVE,
-            bounceTrackingProtectionMode = TrackingProtectionPolicy.BounceTrackingProtectionMode.ENABLED,
-            allowListBaselineTrackingProtection = level == ShieldLevel.STANDARD,
-            allowListConvenienceTrackingProtection = level == ShieldLevel.STANDARD,
         )
     }
 
@@ -130,17 +123,32 @@ internal object UhWebRtcAndTrackingPolicy {
         }
     }
 
-    fun applyNativeCookieBannerModeIfSupported(settings: Settings, enabled: Boolean) {
-        try {
-            val targetMode = if (enabled) {
-                Engine.CookieBannerHandlingMode.REJECT_ALL
-            } else {
-                Engine.CookieBannerHandlingMode.DISABLED
+    /**
+     * Applies bounce tracking protection and ETP allowlist toggles onto GeckoView's
+     * runtime ContentBlocking settings when supported by the installed engine version.
+     */
+    fun applyContentBlockingRuntimeSettings(ctx: Context, runtimeSettings: Any?) {
+        if (runtimeSettings == null) return
+        val level = ShieldLevel.fromCode(
+            SettingsPrefs.getInt(ctx, SettingsPrefs.K_PG_SHIELD_LEVEL, ShieldLevel.AGGRESSIVE.code)
+        )
+        val bounceMode = if (level == ShieldLevel.OFF) 0 else 1
+        val useAllowLists = level == ShieldLevel.STANDARD
+        runCatching {
+            val cb = runtimeSettings.javaClass.getMethod("getContentBlocking").invoke(runtimeSettings)
+                ?: return
+            runCatching {
+                cb.javaClass.getMethod("setBounceTrackingProtectionMode", Int::class.javaPrimitiveType)
+                    .invoke(cb, bounceMode)
             }
-            settings.cookieBannerHandlingMode = targetMode
-            settings.cookieBannerHandlingModePrivateBrowsing = Engine.CookieBannerHandlingMode.REJECT_ALL
-        } catch (_: Throwable) {
-            // Safely ignored if GeckoView build omits cookie banner mode
+            runCatching {
+                cb.javaClass.getMethod("setAllowListBaselineTrackingProtection", Boolean::class.javaPrimitiveType)
+                    .invoke(cb, useAllowLists)
+            }
+            runCatching {
+                cb.javaClass.getMethod("setAllowListConvenienceTrackingProtection", Boolean::class.javaPrimitiveType)
+                    .invoke(cb, useAllowLists)
+            }
         }
     }
 

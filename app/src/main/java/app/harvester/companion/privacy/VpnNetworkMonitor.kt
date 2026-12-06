@@ -6,6 +6,7 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHLog
 import java.util.concurrent.atomic.AtomicBoolean
@@ -79,7 +80,7 @@ object VpnNetworkMonitor {
                     return true
                 }
                 val lp = cm.getLinkProperties(activeNet)
-                if (lp != null && lp.isPrivateDnsActive) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && lp != null && lp.isPrivateDnsActive) {
                     return true
                 }
             }

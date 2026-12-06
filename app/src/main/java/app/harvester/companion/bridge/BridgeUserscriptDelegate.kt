@@ -31,6 +31,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.mozilla.geckoview.GeckoResult
+import java.io.File
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
@@ -366,13 +367,25 @@ internal class BridgeUserscriptDelegate(
                 UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "Blocked blob save exceeding 50 MB")
                 return
             }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, filename)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                }
+                val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                uri?.let { ctx.contentResolver.openOutputStream(it)?.use { os -> os.write(bytes) } }
+            } else {
+                @Suppress("DEPRECATION")
+                val publicRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val targetDir = if ((publicRoot.exists() || publicRoot.mkdirs()) && publicRoot.canWrite()) {
+                    publicRoot
+                } else {
+                    ctx.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir
+                }
+                targetDir.mkdirs()
+                File(targetDir, filename).outputStream().use { os -> os.write(bytes) }
             }
-            val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            uri?.let { ctx.contentResolver.openOutputStream(it)?.use { os -> os.write(bytes) } }
             mainHandler.post { Toast.makeText(ctx, "Saved $filename", Toast.LENGTH_SHORT).show() }
         } catch (e: Exception) {
             UHLog.throwable("blob", "Failed saving blob", e)

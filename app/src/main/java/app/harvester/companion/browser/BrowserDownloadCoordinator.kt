@@ -176,6 +176,9 @@ internal class BrowserDownloadCoordinator(
                             proceedWithDialogOrStart()
                         } else {
                             UHLog.w("download_warn", "Download cancelled or restricted because storage permission was not granted.")
+                            components.appStore.dispatch(
+                                AppAction.SnackbarAction.ShowSnackbar("Storage permission is required to save downloads"),
+                            )
                             negativeAction.value.invoke()
                         }
                     }

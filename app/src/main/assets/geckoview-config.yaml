@@ -17,6 +17,7 @@ prefs:
   privacy.fingerprintingProtection: true
   privacy.fingerprintingProtection.pbmode: true
   privacy.fingerprintingProtection.overrides: "+AllTargets,-CSSPrefersColorScheme,-JSDateTimeUTC"
+  privacy.bounceTrackingProtection.mode: 1
   gfx.webrender.all: true
   image.decode-immediately.enabled: false
   image.mem.decode_bytes_at_a_time: 65536

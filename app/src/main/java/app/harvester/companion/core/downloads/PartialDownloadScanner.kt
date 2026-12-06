@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.UHLog
 import mozilla.components.browser.state.state.content.DownloadState
@@ -171,6 +172,7 @@ object PartialDownloadScanner {
         return null
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun findInMediaStore(
         context: Context,
         baseName: String,

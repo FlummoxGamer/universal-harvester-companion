@@ -4,7 +4,7 @@
 
 **A fast, privacy-first Android browser built for speed, strong defense, and power-user control.**
 
-[![Platform](https://img.shields.io/badge/Android-10%2B%20%28API%2029%2B%29-3DDC84?style=flat-square&logo=android&logoColor=white)](#download--install)
+[![Platform](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?style=flat-square&logo=android&logoColor=white)](#download--install)
 [![Stack](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#build-from-source)
 [![Engine](https://img.shields.io/badge/Engine-GeckoView-0F172A?style=flat-square)](#tech-stack)
 [![License](https://img.shields.io/badge/License-Apache%202.0-2563EB?style=flat-square)](LICENSE)
@@ -30,7 +30,7 @@ UH Browser combines a modern GeckoView engine with a native Kotlin and Jetpack C
 ## Download & Install
 
 ### Requirements
-- **Android 10 (API 29) or newer**
+- **Android 8.0 (API 26) or newer**
 - Architecture: `arm64-v8a` or `armeabi-v7a`
 
 ### Release Channels
@@ -58,7 +58,7 @@ UH Browser combines a modern GeckoView engine with a native Kotlin and Jetpack C
 
 ### Prerequisites
 - JDK 17
-- Android SDK (Compile SDK 36, Min SDK 29)
+- Android SDK (Compile SDK 36, Min SDK 26)
 - Gradle 9.x
 
 ### Gradle Commands
