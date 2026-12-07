@@ -178,7 +178,7 @@ internal class BrowserGeckoCompositorHelper(
                     tab = tab,
                     reason = "resume_missing_session",
                     context = context,
-                    forceReload = tab.engineState.engineState == null,
+                    forceReload = tab.engineState.engineSessionState == null,
                 )
             }
             return
@@ -217,7 +217,7 @@ internal class BrowserGeckoCompositorHelper(
         UHLog.w("gecko_recover", "Auto-recovering engine session ($reason) for tab $tabId")
 
         val wasCrashed = tab.engineState.crashed
-        val shouldReloadAfterAttach = forceReload || wasCrashed || tab.engineState.engineState == null
+        val shouldReloadAfterAttach = forceReload || wasCrashed || tab.engineState.engineSessionState == null
 
         recoveryJob?.cancel()
         recoveryJob = scope.launch(Dispatchers.Main) {
