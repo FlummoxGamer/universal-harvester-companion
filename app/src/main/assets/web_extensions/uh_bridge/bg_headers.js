@@ -25,6 +25,7 @@
 
     const VIDEO_MEDIA_EXT_RE = /\.(m3u8|mpd|ts|m4s|mp4|webm|mkv)(\?|$)/i;
     const VIDEO_EMBED_PATH_RE = /\/(embed|player|hls|stream)\b/i;
+    const ETAG_TRACKING_TYPES = new Set(["main_frame", "sub_frame", "xmlhttprequest", "script", "ping", "beacon"]);
 
     function isVideoOrEmbedRequest(details) {
         const t = details && details.type;
@@ -67,6 +68,7 @@
                     let hasDnt = false;
                     let hasGpc = false;
                     const reqBase = reqHost ? B.getRegistrableBase(reqHost) : "";
+                    const stripEtagTrackers = fpActive && !isCaptcha && ETAG_TRACKING_TYPES.has(details.type);
 
                     for (let i = 0; i < rawHeaders.length; i++) {
                         const h = rawHeaders[i];
@@ -74,6 +76,12 @@
 
                         // Strip client hint and WebView headers
                         if (fpActive && CLIENT_HINT_HEADERS_TO_STRIP.has(lname)) {
+                            modified = true;
+                            continue;
+                        }
+
+                        // Prevent ETag / conditional-cache supercookie tracking on documents and script/XHR probes
+                        if (stripEtagTrackers && (lname === "if-none-match" || lname === "if-modified-since")) {
                             modified = true;
                             continue;
                         }

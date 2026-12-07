@@ -1,13 +1,8 @@
-# UH Browser v2.4.166
+# UH Browser v2.4.167
 
-## Privacy & Anti-Fingerprinting Upgrades
-- **Per-Site Crowd-Blended Identity**: Rotates Android OS version and stable browser version together per website across HTTP headers, JavaScript, and background Workers so your real Android version never leaks and cross-site trackers see a different mainstream profile on every domain.
-- **Per-Site Graphics & WebGL Randomization**: Expands mobile GPU masking to a full pool of realistic Adreno and Mali profiles selected per website with shuffled safe extensions, plus per-site farbling across WebGL pixel readbacks, OffscreenCanvas, Canvas exports, and WebAudio.
-- **Per-Site Hardware, Plugin & Font Protection**: Randomizes reported CPU core counts, shuffles PDF plugins, varies exposed standard Android font subsets per website, and shuffles generic pre-permission microphone/camera/speaker placeholders to stop cross-site linking while blending into real Android crowds.
-- **Third-Party Iframe & Worker Isolation**: Partitions embedded third-party frames by the top-level website and mirrors spoofed identity, CPU cores, GPU metadata, and OffscreenCanvas protection inside Web Workers and SharedWorkers.
-- **Screen & Media Query Parity**: Aligns CSS `device-width`, `device-height`, and `resolution` media queries with the standardized `360x800` screen profile so real display dimensions never contradict spoofed screen values.
-- **Network-Layer Supercookie Hardening**: Adds OCSP cache and Blob URL partitioning and disables TLS and HTTP/3 0-RTT session correlation when Anti-Fingerprinting is enabled.
-
-## Fixes & UI Polish
-- **Streamlined Privacy Guard UI**: Removed the extra timezone/language sync sub-toggle so Anti-Fingerprinting is controlled by one clean switch with automatic UTC protection.
-- **Restored Crowd Platform & Native Media Codecs**: Fixed platform reporting (`Linux armv81`) and removed artificial audio/video codec filtering for higher crowd similarity and smooth DRM playback.
+## Privacy & Anti-Fingerprinting Refinements
+- **High-Crowd User-Agent Tightening**: Standardizes the mobile OS token to Android 10 and focuses per-site browser version rotation on current mainstream releases across HTTP headers, JavaScript, and Workers, slashing User-Agent uniqueness while preventing cross-site tracking.
+- **Stealth Plugin Randomization**: Removes synthetic placeholder plugin names and shuffles only the five standard built-in PDF viewer entries per website, preserving cross-site randomization without triggering anti-bot flags.
+- **Mainstream Android Font & GPU Crowd Blending**: Aligns exposed system fonts to the canonical standard Android font set (blocking OEM and custom font leaks while keeping per-site metric randomization) and concentrates mobile WebGL GPU masking on the most common Adreno and Mali profiles.
+- **Canonical Media Devices & Engine Parity**: Restores standard pre-permission microphone, speaker, and camera ordering, aligns `doNotTrack` reporting with native engine behavior, and prevents adding non-native Navigator properties.
+- **ETag Cache-Tracking Protection**: Strips conditional cache-tracking headers (`If-None-Match` and `If-Modified-Since`) on documents, frames, scripts, and API probes when Anti-Fingerprinting is enabled while keeping image, stylesheet, font, and media caching fast.

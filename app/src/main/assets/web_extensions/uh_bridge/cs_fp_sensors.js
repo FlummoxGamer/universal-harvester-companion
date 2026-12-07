@@ -68,52 +68,52 @@
 
                 defineProtoGetter(navProto, "doNotTrack", function () {
                     if (fpState.disabled && origDntDesc && origDntDesc.get) return origDntDesc.get.call(this);
-                    return null;
-                });
+                    return "unspecified";
+                }, true);
                 // Crowd-dominant Android ARM platform token ("Linux armv81" saves ~5.4 bits vs armv8l)
                 defineProtoGetter(navProto, "platform", function () {
                     if (fpState.disabled && origPlatformDesc && origPlatformDesc.get) return origPlatformDesc.get.call(this);
                     return getDomainIdentity().isDesktop ? "Linux x86_64" : "Linux armv81";
-                });
+                }, true);
                 defineProtoGetter(navProto, "oscpu", function () {
                     if (fpState.disabled && origOscpuDesc && origOscpuDesc.get) return origOscpuDesc.get.call(this);
                     return getDomainIdentity().isDesktop ? "Linux x86_64" : "Linux aarch64";
-                });
+                }, true);
                 defineProtoGetter(navProto, "buildID", function () {
                     if (fpState.disabled && origBuildDesc && origBuildDesc.get) return origBuildDesc.get.call(this);
                     return "20181001000000";
-                });
+                }, true);
                 defineProtoGetter(navProto, "appVersion", function () {
                     if (fpState.disabled && origAppVerDesc && origAppVerDesc.get) return origAppVerDesc.get.call(this);
                     return getDomainIdentity().appVersion;
-                });
+                }, true);
                 defineProtoGetter(navProto, "productSub", function () {
                     if (fpState.disabled && origProdSubDesc && origProdSubDesc.get) return origProdSubDesc.get.call(this);
                     return "20100101";
-                });
+                }, true);
                 defineProtoGetter(navProto, "vendor", function () {
                     if (fpState.disabled && origVendorDesc && origVendorDesc.get) return origVendorDesc.get.call(this);
                     return "";
-                });
+                }, true);
                 defineProtoGetter(navProto, "hardwareConcurrency", function () {
                     if (fpState.disabled && origCoresDesc && origCoresDesc.get) return origCoresDesc.get.call(this);
                     return getFarbledCores();
-                });
-                defineProtoGetter(navProto, "webdriver", () => false);
-                defineProtoGetter(navProto, "maxTouchPoints", () => (getDomainIdentity().isDesktop ? 0 : 5));
-                defineProtoGetter(navProto, "pdfViewerEnabled", () => true);
+                }, true);
+                defineProtoGetter(navProto, "webdriver", () => false, true);
+                defineProtoGetter(navProto, "maxTouchPoints", () => (getDomainIdentity().isDesktop ? 0 : 5), true);
+                defineProtoGetter(navProto, "pdfViewerEnabled", () => true, true);
                 defineProtoGetter(navProto, "language", function () {
                     if (fpState.disabled && origLangDesc && origLangDesc.get) return origLangDesc.get.call(this);
                     return baseDeviceLang;
-                });
+                }, true);
                 defineProtoGetter(navProto, "languages", function () {
                     if (fpState.disabled && origLangsDesc && origLangsDesc.get) return origLangsDesc.get.call(this);
                     const exported = toPageVal(baseDeviceLangs.slice());
                     try { Object.freeze(exported); } catch (_e) {}
                     return exported;
-                });
+                }, true);
 
-                // 2) Per-Domain Shuffled PDF Plugins + 1 Farbled Plugin Entry (with valid backing MIME)
+                // 2) Per-Domain Shuffled Standard HTML-Spec PDF Plugins (5 authentic entries, zero fake plugin names)
                 const origPluginsDesc = Object.getOwnPropertyDescriptor(navProto, "plugins");
                 if (origPluginsDesc && typeof origPluginsDesc.get === "function") {
                     const origPluginsGet = origPluginsDesc.get;
@@ -127,15 +127,9 @@
                         "Microsoft Edge PDF Viewer",
                         "WebKit built-in PDF"
                     ];
-                    const FARBLE_ADJECTIVES = ["Standard", "Portable", "Universal", "Built-in", "Native", "Document"];
-                    const FARBLE_NOUNS = ["Document", "Media", "Viewer", "Reader", "Graphics", "Stream"];
 
                     const buildPluginArray = (seed) => {
                         const shuffled = shuffleList(STANDARD_PDF_NAMES, seed, "plugins_order");
-                        const adj = FARBLE_ADJECTIVES[fnv1a(`${seed}:pl_adj`) % FARBLE_ADJECTIVES.length];
-                        const noun = FARBLE_NOUNS[fnv1a(`${seed}:pl_noun`) % FARBLE_NOUNS.length];
-                        const suffix = (fnv1a(`${seed}:pl_id`) % 89) + 10;
-                        const extraName = `${adj} ${noun} Helper ${suffix}`;
 
                         const entries = shuffled.map((name) => ({
                             name,
@@ -145,15 +139,6 @@
                             mimeDesc: "Portable Document Format",
                             suffixes: "pdf"
                         }));
-                        const insertAt = fnv1a(`${seed}:pl_pos`) % (entries.length + 1);
-                        entries.splice(insertAt, 0, {
-                            name: extraName,
-                            filename: `internal-helper-${suffix}`,
-                            description: "Portable Document Format",
-                            mimeType: "application/pdf",
-                            mimeDesc: "Portable Document Format",
-                            suffixes: "pdf"
-                        });
 
                         const pluginProto = (win.Plugin && win.Plugin.prototype) || Object.prototype;
                         const mimeProto = (win.MimeType && win.MimeType.prototype) || Object.prototype;
@@ -248,7 +233,7 @@
             }
         } catch (_e) {}
 
-        // 3) Per-Domain Shuffled Generic MediaDevices Tuple (1 mic, 1 cam, 1 speaker; 23% crowd, zero real leak)
+        // 3) Canonical Generic MediaDevices Tuple (1 mic, 1 speaker, 1 cam in mainstream order; zero real leak pre-grant)
         try {
             if (typeof win.MediaDevices !== "undefined" && win.MediaDevices.prototype &&
                 typeof win.MediaDevices.prototype.enumerateDevices === "function") {
@@ -261,7 +246,7 @@
                         const hasGrantedLabel = list.some((d) => d && d.label && String(d.label).length > 0);
                         if (hasGrantedLabel) return list;
 
-                        const kinds = shuffleList(["audioinput", "videoinput", "audiooutput"], fpState.seed, "mdev");
+                        const kinds = ["audioinput", "audiooutput", "videoinput"];
                         const infoProto = (typeof win.MediaDeviceInfo !== "undefined" && win.MediaDeviceInfo.prototype)
                             ? win.MediaDeviceInfo.prototype
                             : Object.prototype;

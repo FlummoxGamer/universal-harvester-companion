@@ -10,34 +10,23 @@
 
     function installFontsGuard(fpState, utils) {
         const win = utils.win || window;
-        const { fnv1a, createPrng, cloak, defineProtoGetter, toPageVal } = utils;
+        const { fnv1a, cloak, defineProtoGetter, toPageVal } = utils;
 
-        const CORE_ANDROID_FONTS = new Set([
+        // Canonical AOSP standard Android font pack shared across mainstream Android devices.
+        // OEM-specific, rare, and user-installed fonts are stripped to prevent device profiling,
+        // while sub-pixel metric farbling still randomizes measurement hashes per domain.
+        const AOSP_CROWD_FONTS = new Set([
             "roboto",
+            "roboto condensed",
             "noto sans",
             "noto serif",
-            "droid sans mono"
-        ]);
-
-        // Standard mainstream Android OS fonts eligible for per-domain subset farbling
-        const STANDARD_ANDROID_POOL = [
-            "droid sans",
-            "droid serif",
-            "roboto condensed",
-            "roboto slab",
-            "noto sans cjk",
-            "noto sans cjk sc",
-            "noto sans cjk jp",
-            "noto serif cjk",
             "noto color emoji",
             "noto sans symbols",
-            "noto sans symbols 2",
-            "noto sans math",
-            "dancing script",
-            "carrois gothic sc",
-            "coming soon",
-            "cutive mono"
-        ];
+            "noto sans cjk",
+            "droid sans",
+            "droid serif",
+            "droid sans mono"
+        ]);
 
         const CSS_GENERIC_FONTS = new Set([
             "sans-serif",
@@ -58,26 +47,6 @@
         const cleanFamilyToken = (raw) =>
             String(raw || "").trim().replace(/^['"]+|['"]+$/g, "").trim().toLowerCase();
 
-        let cachedFontSeed = null;
-        let cachedDomainFontSet = null;
-        const getDomainAllowedPool = () => {
-            if (cachedDomainFontSet && cachedFontSeed === fpState.seed) {
-                return cachedDomainFontSet;
-            }
-            cachedFontSeed = fpState.seed;
-            const set = new Set();
-            const rand = createPrng(fnv1a(`${fpState.seed}:font_subset_v2`));
-            for (let i = 0; i < STANDARD_ANDROID_POOL.length; i++) {
-                // Expose ~65% of the standard Android pool per domain so every domain sees
-                // a distinct realistic Android crowd subset while blocking OEM/user fonts.
-                if (rand() < 0.65) {
-                    set.add(STANDARD_ANDROID_POOL[i]);
-                }
-            }
-            cachedDomainFontSet = set;
-            return set;
-        };
-
         const isLoadedWebFont = (familyLower) => {
             try {
                 const fs = win.document && win.document.fonts;
@@ -97,8 +66,7 @@
 
         const isAllowedFont = (familyLower) => {
             if (!familyLower) return true;
-            if (CORE_ANDROID_FONTS.has(familyLower) || CSS_GENERIC_FONTS.has(familyLower)) return true;
-            if (getDomainAllowedPool().has(familyLower)) return true;
+            if (AOSP_CROWD_FONTS.has(familyLower) || CSS_GENERIC_FONTS.has(familyLower)) return true;
             return isLoadedWebFont(familyLower);
         };
 

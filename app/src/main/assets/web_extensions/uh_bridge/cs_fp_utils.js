@@ -78,8 +78,8 @@
         };
 
         // Must stay bit-for-bit identical to bg_rules.js resolveDomainIdentity for 100% HTTP/JS/Worker parity
-        const ANDROID_CROWD_VERSIONS = ["10", "11", "12", "13", "14"];
-        const GECKO_CROWD_VERSIONS = ["128.0", "134.0", "136.0", "138.0", "140.0", "142.0"];
+        const ANDROID_CROWD_VERSIONS = ["10"];
+        const GECKO_CROWD_VERSIONS = ["140.0", "148.0"];
 
         const resolveDomainIdentity = (sessionSalt, topSiteBase, rawUa) => {
             const cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
@@ -185,10 +185,11 @@
             return wrapped;
         };
 
-        const defineProtoGetter = (proto, prop, getter) => {
+        const defineProtoGetter = (proto, prop, getter, onlyIfExisting) => {
             if (!proto) return;
             let existing = null;
             try { existing = Object.getOwnPropertyDescriptor(proto, prop); } catch (_e) {}
+            if (onlyIfExisting === true && !existing) return;
             if (existing && existing.configurable === false) return;
             const cloaked = cloak(getter, `get ${prop}`, 0);
             try {

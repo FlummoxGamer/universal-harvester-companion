@@ -109,8 +109,9 @@
         return false;
     }
 
-    const ANDROID_CROWD_VERSIONS = ["10", "11", "12", "13", "14"];
-    const GECKO_CROWD_VERSIONS = ["128.0", "134.0", "136.0", "138.0", "140.0", "142.0"];
+    // Frozen Android 10 token (matches mainstream Android privacy crowd) + active ESR/current releases
+    const ANDROID_CROWD_VERSIONS = ["10"];
+    const GECKO_CROWD_VERSIONS = ["140.0", "148.0"];
 
     function fnv1a(str) {
         let h = 0x811c9dc5;

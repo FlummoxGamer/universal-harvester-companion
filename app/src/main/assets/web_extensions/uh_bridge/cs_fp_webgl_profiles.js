@@ -110,22 +110,15 @@
             max3d: 2048, maxLayers: 2048, maxSamples: 4, maxDrawBufs: 8, maxUboSize: 65536
         };
 
+        // Concentrated on the 6 highest-population mainstream Android GPUs to minimize
+        // static renderer entropy while still rotating GPUs per domain.
         const PROFILES = [
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 610", tier: TIER_ADRENO_MID },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 618", tier: TIER_ADRENO_MID },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 619", tier: TIER_ADRENO_MID },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 640", tier: TIER_ADRENO_MID },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 642L", tier: TIER_ADRENO_MID },
             { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 650", tier: TIER_ADRENO_MID },
             { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 660", tier: TIER_ADRENO_HIGH },
             { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 730", tier: TIER_ADRENO_HIGH },
             { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 740", tier: TIER_ADRENO_HIGH },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 750", tier: TIER_ADRENO_HIGH },
-            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G57", tier: TIER_MALI_MID },
             { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G68", tier: TIER_MALI_MID },
-            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G77", tier: TIER_MALI_HIGH },
-            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G78", tier: TIER_MALI_HIGH },
-            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G715", tier: TIER_MALI_HIGH }
+            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G78", tier: TIER_MALI_HIGH }
         ];
 
         const seedStr = String(domainSeed || "default");
