@@ -115,10 +115,8 @@
         if (!/Gecko\//i.test(cleaned) && !/Firefox\//i.test(cleaned)) {
             return cleaned;
         }
-        // Preserve genuine live engine version while normalizing OS/device tokens
-        const rvMatch = cleaned.match(/rv:(\d+(?:\.\d+)?)/i) || cleaned.match(/Firefox\/(\d+(?:\.\d+)?)/i);
-        const rawVer = rvMatch ? rvMatch[1] : "154.0";
-        const ver = rawVer.indexOf(".") >= 0 ? rawVer : (rawVer + ".0");
+        // Crowd-blend into the high-population stable Gecko ESR release (rv:140.0)
+        const ver = "140.0";
         if (/Mobile|Android/i.test(cleaned)) {
             return "Mozilla/5.0 (Android 10; Mobile; rv:" + ver + ") Gecko/" + ver + " Firefox/" + ver;
         }
@@ -158,9 +156,9 @@
         clearUrls: true,
         deAmp: true,
         blockPopups: true,
-        fpMode: 1,
+        fpMode: 2,
         antiFingerprint: true,
-        strictFingerprint: false,
+        strictFingerprint: true,
         fpSessionSalt: "",
         fpGeoIpSync: false,
         fpGeoTz: "",
@@ -173,7 +171,7 @@
         cnameUnmask: true,
         dnt: false,
         gpc: true,
-        webrtcPolicy: 1,
+        webrtcPolicy: 2,
         backgroundPlay: true,
         forceDarkWeb: false,
         enhanceDark: false,

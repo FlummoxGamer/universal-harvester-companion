@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 4: AudioContext, OfflineAudioContext & AnalyserNode
-// Deterministic session-seeded micro-perturbation plus zero-reflow font/SVG guard.
-// System font whitelisting is enforced natively in C++ via font-visibility.
+// UH Bridge FP Module 4A: WebAudio Deterministic Per-Site Farbling
+// Applies session + origin-seeded micro-perturbation to AudioBuffer,
+// OfflineAudioContext, AudioContext.baseLatency, AnalyserNode & DynamicsCompressor.
+// System font enumeration protection lives in cs_fp_fonts.js.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -16,16 +17,13 @@
             return (fnv1a(fpState.seed + ":s:" + idx) & 1) === 0 ? 1 : -1;
         };
 
-        // 1) Deterministic AudioBuffer, OfflineAudioContext, Latency & AnalyserNode Perturbation
         try {
             var patchedAudioBufs = new WeakSet();
             var getAudioGain = function () {
-                var scale = fpState.strict ? 0.008 : 0.005;
-                return 1 + ((((fnv1a(fpState.seed + ":augain") & 4095) / 4095) - 0.5) * scale);
+                return 1 + ((((fnv1a(fpState.seed + ":augain") & 4095) / 4095) - 0.5) * 0.008);
             };
             var getAudioBias = function () {
-                var scale = fpState.strict ? 3e-5 : 2e-5;
-                return ((((fnv1a(fpState.seed + ":aubias") & 2047) / 2047) - 0.5) * scale);
+                return ((((fnv1a(fpState.seed + ":aubias") & 2047) / 2047) - 0.5) * 3e-5);
             };
 
             var farbleAudioArray = function (arr, channelTag) {
@@ -173,39 +171,6 @@
                 patchByteAnalyser("getByteFrequencyData", "abf");
                 patchByteAnalyser("getByteTimeDomainData", "abt");
             }
-        } catch (_e) {}
-
-        // 2) Zero-Reflow Local Font Check & SVG Text Probe Defense
-        try {
-            var STANDARD_ANDROID_FONTS = {
-                "roboto": 1, "noto sans": 1, "noto serif": 1, "noto color emoji": 1,
-                "droid sans": 1, "droid serif": 1, "droid sans mono": 1,
-                "sans-serif": 1, "serif": 1, "monospace": 1, "cursive": 1, "fantasy": 1,
-                "system-ui": 1, "ui-sans-serif": 1, "ui-serif": 1, "ui-monospace": 1
-            };
-
-            if (win.document && win.document.fonts && typeof win.document.fonts.check === "function") {
-                var origFontCheck = win.document.fonts.check;
-                win.document.fonts.check = cloak(function check(fontSpec) {
-                    if (!fpState.disabled && typeof fontSpec === "string") {
-                        var parts = fontSpec.split(/\s+/);
-                        var fam = (parts[parts.length - 1] || "").replace(/^['"]|['"]$/g, "").toLowerCase();
-                        if (fam && !STANDARD_ANDROID_FONTS[fam]) {
-                            var loaded = false;
-                            try {
-                                win.document.fonts.forEach(function (face) {
-                                    if (face && face.status === "loaded" &&
-                                        String(face.family || "").replace(/^['"]|['"]$/g, "").toLowerCase() === fam) {
-                                        loaded = true;
-                                    }
-                                });
-                            } catch (_e) {}
-                            if (!loaded) return false;
-                        }
-                    }
-                    return origFontCheck.apply(this, arguments);
-                }, "check");
-            }
 
             if (typeof win.DynamicsCompressorNode !== "undefined" && win.DynamicsCompressorNode.prototype) {
                 var redDesc = Object.getOwnPropertyDescriptor(win.DynamicsCompressorNode.prototype, "reduction");
@@ -218,19 +183,6 @@
                         return v + redJitter;
                     });
                 }
-            }
-
-            if (typeof win.SVGTextContentElement !== "undefined" && win.SVGTextContentElement.prototype &&
-                typeof win.SVGTextContentElement.prototype.getComputedTextLength === "function") {
-                var origSvgLen = win.SVGTextContentElement.prototype.getComputedTextLength;
-                win.SVGTextContentElement.prototype.getComputedTextLength = cloak(function getComputedTextLength() {
-                    var len = origSvgLen.apply(this, arguments);
-                    if (!fpState.disabled && typeof len === "number" && len > 0) {
-                        var j = (((fnv1a(fpState.seed + ":svg:" + (this.textContent || "").slice(0, 24)) & 511) / 511) - 0.5) * 0.0005;
-                        return len + j;
-                    }
-                    return len;
-                }, "getComputedTextLength");
             }
         } catch (_e) {}
     }

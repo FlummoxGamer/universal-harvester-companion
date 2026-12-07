@@ -1,6 +1,6 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 3C: Screen-to-Viewport Alignment, Storage Quota,
-// Permissions Standardization & Opt-In GeoIP Timezone/Locale Parity
+// UH Bridge FP Module 3C: Android Crowd Screen Bucket (360x800, DPR 2),
+// Storage Quota Normalization, Genuine Gecko Permissions & UTC / GeoIP Parity
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -11,7 +11,25 @@
         var defineProtoGetter = utils.defineProtoGetter;
         var toPageVal = utils.toPageVal;
 
-        // 1) Screen-to-Viewport Alignment (eliminates screen < viewport geometry contradictions)
+        var isDesktopUa = false;
+        try {
+            var ua = String((win.navigator && win.navigator.userAgent) || "");
+            isDesktopUa = /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(ua) && !/Android|Mobile/i.test(ua);
+        } catch (_e) {}
+
+        var getBucketDims = function () {
+            if (isDesktopUa) {
+                return { w: 1920, h: 1080, dpr: 1 };
+            }
+            var iw = Number(win.innerWidth) || 0;
+            var ih = Number(win.innerHeight) || 0;
+            if (iw > 0 && ih > 0 && iw > ih + 60) {
+                return { w: 800, h: 360, dpr: 2 };
+            }
+            return { w: 360, h: 800, dpr: 2 };
+        };
+
+        // 1) Fixed Android Crowd Screen Bucket (360x800, DPR 2; leaves innerWidth/innerHeight untouched)
         try {
             var scrProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || (win.screen && Object.getPrototypeOf(win.screen));
             if (scrProto) {
@@ -22,32 +40,21 @@
                 var origCD = Object.getOwnPropertyDescriptor(scrProto, "colorDepth");
                 var origPD = Object.getOwnPropertyDescriptor(scrProto, "pixelDepth");
 
-                var alignedWidth = function (selfObj) {
-                    var iw = Number(win.innerWidth) || 0;
-                    if (iw >= 200) return Math.round(iw);
-                    return (origW && origW.get) ? origW.get.call(selfObj) : 360;
-                };
-                var alignedHeight = function (selfObj) {
-                    var ih = Number(win.innerHeight) || 0;
-                    if (ih >= 200) return Math.round(ih);
-                    return (origH && origH.get) ? origH.get.call(selfObj) : 800;
-                };
-
                 defineProtoGetter(scrProto, "width", function () {
                     if (fpState.disabled && origW && origW.get) return origW.get.call(this);
-                    return alignedWidth(this);
+                    return getBucketDims().w;
                 });
                 defineProtoGetter(scrProto, "height", function () {
                     if (fpState.disabled && origH && origH.get) return origH.get.call(this);
-                    return alignedHeight(this);
+                    return getBucketDims().h;
                 });
                 defineProtoGetter(scrProto, "availWidth", function () {
                     if (fpState.disabled && origAW && origAW.get) return origAW.get.call(this);
-                    return alignedWidth(this);
+                    return getBucketDims().w;
                 });
                 defineProtoGetter(scrProto, "availHeight", function () {
                     if (fpState.disabled && origAH && origAH.get) return origAH.get.call(this);
-                    return alignedHeight(this);
+                    return getBucketDims().h;
                 });
                 defineProtoGetter(scrProto, "colorDepth", function () {
                     if (fpState.disabled && origCD && origCD.get) return origCD.get.call(this);
@@ -61,16 +68,21 @@
                 defineProtoGetter(scrProto, "availTop", function () { return 0; });
             }
 
-            // Align outer window dimensions with inner viewport to strip toolbar/notch height leaks
+            var origDpr = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
+            defineProtoGetter(win, "devicePixelRatio", function () {
+                if (fpState.disabled && origDpr && origDpr.get) return origDpr.get.call(this);
+                return getBucketDims().dpr;
+            });
+
             var origOuterW = Object.getOwnPropertyDescriptor(win, "outerWidth");
             var origOuterH = Object.getOwnPropertyDescriptor(win, "outerHeight");
             defineProtoGetter(win, "outerWidth", function () {
                 if (fpState.disabled && origOuterW && origOuterW.get) return origOuterW.get.call(this);
-                return win.innerWidth || (origOuterW && origOuterW.get ? origOuterW.get.call(this) : 360);
+                return getBucketDims().w;
             });
             defineProtoGetter(win, "outerHeight", function () {
                 if (fpState.disabled && origOuterH && origOuterH.get) return origOuterH.get.call(this);
-                return win.innerHeight || (origOuterH && origOuterH.get ? origOuterH.get.call(this) : 800);
+                return getBucketDims().h;
             });
             defineProtoGetter(win, "screenX", function () { return 0; });
             defineProtoGetter(win, "screenY", function () { return 0; });
@@ -92,52 +104,40 @@
             }
         } catch (_e) {}
 
-        // 3) Permissions API Fingerprinting Shield
-        try {
-            if (win.navigator && win.navigator.permissions && typeof win.navigator.permissions.query === "function") {
-                var origPermQuery = win.navigator.permissions.query;
-                var sensitivePerms = {
-                    notifications: true,
-                    geolocation: true,
-                    camera: true,
-                    microphone: true,
-                    midi: true,
-                    "clipboard-read": true
-                };
-                win.navigator.permissions.query = cloak(function query(desc) {
-                    if (fpState.disabled || !desc || !sensitivePerms[String(desc.name || "").toLowerCase()]) {
-                        return origPermQuery.apply(this, arguments);
-                    }
-                    return origPermQuery.apply(this, arguments).catch(cloak(function () {
-                        return toPageVal({
-                            name: String(desc.name || ""),
-                            state: "prompt",
-                            onchange: null
-                        });
-                    }, ""));
-                }, "query");
-            }
-        } catch (_e) {}
+        // 3) Genuine Gecko Permissions API
+        // Deliberately do NOT wrap or fabricate unsupported permission names (e.g. clipboard-read/midi)
+        // so the permission capability matrix stays 100% authentic to stock Android Gecko.
 
-        // 4) Intl Locale Alignment + Opt-In GeoIP Timezone Parity
+        // 4) Timezone Parity: UTC by Default + Opt-In Exit-IP GeoIP Override
         try {
+            var resolveTargetTz = function () {
+                return (fpState.geoIpSync && fpState.geoTz) ? fpState.geoTz : "UTC";
+            };
+            var resolveTargetOffset = function () {
+                return (fpState.geoIpSync && typeof fpState.geoOffsetMin === "number") ? fpState.geoOffsetMin : 0;
+            };
+            var resolveTargetLocale = function () {
+                return (fpState.geoIpSync && fpState.geoLocale)
+                    ? fpState.geoLocale
+                    : (fpState.baseDeviceLang || "en-US");
+            };
+
             if (win.Intl && win.Intl.DateTimeFormat && win.Intl.DateTimeFormat.prototype &&
                 typeof win.Intl.DateTimeFormat.prototype.resolvedOptions === "function") {
                 var OrigDtf = win.Intl.DateTimeFormat;
                 var origResolved = OrigDtf.prototype.resolvedOptions;
 
-                // Wrap constructor in page world so default Intl.DateTimeFormat() formatting uses opt-in exit-IP timezone.
-                // Under Xray (strict-CSP fallback), exportFunction cannot be invoked with `new`, so keep prototype hooks only.
+                // Wrap constructor in page world only (under Xray, exportFunction cannot be invoked with `new`).
                 if (!utils.xray) {
                     var WrappedDtf = cloak(function DateTimeFormat(locales, options) {
                         var effLocales = locales;
                         var effOptions = options;
-                        if (!fpState.disabled && fpState.geoIpSync && fpState.geoTz) {
-                            if (effLocales === undefined && fpState.geoLocale) {
-                                effLocales = fpState.geoLocale;
+                        if (!fpState.disabled) {
+                            if (effLocales === undefined) {
+                                effLocales = resolveTargetLocale();
                             }
                             if (!effOptions || !effOptions.timeZone) {
-                                effOptions = Object.assign({}, effOptions || {}, { timeZone: fpState.geoTz });
+                                effOptions = Object.assign({}, effOptions || {}, { timeZone: resolveTargetTz() });
                             }
                         }
                         return new OrigDtf(effLocales, effOptions);
@@ -153,26 +153,20 @@
                     var opts = origResolved.apply(this, arguments);
                     if (fpState.disabled || !opts || typeof opts !== "object") return opts;
                     try {
-                        var activeLocale = (fpState.geoIpSync && fpState.geoLocale)
-                            ? fpState.geoLocale
-                            : (fpState.baseDeviceLang || "en-US");
-                        opts.locale = activeLocale;
+                        opts.locale = resolveTargetLocale();
                         opts.calendar = "gregory";
                         opts.numberingSystem = "latn";
-                        if (fpState.geoIpSync && fpState.geoTz) {
-                            opts.timeZone = fpState.geoTz;
-                        }
+                        opts.timeZone = resolveTargetTz();
                     } catch (_e) {}
                     return opts;
                 }, "resolvedOptions");
             }
 
-            // Align Date.prototype.getTimezoneOffset ONLY when opt-in GeoIP sync is active
             if (win.Date && win.Date.prototype && typeof win.Date.prototype.getTimezoneOffset === "function") {
                 var origGetTzOffset = win.Date.prototype.getTimezoneOffset;
                 win.Date.prototype.getTimezoneOffset = cloak(function getTimezoneOffset() {
-                    if (!fpState.disabled && fpState.geoIpSync && typeof fpState.geoOffsetMin === "number") {
-                        return fpState.geoOffsetMin;
+                    if (!fpState.disabled) {
+                        return resolveTargetOffset();
                     }
                     return origGetTzOffset.apply(this, arguments);
                 }, "getTimezoneOffset");

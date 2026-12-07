@@ -65,9 +65,7 @@
 
         function sanitizeLiveUa(rawUa) {
             var cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
-            var rvMatch = cleaned.match(/rv:(\d+(?:\.\d+)?)/i) || cleaned.match(/Firefox\/(\d+(?:\.\d+)?)/i);
-            var rawVer = rvMatch ? rvMatch[1] : "154.0";
-            var ver = rawVer.indexOf(".") >= 0 ? rawVer : (rawVer + ".0");
+            var ver = "140.0";
             var isDesktop = cleaned && /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(cleaned) && !/Android|Mobile/i.test(cleaned);
             if (isDesktop) {
                 return "Mozilla/5.0 (X11; Linux x86_64; rv:" + ver + ") Gecko/20100101 Firefox/" + ver;

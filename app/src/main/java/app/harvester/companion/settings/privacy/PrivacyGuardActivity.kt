@@ -75,8 +75,8 @@ class PrivacyGuardActivity : AppCompatActivity() {
                 var redirectChoice by remember {
                     mutableIntStateOf(SettingsPrefs.getInt(context, SettingsPrefs.K_PG_REDIRECT, 0))
                 }
-                var fpMode by remember {
-                    mutableIntStateOf(SettingsPrefs.getAntiFingerprintMode(context))
+                var fpEnabled by remember {
+                    mutableStateOf(SettingsPrefs.isAntiFingerprintEnabled(context))
                 }
                 var geoIpSync by remember {
                     mutableStateOf(SettingsPrefs.isAntiFpGeoIpSyncEnabled(context))
@@ -87,7 +87,6 @@ class PrivacyGuardActivity : AppCompatActivity() {
                 var showShieldDialog by remember { mutableStateOf(false) }
                 var showHttpsDialog by remember { mutableStateOf(false) }
                 var showCookieDialog by remember { mutableStateOf(false) }
-                var showFpDialog by remember { mutableStateOf(false) }
                 var showRedirectDialog by remember { mutableStateOf(false) }
                 var showResetStatsDialog by remember { mutableStateOf(false) }
 
@@ -102,11 +101,6 @@ class PrivacyGuardActivity : AppCompatActivity() {
                     "Block All Third-Party Cookies" to "Only allow first-party site cookies",
                     "Block All Cookies" to "Maximum privacy — may break logins on some sites",
                     "Allow All Cookies" to "No cookie restrictions",
-                )
-                val fpOptions = listOf(
-                    "Off" to "Use native browser traits without fingerprint masking",
-                    "Standard (Recommended)" to "Native engine canvas, WebGL, audio & font hardening with full site compatibility and WebRTC IP leak protection",
-                    "Strict" to "Maximum native engine fingerprinting resistance, tighter timing & layout clamping, and automatic WebRTC Relay Only",
                 )
                 val redirectOptions = listOf(
                     "Block App Redirects" to "Keep links inside UH (Private tabs always block automatic app launches)",
@@ -142,21 +136,6 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             showHttpsDialog = false
                         },
                         onDismiss = { showHttpsDialog = false },
-                    )
-                }
-
-                if (showFpDialog) {
-                    ChoiceDialogWithSummary(
-                        title = "Anti-Fingerprinting",
-                        options = fpOptions,
-                        selectedIndex = fpMode.coerceIn(0, fpOptions.lastIndex),
-                        onSelect = { idx ->
-                            fpMode = idx
-                            SettingsPrefs.setAntiFingerprintMode(context, idx)
-                            UhPrivacyController.applyAllToEngine(context)
-                            showFpDialog = false
-                        },
-                        onDismiss = { showFpDialog = false },
                     )
                 }
 
@@ -285,19 +264,28 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             onClick = { showCookieDialog = true },
                         )
                         UhSettingsDivider()
-                        SettingsRow(
+                        SettingsSwitchItem(
                             title = "Anti-Fingerprinting",
-                            subtitle = fpOptions.getOrElse(fpMode) { fpOptions[1] }.first,
+                            subtitle = "Full engine-level spoofing, per-site farbling, UTC lock & WebRTC Relay Only",
+                            checked = fpEnabled,
                             iconRes = R.drawable.uh_ic_pg_fingerprint_24,
-                            showChevron = true,
                             insideCard = true,
-                            onClick = { showFpDialog = true },
+                            onCheckedChange = { enabled ->
+                                fpEnabled = enabled
+                                SettingsPrefs.setAntiFingerprintEnabled(context, enabled)
+                                if (enabled && geoIpSync) {
+                                    UhGeoIpSyncManager.refreshIfEnabled(context, force = true)
+                                } else if (!enabled) {
+                                    UhGeoIpSyncManager.clear()
+                                }
+                                UhPrivacyController.applyAllToEngine(context)
+                            },
                         )
-                        if (fpMode > 0) {
+                        if (fpEnabled) {
                             UhSettingsDivider()
                             val activeGeo = geoProfile
                             val geoSubtitle = when {
-                                !geoIpSync -> "Match timezone & language to your exit IP (useful with VPNs)"
+                                !geoIpSync -> "Using UTC by default • Enable to match exit-IP timezone & language (VPN)"
                                 geoSyncing -> "Syncing timezone & language to active IP..."
                                 activeGeo != null -> "Synced: ${activeGeo.ianaTimeZone} • ${activeGeo.primaryLocale}"
                                 else -> "Will align timezone & language to your exit IP when online"

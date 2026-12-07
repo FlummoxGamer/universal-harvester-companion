@@ -62,7 +62,7 @@ object UhGeoIpSyncManager {
     }
 
     fun isFeatureActive(ctx: Context): Boolean {
-        return SettingsPrefs.getAntiFingerprintMode(ctx) > UhAntiFingerprintPolicy.MODE_OFF &&
+        return SettingsPrefs.isAntiFingerprintEnabled(ctx) &&
             SettingsPrefs.isAntiFpGeoIpSyncEnabled(ctx)
     }
 
@@ -101,7 +101,8 @@ object UhGeoIpSyncManager {
                     lastResolvedAtMs = System.currentTimeMillis()
                     if (changed) {
                         UHLog.d("privacy", "GeoIP parity synced: tz=${resolved.ianaTimeZone}, locale=${resolved.primaryLocale}")
-                        UhPrivacyController.pushLightweightSettingsToExtension()
+                        // Update C++ nsRFPService overrides (-JSDateTimeUTC) + push live payload to extension
+                        UhPrivacyController.applyAllToEngine(appCtx)
                     }
                 }
             } catch (e: Exception) {

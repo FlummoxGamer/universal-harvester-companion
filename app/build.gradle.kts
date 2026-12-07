@@ -12,7 +12,7 @@ android {
     applicationId = "app.harvester.companion"
     minSdk = 26
     targetSdk = 36
-    // RELEASE CHECKLIST (MANDATORY ON EVERY BATCH):
+    // RELEASE CHECKLIST & BUILD GUARDRAILS (MANDATORY ON EVERY BATCH):
     // 1. Version Bump: Increment versionCode (+1) and bump versionName on every single batch.
     // 2. User-Facing Release Notes (/RELEASE_NOTES.md):
     //    - Rewrite /RELEASE_NOTES.md for the new version on every batch.
@@ -22,8 +22,13 @@ android {
     //      directory moves, code cleanups, refactors, Gradle/GitHub Actions/CI pipeline tweaks,
     //      or internal module names).
     //    - NEVER mention third-party browser or product brand names in release notes, UI, or comments.
-    versionCode = 234
-    versionName = "2.4.164"
+    // 3. Build Environment Guardrail (DO NOT VIOLATE):
+    //    - NEVER run local Gradle/APK builds inside the editor sandbox; leave all APK compilation
+    //      and packaging exclusively to GitHub Actions (.github/workflows/build.yml).
+    //    - NEVER create or leave behind local build artifacts (debug.keystore, debug.keystore.base64,
+    //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
+    versionCode = 235
+    versionName = "2.4.165"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -102,17 +107,11 @@ android {
     signingConfigs {
         create("shared") {
             val ks = file("../uh-debug.jks")
-            val localKs = file("${rootDir}/debug.keystore")
             if (ks.exists() && ks.length() > 0) {
                 storeFile = ks
                 storePassword = "uhdebug123"
                 keyAlias = "uhdebug"
                 keyPassword = "uhdebug123"
-            } else if (localKs.exists() && localKs.length() > 0) {
-                storeFile = localKs
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
             }
         }
     }

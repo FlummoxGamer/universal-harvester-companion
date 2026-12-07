@@ -60,12 +60,12 @@ class Components(val context: Context) {
         } else {
             org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
         }
-        val fpMode = SettingsPrefs.getAntiFingerprintMode(appCtx)
+        val fpEnabled = SettingsPrefs.isAntiFingerprintEnabled(appCtx)
         val builder = org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
             .extensionsProcessEnabled(true)
             .extensionsWebAPIEnabled(true)
             .preferredColorScheme(colorScheme)
-        app.harvester.companion.privacy.UhAntiFingerprintPolicy.applyOverridesToBuilder(builder, fpMode)
+        app.harvester.companion.privacy.UhAntiFingerprintPolicy.applyOverridesToBuilder(builder, fpEnabled)
         app.harvester.companion.privacy.UhAntiFingerprintPolicy.stageModeAwareGeckoConfig(appCtx)?.let { path ->
             builder.configFilePath(path)
         }

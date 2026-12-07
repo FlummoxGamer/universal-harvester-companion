@@ -111,12 +111,17 @@
                         }
                         if (lname === "sec-gpc") hasGpc = true;
 
-                        // Trim cross-site Referer down to origin-only (never break captcha or video/embed player hotlink checks)
-                        if (lname === "referer" && shieldState.refererTrim && !preserveReferer && reqBase && h.value) {
+                        // Strip cross-site Referer completely when Anti-Fingerprinting is active
+                        // (preserve same-site, CAPTCHA verification, and video/embed hotlink checks)
+                        if (lname === "referer" && (fpActive || shieldState.refererTrim) && !preserveReferer && reqBase && h.value) {
                             try {
                                 const refUrl = new URL(h.value);
                                 const refHost = refUrl.hostname.toLowerCase().replace(/^www\./, "");
                                 if (refHost && B.getRegistrableBase(refHost) !== reqBase) {
+                                    if (fpActive) {
+                                        modified = true;
+                                        continue;
+                                    }
                                     const trimmed = refUrl.origin + "/";
                                     if (h.value !== trimmed) {
                                         headers.push({ name: h.name, value: trimmed });

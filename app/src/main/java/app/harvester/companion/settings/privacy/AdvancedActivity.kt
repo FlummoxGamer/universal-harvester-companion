@@ -116,12 +116,7 @@ class AdvancedActivity : AppCompatActivity() {
                 val effectiveWebRtc = UhAntiFingerprintPolicy.resolveEffectiveWebRtcPolicy(context)
                 val webrtcElevated = effectiveWebRtc.code > currentWebRtc.code
                 val webrtcSubtitle = if (webrtcElevated) {
-                    val modeName = if (SettingsPrefs.getAntiFingerprintMode(context) == UhAntiFingerprintPolicy.MODE_STRICT) {
-                        "Strict Anti-Fingerprinting"
-                    } else {
-                        "Anti-Fingerprinting"
-                    }
-                    "${effectiveWebRtc.label} (enforced by $modeName)"
+                    "${effectiveWebRtc.label} (enforced by Anti-Fingerprinting)"
                 } else {
                     "${currentWebRtc.label} — ${currentWebRtc.summary}"
                 }

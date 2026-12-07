@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 0: Unified Synchronous document_start Guard Host
-// Installs minimal stealth complements synchronously in page world, with
-// automatic zero-duplication Xray fallback whenever strict CSP blocks inline scripts.
+// Installs all modular anti-fingerprinting guards synchronously in page world,
+// with automatic zero-duplication Xray fallback whenever strict CSP blocks inline scripts.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -12,10 +12,12 @@
         bootCfg,
         isCaptchaFrame,
         createPageUtils,
+        selectWebGlProfile,
         installGraphicsGuard,
         installSensorsGuard,
         installSurfaceGuard,
         installAudioAndFontGuard,
+        installFontsGuard,
         installPopupGuard
     ) {
         var API_KEY = Symbol.for("uh.page.internal.api");
@@ -56,9 +58,10 @@
         var visitNonce = resolveVisitNonce();
         var fpState = {
             originBase: originBase,
+            sessionKey: cfg.fpSessionSalt || "uh_session_default",
             salt: (cfg.fpSessionSalt || "") + ":" + visitNonce,
             seed: 0,
-            strict: cfg.strictFingerprint === true || cfg.fpMode === 2,
+            strict: cfg.paused !== true && cfg.antiFingerprint !== false && cfg.fpMode !== 0,
             disabled: cfg.paused === true || cfg.antiFingerprint === false || cfg.fpMode === 0,
             geoIpSync: cfg.fpGeoIpSync === true,
             geoTz: cfg.fpGeoTz || "",
@@ -76,10 +79,11 @@
                 targetS.fpHardened = true;
                 targetS.visitNonce = visitNonce;
                 var targetUtils = targetWin === window ? utils : createPageUtils(targetWin, false);
-                installGraphicsGuard(fpState, targetUtils);
+                installGraphicsGuard(fpState, targetUtils, selectWebGlProfile);
                 installSensorsGuard(fpState, targetUtils);
                 installSurfaceGuard(fpState, targetUtils);
                 installAudioAndFontGuard(fpState, targetUtils);
+                installFontsGuard(fpState, targetUtils);
             } catch (_e) {}
         };
 
@@ -116,16 +120,18 @@
             try {
                 var d = ev && ev.detail;
                 if (!d || typeof d !== "object") return;
-                fpState.strict = d.strictFingerprint === true || d.fpMode === 2;
                 fpState.geoIpSync = d.fpGeoIpSync === true;
                 fpState.geoTz = d.fpGeoTz || "";
                 fpState.geoOffsetMin = typeof d.fpGeoOffsetMin === "number" ? d.fpGeoOffsetMin : null;
                 fpState.geoLocale = d.fpGeoLocale || "";
                 if (d.paused === true || d.antiFingerprint === false || d.fpMode === 0) {
                     fpState.disabled = true;
+                    fpState.strict = false;
                 } else {
                     fpState.disabled = false;
+                    fpState.strict = true;
                     if (d.fpSessionSalt) {
+                        fpState.sessionKey = d.fpSessionSalt;
                         var nextSalt = d.fpSessionSalt + ":" + visitNonce;
                         if (nextSalt !== fpState.salt) {
                             fpState.salt = nextSalt;
@@ -192,10 +198,11 @@
             var originBase = utils.getRegistrableBase(window.location.hostname || "local");
             xrayStateRef = {
                 originBase: originBase,
+                sessionKey: cfg.fpSessionSalt || "uh_session_default",
                 visitNonce: visitNonce,
                 salt: (cfg.fpSessionSalt || "") + ":" + visitNonce,
                 seed: 0,
-                strict: cfg.strictFingerprint === true || cfg.fpMode === 2,
+                strict: cfg.paused !== true && cfg.antiFingerprint !== false && cfg.fpMode !== 0,
                 disabled: cfg.paused === true || cfg.antiFingerprint === false || cfg.fpMode === 0,
                 geoIpSync: cfg.fpGeoIpSync === true,
                 geoTz: cfg.fpGeoTz || "",
@@ -208,10 +215,11 @@
                 if (S) {
                     try { S.fpHardened = true; } catch (_e) {}
                 }
-                ns.installGraphicsGuard(xrayStateRef, utils);
+                ns.installGraphicsGuard(xrayStateRef, utils, ns.selectWebGlProfile);
                 ns.installSensorsGuard(xrayStateRef, utils);
                 ns.installSurfaceGuard(xrayStateRef, utils);
                 ns.installAudioAndFontGuard(xrayStateRef, utils);
+                ns.installFontsGuard(xrayStateRef, utils);
             }
         } catch (_e) {}
     }
@@ -220,9 +228,9 @@
         shieldLevel: 2,
         paused: false,
         blockPopups: true,
-        fpMode: 1,
+        fpMode: 2,
         antiFingerprint: true,
-        strictFingerprint: false,
+        strictFingerprint: true,
         fpGeoIpSync: false,
         fpGeoTz: "",
         fpGeoOffsetMin: null,
@@ -249,16 +257,18 @@
         if (!dynCfg || typeof dynCfg !== "object") return;
         bootCfg = Object.assign(bootCfg, dynCfg);
         if (xrayStateRef) {
-            xrayStateRef.strict = dynCfg.strictFingerprint === true || dynCfg.fpMode === 2;
             xrayStateRef.geoIpSync = dynCfg.fpGeoIpSync === true;
             xrayStateRef.geoTz = dynCfg.fpGeoTz || "";
             xrayStateRef.geoOffsetMin = typeof dynCfg.fpGeoOffsetMin === "number" ? dynCfg.fpGeoOffsetMin : null;
             xrayStateRef.geoLocale = dynCfg.fpGeoLocale || "";
             if (dynCfg.paused === true || dynCfg.antiFingerprint === false || dynCfg.fpMode === 0) {
                 xrayStateRef.disabled = true;
+                xrayStateRef.strict = false;
             } else {
                 xrayStateRef.disabled = false;
+                xrayStateRef.strict = true;
                 if (dynCfg.fpSessionSalt && xrayFnv1a) {
+                    xrayStateRef.sessionKey = dynCfg.fpSessionSalt;
                     var nextSalt = dynCfg.fpSessionSalt + ":" + xrayStateRef.visitNonce;
                     if (nextSalt !== xrayStateRef.salt) {
                         xrayStateRef.salt = nextSalt;
@@ -289,10 +299,12 @@
         if (rootEl &&
             typeof ns.isCaptchaFrame === "function" &&
             typeof ns.createPageUtils === "function" &&
+            typeof ns.selectWebGlProfile === "function" &&
             typeof ns.installGraphicsGuard === "function" &&
             typeof ns.installSensorsGuard === "function" &&
             typeof ns.installSurfaceGuard === "function" &&
             typeof ns.installAudioAndFontGuard === "function" &&
+            typeof ns.installFontsGuard === "function" &&
             typeof ns.installPopupGuard === "function"
         ) {
             var s = document.createElement("script");
@@ -300,10 +312,12 @@
                 JSON.stringify(bootCfg) + ", " +
                 ns.isCaptchaFrame.toString() + ", " +
                 ns.createPageUtils.toString() + ", " +
+                ns.selectWebGlProfile.toString() + ", " +
                 ns.installGraphicsGuard.toString() + ", " +
                 ns.installSensorsGuard.toString() + ", " +
                 ns.installSurfaceGuard.toString() + ", " +
                 ns.installAudioAndFontGuard.toString() + ", " +
+                ns.installFontsGuard.toString() + ", " +
                 ns.installPopupGuard.toString() +
             ");";
             if (rootEl.firstChild) {
