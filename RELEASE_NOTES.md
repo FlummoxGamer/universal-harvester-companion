@@ -1,4 +1,4 @@
-## v2.4.170 (Build 240)
+## v2.4.169 (Build 239)
 
 ### Features & Improvements
 - **Full-Screen Userscript Settings**: Converted both Universal Userscript Settings and Per-Script Settings into dedicated full-screen pages with consistent app surface dialogs and subtle outlines.
