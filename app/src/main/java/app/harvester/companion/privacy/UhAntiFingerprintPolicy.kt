@@ -47,7 +47,7 @@ object UhAntiFingerprintPolicy {
         return resolveEffectiveWebRtcPolicy(ctx).code > savedCode
     }
 
-    /** Applies live C++ nsRFPService overrides directly onto GeckoRuntimeSettings. */
+    /** Applies C++ nsRFPService overrides directly onto GeckoRuntimeSettings (startup and live). */
     fun applyOverridesToRuntime(runtimeSettings: GeckoRuntimeSettings?, enabled: Boolean) {
         if (runtimeSettings == null) return
         val overrides = overridesFor(enabled)
@@ -55,16 +55,6 @@ object UhAntiFingerprintPolicy {
             runtimeSettings.setFingerprintingProtectionOverrides(overrides)
         }.onFailure { err ->
             UHLog.w("privacy", "Failed applying runtime FPP overrides: ${err.message}")
-        }
-    }
-
-    /** Applies initial C++ nsRFPService overrides directly onto GeckoRuntimeSettings.Builder. */
-    fun applyOverridesToBuilder(builder: GeckoRuntimeSettings.Builder, enabled: Boolean) {
-        val overrides = overridesFor(enabled)
-        runCatching {
-            builder.fingerprintingProtectionOverrides(overrides)
-        }.onFailure { err ->
-            UHLog.w("privacy", "Failed applying builder FPP overrides: ${err.message}")
         }
     }
 

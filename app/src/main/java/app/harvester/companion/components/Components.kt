@@ -65,11 +65,12 @@ class Components(val context: Context) {
             .extensionsProcessEnabled(true)
             .extensionsWebAPIEnabled(true)
             .preferredColorScheme(colorScheme)
-        app.harvester.companion.privacy.UhAntiFingerprintPolicy.applyOverridesToBuilder(builder, fpEnabled)
         app.harvester.companion.privacy.UhAntiFingerprintPolicy.stageModeAwareGeckoConfig(appCtx)?.let { path ->
             builder.configFilePath(path)
         }
-        GeckoRuntime.create(appCtx, builder.build())
+        val runtimeSettings = builder.build()
+        app.harvester.companion.privacy.UhAntiFingerprintPolicy.applyOverridesToRuntime(runtimeSettings, fpEnabled)
+        GeckoRuntime.create(appCtx, runtimeSettings)
     }
 
     val client: Client by lazy {
