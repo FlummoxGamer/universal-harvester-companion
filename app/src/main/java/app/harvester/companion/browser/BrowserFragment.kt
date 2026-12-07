@@ -177,42 +177,55 @@ class BrowserFragment : Fragment() {
             onHandlePageBack = ::onBackPressed,
         )
 
-        fun syncDynamicToolbar(animate: Boolean) {
+        fun syncDynamicToolbar() {
             val isHtml5Fs = components.store.state.selectedTab?.content?.fullScreen == true
             BrowserDynamicToolbarHelper.applyDynamicToolbarMetrics(
                 engineView = engineViewRef,
                 swipeRefresh = _binding?.swipeRefresh,
                 viewModel = viewModel,
                 isHtml5Fullscreen = isHtml5Fs,
-                animate = animate,
             )
         }
+        syncDynamicToolbar()
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.isBarBottom.collect {
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar(animate = false)
+                        syncDynamicToolbar()
                     }
                 }
                 launch {
                     viewModel.isAutoHideBarEnabled.collect { enabled ->
-                        if (!enabled) viewModel.setToolbarAutoHidden(false)
+                        if (!enabled) viewModel.snapToolbarProgress(hide = false, animate = false)
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar(animate = false)
+                        syncDynamicToolbar()
                     }
                 }
                 launch {
-                    viewModel.isToolbarAutoHidden.collect {
+                    viewModel.toolbarHideProgress.collect {
                         // Never call requestApplyInsets here: resizing SurfaceView mid-scroll causes white frames
-                        syncDynamicToolbar(animate = true)
+                        syncDynamicToolbar()
+                    }
+                }
+                launch {
+                    viewModel.measuredToolbarHeightPx.collect {
+                        if (!viewModel.isAutoHideBarEnabled.value) {
+                            _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        }
+                        syncDynamicToolbar()
+                    }
+                }
+                launch {
+                    viewModel.isPageScrollable.collect {
+                        syncDynamicToolbar()
                     }
                 }
                 launch {
                     viewModel.chromeExtraDp.collect {
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar(animate = false)
+                        syncDynamicToolbar()
                     }
                 }
                 launch {
@@ -232,7 +245,7 @@ class BrowserFragment : Fragment() {
                 launch {
                     viewModel.isImmersiveFullscreen.collect {
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar(animate = true)
+                        syncDynamicToolbar()
                     }
                 }
                 launch {
@@ -248,7 +261,7 @@ class BrowserFragment : Fragment() {
                         syncRootBackground()
                         _binding?.swipeRefresh?.isEnabled = !viewModel.isInPipMode.value && !readerState.isActive
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar(animate = false)
+                        syncDynamicToolbar()
                     }
                 }
                 launch {
@@ -256,7 +269,7 @@ class BrowserFragment : Fragment() {
                         val readerActive = ReaderModeManager.state.value.isActive
                         _binding?.swipeRefresh?.isEnabled = !inPip && !readerActive
                         _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar(animate = false)
+                        syncDynamicToolbar()
                     }
                 }
                 launch {

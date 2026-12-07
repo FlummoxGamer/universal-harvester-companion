@@ -3,6 +3,7 @@ package app.harvester.companion.settings.addons
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -63,8 +64,14 @@ internal fun InstallOptionsDialog(
                 Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            RoundedCornerShape(20.dp),
+        ),
     )
 }
 
@@ -97,8 +104,14 @@ internal fun InstallFromUrlDialog(
                 Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            RoundedCornerShape(20.dp),
+        ),
     )
 }
 
@@ -133,8 +146,14 @@ internal fun InstallFromTextDialog(
                 Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            RoundedCornerShape(20.dp),
+        ),
     )
 }
 
@@ -173,7 +192,12 @@ internal fun ScriptInfoDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.65f))
+                        .border(
+                            1.dp,
+                            MaterialTheme.colorScheme.outline.copy(alpha = 0.25f),
+                            RoundedCornerShape(12.dp),
+                        )
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
@@ -229,8 +253,14 @@ internal fun ScriptInfoDialog(
                 Text("Settings", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            RoundedCornerShape(20.dp),
+        ),
     )
 }
 
@@ -275,8 +305,14 @@ internal fun DeleteScriptDialog(
                 Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            RoundedCornerShape(20.dp),
+        ),
     )
 }
 
@@ -329,7 +365,7 @@ fun ScriptErrorViewerDialog(
                         val bg = when (entry.level) {
                             UserscriptLogLevel.ERROR -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
                             UserscriptLogLevel.WARN -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f)
-                            UserscriptLogLevel.INFO -> MaterialTheme.colorScheme.surface
+                            UserscriptLogLevel.INFO -> MaterialTheme.colorScheme.background.copy(alpha = 0.65f)
                         }
                         val accent = when (entry.level) {
                             UserscriptLogLevel.ERROR -> MaterialTheme.colorScheme.error
@@ -393,7 +429,13 @@ fun ScriptErrorViewerDialog(
                 }
             }
         } else null,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
         shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.border(
+            1.dp,
+            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+            RoundedCornerShape(20.dp),
+        ),
     )
 }

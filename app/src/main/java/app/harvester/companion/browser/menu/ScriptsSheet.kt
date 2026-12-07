@@ -61,8 +61,8 @@ import app.harvester.companion.UserscriptStore
 import app.harvester.companion.settings.addons.ScriptEditorActivity
 import app.harvester.companion.settings.addons.ScriptErrorViewerDialog
 import app.harvester.companion.settings.addons.ScriptsActivity
-import app.harvester.companion.settings.addons.UserscriptGlobalSettingsSheet
-import app.harvester.companion.settings.addons.UserscriptPerScriptSettingsSheet
+import app.harvester.companion.settings.addons.UserscriptGlobalSettingsActivity
+import app.harvester.companion.settings.addons.UserscriptPerScriptSettingsActivity
 import app.harvester.companion.userscript.PendingUserscriptInstall
 import app.harvester.companion.userscript.UserscriptInstallCoordinator
 import app.harvester.companion.userscript.UserscriptLogLevel
@@ -86,10 +86,8 @@ fun ScriptsSheet(
     var refreshTick by remember { mutableIntStateOf(0) }
     var showAllScripts by remember { mutableStateOf(false) }
     var showPasteDialog by remember { mutableStateOf(false) }
-    var showGlobalSettings by remember { mutableStateOf(false) }
     var pendingPasteInstall by remember { mutableStateOf<PendingUserscriptInstall?>(null) }
     var commandsTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
-    var settingsTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
     var logTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
     val allLogs by UserscriptLogStore.logsFlow.collectAsState()
 
@@ -126,21 +124,6 @@ fun ScriptsSheet(
             displayName = target.displayName,
             onDismiss = { commandsTarget = null; refreshTick++ },
             onCloseParentSheet = onDismiss,
-        )
-    }
-
-    settingsTarget?.let { target ->
-        UserscriptPerScriptSettingsSheet(
-            script = target,
-            onChanged = { refreshTick++ },
-            onDismiss = { settingsTarget = null },
-        )
-    }
-
-    if (showGlobalSettings) {
-        UserscriptGlobalSettingsSheet(
-            onChanged = { refreshTick++ },
-            onDismiss = { showGlobalSettings = false },
         )
     }
 
@@ -197,8 +180,14 @@ fun ScriptsSheet(
                     Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
             shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
+                RoundedCornerShape(20.dp),
+            ),
         )
     }
 
@@ -284,7 +273,10 @@ fun ScriptsSheet(
                         }
 
                         IconButton(
-                            onClick = { showGlobalSettings = true },
+                            onClick = {
+                                onDismiss()
+                                context.startActivity(UserscriptGlobalSettingsActivity.createIntent(context))
+                            },
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
@@ -338,7 +330,10 @@ fun ScriptsSheet(
                                     refreshTick++
                                 },
                                 onOpenCommands = { commandsTarget = script },
-                                onOpenSettings = { settingsTarget = script },
+                                onOpenSettings = {
+                                    onDismiss()
+                                    context.startActivity(UserscriptPerScriptSettingsActivity.createIntent(context, script.name))
+                                },
                                 onLogs = { logTarget = script },
                                 onEdit = {
                                     onDismiss()
@@ -382,7 +377,10 @@ fun ScriptsSheet(
                                         refreshTick++
                                     },
                                     onOpenCommands = {},
-                                    onOpenSettings = { settingsTarget = script },
+                                    onOpenSettings = {
+                                        onDismiss()
+                                        context.startActivity(UserscriptPerScriptSettingsActivity.createIntent(context, script.name))
+                                    },
                                     onLogs = { logTarget = script },
                                     onEdit = {
                                         onDismiss()

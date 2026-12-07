@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Background Module: Native Gecko Pre-Registered Userscript Runtime
-// Slim host delegating wrapper compilation to bg_userscript_wrapper.js.
+// UH Bridge Background Module: Chunked Native Gecko Userscript Registry & Runner
+// Registers scripts individually via GET_USERSCRIPT_MANIFEST + GET_USERSCRIPT_ITEM
+// and SYNC_USERSCRIPT_BEGIN/ITEM/END to stay well under Binder IPC size limits.
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
@@ -8,7 +9,10 @@
     const api = B.api;
     const gmTabDataMap = new Map();
     let registeredHandles = [];
+    let seedHandle = null;
     let registryGeneration = 0;
+    let activeSyncGen = 0;
+    let currentAllowInPrivateTabs = false;
 
     function isHttpUrl(u) {
         return typeof u === "string" && /^https?:\/\//i.test(u.trim());
@@ -62,9 +66,113 @@
 
     async function clearRegisteredScripts() {
         const prev = registeredHandles;
+        const prevSeed = seedHandle;
         registeredHandles = [];
+        seedHandle = null;
+        if (prevSeed) {
+            try { await prevSeed.unregister(); } catch (_e) {}
+        }
         for (let i = 0; i < prev.length; i++) {
             try { await prev[i].unregister(); } catch (_e) {}
+        }
+    }
+
+    async function registerSeed(gmData, resources, gen) {
+        if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
+        try {
+            const handle = await api.contentScripts.register({
+                matches: ["http://*/*", "https://*/*"],
+                allFrames: true,
+                runAt: "document_start",
+                js: [{ code: B.buildSeedBundle(gmData, resources) }]
+            });
+            if (gen === registryGeneration) {
+                seedHandle = handle;
+            } else {
+                try { await handle.unregister(); } catch (_e) {}
+            }
+        } catch (err) {
+            reportNativeLog("runtime", "ERROR", "Failed registering userscript seed: " + ((err && err.message) || err), "");
+        }
+    }
+
+    async function registerSingleScript(packet, allowInPrivateTabs, gen) {
+        if (!packet || !packet.name || !packet.code) return;
+        if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
+        const compiled = B.buildCompiledUserscript(packet, false, allowInPrivateTabs);
+        const regOpts = {
+            matches: toValidGeckoMatches(packet.patterns),
+            allFrames: packet.noFrames !== true,
+            runAt: mapRunAt(packet.runAt, false),
+            js: [{ code: compiled }]
+        };
+        try {
+            const handle = await api.contentScripts.register(regOpts);
+            if (gen === registryGeneration) {
+                registeredHandles.push(handle);
+            } else {
+                try { await handle.unregister(); } catch (_e) {}
+            }
+        } catch (err) {
+            try {
+                const fallbackHandle = await api.contentScripts.register({
+                    matches: ["http://*/*", "https://*/*"],
+                    allFrames: packet.noFrames !== true,
+                    runAt: mapRunAt(packet.runAt, false),
+                    js: [{ code: compiled }]
+                });
+                if (gen === registryGeneration) {
+                    registeredHandles.push(fallbackHandle);
+                } else {
+                    try { await fallbackHandle.unregister(); } catch (_e) {}
+                }
+            } catch (err2) {
+                reportNativeLog(
+                    packet.name,
+                    "ERROR",
+                    "Native registration failed: " + ((err2 && err2.message) || (err && err.message) || "unknown"),
+                    ""
+                );
+            }
+        }
+    }
+
+    async function bootstrapUserscriptRegistry() {
+        if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
+        const gen = ++registryGeneration;
+        await clearRegisteredScripts();
+
+        let manifest;
+        try {
+            manifest = await api.runtime.sendNativeMessage("uhApp", { type: "GET_USERSCRIPT_MANIFEST" });
+        } catch (err) {
+            reportNativeLog("runtime", "ERROR", "Failed loading manifest: " + ((err && err.message) || err), "");
+            return;
+        }
+        if (!manifest || gen !== registryGeneration) return;
+
+        currentAllowInPrivateTabs = manifest.allowInPrivateTabs === true;
+        const names = Array.isArray(manifest.scriptNames) ? manifest.scriptNames : [];
+        if (names.length === 0) return;
+
+        await registerSeed(manifest.gmData, manifest.resources, gen);
+
+        for (let i = 0; i < names.length; i++) {
+            if (gen !== registryGeneration) break;
+            const scriptName = String(names[i] || "");
+            if (!scriptName) continue;
+            try {
+                const bundle = await api.runtime.sendNativeMessage("uhApp", {
+                    type: "GET_USERSCRIPT_ITEM",
+                    name: scriptName
+                });
+                if (gen !== registryGeneration) break;
+                if (bundle && bundle.packet) {
+                    await registerSingleScript(bundle.packet, currentAllowInPrivateTabs, gen);
+                }
+            } catch (err) {
+                reportNativeLog(scriptName, "ERROR", "Failed loading script item: " + ((err && err.message) || err), "");
+            }
         }
     }
 
@@ -77,75 +185,53 @@
             return;
         }
 
+        currentAllowInPrivateTabs = registry.allowInPrivateTabs === true;
         const scripts = Array.isArray(registry.scripts) ? registry.scripts : [];
         if (scripts.length === 0) return;
 
-        const nextHandles = [];
-        try {
-            const seedHandle = await api.contentScripts.register({
-                matches: ["http://*/*", "https://*/*"],
-                allFrames: true,
-                runAt: "document_start",
-                js: [{ code: B.buildSeedBundle(registry.gmData, registry.resources) }]
-            });
-            if (gen !== registryGeneration) {
-                try { await seedHandle.unregister(); } catch (_e) {}
-                return;
-            }
-            nextHandles.push(seedHandle);
-        } catch (err) {
-            reportNativeLog("runtime", "ERROR", "Failed registering userscript seed: " + ((err && err.message) || err), "");
-        }
-
+        await registerSeed(registry.gmData, registry.resources, gen);
         for (let i = 0; i < scripts.length; i++) {
             if (gen !== registryGeneration) break;
-            const packet = scripts[i];
-            if (!packet || !packet.name || !packet.code) continue;
-
-            const compiled = B.buildCompiledUserscript(packet, false);
-            const regOpts = {
-                matches: toValidGeckoMatches(packet.patterns),
-                allFrames: packet.noFrames !== true,
-                runAt: mapRunAt(packet.runAt, false),
-                js: [{ code: compiled }]
-            };
-            try {
-                const handle = await api.contentScripts.register(regOpts);
-                if (gen === registryGeneration) {
-                    nextHandles.push(handle);
-                } else {
-                    try { await handle.unregister(); } catch (_e) {}
-                }
-            } catch (err) {
-                try {
-                    const fallbackHandle = await api.contentScripts.register({
-                        matches: ["http://*/*", "https://*/*"],
-                        allFrames: packet.noFrames !== true,
-                        runAt: mapRunAt(packet.runAt, false),
-                        js: [{ code: compiled }]
-                    });
-                    if (gen === registryGeneration) {
-                        nextHandles.push(fallbackHandle);
-                    } else {
-                        try { await fallbackHandle.unregister(); } catch (_e) {}
-                    }
-                } catch (err2) {
-                    reportNativeLog(
-                        packet.name,
-                        "ERROR",
-                        "Native registration failed: " + ((err2 && err2.message) || (err && err.message) || "unknown"),
-                        ""
-                    );
-                }
-            }
+            await registerSingleScript(scripts[i], currentAllowInPrivateTabs, gen);
         }
+    }
 
-        if (gen === registryGeneration) {
-            registeredHandles = nextHandles;
-        } else {
-            for (let i = 0; i < nextHandles.length; i++) {
-                try { await nextHandles[i].unregister(); } catch (_e) {}
+    function handleChunkedUserscriptSyncMessage(msg) {
+        if (!msg || !msg.action) return false;
+        if (msg.action === "SYNC_USERSCRIPT_BEGIN") {
+            const gen = ++registryGeneration;
+            activeSyncGen = Number(msg.generation) || 0;
+            currentAllowInPrivateTabs = msg.allowInPrivateTabs === true;
+            clearRegisteredScripts().then(() => {
+                if (gen === registryGeneration) {
+                    return registerSeed(msg.gmData || {}, msg.resources || {}, gen);
+                }
+            });
+            return true;
+        }
+        if (msg.action === "SYNC_USERSCRIPT_ITEM") {
+            if (activeSyncGen && Number(msg.generation) !== activeSyncGen) return true;
+            if (msg.packet) {
+                const allow = typeof msg.allowInPrivateTabs === "boolean"
+                    ? msg.allowInPrivateTabs
+                    : currentAllowInPrivateTabs;
+                registerSingleScript(msg.packet, allow, registryGeneration);
             }
+            return true;
+        }
+        if (msg.action === "SYNC_USERSCRIPT_END") {
+            return true;
+        }
+        return false;
+    }
+
+    async function isTabPrivate(tabId) {
+        if (!api.tabs || typeof api.tabs.get !== "function") return false;
+        try {
+            const tab = await api.tabs.get(tabId);
+            return Boolean(tab && tab.incognito === true);
+        } catch (_e) {
+            return false;
         }
     }
 
@@ -153,45 +239,51 @@
         if (typeof tabId !== "number" || tabId < 0 || !isHttpUrl(url)) return false;
         if (!api.tabs || typeof api.tabs.executeScript !== "function") return false;
 
-        let response = null;
+        let matchResp;
         try {
-            response = await api.runtime.sendNativeMessage("uhApp", {
-                type: "GET_SCRIPTS",
+            matchResp = await api.runtime.sendNativeMessage("uhApp", {
+                type: "GET_MATCHING_SCRIPT_NAMES",
                 url: url,
                 isTop: isTop !== false
             });
         } catch (err) {
-            reportNativeLog("runtime", "ERROR", "Failed loading scripts: " + ((err && err.message) || err), url);
+            reportNativeLog("runtime", "ERROR", "Failed matching scripts: " + ((err && err.message) || err), url);
             return false;
         }
-        if (!response) return false;
+        if (!matchResp) return false;
 
-        const packets = Array.isArray(response.packets) ? response.packets : [];
-        if (packets.length === 0) return true;
+        const allowInPrivate = matchResp.allowInPrivateTabs === true;
+        if (!allowInPrivate && await isTabPrivate(tabId)) {
+            return true;
+        }
+
+        const names = Array.isArray(matchResp.names) ? matchResp.names : [];
+        if (names.length === 0) return true;
 
         const baseOpts = {};
         if (typeof frameId === "number" && frameId >= 0) baseOpts.frameId = frameId;
 
-        try {
-            await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
-                runAt: "document_start",
-                code: B.buildSeedBundle(response.gmData, response.resources)
-            }));
-        } catch (err) {
-            reportNativeLog("runtime", "ERROR", "Manual seed failed: " + ((err && err.message) || err), url);
-            return false;
-        }
+        for (let i = 0; i < names.length; i++) {
+            const name = String(names[i] || "");
+            if (!name) continue;
+            try {
+                const bundle = await api.runtime.sendNativeMessage("uhApp", {
+                    type: "GET_USERSCRIPT_ITEM",
+                    name: name
+                });
+                if (!bundle || !bundle.packet || !bundle.packet.code) continue;
 
-        for (let i = 0; i < packets.length; i++) {
-            const packet = packets[i];
-            if (!packet || !packet.name || !packet.code) continue;
-            const code = B.buildCompiledUserscript(packet, true);
-            api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
-                runAt: "document_start",
-                code: code
-            })).catch((err) => {
-                reportNativeLog(packet.name, "ERROR", "Manual run error: " + ((err && err.message) || err), url);
-            });
+                await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
+                    runAt: "document_start",
+                    code: B.buildSeedBundle(bundle.gmData, bundle.resources)
+                }));
+                await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
+                    runAt: "document_start",
+                    code: B.buildCompiledUserscript(bundle.packet, true, allowInPrivate)
+                }));
+            } catch (err) {
+                reportNativeLog(name, "ERROR", "Manual run error: " + ((err && err.message) || err), url);
+            }
         }
         return true;
     }
@@ -199,11 +291,7 @@
     async function injectBootHooksIfActive(tabId, url) {
         if (typeof tabId !== "number" || tabId < 0 || !isHttpUrl(url)) return false;
         try {
-            const resp = await api.runtime.sendNativeMessage("uhApp", {
-                type: "GET_SCRIPTS",
-                url: url,
-                isTop: true
-            });
+            const resp = await api.runtime.sendNativeMessage("uhApp", { type: "GET_BOOT_HOOKS" });
             if (!resp || !resp.bootPayload) return false;
             if (api.tabs && typeof api.tabs.executeScript === "function") {
                 await api.tabs.executeScript(tabId, {
@@ -312,7 +400,9 @@
         api.tabs.onRemoved.addListener((tabId) => { gmTabDataMap.delete(tabId); });
     }
 
+    B.bootstrapUserscriptRegistry = bootstrapUserscriptRegistry;
     B.syncUserscriptRegistry = syncUserscriptRegistry;
+    B.handleChunkedUserscriptSyncMessage = handleChunkedUserscriptSyncMessage;
     B.manualRunUserscripts = manualRunUserscripts;
     B.injectBootHooksIfActive = injectBootHooksIfActive;
     B.handleGmCookie = handleGmCookie;

@@ -1,6 +1,5 @@
 package app.harvester.companion.browser
 
-import android.content.res.Configuration
 import android.view.View
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
@@ -45,16 +44,14 @@ internal object BrowserWindowController {
                 return@setOnApplyWindowInsetsListener insets
             }
             val density = v.resources.displayMetrics.density
-            val isLandscape = v.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
             val isAutoHide = viewModel.isAutoHideBarEnabled.value
             val isBottom = viewModel.isBarBottom.value
             val extra = viewModel.chromeExtraDp.value
             // Keep SurfaceView dimensions constant when auto-hide is enabled (EngineView handles clipping)
-            val toolbarClearancePx = if (isAutoHide) 0 else ((if (isLandscape) 50f else 58f) * density).toInt()
-            val extraTopPx = if (isAutoHide && !isBottom) 0 else (extra.topDp * density).toInt()
-            val extraBottomPx = if (isAutoHide && isBottom) 0 else (extra.bottomDp * density).toInt()
-            val topPadding = bars.top + (if (!isBottom) toolbarClearancePx else 0) + extraTopPx
-            val bottomPadding = bars.bottom + (if (isBottom) toolbarClearancePx else 0) + extraBottomPx
+            val dockedPx = if (isAutoHide) 0 else BrowserDynamicToolbarHelper.resolvePersistentToolbarHeightPx(v, viewModel)
+            val extraTopStripPx = if (isBottom) kotlin.math.round(extra.topDp * density).toInt() else 0
+            val topPadding = bars.top + extraTopStripPx + (if (!isBottom) dockedPx else 0)
+            val bottomPadding = bars.bottom + (if (isBottom) dockedPx else 0)
             if (v.paddingLeft != bars.left || v.paddingTop != topPadding ||
                 v.paddingRight != bars.right || v.paddingBottom != bottomPadding
             ) {

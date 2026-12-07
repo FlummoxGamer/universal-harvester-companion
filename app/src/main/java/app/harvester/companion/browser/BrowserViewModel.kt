@@ -100,6 +100,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _isToolbarAutoHidden = MutableStateFlow(false)
     val isToolbarAutoHidden: StateFlow<Boolean> = _isToolbarAutoHidden.asStateFlow()
 
+    private val _toolbarHideProgress = MutableStateFlow(0f)
+    val toolbarHideProgress: StateFlow<Float> = _toolbarHideProgress.asStateFlow()
+
+    private val _measuredToolbarHeightPx = MutableStateFlow(0)
+    val measuredToolbarHeightPx: StateFlow<Int> = _measuredToolbarHeightPx.asStateFlow()
+
+    private val _isPageScrollable = MutableStateFlow(true)
+    val isPageScrollable: StateFlow<Boolean> = _isPageScrollable.asStateFlow()
+
+    private var toolbarProgressAnimator: android.animation.ValueAnimator? = null
+
     private val _isImmersiveFullscreen = MutableStateFlow(false)
     val isImmersiveFullscreen: StateFlow<Boolean> = _isImmersiveFullscreen.asStateFlow()
 
@@ -167,19 +178,87 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+        viewModelScope.launch {
+            GeckoWebExtensionBridge.pageScrollable.collect { scrollable ->
+                _isPageScrollable.value = scrollable
+                if (!scrollable && _toolbarHideProgress.value > 0f) {
+                    snapToolbarProgress(hide = false, animate = true)
+                }
+            }
+        }
+    }
+
+    fun updateMeasuredToolbarHeightPx(heightPx: Int) {
+        val clamped = heightPx.coerceAtLeast(0)
+        if (_measuredToolbarHeightPx.value != clamped) {
+            _measuredToolbarHeightPx.value = clamped
+        }
+    }
+
+    fun setPageScrollable(scrollable: Boolean) {
+        _isPageScrollable.value = scrollable
+        if (!scrollable && _toolbarHideProgress.value > 0f) {
+            snapToolbarProgress(hide = false, animate = true)
+        }
+    }
+
+    fun dragToolbarProgressBy(deltaProgress: Float) {
+        if (!isAutoHideBarEnabled.value || !_isPageScrollable.value || _isEditing.value ||
+            showFindInPage.value || _showZoomBar.value || _isImmersiveFullscreen.value
+        ) {
+            snapToolbarProgress(hide = false, animate = false)
+            return
+        }
+        toolbarProgressAnimator?.cancel()
+        toolbarProgressAnimator = null
+        val next = (_toolbarHideProgress.value + deltaProgress).coerceIn(0f, 1f)
+        if (_toolbarHideProgress.value != next) {
+            _toolbarHideProgress.value = next
+        }
+        val hiddenNow = next >= 0.5f
+        if (_isToolbarAutoHidden.value != hiddenNow) {
+            _isToolbarAutoHidden.value = hiddenNow
+        }
+    }
+
+    fun finishToolbarDrag(hide: Boolean) {
+        snapToolbarProgress(hide = hide && _isPageScrollable.value, animate = true)
+    }
+
+    fun snapToolbarProgress(hide: Boolean, animate: Boolean = true) {
+        val allowedHide = hide && isAutoHideBarEnabled.value && _isPageScrollable.value &&
+            !_isEditing.value && !showFindInPage.value && !_showZoomBar.value && !_isImmersiveFullscreen.value
+        val target = if (allowedHide) 1f else 0f
+        if (_isToolbarAutoHidden.value != allowedHide) {
+            _isToolbarAutoHidden.value = allowedHide
+        }
+        val current = _toolbarHideProgress.value
+        if (!animate || kotlin.math.abs(current - target) < 0.005f) {
+            toolbarProgressAnimator?.cancel()
+            toolbarProgressAnimator = null
+            if (current != target) _toolbarHideProgress.value = target
+            return
+        }
+        toolbarProgressAnimator?.cancel()
+        toolbarProgressAnimator = android.animation.ValueAnimator.ofFloat(current, target).apply {
+            duration = (190f * kotlin.math.abs(target - current)).toLong().coerceIn(80L, 190L)
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { anim ->
+                _toolbarHideProgress.value = (anim.animatedValue as Float).coerceIn(0f, 1f)
+            }
+            start()
+        }
     }
 
     fun setToolbarAutoHidden(hidden: Boolean) {
-        val next = hidden && isAutoHideBarEnabled.value && !_isEditing.value &&
-            !showFindInPage.value && !_showZoomBar.value && !_isImmersiveFullscreen.value
-        if (_isToolbarAutoHidden.value != next) _isToolbarAutoHidden.value = next
+        snapToolbarProgress(hide = hidden, animate = true)
     }
 
     fun setImmersiveFullscreen(fullscreen: Boolean) {
         val next = fullscreen && !_isEditing.value && !showFindInPage.value && !_showZoomBar.value
         if (_isImmersiveFullscreen.value != next) {
             _isImmersiveFullscreen.value = next
-            if (next) _isToolbarAutoHidden.value = false
+            if (next) snapToolbarProgress(hide = false, animate = false)
         }
     }
 
@@ -209,7 +288,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun enterEditMode(currentUrl: String) {
         _isImmersiveFullscreen.value = false
-        _isToolbarAutoHidden.value = false
+        snapToolbarProgress(hide = false, animate = false)
         findController.hideFlagOnly()
         _showZoomBar.value = false
         _isEditing.value = true
@@ -238,6 +317,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun openFindInPage() {
         _showZoomBar.value = false
+        snapToolbarProgress(hide = false, animate = true)
         findController.open()
     }
 
@@ -249,6 +329,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun openZoomBar() {
         findController.hideFlagOnly()
+        snapToolbarProgress(hide = false, animate = true)
         _showZoomBar.value = true
     }
 

@@ -22,12 +22,21 @@ class SessionService : Service() {
         const val EXTRA_HAS_TABS = "extra_has_tabs"
         const val EXTRA_PRIVATE_COUNT = "extra_private_count"
 
-        fun startOrUpdate(context: Context, isSleeping: Boolean, hasTabs: Boolean) {
+        fun startOrUpdate(
+            context: Context,
+            isSleeping: Boolean,
+            hasTabs: Boolean,
+            isForeground: Boolean = false,
+        ) {
             val intent = Intent(context, SessionService::class.java)
             if (!hasTabs && !PrivateSessionNotificationManager.hasActivePrivateSession()) {
                 try {
                     context.stopService(intent)
                 } catch (_: Exception) {}
+                return
+            }
+            if (!isForeground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                // Avoid calling background Context.startService() on Android 8+ unless promoted in foreground.
                 return
             }
             intent.action = ACTION_UPDATE
@@ -62,15 +71,9 @@ class SessionService : Service() {
 
         fun stopPrivateForeground(context: Context) {
             try {
-                val intent = Intent(context, SessionService::class.java).apply {
-                    action = ACTION_STOP_PRIVATE_FOREGROUND
-                }
-                context.startService(intent)
-            } catch (_: Exception) {
-                try {
-                    context.stopService(Intent(context, SessionService::class.java))
-                } catch (_: Exception) {}
-            }
+                context.stopService(Intent(context, SessionService::class.java))
+            } catch (_: Exception) {}
+            PrivateSessionNotificationManager.cancel(context)
         }
     }
 

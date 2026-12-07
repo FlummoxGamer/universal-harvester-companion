@@ -72,6 +72,7 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         application.registerActivityLifecycleCallbacks(this)
         application.registerComponentCallbacks(this)
 
+        sleepController.startProcessKillObserver()
         snapshotManager.restoreIfNeeded()
         automations.startAutoGroupChildTabObserver()
         snapshotManager.startAutoSaveLoop()
@@ -79,6 +80,23 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         if (startedActivities > 0) {
             sleepController.wakeFromSleepMode()
         }
+    }
+
+    fun isRestoringSnapshot(): Boolean {
+        return initialized.get() && snapshotManager.isRestoring
+    }
+
+    fun peekTabNeedsRecovery(tabId: String): Boolean {
+        return initialized.get() && sleepController.peekTabNeedsRecovery(tabId)
+    }
+
+    fun consumeTabNeedsRecovery(tabId: String): Boolean {
+        return initialized.get() && sleepController.consumeTabNeedsRecovery(tabId)
+    }
+
+    fun clearTabNeedsRecovery(tabId: String) {
+        if (!initialized.get()) return
+        sleepController.clearTabNeedsRecovery(tabId)
     }
 
     fun ensureSelectedTabAwake() {
@@ -116,7 +134,12 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
             val hasTabs = state.tabs.isNotEmpty()
             val hasPrivateTabs = state.tabs.any { it.content.private }
             PrivateLockManager.onAppBackgrounded(app, hasPrivateTabs)
-            SessionService.startOrUpdate(app, isSleeping = false, hasTabs = hasTabs)
+            SessionService.startOrUpdate(
+                context = app,
+                isSleeping = false,
+                hasTabs = hasTabs,
+                isForeground = false,
+            )
             scope.launch(Dispatchers.IO) {
                 snapshotManager.saveNormalSnapshot(flushEngine = true)
             }
@@ -124,16 +147,14 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         }
     }
 
-    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         if (!initialized.get()) return
         sleepController.handleTrimMemory(level, startedActivities)
     }
 
     @Deprecated("Deprecated in Java")
-    @Suppress("DEPRECATION")
     override fun onLowMemory() {
-        onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {}

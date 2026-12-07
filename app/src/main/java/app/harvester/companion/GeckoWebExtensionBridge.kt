@@ -49,6 +49,13 @@ object GeckoWebExtensionBridge {
     private val _devToolsVisible = MutableStateFlow(false)
     val devToolsVisible: StateFlow<Boolean> = _devToolsVisible.asStateFlow()
 
+    private val _pageScrollable = MutableStateFlow(true)
+    val pageScrollable: StateFlow<Boolean> = _pageScrollable.asStateFlow()
+
+    fun resetPageScrollable() {
+        _pageScrollable.value = true
+    }
+
     fun init(ctx: Context, runtime: GeckoRuntime, components: Components) {
         if (!installed.compareAndSet(false, true)) return
         appContext = ctx.applicationContext
@@ -292,6 +299,10 @@ object GeckoWebExtensionBridge {
 
             if (type == "MEDIA_STATE_UPDATE") {
                 UhMediaController.onWebMediaState(json)
+                return GeckoResult.fromValue(true)
+            }
+            if (type == "PAGE_SCROLL_STATE") {
+                _pageScrollable.value = json.optBoolean("scrollable", true)
                 return GeckoResult.fromValue(true)
             }
 

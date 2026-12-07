@@ -1,0 +1,112 @@
+name: PR Stable Changelog Preview
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, synchronize, reopened ]
+
+concurrency:
+  group: pr-changelog-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  preview-changelog:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Build stable changelog preview
+        id: preview
+        run: |
+          python3 - << 'PYEOF'
+          import os, re
+
+          vc, vn = "?", "?"
+          if os.path.isfile("app/build.gradle.kts"):
+              with open("app/build.gradle.kts", "r", encoding="utf-8", errors="replace") as f:
+                  gradle = f.read()
+              m_vc = re.search(r"versionCode\s*=\s*(\d+)", gradle)
+              m_vn = re.search(r'versionName\s*=\s*"([^"]+)"', gradle)
+              if m_vc:
+                  vc = m_vc.group(1)
+              if m_vn:
+                  vn = m_vn.group(1)
+
+          since_code = "unknown"
+          source_file = "STABLE_RELEASE_NOTES.md" if os.path.isfile("STABLE_RELEASE_NOTES.md") else "RELEASE_NOTES.md"
+          raw = ""
+          if os.path.isfile(source_file):
+              with open(source_file, "r", encoding="utf-8", errors="replace") as f:
+                  raw = f.read()
+
+          m_since = re.search(r"<!--\s*since_stable_code:\s*(\d+)\s*-->", raw)
+          if m_since:
+              since_code = m_since.group(1)
+
+          cleaned = re.sub(r"<!--[\s\S]*?-->", "", raw).strip()
+          blocks = re.split(r"(?m)^##\s+", cleaned)
+          candidates = [b.strip() for b in blocks[1:] if b.strip()]
+          chosen = ""
+          if vn != "?" and candidates:
+              ver_norm = vn.lower().lstrip("v")
+              for blk in candidates:
+                  header = blk.splitlines()[0].strip().lower()
+                  if ver_norm in header:
+                      chosen = "\n".join(blk.splitlines()[1:]).strip()
+                      break
+          if not chosen and candidates:
+              chosen = "\n".join(candidates[0].splitlines()[1:]).strip()
+          if not chosen and cleaned:
+              lines = [ln for ln in cleaned.splitlines() if not ln.lstrip().startswith("# ")]
+              chosen = "\n".join(lines).strip()
+
+          if not chosen:
+              chosen = "_No curated entries found in STABLE_RELEASE_NOTES.md._"
+
+          body = (
+              "<!-- uh-pr-changelog-preview -->\n"
+              f"### Stable Release Changelog Preview — `v{vn}` (Build `{vc}`)\n"
+              f"Cumulative changes since stable build `{since_code}` (from `{source_file}`):\n\n"
+              f"{chosen}\n\n"
+              "---\n"
+              "_After merging this PR into `main`, reset `STABLE_RELEASE_NOTES.md` and update "
+              f"`since_stable_code` to `{vc}` on the next `dev` batch._\n"
+          )
+          with open("/tmp/pr_changelog_comment.md", "w", encoding="utf-8") as f:
+              f.write(body)
+          PYEOF
+
+      - name: Post or update PR preview comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('/tmp/pr_changelog_comment.md', 'utf8');
+            const marker = '<!-- uh-pr-changelog-preview -->';
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              per_page: 100,
+            });
+            const existing = comments.find(c => c.body && c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body,
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body,
+              });
+            }

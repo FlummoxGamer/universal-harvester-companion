@@ -270,21 +270,22 @@
 
         const net = Core.createGmNetApis(sn, meta, connects, hasGrant);
 
-        // Default identity is UH Browser; optional per-script compatibility alias for legacy checks
+        // Default identity is UH Browser; optional per-script compatibility alias remains strictly neutral
         const handlerName = packet.compatHandlerAlias === true
-            ? ["Grease", "monkey"].join("")
+            ? "UserscriptManager"
             : "UH Browser";
+        const appVersion = String(packet.appVersion || "");
 
         const gmInfo = {
             script: meta,
             scriptMetaStr: String(packet.scriptMetaStr || ""),
             scriptHandler: handlerName,
-            version: "2.4.163",
+            version: appVersion,
             injectInto: String(packet.injectInto || "auto"),
             sandboxMode: String(packet.sandbox || "js"),
             platform: {
-                browserName: "Firefox",
-                browserVersion: "136",
+                browserName: "UH Browser",
+                browserVersion: appVersion,
                 os: "Android",
                 arch: "arm64"
             }

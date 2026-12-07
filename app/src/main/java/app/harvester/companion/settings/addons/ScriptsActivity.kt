@@ -111,9 +111,7 @@ class ScriptsActivity : AppCompatActivity() {
                 var showInstallOptions by remember { mutableStateOf(false) }
                 var showUrlDialog by remember { mutableStateOf(false) }
                 var showTextDialog by remember { mutableStateOf(false) }
-                var showGlobalSettings by remember { mutableStateOf(false) }
                 var pendingInstall by remember { mutableStateOf<PendingUserscriptInstall?>(null) }
-                var settingsTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
                 var infoRow by remember { mutableStateOf<ScriptRowUi?>(null) }
                 var logTarget by remember { mutableStateOf<ScriptRowUi?>(null) }
                 var deleteTarget by remember { mutableStateOf<String?>(null) }
@@ -158,21 +156,6 @@ class ScriptsActivity : AppCompatActivity() {
                         pending = pending,
                         onInstalled = { reloadTick++ },
                         onDismiss = { pendingInstall = null },
-                    )
-                }
-
-                if (showGlobalSettings) {
-                    UserscriptGlobalSettingsSheet(
-                        onChanged = { reloadTick++ },
-                        onDismiss = { showGlobalSettings = false },
-                    )
-                }
-
-                settingsTarget?.let { script ->
-                    UserscriptPerScriptSettingsSheet(
-                        script = script,
-                        onChanged = { reloadTick++ },
-                        onDismiss = { settingsTarget = null },
                     )
                 }
 
@@ -239,7 +222,7 @@ class ScriptsActivity : AppCompatActivity() {
                     ScriptInfoDialog(
                         row = row,
                         onOpenSettings = {
-                            settingsTarget = UserscriptManager.loadScript(context, row.name)
+                            context.startActivity(UserscriptPerScriptSettingsActivity.createIntent(context, row.name))
                         },
                         onDismiss = { infoRow = null },
                     )
@@ -305,7 +288,9 @@ class ScriptsActivity : AppCompatActivity() {
                                 )
                             }
                         }
-                        IconButton(onClick = { showGlobalSettings = true }) {
+                        IconButton(onClick = {
+                            context.startActivity(UserscriptGlobalSettingsActivity.createIntent(context))
+                        }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.fx_ic_settings_24),
                                 contentDescription = "Userscript settings",
@@ -353,7 +338,7 @@ class ScriptsActivity : AppCompatActivity() {
                                         reloadTick++
                                     },
                                     onSettings = {
-                                        settingsTarget = UserscriptManager.loadScript(context, row.name)
+                                        context.startActivity(UserscriptPerScriptSettingsActivity.createIntent(context, row.name))
                                     },
                                     onEdit = {
                                         context.startActivity(

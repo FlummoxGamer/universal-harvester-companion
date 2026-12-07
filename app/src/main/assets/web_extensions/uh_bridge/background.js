@@ -14,13 +14,9 @@
         .then((cfg) => { if (cfg) B.applySettingsObject(cfg); })
         .catch(() => {});
 
-    api.runtime.sendNativeMessage("uhApp", { type: "GET_USERSCRIPT_REGISTRY" })
-        .then((reg) => {
-            if (reg && typeof B.syncUserscriptRegistry === "function") {
-                B.syncUserscriptRegistry(reg);
-            }
-        })
-        .catch(() => {});
+    if (typeof B.bootstrapUserscriptRegistry === "function") {
+        B.bootstrapUserscriptRegistry();
+    }
 
     api.runtime.onMessage.addListener((message, sender) => {
         if (!message) return undefined;
@@ -168,6 +164,15 @@
                 stage: String(message.stage || ""),
                 detail: String(message.detail || "")
             }).catch(() => {});
+            return Promise.resolve(true);
+        }
+        if (message.type === "UH_PAGE_SCROLL_STATE") {
+            if (sender && sender.tab && sender.tab.active) {
+                api.runtime.sendNativeMessage("uhApp", {
+                    type: "PAGE_SCROLL_STATE",
+                    scrollable: message.scrollable !== false
+                }).catch(() => {});
+            }
             return Promise.resolve(true);
         }
         if (message.type === "UH_NATIVE_CALL") {

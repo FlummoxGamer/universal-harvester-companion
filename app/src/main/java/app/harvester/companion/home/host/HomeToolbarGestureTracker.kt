@@ -1,7 +1,7 @@
 package app.harvester.companion.home.host
 
+import android.content.res.Configuration
 import android.content.res.Resources
-import android.os.SystemClock
 import android.view.MotionEvent
 import app.harvester.companion.R
 import app.harvester.companion.browser.BrowserViewModel
@@ -9,29 +9,25 @@ import app.harvester.companion.browser.reader.ReaderModeManager
 import kotlin.math.abs
 
 /**
- * Hysteresis-stabilized vertical scroll tracker for floating toolbar auto-hide.
- * Uses directional deadbands, axis locking, velocity gating, and a transition cooldown
- * so rapid back-and-forth scrolling never causes toolbar open/close jitter.
+ * Finger-tracked vertical scroll tracker driving [BrowserViewModel.toolbarHideProgress] 1:1.
+ * Locks the toolbar visible on short non-scrollable pages and yields cleanly on horizontal drags.
  */
 internal class HomeToolbarGestureTracker(
     private val resources: Resources,
     private val browserViewModel: BrowserViewModel,
 ) {
     companion object {
-        private const val TRANSITION_COOLDOWN_MS = 280L
-        private const val AXIS_LOCK_RATIO = 1.35f
+        private const val AXIS_LOCK_RATIO = 1.25f
+        private const val FLING_VELOCITY_DP_PER_SEC = 420f
     }
 
     private var startX = 0f
     private var startY = 0f
     private var lastY = 0f
     private var lastEventTimeMs = 0L
-    private var accumDy = 0f
-    private var reversalAccum = 0f
-    private var lockedDirection = 0 // -1 = scroll down (hide), +1 = scroll up (reveal), 0 = none
+    private var velocityPxPerSec = 0f // > 0 means scrolling down (hiding toolbar), < 0 means scrolling up (revealing)
     private var tracking = false
     private var axisLockedVertical = false
-    private var lastTransitionAtMs = 0L
 
     fun onTouchEvent(
         ev: MotionEvent,
@@ -42,6 +38,7 @@ internal class HomeToolbarGestureTracker(
         val readerActive = ReaderModeManager.state.value.isActive
         if (!onBrowser ||
             !browserViewModel.isAutoHideBarEnabled.value ||
+            !browserViewModel.isPageScrollable.value ||
             browserViewModel.isEditing.value ||
             browserViewModel.isImmersiveFullscreen.value ||
             browserViewModel.showFindInPage.value ||
@@ -53,14 +50,18 @@ internal class HomeToolbarGestureTracker(
             return
         }
 
-        // Ignore pinch-zoom or multi-finger gestures
         if (ev.pointerCount > 1) {
+            settleIfDragging()
             resetTracking()
             return
         }
 
         val density = resources.displayMetrics.density
-        val toolbarZonePx = 74f * density
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val measuredBarPx = browserViewModel.measuredToolbarHeightPx.value
+        val fallbackBarPx = ((if (isLandscape) 50f else 58f) * density).toInt()
+        val effectiveBarPx = (if (measuredBarPx > 0) measuredBarPx else fallbackBarPx).coerceAtLeast(1)
+        val toolbarZonePx = effectiveBarPx + (28f * density)
         val screenH = resources.displayMetrics.heightPixels.toFloat()
         val isBottom = browserViewModel.isBarBottom.value
 
@@ -73,28 +74,23 @@ internal class HomeToolbarGestureTracker(
                 startY = y
                 lastY = y
                 lastEventTimeMs = ev.eventTime
-                accumDy = 0f
-                reversalAccum = 0f
-                lockedDirection = 0
+                velocityPxPerSec = 0f
                 axisLockedVertical = false
             }
 
             MotionEvent.ACTION_MOVE -> {
                 if (!tracking) return
-                val now = SystemClock.elapsedRealtime()
                 val dy = ev.rawY - lastY
                 val dtMs = (ev.eventTime - lastEventTimeMs).coerceAtLeast(1L)
                 lastY = ev.rawY
                 lastEventTimeMs = ev.eventTime
 
-                if (abs(dy) < 0.5f) return
-
                 val totalDx = abs(ev.rawX - startX)
                 val totalDy = abs(ev.rawY - startY)
-                val touchSlopPx = 10f * density
+                val touchSlopPx = 8f * density
+
                 if (!axisLockedVertical) {
-                    if (totalDx > touchSlopPx && totalDx > totalDy * 1.1f) {
-                        // Horizontal swipe (carousel/tab gesture) — abort auto-hide for this touch
+                    if (totalDx > touchSlopPx && totalDx > totalDy * 1.05f) {
                         resetTracking()
                         return
                     }
@@ -105,58 +101,38 @@ internal class HomeToolbarGestureTracker(
                     }
                 }
 
-                // Enforce post-toggle cooldown to prevent frantic rapid-scroll oscillation
-                if ((now - lastTransitionAtMs) < TRANSITION_COOLDOWN_MS) {
-                    accumDy = 0f
-                    reversalAccum = 0f
-                    return
-                }
+                if (abs(dy) < 0.25f) return
 
-                val stepDir = if (dy < 0f) -1 else 1
-                val reversalDeadbandPx = 16f * density
-                if (lockedDirection != 0 && stepDir != lockedDirection) {
-                    reversalAccum += abs(dy)
-                    if (reversalAccum < reversalDeadbandPx) {
-                        return
-                    }
-                    // Confirmed deliberate direction reversal
-                    lockedDirection = stepDir
-                    accumDy = dy
-                    reversalAccum = 0f
-                } else {
-                    lockedDirection = stepDir
-                    reversalAccum = 0f
-                    accumDy += dy
-                }
-
-                val velocityPxPerSec = (abs(dy) / dtMs.toFloat()) * 1000f
-                val isFastFlick = velocityPxPerSec > (950f * density)
-                val hideThreshold = (if (isFastFlick) 32f else 52f) * density
-                val revealThreshold = (if (isFastFlick) 22f else 34f) * density
-                val currentlyHidden = browserViewModel.isToolbarAutoHidden.value
-
-                if (!currentlyHidden && accumDy <= -hideThreshold) {
-                    browserViewModel.setToolbarAutoHidden(true)
-                    lastTransitionAtMs = now
-                    accumDy = 0f
-                } else if (currentlyHidden && accumDy >= revealThreshold) {
-                    browserViewModel.setToolbarAutoHidden(false)
-                    lastTransitionAtMs = now
-                    accumDy = 0f
-                }
+                val instantVel = (-dy / dtMs.toFloat()) * 1000f
+                velocityPxPerSec = (velocityPxPerSec * 0.4f) + (instantVel * 0.6f)
+                val deltaProgress = -dy / effectiveBarPx.toFloat()
+                browserViewModel.dragToolbarProgressBy(deltaProgress)
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                settleIfDragging()
                 resetTracking()
             }
         }
     }
 
+    private fun settleIfDragging() {
+        if (!axisLockedVertical) return
+        val density = resources.displayMetrics.density
+        val flingThreshold = FLING_VELOCITY_DP_PER_SEC * density
+        val progress = browserViewModel.toolbarHideProgress.value
+        val shouldHide = when {
+            !browserViewModel.isPageScrollable.value -> false
+            velocityPxPerSec > flingThreshold -> true
+            velocityPxPerSec < -flingThreshold -> false
+            else -> progress >= 0.45f
+        }
+        browserViewModel.finishToolbarDrag(hide = shouldHide)
+    }
+
     private fun resetTracking() {
         tracking = false
         axisLockedVertical = false
-        accumDy = 0f
-        reversalAccum = 0f
-        lockedDirection = 0
+        velocityPxPerSec = 0f
     }
 }

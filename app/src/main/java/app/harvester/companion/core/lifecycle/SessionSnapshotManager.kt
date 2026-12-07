@@ -37,11 +37,15 @@ internal class SessionSnapshotManager(
 
     @Volatile
     private var didRestore = false
+    @Volatile
+    var isRestoring: Boolean = false
+        private set
     private var autoSaveJob: Job? = null
 
     fun restoreIfNeeded() {
         if (didRestore) return
         didRestore = true
+        isRestoring = true
         scope.launch(Dispatchers.IO) {
             try {
                 if (components.store.state.tabs.isEmpty()) {
@@ -76,6 +80,8 @@ internal class SessionSnapshotManager(
                 }
             } catch (e: Exception) {
                 UHLog.throwable("lifecycle_warn", "Failed restoring session snapshot", e)
+            } finally {
+                isRestoring = false
             }
         }
     }

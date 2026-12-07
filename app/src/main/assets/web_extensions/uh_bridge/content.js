@@ -161,4 +161,43 @@
         (document.head || document.documentElement).appendChild(injectScript);
         injectScript.remove();
     }
+
+    if (isTopFrame) {
+        let lastScrollable = null;
+        let scrollCheckTimer = 0;
+        const reportScrollability = () => {
+            scrollCheckTimer = 0;
+            try {
+                const docEl = document.documentElement;
+                const body = document.body;
+                const scrollH = Math.max(
+                    docEl ? docEl.scrollHeight : 0,
+                    body ? body.scrollHeight : 0
+                );
+                const viewH = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 0;
+                const scrollable = viewH <= 0 ? true : (scrollH - viewH) > 24;
+                if (scrollable !== lastScrollable) {
+                    lastScrollable = scrollable;
+                    api.runtime.sendMessage({
+                        type: "UH_PAGE_SCROLL_STATE",
+                        scrollable
+                    }).catch(() => {});
+                }
+            } catch (_e) {}
+        };
+        const scheduleScrollCheck = () => {
+            if (scrollCheckTimer) return;
+            scrollCheckTimer = setTimeout(reportScrollability, 120);
+        };
+        window.addEventListener("DOMContentLoaded", scheduleScrollCheck, { passive: true });
+        window.addEventListener("load", scheduleScrollCheck, { passive: true });
+        window.addEventListener("resize", scheduleScrollCheck, { passive: true });
+        if (typeof ResizeObserver === "function") {
+            const target = document.documentElement || document;
+            try {
+                new ResizeObserver(scheduleScrollCheck).observe(target);
+            } catch (_e) {}
+        }
+        scheduleScrollCheck();
+    }
 })(globalThis.__uhCs);

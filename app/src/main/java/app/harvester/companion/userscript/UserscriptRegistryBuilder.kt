@@ -1,6 +1,7 @@
 package app.harvester.companion.userscript
 
 import android.content.Context
+import app.harvester.companion.BuildConfig
 import app.harvester.companion.SessionRecorder
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.UserscriptStore
@@ -8,8 +9,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Compiles full native-registration bundles and per-URL manual-run payloads
- * for the UH Bridge background userscript engine, honoring Universal and Per-Script settings.
+ * Compiles chunked registry manifests, per-script execution bundles, and per-URL
+ * matching lists for the UH Bridge background userscript engine.
  */
 internal object UserscriptRegistryBuilder {
 
@@ -19,11 +20,96 @@ internal object UserscriptRegistryBuilder {
         return !(lower.startsWith("http://") || lower.startsWith("https://"))
     }
 
+    fun buildManifest(ctx: Context): JSONObject {
+        val appCtx = ctx.applicationContext
+        val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
+        val enabledScripts = UserscriptManager.loadScripts(appCtx)
+            .filter { script ->
+                UserscriptStore.isEnabled(appCtx, script.name) &&
+                    UserscriptSettingsStore.effectivePatterns(
+                        script,
+                        UserscriptSettingsStore.getScript(appCtx, script.name),
+                    ).isNotEmpty()
+            }
+
+        val namesArray = JSONArray()
+        val resourcesRoot = JSONObject()
+        val gmDataRoot = loadGmDataForScripts(appCtx, enabledScripts.map { it.name }.toSet())
+
+        for (script in enabledScripts) {
+            namesArray.put(script.name)
+            val resObj = UserscriptDependencyCache.loadCachedResources(appCtx, script)
+            if (resObj.length() > 0) {
+                resourcesRoot.put(script.name, resObj)
+            }
+        }
+
+        return JSONObject().apply {
+            put("scriptNames", namesArray)
+            put("gmData", gmDataRoot)
+            put("resources", resourcesRoot)
+            put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+        }
+    }
+
+    fun buildSingleScriptBundle(ctx: Context, name: String): JSONObject? {
+        if (name.isBlank()) return null
+        val appCtx = ctx.applicationContext
+        if (!UserscriptStore.isEnabled(appCtx, name)) return null
+        val script = UserscriptManager.loadScript(appCtx, name) ?: return null
+        val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
+        val packet = buildPacket(appCtx, script, globalCfg) ?: return null
+        val resourcesRoot = JSONObject()
+        val resObj = UserscriptDependencyCache.loadCachedResources(appCtx, script)
+        if (resObj.length() > 0) {
+            resourcesRoot.put(script.name, resObj)
+        }
+        val gmDataRoot = loadGmDataForScripts(appCtx, setOf(script.name))
+        return JSONObject().apply {
+            put("packet", packet)
+            put("gmData", gmDataRoot)
+            put("resources", resourcesRoot)
+            put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+        }
+    }
+
+    fun buildMatchingScriptNames(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {
+        val appCtx = ctx.applicationContext
+        val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
+        val namesArray = JSONArray()
+        if (!isBadUrl(url)) {
+            UserscriptManager.matchingScripts(appCtx, url)
+                .filter { script ->
+                    if (!UserscriptStore.isEnabled(appCtx, script.name)) return@filter false
+                    val cfg = UserscriptSettingsStore.getScript(appCtx, script.name)
+                    if (UserscriptSettingsStore.effectivePatterns(script, cfg).isEmpty()) return@filter false
+                    isTopFrame || !resolveNoFrames(script, cfg)
+                }
+                .forEach { namesArray.put(it.name) }
+        }
+        return JSONObject().apply {
+            put("names", namesArray)
+            put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+            if (isTopFrame && SessionRecorder.isActive()) {
+                val boot = buildCaptureBootPayload(appCtx)
+                if (boot.isNotBlank()) put("bootPayload", boot)
+            }
+        }
+    }
+
+    fun buildBootHooksPayload(ctx: Context): JSONObject {
+        val appCtx = ctx.applicationContext
+        val boot = if (SessionRecorder.isActive()) buildCaptureBootPayload(appCtx) else ""
+        return JSONObject().apply {
+            put("bootPayload", boot)
+        }
+    }
+
     fun buildFullRegistryPayload(ctx: Context): JSONObject {
         val appCtx = ctx.applicationContext
         val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
-        val allScripts = UserscriptManager.loadScripts(appCtx)
-        val enabledScripts = allScripts.filter { UserscriptStore.isEnabled(appCtx, it.name) }
+        val enabledScripts = UserscriptManager.loadScripts(appCtx)
+            .filter { UserscriptStore.isEnabled(appCtx, it.name) }
 
         val scriptsArray = JSONArray()
         val resourcesRoot = JSONObject()
@@ -57,8 +143,7 @@ internal object UserscriptRegistryBuilder {
             val matched = UserscriptManager.matchingScripts(appCtx, url).filter { script ->
                 if (!UserscriptStore.isEnabled(appCtx, script.name)) return@filter false
                 val cfg = UserscriptSettingsStore.getScript(appCtx, script.name)
-                val effectiveNoFrames = resolveNoFrames(script, cfg)
-                isTopFrame || !effectiveNoFrames
+                isTopFrame || !resolveNoFrames(script, cfg)
             }
             for (script in matched) {
                 val packet = buildPacket(appCtx, script, globalCfg) ?: continue
@@ -135,6 +220,7 @@ internal object UserscriptRegistryBuilder {
 
         return JSONObject().apply {
             put("name", script.name)
+            put("appVersion", BuildConfig.VERSION_NAME)
             put("code", script.body)
             put("runAt", effectiveRunAt)
             put("injectInto", effectiveInjectInto)
@@ -149,6 +235,7 @@ internal object UserscriptRegistryBuilder {
             put("excludes", JSONArray(excludes))
             put("disabledHosts", JSONArray())
             put("compatHandlerAlias", cfg.compatHandlerAlias)
+            put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
             put("scriptMetaStr", script.scriptMetaStr)
             put("meta", meta)
         }

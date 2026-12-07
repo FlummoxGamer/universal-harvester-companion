@@ -172,6 +172,9 @@
                     });
                     return;
                 }
+                if (typeof B.handleChunkedUserscriptSyncMessage === "function" && B.handleChunkedUserscriptSyncMessage(msg)) {
+                    return;
+                }
                 if (msg.action === "SYNC_USERSCRIPT_REGISTRY" && msg.registry) {
                     if (typeof B.syncUserscriptRegistry === "function") {
                         B.syncUserscriptRegistry(msg.registry);

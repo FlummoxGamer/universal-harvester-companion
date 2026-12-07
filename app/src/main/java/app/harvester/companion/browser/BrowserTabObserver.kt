@@ -7,12 +7,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.NavHostFragment
+import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.R
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
+import app.harvester.companion.core.lifecycle.AppSleepManager
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
@@ -97,6 +99,9 @@ internal object BrowserTabObserver {
                                 tlsRecoveryJob = null
                                 tlsRecoveryKey = null
                                 UhNavigationCompatState.clearLiveNavigationTarget()
+                                if (AppSleepManager.isRestoringSnapshot()) {
+                                    return@collect
+                                }
                                 if (hadSelectedTab || initialUrl.isNullOrBlank()) {
                                     TabPreviewCache.setLastActiveBitmap(null)
                                     try {
@@ -131,14 +136,24 @@ internal object BrowserTabObserver {
                                         override fun onCrash() {
                                             val latest = components.store.state.selectedTab ?: return
                                             if (latest.id == watchedTabId) {
-                                                compositorHelper.recoverTabProcess(components, latest, reason = "engine_onCrash")
+                                                compositorHelper.recoverTabProcess(
+                                                    components = components,
+                                                    tab = latest,
+                                                    reason = "engine_onCrash",
+                                                    context = fragment.context,
+                                                )
                                             }
                                         }
 
                                         override fun onProcessKilled() {
                                             val latest = components.store.state.selectedTab ?: return
                                             if (latest.id == watchedTabId) {
-                                                compositorHelper.recoverTabProcess(components, latest, reason = "engine_onProcessKilled")
+                                                compositorHelper.recoverTabProcess(
+                                                    components = components,
+                                                    tab = latest,
+                                                    reason = "engine_onProcessKilled",
+                                                    context = fragment.context,
+                                                )
                                             }
                                         }
                                     }
@@ -148,8 +163,13 @@ internal object BrowserTabObserver {
                                 }
                             }
 
-                            if (tab.engineState.crashed) {
-                                compositorHelper.recoverTabProcess(components, tab, reason = "state_crashed")
+                            if (tab.engineState.crashed || AppSleepManager.peekTabNeedsRecovery(tab.id)) {
+                                compositorHelper.recoverTabProcess(
+                                    components = components,
+                                    tab = tab,
+                                    reason = if (tab.engineState.crashed) "state_crashed" else "bg_process_killed",
+                                    context = fragment.context,
+                                )
                             }
 
                             val content = tab.content
@@ -186,6 +206,10 @@ internal object BrowserTabObserver {
                                 lastNormalizedHost = effectiveHost
                                 lastTabPrivate = tab.content.private
                                 UHLog.setPrivateModeActive(tab.content.private)
+                                if (tabChanged || hostChanged) {
+                                    GeckoWebExtensionBridge.resetPageScrollable()
+                                    viewModel.snapToolbarProgress(hide = false, animate = false)
+                                }
                                 viewModel.setToolbarAutoHidden(false)
                                 UhShieldEngine.onTabNavigated(tab.id, effectiveUrl)
                                 fragment.context?.let { ctx ->

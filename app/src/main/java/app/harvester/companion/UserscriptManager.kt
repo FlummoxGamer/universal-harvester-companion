@@ -215,12 +215,13 @@ object UserscriptManager {
         invalidateCache()
         return try {
             UserscriptDependencyCache.deleteRequires(ctx, name)
-            File(File(ctx.filesDir, "scripts"), "$name.js").delete().also {
-                UserscriptStore.forget(ctx, name)
-                app.harvester.companion.userscript.UserscriptSettingsStore.forgetScript(ctx, name)
-                MenuCommandStore.clearScript(name)
-                UserscriptLogStore.clearScript(name)
-            }
+            val deleted = File(File(ctx.filesDir, "scripts"), "$name.js").delete()
+            UserscriptStore.forget(ctx, name)
+            app.harvester.companion.userscript.UserscriptSettingsStore.forgetScript(ctx, name)
+            MenuCommandStore.clearScript(name)
+            UserscriptLogStore.clearScript(name)
+            GeckoWebExtensionBridge.syncUserscriptsRegistry()
+            deleted
         } catch (_: Exception) {
             false
         }
@@ -243,6 +244,18 @@ object UserscriptManager {
 
     fun buildFullRegistryPayload(ctx: Context): JSONObject =
         UserscriptRegistryBuilder.buildFullRegistryPayload(ctx)
+
+    fun buildRegistryManifest(ctx: Context): JSONObject =
+        UserscriptRegistryBuilder.buildManifest(ctx)
+
+    fun buildSingleScriptBundle(ctx: Context, name: String): JSONObject? =
+        UserscriptRegistryBuilder.buildSingleScriptBundle(ctx, name)
+
+    fun buildMatchingScriptNames(ctx: Context, url: String, isTopFrame: Boolean): JSONObject =
+        UserscriptRegistryBuilder.buildMatchingScriptNames(ctx, url, isTopFrame)
+
+    fun buildBootHooksPayload(ctx: Context): JSONObject =
+        UserscriptRegistryBuilder.buildBootHooksPayload(ctx)
 
     fun buildGeckoScriptPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject =
         UserscriptRegistryBuilder.buildPerUrlPayload(ctx, url, isTopFrame)

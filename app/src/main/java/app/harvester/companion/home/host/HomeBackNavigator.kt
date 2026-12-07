@@ -39,18 +39,21 @@ internal class HomeBackNavigator(
                     return
                 }
                 val navHost = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
+                    ?: activity.supportFragmentManager.findFragmentByTag("uh_nav_host")
                 val activeBrowser = navHost?.childFragmentManager?.fragments
-                    ?.firstOrNull { it is BrowserFragment && it.isVisible } as? BrowserFragment
+                    ?.firstOrNull { it is BrowserFragment && it.isAdded && !it.isHidden } as? BrowserFragment
                 if (activeBrowser != null) {
                     if (activeBrowser.onBackPressed()) return
-                    if (controller != null && controller.currentDestination?.id == R.id.browserFragment) {
+                    if (controller != null && controller.currentDestination?.id != R.id.homeFragment) {
                         if (!controller.popBackStack(R.id.homeFragment, false)) {
                             runCatching { controller.navigate(R.id.homeFragment) }
                         }
                         return
                     }
                 }
-                if (controller != null && controller.currentDestination?.id != R.id.homeFragment) {
+                if (controller != null && controller.currentDestination?.id != null &&
+                    controller.currentDestination?.id != R.id.homeFragment
+                ) {
                     if (controller.popBackStack()) return
                     runCatching { controller.navigate(R.id.homeFragment) }
                     return

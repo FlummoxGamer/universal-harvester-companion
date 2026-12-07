@@ -183,17 +183,14 @@ jobs:
           banner = os.environ.get("RELEASE_BANNER", "").strip()
           version_name = os.environ.get("VERSION_NAME_VAL", "").strip()
 
-          def load_curated_release_notes():
-              path = "RELEASE_NOTES.md"
-              if not os.path.isfile(path):
+          def extract_changelog_block(content):
+              cleaned = re.sub(r"<!--[\s\S]*?-->", "", content).strip()
+              if not cleaned:
                   return ""
-              with open(path, "r", encoding="utf-8", errors="replace") as f:
-                  content = f.read()
-              # Match explicit version block (## vX.Y.Z or ## X.Y.Z) or fall back to top ## block
-              blocks = re.split(r"(?m)^##\s+", content)
+              blocks = re.split(r"(?m)^##\s+", cleaned)
               candidates = [b.strip() for b in blocks[1:] if b.strip()]
               chosen = ""
-              if version_name:
+              if version_name and candidates:
                   ver_norm = version_name.lower().lstrip("v")
                   for blk in candidates:
                       header = blk.splitlines()[0].strip().lower()
@@ -202,8 +199,29 @@ jobs:
                           break
               if not chosen and candidates:
                   chosen = "\n".join(candidates[0].splitlines()[1:]).strip()
-              if chosen and "### " in chosen:
-                  return chosen
+              if not chosen:
+                  lines = [ln for ln in cleaned.splitlines() if not ln.lstrip().startswith("# ")]
+                  chosen = "\n".join(lines).strip()
+              has_items = any(
+                  ln.strip().startswith(("-", "*", "•", "### "))
+                  for ln in chosen.splitlines()
+              )
+              return chosen if (len(chosen) >= 8 and has_items) else ""
+
+          def load_curated_release_notes():
+              candidates = (
+                  ["RELEASE_NOTES.md"]
+                  if flavor == "dev"
+                  else ["STABLE_RELEASE_NOTES.md", "RELEASE_NOTES.md"]
+              )
+              for path in candidates:
+                  if not os.path.isfile(path):
+                      continue
+                  with open(path, "r", encoding="utf-8", errors="replace") as f:
+                      content = f.read()
+                  parsed = extract_changelog_block(content)
+                  if parsed:
+                      return parsed
               return ""
 
           curated = load_curated_release_notes()

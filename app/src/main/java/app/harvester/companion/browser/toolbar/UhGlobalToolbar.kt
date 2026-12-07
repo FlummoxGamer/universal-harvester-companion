@@ -3,9 +3,6 @@ package app.harvester.companion.browser.toolbar
 import android.content.res.Configuration
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -114,9 +111,30 @@ fun UhGlobalToolbar(
     var showSearchEnginePicker by remember { mutableStateOf(false) }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
+    var listenerDestId by remember(navController) {
+        mutableStateOf(navController.currentDestination?.id)
+    }
+    DisposableEffect(navController) {
+        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
+            listenerDestId = destination.id
+        }
+        navController.addOnDestinationChangedListener(listener)
+        listenerDestId = navController.currentDestination?.id
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+    val hasVisibleBrowserFragment = remember(backStackEntry, listenerDestId, isHostResumed) {
+        val activity = context as? AppCompatActivity
+        val navHost = activity?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment)
+            ?: activity?.supportFragmentManager?.findFragmentByTag("uh_nav_host")
+        navHost?.childFragmentManager?.fragments?.any { frag ->
+            frag is app.harvester.companion.browser.BrowserFragment && frag.isAdded && !frag.isHidden
+        } == true
+    }
     val currentDestinationId = backStackEntry?.destination?.id
-    val isHome = currentDestinationId == R.id.homeFragment || currentDestinationId == null
-    val isBrowser = currentDestinationId == R.id.browserFragment
+        ?: listenerDestId
+        ?: if (hasVisibleBrowserFragment) R.id.browserFragment else R.id.homeFragment
+    val isBrowser = currentDestinationId == R.id.browserFragment || hasVisibleBrowserFragment
+    val isHome = !isBrowser && currentDestinationId == R.id.homeFragment
 
     LaunchedEffect(selectedTab?.id, selectedTab?.content?.url, selectedTab?.translationsState) {
         UhTranslationManager.syncFromGeckoTabState(
@@ -193,23 +211,21 @@ fun UhGlobalToolbar(
     val readerState by ReaderModeManager.state.collectAsState()
     val isAutoHideEnabled by viewModel.isAutoHideBarEnabled.collectAsState()
     val isSwipeFullscreenEnabled by viewModel.isSwipeFullscreenEnabled.collectAsState()
-    val isToolbarAutoHidden by viewModel.isToolbarAutoHidden.collectAsState()
+    val liveHideProgress by viewModel.toolbarHideProgress.collectAsState()
     val isImmersiveFullscreen by viewModel.isImmersiveFullscreen.collectAsState()
     val isReaderFullscreen = isBrowser && readerState.isActive && readerState.prefs.isFullscreen
     val isAnyBrowserFullscreen = isBrowser && (isImmersiveFullscreen || isReaderFullscreen || selectedTab?.content?.fullScreen == true)
-    val shouldHideToolbar = isBrowser && !isEditing && !showFindInPage && !showZoomBar && (
-        isAnyBrowserFullscreen || (isAutoHideEnabled && isToolbarAutoHidden)
-    )
-    val toolbarHideProgress by animateFloatAsState(
-        targetValue = if (shouldHideToolbar) 1f else 0f,
-        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "toolbarAutoHide"
-    )
+    val toolbarHideProgress = when {
+        !isBrowser || isEditing || showFindInPage || showZoomBar -> 0f
+        isAnyBrowserFullscreen -> 1f
+        isAutoHideEnabled -> liveHideProgress.coerceIn(0f, 1f)
+        else -> 0f
+    }
     val isTabSecure = selectedTab?.content?.securityInfo?.isSecure == true
 
-    LaunchedEffect(isBrowser, isEditing, showFindInPage, showZoomBar) {
-        if (!isBrowser || isEditing || showFindInPage || showZoomBar) {
-            viewModel.setToolbarAutoHidden(false)
+    LaunchedEffect(isBrowser, isEditing, showFindInPage, showZoomBar, isAutoHideEnabled) {
+        if (!isBrowser || isEditing || showFindInPage || showZoomBar || !isAutoHideEnabled) {
+            viewModel.snapToolbarProgress(hide = false, animate = false)
             if (!isBrowser) viewModel.setImmersiveFullscreen(false)
         }
     }
@@ -288,11 +304,6 @@ fun UhGlobalToolbar(
                 onFillUrl = actions.onFillUrl
             )
         } else {
-            val barPositionModifier = when {
-                isBarBottom -> Modifier.navigationBarsPadding()
-                showLandscapeStrip -> Modifier
-                else -> Modifier.statusBarsPadding()
-            }
             val isTabTranslateBusy = selectedTab?.translationsState?.isTranslateProcessing == true ||
                 selectedTab?.translationsState?.isRestoreProcessing == true
             val statusBarBackingColor = if (readerState.isActive) {
@@ -314,11 +325,7 @@ fun UhGlobalToolbar(
                     onNewTab = { actions.openNewModeTab(isPrivateMode) },
                     modifier = Modifier.align(Alignment.TopCenter)
                 )
-            } else if (
-                isBrowser &&
-                selectedTab?.content?.fullScreen != true &&
-                (isBarBottom || isImmersiveFullscreen || readerState.isActive)
-            ) {
+            } else if (isBrowser && selectedTab?.content?.fullScreen != true) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -371,7 +378,6 @@ fun UhGlobalToolbar(
                 translateState = translateState,
                 searchEngine = searchEngine,
                 toolbarHideProgress = toolbarHideProgress,
-                barPositionModifier = barPositionModifier,
                 onOpenSearchEnginePicker = { showSearchEnginePicker = true },
             )
 

@@ -13,22 +13,26 @@ android {
     minSdk = 26
     targetSdk = 36
     // RELEASE CHECKLIST & BUILD GUARDRAILS (MANDATORY ON EVERY BATCH):
-    // 1. Version Bump: Increment versionCode (+1) and bump versionName on every single batch.
-    // 2. User-Facing Release Notes (/RELEASE_NOTES.md):
-    //    - Rewrite /RELEASE_NOTES.md for the new version on every batch.
-    //    - Include ONLY direct user-facing changes: new features, UX improvements, bug fixes,
-    //      privacy/security upgrades, and noticeable performance or stability gains.
-    //    - NEVER include internal engineering work with no direct user visibility (no file splits,
-    //      directory moves, code cleanups, refactors, Gradle/GitHub Actions/CI pipeline tweaks,
-    //      or internal module names).
-    //    - NEVER mention third-party browser or product brand names in release notes, UI, or comments.
+    // 1. Version Bump & Commit Title:
+    //    - Increment versionCode (+1) and bump versionName on every single batch.
+    //    - Keep commit titles short and version-prefixed directly stating batch changes
+    //      (e.g., "v2.4.169 Fix toolbar sync and userscripts").
+    // 2. Dual User-Facing Release Notes (/RELEASE_NOTES.md + /STABLE_RELEASE_NOTES.md):
+    //    - Rewrite /RELEASE_NOTES.md for the new dev batch on every batch.
+    //    - Update /STABLE_RELEASE_NOTES.md cumulatively in place: merge, refine, or remove
+    //      overlapping topics so only current final user-facing behavior remains.
+    //    - After a PR from dev merges to main, reset /STABLE_RELEASE_NOTES.md on the next
+    //      batch and update its `since_stable_code` marker to the released stable versionCode.
+    //    - Include ONLY direct user-facing changes (features, UX, fixes, privacy, perf).
+    //    - NEVER include internal engineering details (file splits, refactors, CI tweaks)
+    //      and NEVER mention third-party browser or product brand names in notes, UI, or comments.
     // 3. Build Environment Guardrail (DO NOT VIOLATE):
     //    - NEVER run local Gradle/APK builds inside the editor sandbox; leave all APK compilation
     //      and packaging exclusively to GitHub Actions (.github/workflows/build.yml).
     //    - NEVER create or leave behind local build artifacts (debug.keystore, debug.keystore.base64,
     //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
-    versionCode = 238
-    versionName = "2.4.168"
+    versionCode = 239
+    versionName = "2.4.169"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

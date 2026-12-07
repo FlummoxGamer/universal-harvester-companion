@@ -59,6 +59,9 @@
                 "cs_userscript_core.js",
                 "cs_userscript_gm_net.js",
                 "cs_userscript_gm.js",
+                "cs_userscript_matcher.js",
+                "cs_userscript_sandbox.js",
+                "cs_userscript_page_bridge.js",
                 "cs_userscript_env.js",
                 "cs_userscript_install.js",
                 "content.js"

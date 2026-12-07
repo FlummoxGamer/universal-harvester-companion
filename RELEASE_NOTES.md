@@ -1,12 +1,14 @@
-# UH Browser v2.4.168
+## v2.4.169 (Build 239)
 
-## Zero-Leak Anti-Fingerprinting Overhaul
-- **Unconditional WebRTC IP Leak Blocking**: Enforces relay-only WebRTC networking at both the browser engine and JavaScript layers and strips host and STUN IP candidates from ICE events and SDP descriptions, preventing local and public IP leaks on Wi-Fi and mobile data.
-- **Automatic Geolocation Protection**: Blocks JavaScript GPS and location queries automatically with standard permission denial when Anti-Fingerprinting is enabled, keeping site permission checks consistent.
-- **Full Locale & Timezone Lockdown (`en-US` / `UTC`)**: Locks all internationalization formatting APIs (`Intl.DateTimeFormat`, `NumberFormat`, `Collator`, `PluralRules`, `RelativeTimeFormat`, `ListFormat`, `DisplayNames`, `Segmenter`), `Date` strings, `Number.toLocaleString`, `Accept-Language`, and Web Workers to `en-US` and `UTC` so real country, language, and timezone formatting never leak.
-- **Per-Site Plugin Randomization Restored**: Combines shuffled built-in PDF viewer entries with a per-site PDF handler entry so plugin fingerprints differ cleanly across every domain even when sorted alphabetically.
-- **Modern Android User-Agent Crowd Rotation**: Rotates modern Android versions (`13`, `14`, `15`) with the mainstream ESR engine token consistently across HTTP headers, JavaScript, iframes, and Workers, switching cleanly to a standard Linux desktop profile when Desktop Mode is active.
-- **Generic WebGL Crowd Identity & Pixel Farbling**: Masks real GPU vendor and renderer strings to a universal generic identity with consistent hardware limits and per-site pixel farbling, eliminating unique mobile GPU model leaks.
-- **Display, HDR, Gamut & System Color Normalization**: Normalizes `color-gamut` (`srgb`), `dynamic-range` (`standard`), `prefers-reduced-motion`, `forced-colors`, `prefers-contrast`, pointer/hover media queries, `visualViewport` parity, and CSS system colors so flagship OLED displays and OS theme accents cannot identify your device.
-- **48 kHz Audio Standardization & Widened Stock Font Set**: Standardizes WebAudio sample rate to 48000 Hz with clamped audio latencies, neutralizes OS text-to-speech voice enumeration, and widens the allowed stock Android font baseline while continuing to block OEM and custom fonts.
-- **Hardware, Sensor, Timing & Local Network Lockdown**: Blocks WebBluetooth, WebUSB, WebSerial, WebHID, and WebNFC probing, masks Screen Orientation and suppresses accelerometer/gyroscope motion sensors, quantizes high-resolution performance and event timers, disables EDNS Client Subnet on DNS-over-HTTPS, and blocks IPv4 and IPv6 local-network probes.
+### Features & Improvements
+- **Full-Screen Userscript Settings**: Converted both Universal Userscript Settings and Per-Script Settings into dedicated full-screen pages with consistent app surface dialogs and subtle outlines.
+- **Enhanced Page-World Userscript Compatibility**: Upgraded the userscript runtime with an isolated page-world bridge, neutral browser handler identity with optional per-script compatibility mode, and smoother support for draggable overlays across search and web pages.
+- **Strict Private Tab Gating**: Enforced the per-script "Allow in Private tabs" setting (defaulting off for Private tabs) across both page injection and menu commands.
+
+### Bug Fixes
+- **Smooth Finger-Tracked Toolbar & Bottom Strip Sync**: Synchronized toolbar auto-hide scrolling 1:1 with finger movement and viewport clipping in both top and bottom bar modes, preventing floating or jittering website bottom navigation bars and keeping the toolbar visible on short non-scrollable pages.
+- **Background Resume & Tab Recovery**: Fixed blank white screens, misrouted Home menus, and accidental back-navigation exits after long background stays, silently reloading killed background tabs cleanly with normal address bar progress.
+- **Userscript Loading & Uninstall Sync**: Resolved script storage race conditions and ensured uninstalled scripts clear immediately without blocking page navigation.
+
+### Performance & Stability
+- **Low-Memory Background Sleep**: Preserved low-RAM sleep for backgrounded tabs while detecting background engine kills and modernizing memory-pressure cleanup.

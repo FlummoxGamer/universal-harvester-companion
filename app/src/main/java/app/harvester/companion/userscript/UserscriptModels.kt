@@ -85,7 +85,7 @@ data class UserscriptScriptSettings(
     val runAtOverride: String = "", // "" = script default
     val injectIntoOverride: String = "", // "" = global/script default, auto | page | content
     val frameMode: String = "default", // default | top | all
-    val compatHandlerAlias: Boolean = false, // false = "UH Browser", true = legacy handler alias
+    val compatHandlerAlias: Boolean = false, // false = "UH Browser", true = "UserscriptManager"
     val useOriginalMatches: Boolean = true,
     val customMatches: List<String> = emptyList(),
     val customExcludes: List<String> = emptyList(),

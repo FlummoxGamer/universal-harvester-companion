@@ -1,8 +1,8 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Background Module: Userscript Sandbox & Execution Wrapper Builder
-// Builds lexical-scoped (`with (winProxy)`) wrappers, MAIN-world runners, and
-// @unwrap / @inject-into / @sandbox handlers so @require globals (e.g. SystemJS)
-// resolve identically to desktop userscript managers.
+// UH Bridge Background Module: Userscript Execution Wrapper Builder
+// Routes auto/page scripts (including full GM_* scripts) to the true page-world
+// runner with nonce GM bridging, and falls back seamlessly to the isolated
+// shadow-target sandbox if CSP blocks page injection or inject-into=content.
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
@@ -18,13 +18,16 @@
         ].join("\n");
     }
 
-    function buildCompiledUserscript(packet, forceRerun) {
+    function buildCompiledUserscript(packet, forceRerun, overrideAllowInPrivateTabs) {
         const scriptName = String(packet.name || "userscript");
         const runAt = String(packet.runAt || "document-end").toLowerCase();
         const injectInto = String(packet.injectInto || "auto").toLowerCase();
         const unwrap = packet.unwrap === true;
         const waitForBody = !forceRerun && runAt === "document-body";
         const isGrantNone = packet.grantNone === true;
+        const allowInPrivateTabs = typeof overrideAllowInPrivateTabs === "boolean"
+            ? overrideAllowInPrivateTabs
+            : (packet.allowInPrivateTabs === true);
         const requiresList = Array.isArray(packet.requires) ? packet.requires : [];
         const combinedBody = (requiresList.length > 0 ? (requiresList.join("\n;\n") + "\n;\n") : "") +
             String(packet.code || "");
@@ -34,6 +37,7 @@
         const disabledHostsJson = JSON.stringify(Array.isArray(packet.disabledHosts) ? packet.disabledHosts : []);
         const packetMetaJson = JSON.stringify({
             name: scriptName,
+            appVersion: String(packet.appVersion || ""),
             meta: packet.meta || { name: scriptName },
             connects: Array.isArray(packet.connects) ? packet.connects : [],
             grants: Array.isArray(packet.grants) ? packet.grants : [],
@@ -45,11 +49,8 @@
         });
 
         const safeUrlTag = encodeURIComponent(scriptName);
-        const preferMainWorld = (isGrantNone && injectInto !== "content") || (unwrap && injectInto !== "content");
+        const preferPageWorld = injectInto !== "content";
 
-        // Lexical sandbox body uses non-strict `with (__env.winProxy)` so bare globals
-        // defined on window/self by @require libraries (e.g., System from SystemJS)
-        // resolve cleanly in the userscript body without ReferenceError.
         const sandboxFallbackBlock = isGrantNone
             ? [
                 "    try {",
@@ -97,18 +98,18 @@
                 "  }"
             ];
 
-        const execBody = preferMainWorld
+        const execBody = preferPageWorld
             ? [
-                "  var __env = __b.createEnv(" + packetMetaJson + ", true);",
-                "  var __ranMain = __b.tryRunInMainWorld(" +
-                    JSON.stringify(scriptName) + ", " +
-                    JSON.stringify(combinedBody) + ", __env.gm.GM_info, " + (unwrap ? "true" : "false") + ");",
-                "  if (!__ranMain) {",
+                "  var __meta = " + packetMetaJson + ";",
+                "  var __env = __b.createEnv(__meta);",
+                "  var __ranPage = __b.tryRunInPageWorld(__meta, " +
+                    JSON.stringify(combinedBody) + ", __env, " + (unwrap ? "true" : "false") + ");",
+                "  if (!__ranPage) {",
                 sandboxFallbackBlock.join("\n"),
                 "  }"
             ]
             : [
-                "  var __env = __b.createEnv(" + packetMetaJson + ", false);",
+                "  var __env = __b.createEnv(" + packetMetaJson + ");",
                 sandboxFallbackBlock.join("\n")
             ];
 
@@ -127,6 +128,7 @@
             "(function(){",
             "var __b = globalThis.__uhUsBridge;",
             "if (!__b) return;",
+            "if (typeof __b.canRunInCurrentContext === 'function' && !__b.canRunInCurrentContext(" + (allowInPrivateTabs ? "true" : "false") + ")) return;",
             "if (!__b.matchesUrl(" + patternsJson + ", " + excludesJson + ", " + disabledHostsJson + ")) return;",
             "var __exec = function() {",
             "  if (!__b.claimExecution(" + JSON.stringify(scriptName) + ", " + (forceRerun ? "true" : "false") + ")) return;",
