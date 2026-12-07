@@ -153,21 +153,29 @@
         if (!cfg) return;
         C.pageProtectState = cfg;
         const paused = cfg.paused === true;
-        const bootSnapshot = JSON.stringify({
+        const effFpMode = paused ? 0 : (typeof cfg.fpMode === "number" ? cfg.fpMode : (cfg.antiFingerprint ? (cfg.strictFingerprint ? 2 : 1) : 0));
+        const fpPayload = {
             shieldLevel: paused ? 0 : (cfg.shieldLevel || 0),
             paused: paused,
             blockPopups: paused ? false : cfg.blockPopups === true,
             backgroundPlay: cfg.backgroundPlay === true,
             webrtcPolicy: paused ? 0 : (cfg.webrtcPolicy || 0),
-            antiFingerprint: paused ? false : cfg.antiFingerprint === true,
-            strictFingerprint: cfg.strictFingerprint === true,
-            dnt: cfg.dnt === true,
+            fpMode: effFpMode,
+            antiFingerprint: effFpMode > 0,
+            strictFingerprint: effFpMode === 2,
+            fpGeoIpSync: effFpMode > 0 && cfg.fpGeoIpSync === true,
+            fpGeoTz: effFpMode > 0 ? (cfg.fpGeoTz || "") : "",
+            fpGeoOffsetMin: effFpMode > 0 && typeof cfg.fpGeoOffsetMin === "number" ? cfg.fpGeoOffsetMin : null,
+            fpGeoLocale: effFpMode > 0 ? (cfg.fpGeoLocale || "") : "",
+            fpGeoAcceptLang: effFpMode > 0 ? (cfg.fpGeoAcceptLang || "") : "",
+            dnt: cfg.dnt === true && effFpMode === 0,
             annoyances: !paused && cfg.annoyances !== false,
             fpSessionSalt: cfg.fpSessionSalt || "",
             forceDarkWeb: cfg.forceDarkWeb === true,
             enhanceDark: cfg.enhanceDark === true,
             darkBypassed: cfg.darkBypassed === true
-        });
+        };
+        const bootSnapshot = JSON.stringify(fpPayload);
         try {
             sessionStorage.setItem("__uh_boot_cfg", bootSnapshot);
         } catch (_e) {}
@@ -181,6 +189,9 @@
                 darkBypassed: cfg.darkBypassed === true
             }));
         } catch (_e) {}
+        if (typeof globalThis.__uhFpOnDynamicBoot === "function") {
+            try { globalThis.__uhFpOnDynamicBoot(fpPayload); } catch (_e) {}
+        }
         const shieldOn = (cfg.shieldLevel || 0) > 0 && !paused;
         const elemhide = cfg.elemhide === true;
         C.applyCosmeticStyle(elemhide ? [] : (cfg.cosmetics || []), shieldOn && !elemhide);

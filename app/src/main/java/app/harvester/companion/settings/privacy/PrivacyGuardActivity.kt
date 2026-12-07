@@ -38,10 +38,12 @@ import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.ProtectionStatsPanel
 import app.harvester.companion.privacy.ShieldLevel
+import app.harvester.companion.privacy.UhGeoIpSyncManager
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.settings.components.SettingsCategory
 import app.harvester.companion.settings.components.SettingsRow
+import app.harvester.companion.settings.components.SettingsSwitchItem
 import app.harvester.companion.settings.components.SettingsSwitchRow
 import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
@@ -76,6 +78,11 @@ class PrivacyGuardActivity : AppCompatActivity() {
                 var fpMode by remember {
                     mutableIntStateOf(SettingsPrefs.getAntiFingerprintMode(context))
                 }
+                var geoIpSync by remember {
+                    mutableStateOf(SettingsPrefs.isAntiFpGeoIpSyncEnabled(context))
+                }
+                val geoProfile by UhGeoIpSyncManager.profile.collectAsState()
+                val geoSyncing by UhGeoIpSyncManager.isSyncing.collectAsState()
 
                 var showShieldDialog by remember { mutableStateOf(false) }
                 var showHttpsDialog by remember { mutableStateOf(false) }
@@ -98,8 +105,8 @@ class PrivacyGuardActivity : AppCompatActivity() {
                 )
                 val fpOptions = listOf(
                     "Off" to "Use native browser traits without fingerprint masking",
-                    "Standard (Recommended)" to "Randomizes canvas, WebGL & audio per visit and aligns Android browser headers with full compatibility",
-                    "Strict" to "Maximum protection — adds standardized screen/viewport, strict font allowlist & engine fingerprinting hardening",
+                    "Standard (Recommended)" to "Native engine canvas, WebGL, audio & font hardening with full site compatibility and WebRTC IP leak protection",
+                    "Strict" to "Maximum native engine fingerprinting resistance, tighter timing & layout clamping, and automatic WebRTC Relay Only",
                 )
                 val redirectOptions = listOf(
                     "Block App Redirects" to "Keep links inside UH (Private tabs always block automatic app launches)",
@@ -286,6 +293,33 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             insideCard = true,
                             onClick = { showFpDialog = true },
                         )
+                        if (fpMode > 0) {
+                            UhSettingsDivider()
+                            val activeGeo = geoProfile
+                            val geoSubtitle = when {
+                                !geoIpSync -> "Match timezone & language to your exit IP (useful with VPNs)"
+                                geoSyncing -> "Syncing timezone & language to active IP..."
+                                activeGeo != null -> "Synced: ${activeGeo.ianaTimeZone} • ${activeGeo.primaryLocale}"
+                                else -> "Will align timezone & language to your exit IP when online"
+                            }
+                            SettingsSwitchItem(
+                                title = "Match IP Timezone & Language",
+                                subtitle = geoSubtitle,
+                                checked = geoIpSync,
+                                iconRes = R.drawable.uh_ic_pg_doh_dns_24,
+                                insideCard = true,
+                                onCheckedChange = { enabled ->
+                                    geoIpSync = enabled
+                                    SettingsPrefs.setAntiFpGeoIpSyncEnabled(context, enabled)
+                                    if (enabled) {
+                                        UhGeoIpSyncManager.refreshIfEnabled(context, force = true)
+                                    } else {
+                                        UhGeoIpSyncManager.clear()
+                                    }
+                                    UhPrivacyController.applyAllToEngine(context)
+                                },
+                            )
+                        }
                         UhSettingsDivider()
                         SettingsSwitchRow(
                             title = "Auto-Shred Closed Sites",

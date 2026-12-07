@@ -115,11 +115,14 @@
         if (!/Gecko\//i.test(cleaned) && !/Firefox\//i.test(cleaned)) {
             return cleaned;
         }
-        // Crowd-blend to mainstream Firefox release token to eliminate bleeding-edge version uniqueness
+        // Preserve genuine live engine version while normalizing OS/device tokens
+        const rvMatch = cleaned.match(/rv:(\d+(?:\.\d+)?)/i) || cleaned.match(/Firefox\/(\d+(?:\.\d+)?)/i);
+        const rawVer = rvMatch ? rvMatch[1] : "154.0";
+        const ver = rawVer.indexOf(".") >= 0 ? rawVer : (rawVer + ".0");
         if (/Mobile|Android/i.test(cleaned)) {
-            return "Mozilla/5.0 (Android 10; Mobile; rv:136.0) Gecko/136.0 Firefox/136.0";
+            return "Mozilla/5.0 (Android 10; Mobile; rv:" + ver + ") Gecko/" + ver + " Firefox/" + ver;
         }
-        return "Mozilla/5.0 (X11; Linux x86_64; rv:136.0) Gecko/20100101 Firefox/136.0";
+        return "Mozilla/5.0 (X11; Linux x86_64; rv:" + ver + ") Gecko/20100101 Firefox/" + ver;
     }
 
     function createEmptyRuleEngine() {
@@ -155,9 +158,15 @@
         clearUrls: true,
         deAmp: true,
         blockPopups: true,
+        fpMode: 1,
         antiFingerprint: true,
         strictFingerprint: false,
         fpSessionSalt: "",
+        fpGeoIpSync: false,
+        fpGeoTz: "",
+        fpGeoOffsetMin: null,
+        fpGeoLocale: "",
+        fpGeoAcceptLang: "",
         refererTrim: true,
         lanGuard: true,
         annoyances: true,

@@ -38,7 +38,6 @@
                 "cs_fp_surface.js",
                 "cs_fp_audio_fonts.js",
                 "cs_fp_popup_guard.js",
-                "cs_fp_csp_fallback.js",
                 "cs_fp_sync.js",
                 "cs_cosmetics.js",
                 "cs_ad_collapse.js",

@@ -12,12 +12,18 @@ android {
     applicationId = "app.harvester.companion"
     minSdk = 26
     targetSdk = 36
-    // RELEASE CHECKLIST (EVERY BATCH):
-    // 1. Bump versionCode (+1) and versionName on every batch.
-    // 2. Update /RELEASE_NOTES.md with user-facing feature additions, bug fixes, and issue fixes only
-    //    (never include GitHub workflow/CI/build upgrades, file changes, or internal repo plumbing).
-    versionCode = 233
-    versionName = "2.4.163"
+    // RELEASE CHECKLIST (MANDATORY ON EVERY BATCH):
+    // 1. Version Bump: Increment versionCode (+1) and bump versionName on every single batch.
+    // 2. User-Facing Release Notes (/RELEASE_NOTES.md):
+    //    - Rewrite /RELEASE_NOTES.md for the new version on every batch.
+    //    - Include ONLY direct user-facing changes: new features, UX improvements, bug fixes,
+    //      privacy/security upgrades, and noticeable performance or stability gains.
+    //    - NEVER include internal engineering work with no direct user visibility (no file splits,
+    //      directory moves, code cleanups, refactors, Gradle/GitHub Actions/CI pipeline tweaks,
+    //      or internal module names).
+    //    - NEVER mention third-party browser or product brand names in release notes, UI, or comments.
+    versionCode = 234
+    versionName = "2.4.164"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

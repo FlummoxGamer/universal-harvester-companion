@@ -71,6 +71,7 @@ object UhPrivacyController {
             }
         }
         applyAllToEngine(ctx)
+        UhGeoIpSyncManager.refreshIfEnabled(ctx)
     }
 
     fun isDarkModeActive(ctx: Context): Boolean = ThemePrefs.isDark(ctx)

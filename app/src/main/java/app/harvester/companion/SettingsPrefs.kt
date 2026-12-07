@@ -245,6 +245,7 @@ object SettingsPrefs {
     const val K_PG_POPUP_BLOCK = "pg_popup_block"   // Block popups & ad-tab hijacks
     const val K_PG_CLEAR_URLS = "pg_clear_urls"     // Strip tracking URL parameters
     const val K_PG_FP_STRICT = "pg_fingerprint_strict" // Legacy strict flag mirrored by K_PG_FP_MODE == 2
+    const val K_PG_FP_GEOIP_SYNC = "pg_fingerprint_geoip_sync" // Opt-in exit-IP timezone & locale sync
 
     fun getAntiFingerprintMode(ctx: Context): Int {
         val prefs = p(ctx)
@@ -267,6 +268,13 @@ object SettingsPrefs {
             .putBoolean(K_PG_FINGERPRINT, clamped > 0)
             .putBoolean(K_PG_FP_STRICT, clamped == 2)
             .apply()
+    }
+
+    fun isAntiFpGeoIpSyncEnabled(ctx: Context): Boolean =
+        getBool(ctx, K_PG_FP_GEOIP_SYNC, false)
+
+    fun setAntiFpGeoIpSyncEnabled(ctx: Context, enabled: Boolean) {
+        setBool(ctx, K_PG_FP_GEOIP_SYNC, enabled)
     }
     const val K_PG_AUTO_SHRED = "pg_auto_shred"     // Opt-in auto-clear site data when last tab closes
     const val K_PG_AUTO_SHRED_ALLOW_HOSTS = "pg_auto_shred_allow_hosts"

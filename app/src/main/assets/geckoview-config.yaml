@@ -14,10 +14,28 @@ prefs:
   network.trr.disable-ECS: true
   media.peerconnection.ice.default_address_only: true
   media.peerconnection.ice.no_host: true
-  privacy.fingerprintingProtection: false
-  privacy.fingerprintingProtection.pbmode: false
-  privacy.fingerprintingProtection.overrides: "+AllTargets,-CSSPrefersColorScheme,-JSDateTimeUTC"
+  media.peerconnection.ice.proxy_only_if_behind_proxy: false
+  privacy.fingerprintingProtection: true
+  privacy.fingerprintingProtection.pbmode: true
+  privacy.fingerprintingProtection.overrides: "+AllTargets,+CanvasRandomization,-CanvasImageExtractionPrompt,-CSSPrefersColorScheme,-JSDateTimeUTC,-HttpUserAgent,-MediaCapabilities,-WindowOuterSize,-ScreenRect"
+  privacy.resistFingerprinting.randomization.daily_reset.enabled: true
+  privacy.resistFingerprinting.randomization.daily_reset.private.enabled: true
+  privacy.partition.network_state: true
+  privacy.partition.serviceWorkers: true
+  privacy.partition.always_partition_third_party_non_cookie_storage: true
+  privacy.partition.always_partition_third_party_non_cookie_storage.exempt_sessionstorage: false
   privacy.bounceTrackingProtection.mode: 1
+  layout.css.font-visibility.standard: 1
+  layout.css.font-visibility.private: 1
+  layout.css.font-visibility.resistFingerprinting: 1
+  dom.netinfo.enabled: false
+  dom.battery.enabled: false
+  device.sensors.enabled: false
+  media.webspeech.synth.enabled: false
+  privacy.reduceTimerPrecision: true
+  privacy.resistFingerprinting.reduceTimerPrecision.microseconds: 1000
+  network.http.sendRefererHeader: 2
+  network.http.referer.XOriginTrimmingPolicy: 2
   gfx.webrender.all: true
   image.decode-immediately.enabled: false
   image.mem.decode_bytes_at_a_time: 262144

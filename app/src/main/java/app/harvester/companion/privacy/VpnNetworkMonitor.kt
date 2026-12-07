@@ -54,6 +54,7 @@ object VpnNetworkMonitor {
     }
 
     private fun onNetworkChanged(appCtx: Context) {
+        UhGeoIpSyncManager.onNetworkChanged(appCtx)
         val nowYield = isVpnOrPrivateDnsActive(appCtx)
         if (nowYield == lastYieldActive) return
         lastYieldActive = nowYield

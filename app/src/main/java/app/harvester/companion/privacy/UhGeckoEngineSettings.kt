@@ -50,7 +50,7 @@ internal object UhGeckoEngineSettings {
         val backgroundPlay = SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true)
         val gpc = SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_GPC, true)
         val fpMode = SettingsPrefs.getAntiFingerprintMode(ctx)
-        val nativeStrictFpp = fpMode == 2
+        val nativeFpp = UhAntiFingerprintPolicy.isNativeFppEnabled(fpMode)
 
         return DefaultSettings(
             remoteDebuggingEnabled = false,
@@ -67,8 +67,8 @@ internal object UhGeckoEngineSettings {
             trackingProtectionPolicy = buildTrackingProtectionPolicy(ctx),
             httpsOnlyMode = buildHttpsOnlyMode(ctx),
             globalPrivacyControlEnabled = gpc,
-            fingerprintingProtection = nativeStrictFpp,
-            fingerprintingProtectionPrivateBrowsing = nativeStrictFpp,
+            fingerprintingProtection = nativeFpp,
+            fingerprintingProtectionPrivateBrowsing = nativeFpp,
             queryParameterStripping = clearUrls,
             queryParameterStrippingPrivateBrowsing = true,
             dohSettingsMode = doh.mode,
@@ -94,8 +94,8 @@ internal object UhGeckoEngineSettings {
         val httpExc = !isPrivate && url.isNotBlank() && UhShieldEngine.isHttpException(url)
         val baseClearUrls = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_CLEAR_URLS, true)
         val fpMode = SettingsPrefs.getAntiFingerprintMode(app)
-        val nativeStrictFpp = fpMode == 2
-        val targetFingerprint = if (isPrivate) nativeStrictFpp else (nativeStrictFpp && !paused && !shieldOff)
+        val nativeFpp = UhAntiFingerprintPolicy.isNativeFppEnabled(fpMode)
+        val targetFingerprint = if (isPrivate) nativeFpp else (nativeFpp && !paused && !shieldOff)
         val targetQueryStrip = if (isPrivate) true else (baseClearUrls && !paused && !shieldOff)
         val targetHttpsMode = when {
             isPrivate -> Engine.HttpsOnlyMode.ENABLED
@@ -118,7 +118,12 @@ internal object UhGeckoEngineSettings {
                 if (s.fingerprintingProtection != targetFingerprint) {
                     s.fingerprintingProtection = targetFingerprint
                 }
-                s.fingerprintingProtectionPrivateBrowsing = nativeStrictFpp
+                s.fingerprintingProtectionPrivateBrowsing = nativeFpp
+                val runtimeSettings = (app as? UHApp)?.components?.runtime?.settings
+                UhAntiFingerprintPolicy.applyOverridesToRuntime(
+                    runtimeSettings,
+                    if (targetFingerprint || nativeFpp) fpMode else UhAntiFingerprintPolicy.MODE_OFF,
+                )
                 if (s.queryParameterStripping != targetQueryStrip) {
                     s.queryParameterStripping = targetQueryStrip
                 }
@@ -147,6 +152,12 @@ internal object UhGeckoEngineSettings {
     ) {
         val app = ctx.applicationContext
         val eng = engine ?: return
+        UhAntiFingerprintPolicy.stageModeAwareGeckoConfig(app)
+        if (UhGeoIpSyncManager.isFeatureActive(app)) {
+            UhGeoIpSyncManager.refreshIfEnabled(app)
+        } else {
+            UhGeoIpSyncManager.clear()
+        }
         mainHandler.post {
             try {
                 val s = eng.settings
@@ -155,7 +166,7 @@ internal object UhGeckoEngineSettings {
                 val backgroundPlay = SettingsPrefs.getBool(app, SettingsPrefs.K_BACKGROUND_PLAY, true)
                 val gpc = SettingsPrefs.getBool(app, SettingsPrefs.K_ADV_GPC, true)
                 val fpMode = SettingsPrefs.getAntiFingerprintMode(app)
-                val nativeStrictFpp = fpMode == 2
+                val nativeFpp = UhAntiFingerprintPolicy.isNativeFppEnabled(fpMode)
 
                 val pausedActive = !activeTabIsPrivate && activeTabUrl.isNotBlank() && UhShieldEngine.isSitePaused(activeTabUrl)
                 val shieldOffActive = !activeTabIsPrivate && ShieldLevel.fromCode(
@@ -179,14 +190,15 @@ internal object UhGeckoEngineSettings {
                     else -> buildHttpsOnlyMode(app)
                 }
                 s.globalPrivacyControlEnabled = gpc
-                s.fingerprintingProtection = if (activeTabIsPrivate) nativeStrictFpp else (nativeStrictFpp && !pausedActive && !shieldOffActive)
-                s.fingerprintingProtectionPrivateBrowsing = nativeStrictFpp
+                s.fingerprintingProtection = if (activeTabIsPrivate) nativeFpp else (nativeFpp && !pausedActive && !shieldOffActive)
+                s.fingerprintingProtectionPrivateBrowsing = nativeFpp
                 s.queryParameterStripping = if (activeTabIsPrivate) true else (clearUrls && !pausedActive && !shieldOffActive)
                 s.queryParameterStrippingPrivateBrowsing = true
                 s.javascriptEnabled = true
                 s.suspendMediaWhenInactive = !backgroundPlay
                 s.preferredColorScheme = buildPreferredColorScheme(app)
                 val runtimeSettings = (app as? UHApp)?.components?.runtime?.settings
+                UhAntiFingerprintPolicy.applyOverridesToRuntime(runtimeSettings, fpMode)
                 runtimeSettings?.preferredColorScheme = if (ThemePrefs.isDark(app)) {
                     org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_DARK
                 } else {

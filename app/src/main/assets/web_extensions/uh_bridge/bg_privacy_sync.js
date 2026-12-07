@@ -51,6 +51,15 @@
         if (typeof cfg.antiFingerprint === "boolean") shieldState.antiFingerprint = cfg.antiFingerprint;
         if (typeof cfg.strictFingerprint === "boolean") shieldState.strictFingerprint = cfg.strictFingerprint;
         if (typeof cfg.fpSessionSalt === "string" && cfg.fpSessionSalt) shieldState.fpSessionSalt = cfg.fpSessionSalt;
+        if (typeof cfg.fpGeoIpSync === "boolean") shieldState.fpGeoIpSync = cfg.fpGeoIpSync;
+        if (typeof cfg.fpGeoTz === "string") shieldState.fpGeoTz = cfg.fpGeoTz;
+        if (typeof cfg.fpGeoOffsetMin === "number" && cfg.fpGeoOffsetMin > -1000 && cfg.fpGeoOffsetMin < 1000) {
+            shieldState.fpGeoOffsetMin = cfg.fpGeoOffsetMin;
+        } else if (cfg.fpGeoIpSync === false) {
+            shieldState.fpGeoOffsetMin = null;
+        }
+        if (typeof cfg.fpGeoLocale === "string") shieldState.fpGeoLocale = cfg.fpGeoLocale;
+        if (typeof cfg.fpGeoAcceptLang === "string") shieldState.fpGeoAcceptLang = cfg.fpGeoAcceptLang;
         if (typeof cfg.refererTrim === "boolean") shieldState.refererTrim = cfg.refererTrim;
         if (typeof cfg.lanGuard === "boolean") shieldState.lanGuard = cfg.lanGuard;
         if (typeof cfg.annoyances === "boolean") shieldState.annoyances = cfg.annoyances;
@@ -99,6 +108,11 @@
             strictFingerprint: shieldState.strictFingerprint === true,
             dnt: shieldState.dnt === true && !shieldState.antiFingerprint,
             fpSessionSalt: shieldState.fpSessionSalt || "",
+            fpGeoIpSync: shieldState.fpGeoIpSync === true,
+            fpGeoTz: shieldState.fpGeoTz || "",
+            fpGeoOffsetMin: typeof shieldState.fpGeoOffsetMin === "number" ? shieldState.fpGeoOffsetMin : null,
+            fpGeoLocale: shieldState.fpGeoLocale || "",
+            fpGeoAcceptLang: shieldState.fpGeoAcceptLang || "",
             pausedHosts: pausedArr
         };
         const sig = JSON.stringify(payload);
@@ -119,7 +133,7 @@
             "var ph=p.pausedHosts[i];" +
             "if(h===ph||h.endsWith('.'+ph)){paused=true;break;}" +
             "}}" +
-            "var cfg={shieldLevel:p.shieldLevel,paused:paused,blockPopups:p.blockPopups,fpMode:paused?0:p.fpMode,antiFingerprint:!paused&&p.antiFingerprint,strictFingerprint:!paused&&p.strictFingerprint,dnt:p.dnt,fpSessionSalt:p.fpSessionSalt};" +
+            "var cfg={shieldLevel:p.shieldLevel,paused:paused,blockPopups:p.blockPopups,fpMode:paused?0:p.fpMode,antiFingerprint:!paused&&p.antiFingerprint,strictFingerprint:!paused&&p.strictFingerprint,dnt:p.dnt,fpSessionSalt:p.fpSessionSalt,fpGeoIpSync:!paused&&p.fpGeoIpSync,fpGeoTz:paused?'':p.fpGeoTz,fpGeoOffsetMin:paused?null:p.fpGeoOffsetMin,fpGeoLocale:paused?'':p.fpGeoLocale,fpGeoAcceptLang:paused?'':p.fpGeoAcceptLang};" +
             "globalThis.__uhFpBoot=cfg;" +
             "if(typeof globalThis.__uhFpOnDynamicBoot==='function'){try{globalThis.__uhFpOnDynamicBoot(cfg);}catch(_e){}}" +
             "})();";
@@ -212,6 +226,11 @@
             fpMode: typeof shieldState.fpMode === "number" ? shieldState.fpMode : (shieldState.antiFingerprint ? (shieldState.strictFingerprint ? 2 : 1) : 0),
             antiFingerprint: shieldState.antiFingerprint,
             strictFingerprint: shieldState.strictFingerprint === true,
+            fpGeoIpSync: shieldState.fpGeoIpSync === true,
+            fpGeoTz: shieldState.fpGeoTz || "",
+            fpGeoOffsetMin: typeof shieldState.fpGeoOffsetMin === "number" ? shieldState.fpGeoOffsetMin : null,
+            fpGeoLocale: shieldState.fpGeoLocale || "",
+            fpGeoAcceptLang: shieldState.fpGeoAcceptLang || "",
             dnt: shieldState.dnt === true && !shieldState.antiFingerprint,
             fpSessionSalt: shieldState.fpSessionSalt,
             backgroundPlay: shieldState.backgroundPlay,

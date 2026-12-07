@@ -1,15 +1,10 @@
-## What's New in 2.4.163
+## What's New in 2.4.164
 
 ### Features & Improvements
-- **Upgraded Userscript Engine & Compatibility**: Expanded script compatibility with inline `data:` library support, subresource integrity (`#sha256` / `#sha512`) verification, isolated sandbox scoping that preserves built-in constructors, `window.onurlchange`, batch storage (`GM_getValues` / `GM_setValues` / `GM_deleteValues`), enhanced background network requests, and per-script `@grant` and `@connect` enforcement.
-- **Userscript Security Guard & Install Consent**: Added automatic static risk scanning when installing scripts and update-diff scanning when scripts update, highlighting suspicious behaviors or sudden permission escalations with an explicit risk report and confirmation step, alongside a clean plain-language permission summary on install.
-- **Universal & Per-Script Userscript Settings**: Added Universal Userscript Settings (auto-update cadence, default injection mode, compatibility identity, security guard strictness, storage cleanup, and `.zip` backup/restore) and dedicated Per-Script Settings (custom match/exclude rules, run timing, frame scope, injection mode, capability toggles, compatibility alias, and storage stats).
-- **Modernized Userscript UI & Compact Commands Modal**: Moved per-script menu commands and stateful toggles into a dedicated compact Commands popup so the Userscripts sheet stays clean, switched the sheet script toggle to global enable/disable, streamlined the script info dialog, and upgraded script cards and update icons.
-- **3-Mode Anti-Fingerprinting (`Off` / `Standard` / `Strict`)**: Replaced the single Anti-Fingerprinting toggle with a 3-mode selector in Privacy Guard, adding per-visit fingerprint randomization, CSP-safe fallbacks, and aligned mainstream browser identity.
-- **Smooth Floating Auto-Hide Toolbar & Swipe-for-Fullscreen**: Rebuilt Auto-Hide Bar as a smooth floating GPU-animated toolbar, refined directional Swipe-for-Fullscreen gestures (swipe up on top bar, swipe down on bottom bar), and added a compact floating corner fullscreen exit button with a gentle fading hint.
+- **Upgraded Engine-Level Anti-Fingerprinting (`Standard` & `Strict`)**: Rebuilt Anti-Fingerprinting around native browser-engine protections so both Standard and Strict modes deliver real, consistent fingerprint defense across canvas, WebGL, WebGPU, audio, system fonts, sensors, battery, network info, speech voices, and cross-site storage partitioning without breaking Widevine media playback.
+- **Opt-In IP Timezone & Language Matching**: Added a global **Match IP Timezone & Language** toggle in Privacy Guard for VPN and proxy users, automatically syncing browser timezone, date formatting, and language preferences to your current connection in memory only (never saved to disk) and refreshing automatically when your network or VPN changes.
+- **Stronger Automatic WebRTC IP Protection**: Anti-Fingerprinting now automatically enforces stricter WebRTC IP leak protection — hiding local network IPs in Standard mode and restricting WebRTC to relayed traffic in Strict mode — with clear status indicators in Advanced settings.
 
 ### Bug Fixes
-- **White Screen on Scroll & Foreground Resume Fix**: Eliminated solid white screens during scrolling and after returning from background by preventing mid-scroll viewport resizing and coalescing compositor surface recovery.
-
-### Performance & Stability
-- **Heavy-Page Scroll & Render Speedups**: Removed layout-thrashing measurements from content hooks, deferred cosmetic ad-collapse and annoyance sweeps during active scrolling, and tuned image decoding and layer caching for smoother scrolling on media-heavy pages.
+- **Reduced False Search Engine & CAPTCHA Verification Loops**: Fixed version, platform, and timezone mismatches that previously triggered "unusual activity" or human-verification prompts at the start of browsing sessions.
+- **Fixed Strict Mode & Protected-Site Consistency**: Resolved issues where Strict Anti-Fingerprinting settings did not propagate reliably to strict security-policy websites and subframes, and aligned reported screen dimensions with the live viewport to eliminate layout and geometry contradictions.

@@ -83,11 +83,11 @@
                             }
                         }
 
-                        // Normalize Accept-Language to crowd-blended Gecko format matching navigator.languages
+                        // Normalize Accept-Language to match navigator.languages (or opt-in exit-IP locale)
                         if (lname === "accept-language" && fpActive && h.value) {
                             let normalizedLang;
-                            if (shieldState.strictFingerprint) {
-                                normalizedLang = "en-US,en;q=0.5";
+                            if (shieldState.fpGeoIpSync && shieldState.fpGeoAcceptLang) {
+                                normalizedLang = shieldState.fpGeoAcceptLang;
                             } else {
                                 const primaryMatch = String(h.value).trim().match(/^([a-z]{2,3})(?:-[A-Za-z0-9]{2,4})?/i);
                                 const baseLang = primaryMatch ? primaryMatch[1].toLowerCase() : "en";

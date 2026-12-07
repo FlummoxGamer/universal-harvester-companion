@@ -60,28 +60,16 @@ class Components(val context: Context) {
         } else {
             org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_LIGHT
         }
+        val fpMode = SettingsPrefs.getAntiFingerprintMode(appCtx)
         val builder = org.mozilla.geckoview.GeckoRuntimeSettings.Builder()
             .extensionsProcessEnabled(true)
             .extensionsWebAPIEnabled(true)
             .preferredColorScheme(colorScheme)
-        stageGeckoConfigFile(appCtx)?.let { path ->
+        app.harvester.companion.privacy.UhAntiFingerprintPolicy.applyOverridesToBuilder(builder, fpMode)
+        app.harvester.companion.privacy.UhAntiFingerprintPolicy.stageModeAwareGeckoConfig(appCtx)?.let { path ->
             builder.configFilePath(path)
         }
         GeckoRuntime.create(appCtx, builder.build())
-    }
-
-    private fun stageGeckoConfigFile(appCtx: Context): String? {
-        return try {
-            val outFile = java.io.File(appCtx.filesDir, "geckoview-config.yaml")
-            val assetBytes = appCtx.assets.open("geckoview-config.yaml").use { it.readBytes() }
-            if (!outFile.exists() || !outFile.readBytes().contentEquals(assetBytes)) {
-                outFile.writeBytes(assetBytes)
-            }
-            outFile.absolutePath
-        } catch (e: Exception) {
-            UHLog.w("gecko", "Failed staging geckoview-config.yaml: ${e.message}")
-            null
-        }
     }
 
     val client: Client by lazy {

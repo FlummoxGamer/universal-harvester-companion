@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.DohProvider
+import app.harvester.companion.privacy.UhAntiFingerprintPolicy
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.WebRtcPolicy
 import app.harvester.companion.settings.components.SettingsCategory
@@ -112,6 +113,18 @@ class AdvancedActivity : AppCompatActivity() {
                     currentDoh.label
                 }
                 val currentWebRtc = WebRtcPolicy.fromCode(webrtcCode)
+                val effectiveWebRtc = UhAntiFingerprintPolicy.resolveEffectiveWebRtcPolicy(context)
+                val webrtcElevated = effectiveWebRtc.code > currentWebRtc.code
+                val webrtcSubtitle = if (webrtcElevated) {
+                    val modeName = if (SettingsPrefs.getAntiFingerprintMode(context) == UhAntiFingerprintPolicy.MODE_STRICT) {
+                        "Strict Anti-Fingerprinting"
+                    } else {
+                        "Anti-Fingerprinting"
+                    }
+                    "${effectiveWebRtc.label} (enforced by $modeName)"
+                } else {
+                    "${currentWebRtc.label} — ${currentWebRtc.summary}"
+                }
 
                 UhSettingsScaffold(
                     title = "Advanced Protections",
@@ -173,7 +186,7 @@ class AdvancedActivity : AppCompatActivity() {
                         UhSettingsDivider()
                         SettingsRow(
                             title = "WebRTC IP Protection",
-                            subtitle = "${currentWebRtc.label} — ${currentWebRtc.summary}",
+                            subtitle = webrtcSubtitle,
                             iconRes = R.drawable.uh_ic_pg_webrtc_24,
                             showChevron = true,
                             insideCard = true,

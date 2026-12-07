@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 4: Full-Buffer AudioContext, Latency & Font Probe Defense
-// Deterministic per-session + per-eTLD+1 farbling with live seed support.
+// UH Bridge FP Module 4: AudioContext, OfflineAudioContext & AnalyserNode
+// Deterministic session-seeded micro-perturbation plus zero-reflow font/SVG guard.
+// System font whitelisting is enforced natively in C++ via font-visibility.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -15,14 +16,16 @@
             return (fnv1a(fpState.seed + ":s:" + idx) & 1) === 0 ? 1 : -1;
         };
 
-        // 1) Full-Buffer AudioContext, OfflineAudioContext, Latency & AnalyserNode Farbling
+        // 1) Deterministic AudioBuffer, OfflineAudioContext, Latency & AnalyserNode Perturbation
         try {
             var patchedAudioBufs = new WeakSet();
             var getAudioGain = function () {
-                return 1 + ((((fnv1a(fpState.seed + ":augain") & 4095) / 4095) - 0.5) * 0.006);
+                var scale = fpState.strict ? 0.008 : 0.005;
+                return 1 + ((((fnv1a(fpState.seed + ":augain") & 4095) / 4095) - 0.5) * scale);
             };
             var getAudioBias = function () {
-                return ((((fnv1a(fpState.seed + ":aubias") & 2047) / 2047) - 0.5) * 2e-5);
+                var scale = fpState.strict ? 3e-5 : 2e-5;
+                return ((((fnv1a(fpState.seed + ":aubias") & 2047) / 2047) - 0.5) * scale);
             };
 
             var farbleAudioArray = function (arr, channelTag) {
@@ -51,7 +54,7 @@
                 : null;
 
             var farbleAudioBuffer = function (buf, tag) {
-                if (fpState.disabled || !buf || patchedAudioBufs.has(buf)) return;
+                if (fpState.disabled || !buf || patchedAudioBufs.has(buf) || !origGetChannelDataRef) return;
                 patchedAudioBufs.add(buf);
                 try {
                     var chCount = typeof buf.numberOfChannels === "number" ? buf.numberOfChannels : 0;
@@ -105,14 +108,14 @@
                             if (typeof handler !== "function") {
                                 return origSetOnComplete.call(this, handler);
                             }
-                            var wrapped = function (ev) {
+                            var wrapped = cloak(function (ev) {
                                 try {
                                     if (ev && ev.renderedBuffer) {
                                         farbleAudioBuffer(ev.renderedBuffer, "ev");
                                     }
                                 } catch (_e) {}
                                 return handler.call(this, ev);
-                            };
+                            }, "");
                             return origSetOnComplete.call(this, wrapped);
                         }, "set oncomplete")
                     });
@@ -122,10 +125,10 @@
                     win.OfflineAudioContext.prototype.startRendering = cloak(function startRendering() {
                         var p = origStartRendering.apply(this, arguments);
                         if (p && typeof p.then === "function") {
-                            return p.then(function (renderedBuffer) {
+                            return p.then(cloak(function (renderedBuffer) {
                                 try { farbleAudioBuffer(renderedBuffer, "pr"); } catch (_e) {}
                                 return renderedBuffer;
-                            });
+                            }, ""));
                         }
                         return p;
                     }, "startRendering");
@@ -172,7 +175,7 @@
             }
         } catch (_e) {}
 
-        // 2) Local Font Enumeration & SVG Text Probe Defense (zero-reflow: no offsetWidth/offsetHeight hooks)
+        // 2) Zero-Reflow Local Font Check & SVG Text Probe Defense
         try {
             var STANDARD_ANDROID_FONTS = {
                 "roboto": 1, "noto sans": 1, "noto serif": 1, "noto color emoji": 1,
@@ -188,7 +191,6 @@
                         var parts = fontSpec.split(/\s+/);
                         var fam = (parts[parts.length - 1] || "").replace(/^['"]|['"]$/g, "").toLowerCase();
                         if (fam && !STANDARD_ANDROID_FONTS[fam]) {
-                            // Allow page-loaded @font-face webfonts while blocking local OS font enumeration
                             var loaded = false;
                             try {
                                 win.document.fonts.forEach(function (face) {
