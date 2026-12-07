@@ -54,7 +54,7 @@
     function dispatchScriptletConfig(cfg) {
         if (!cfg) return;
         const userPaused = cfg.paused === true;
-        const effFpMode = userPaused ? 0 : (typeof cfg.fpMode === "number" ? cfg.fpMode : (cfg.antiFingerprint ? (cfg.strictFingerprint ? 2 : 1) : 0));
+        const antiFp = !userPaused && cfg.antiFingerprint === true;
         try {
             const payload = {
                 shieldLevel: userPaused ? 0 : (cfg.shieldLevel || 0),
@@ -62,20 +62,15 @@
                 blockPopups: userPaused ? false : (cfg.blockPopups === true),
                 backgroundPlay: cfg.backgroundPlay === true,
                 webrtcPolicy: userPaused ? 0 : (cfg.webrtcPolicy || 0),
-                fpMode: effFpMode,
-                antiFingerprint: effFpMode > 0,
-                strictFingerprint: effFpMode === 2,
-                fpGeoIpSync: effFpMode > 0 && cfg.fpGeoIpSync === true,
-                fpGeoTz: effFpMode > 0 ? (cfg.fpGeoTz || "") : "",
-                fpGeoOffsetMin: effFpMode > 0 && typeof cfg.fpGeoOffsetMin === "number" ? cfg.fpGeoOffsetMin : null,
-                fpGeoLocale: effFpMode > 0 ? (cfg.fpGeoLocale || "") : "",
-                fpGeoAcceptLang: effFpMode > 0 ? (cfg.fpGeoAcceptLang || "") : "",
+                antiFingerprint: antiFp,
                 fpSessionSalt: cfg.fpSessionSalt || "",
+                topHost: cfg.topHost || "",
+                topOriginBase: cfg.topOriginBase || "",
                 scriptlets: userPaused ? [] : (Array.isArray(cfg.scriptlets) ? cfg.scriptlets : [])
             };
             const detail = typeof cloneInto === "function" ? cloneInto(payload, window) : payload;
-            document.dispatchEvent(new CustomEvent("UH_APPLY_SCRIPTLET_CONFIG", { detail: detail }));
-            document.dispatchEvent(new CustomEvent("UH_FP_LIVE_UPDATE", { detail: detail }));
+            document.dispatchEvent(new CustomEvent("UH_APPLY_SCRIPTLET_CONFIG", { detail }));
+            document.dispatchEvent(new CustomEvent("UH_FP_LIVE_UPDATE", { detail }));
             if (typeof globalThis.__uhFpOnDynamicBoot === "function") {
                 globalThis.__uhFpOnDynamicBoot(payload);
             }
@@ -132,7 +127,6 @@
                     backgroundPlay: cfg.backgroundPlay === true,
                     webrtcPolicy: cfg.webrtcPolicy || 0,
                     antiFingerprint: cfg.antiFingerprint === true,
-                    strictFingerprint: cfg.strictFingerprint === true,
                     annoyances: cfg.annoyances !== false,
                     dnt: cfg.dnt === true,
                     fpSessionSalt: cfg.fpSessionSalt || "",

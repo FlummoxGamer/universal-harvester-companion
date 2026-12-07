@@ -47,19 +47,8 @@
         if (typeof cfg.clearUrls === "boolean") shieldState.clearUrls = cfg.clearUrls;
         if (typeof cfg.deAmp === "boolean") shieldState.deAmp = cfg.deAmp;
         if (typeof cfg.blockPopups === "boolean") shieldState.blockPopups = cfg.blockPopups;
-        if (typeof cfg.fpMode === "number") shieldState.fpMode = cfg.fpMode;
         if (typeof cfg.antiFingerprint === "boolean") shieldState.antiFingerprint = cfg.antiFingerprint;
-        if (typeof cfg.strictFingerprint === "boolean") shieldState.strictFingerprint = cfg.strictFingerprint;
         if (typeof cfg.fpSessionSalt === "string" && cfg.fpSessionSalt) shieldState.fpSessionSalt = cfg.fpSessionSalt;
-        if (typeof cfg.fpGeoIpSync === "boolean") shieldState.fpGeoIpSync = cfg.fpGeoIpSync;
-        if (typeof cfg.fpGeoTz === "string") shieldState.fpGeoTz = cfg.fpGeoTz;
-        if (typeof cfg.fpGeoOffsetMin === "number" && cfg.fpGeoOffsetMin > -1000 && cfg.fpGeoOffsetMin < 1000) {
-            shieldState.fpGeoOffsetMin = cfg.fpGeoOffsetMin;
-        } else if (cfg.fpGeoIpSync === false) {
-            shieldState.fpGeoOffsetMin = null;
-        }
-        if (typeof cfg.fpGeoLocale === "string") shieldState.fpGeoLocale = cfg.fpGeoLocale;
-        if (typeof cfg.fpGeoAcceptLang === "string") shieldState.fpGeoAcceptLang = cfg.fpGeoAcceptLang;
         if (typeof cfg.refererTrim === "boolean") shieldState.refererTrim = cfg.refererTrim;
         if (typeof cfg.lanGuard === "boolean") shieldState.lanGuard = cfg.lanGuard;
         if (typeof cfg.annoyances === "boolean") shieldState.annoyances = cfg.annoyances;
@@ -81,9 +70,7 @@
                     __uh_privacy_ext_cfg: {
                         shieldLevel: shieldState.shieldLevel,
                         pausedHosts: Array.from(shieldState.pausedHosts || []),
-                        fpMode: typeof shieldState.fpMode === "number" ? shieldState.fpMode : (shieldState.antiFingerprint ? (shieldState.strictFingerprint ? 2 : 1) : 0),
                         antiFingerprint: shieldState.antiFingerprint === true,
-                        strictFingerprint: shieldState.strictFingerprint === true,
                         blockPopups: shieldState.blockPopups === true,
                         annoyances: shieldState.annoyances !== false
                     }
@@ -103,16 +90,9 @@
         const payload = {
             shieldLevel: shieldState.shieldLevel || 0,
             blockPopups: shieldState.blockPopups === true,
-            fpMode: typeof shieldState.fpMode === "number" ? shieldState.fpMode : (shieldState.antiFingerprint ? (shieldState.strictFingerprint ? 2 : 1) : 0),
             antiFingerprint: shieldState.antiFingerprint === true,
-            strictFingerprint: shieldState.strictFingerprint === true,
             dnt: shieldState.dnt === true && !shieldState.antiFingerprint,
             fpSessionSalt: shieldState.fpSessionSalt || "",
-            fpGeoIpSync: shieldState.fpGeoIpSync === true,
-            fpGeoTz: shieldState.fpGeoTz || "",
-            fpGeoOffsetMin: typeof shieldState.fpGeoOffsetMin === "number" ? shieldState.fpGeoOffsetMin : null,
-            fpGeoLocale: shieldState.fpGeoLocale || "",
-            fpGeoAcceptLang: shieldState.fpGeoAcceptLang || "",
             pausedHosts: pausedArr
         };
         const sig = JSON.stringify(payload);
@@ -124,26 +104,32 @@
             registeredFpBoot = null;
         }
 
-        const code = "(function(){" +
-            "var p=" + JSON.stringify(payload) + ";" +
-            "var h=(location.hostname||'').toLowerCase().replace(/^www\\./,'');" +
-            "var paused=false;" +
-            "if(h&&Array.isArray(p.pausedHosts)){" +
-            "for(var i=0;i<p.pausedHosts.length;i++){" +
-            "var ph=p.pausedHosts[i];" +
-            "if(h===ph||h.endsWith('.'+ph)){paused=true;break;}" +
-            "}}" +
-            "var cfg={shieldLevel:p.shieldLevel,paused:paused,blockPopups:p.blockPopups,fpMode:paused?0:p.fpMode,antiFingerprint:!paused&&p.antiFingerprint,strictFingerprint:!paused&&p.strictFingerprint,dnt:p.dnt,fpSessionSalt:p.fpSessionSalt,fpGeoIpSync:!paused&&p.fpGeoIpSync,fpGeoTz:paused?'':p.fpGeoTz,fpGeoOffsetMin:paused?null:p.fpGeoOffsetMin,fpGeoLocale:paused?'':p.fpGeoLocale,fpGeoAcceptLang:paused?'':p.fpGeoAcceptLang};" +
-            "globalThis.__uhFpBoot=cfg;" +
-            "if(typeof globalThis.__uhFpOnDynamicBoot==='function'){try{globalThis.__uhFpOnDynamicBoot(cfg);}catch(_e){}}" +
-            "})();";
+        const code = `(function(){
+            const p=${JSON.stringify(payload)};
+            const resolveHost=()=>{
+                try{if(window.top&&window.top.location&&window.top.location.hostname)return window.top.location.hostname;}catch(_e){}
+                try{if(document.referrer){const u=new URL(document.referrer);if(u.hostname)return u.hostname;}}catch(_e){}
+                return location.hostname||'';
+            };
+            const h=resolveHost().toLowerCase().replace(/^www\\./,'');
+            let paused=false;
+            if(h&&Array.isArray(p.pausedHosts)){
+                for(let i=0;i<p.pausedHosts.length;i++){
+                    const ph=p.pausedHosts[i];
+                    if(h===ph||h.endsWith('.'+ph)){paused=true;break;}
+                }
+            }
+            const cfg={shieldLevel:p.shieldLevel,paused,blockPopups:p.blockPopups,antiFingerprint:!paused&&p.antiFingerprint,dnt:p.dnt,fpSessionSalt:p.fpSessionSalt,topHost:h};
+            globalThis.__uhFpBoot=cfg;
+            if(typeof globalThis.__uhFpOnDynamicBoot==='function'){try{globalThis.__uhFpOnDynamicBoot(cfg);}catch(_e){}}
+        })();`;
 
         const regOpts = {
             matches: ["http://*/*", "https://*/*"],
             allFrames: true,
             matchAboutBlank: true,
             runAt: "document_start",
-            js: [{ code: code }]
+            js: [{ code }]
         };
         api.contentScripts.register(regOpts).then((handle) => {
             if (lastFpBootSig === sig) {
@@ -216,21 +202,14 @@
     }
 
     function broadcastLiveSettingsToTabs() {
-        const tabMsg = {
+        const baseMsg = {
             action: "APPLY_LIVE_PAGE_CONFIG",
             shieldLevel: shieldState.shieldLevel,
             pausedHosts: Array.from(shieldState.pausedHosts),
             cookieBanners: shieldState.cookieBanners,
             annoyances: shieldState.annoyances,
             blockPopups: shieldState.blockPopups,
-            fpMode: typeof shieldState.fpMode === "number" ? shieldState.fpMode : (shieldState.antiFingerprint ? (shieldState.strictFingerprint ? 2 : 1) : 0),
-            antiFingerprint: shieldState.antiFingerprint,
-            strictFingerprint: shieldState.strictFingerprint === true,
-            fpGeoIpSync: shieldState.fpGeoIpSync === true,
-            fpGeoTz: shieldState.fpGeoTz || "",
-            fpGeoOffsetMin: typeof shieldState.fpGeoOffsetMin === "number" ? shieldState.fpGeoOffsetMin : null,
-            fpGeoLocale: shieldState.fpGeoLocale || "",
-            fpGeoAcceptLang: shieldState.fpGeoAcceptLang || "",
+            antiFingerprint: shieldState.antiFingerprint === true,
             dnt: shieldState.dnt === true && !shieldState.antiFingerprint,
             fpSessionSalt: shieldState.fpSessionSalt,
             backgroundPlay: shieldState.backgroundPlay,
@@ -242,7 +221,9 @@
         api.tabs.query({}).then((tabs) => {
             if (!tabs) return;
             for (const t of tabs) {
-                api.tabs.sendMessage(t.id, tabMsg).catch(() => {});
+                const topHost = B.normalizeHost(t.url || B.tabUrlMap.get(t.id) || "");
+                const topOriginBase = topHost ? B.getRegistrableBase(topHost) : "";
+                api.tabs.sendMessage(t.id, Object.assign({}, baseMsg, { topHost, topOriginBase })).catch(() => {});
             }
         }).catch(() => {});
     }

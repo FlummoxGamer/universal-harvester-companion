@@ -1,12 +1,13 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 0: Unified Synchronous document_start Guard Host
-// Installs all modular anti-fingerprinting guards synchronously in page world,
+// Partitions every frame & third-party iframe by top-level tab eTLD+1 and
+// installs all modular anti-fingerprinting guards synchronously in page world,
 // with automatic zero-duplication Xray fallback whenever strict CSP blocks inline scripts.
 // -----------------------------------------------------------------------------
-(function (root) {
+((root) => {
     "use strict";
 
-    var ns = root.__uhFpSync || {};
+    const ns = root.__uhFpSync || {};
 
     function __uhSyncPageGuard(
         bootCfg,
@@ -15,72 +16,68 @@
         selectWebGlProfile,
         installGraphicsGuard,
         installSensorsGuard,
+        installWorkersGuard,
         installSurfaceGuard,
         installAudioAndFontGuard,
         installFontsGuard,
         installPopupGuard
     ) {
-        var API_KEY = Symbol.for("uh.page.internal.api");
-        var S = window[API_KEY] || (window[API_KEY] = {});
+        const API_KEY = Symbol.for("uh.page.internal.api");
+        const S = window[API_KEY] || (window[API_KEY] = {});
         if (S.syncArmed) return;
         S.syncArmed = true;
         S.isVerificationChallengePage = isCaptchaFrame;
 
-        var cfg = bootCfg || {};
+        const cfg = bootCfg || {};
         if (isCaptchaFrame()) return;
 
-        var utils = createPageUtils(window, false);
+        const utils = createPageUtils(window, false);
 
-        var resolveVisitNonce = function () {
-            try {
-                if (window.top && window.top !== window) {
-                    var topS = window.top[API_KEY];
-                    if (topS && topS.visitNonce) return topS.visitNonce;
-                }
-            } catch (_e) {}
-            if (S.visitNonce) return S.visitNonce;
-            var nonce = "";
-            try {
-                if (typeof crypto !== "undefined" && crypto.getRandomValues) {
-                    var buf = new Uint32Array(2);
-                    crypto.getRandomValues(buf);
-                    nonce = buf[0].toString(16) + buf[1].toString(16);
-                }
-            } catch (_e) {}
-            if (!nonce) {
-                nonce = String(Math.random()).slice(2) + "_" + Date.now();
+        // Top-level eTLD+1 partitioning across main frame, nested iframes & cross-origin embeds
+        const resolveTopOriginBase = (inputCfg) => {
+            if (inputCfg && inputCfg.topOriginBase) {
+                return String(inputCfg.topOriginBase).toLowerCase();
             }
-            S.visitNonce = nonce;
-            return nonce;
+            if (inputCfg && inputCfg.topHost) {
+                return utils.getRegistrableBase(inputCfg.topHost);
+            }
+            try {
+                if (window.top && window.top.location && window.top.location.hostname) {
+                    return utils.getRegistrableBase(window.top.location.hostname);
+                }
+            } catch (_e) {}
+            try {
+                if (document.referrer) {
+                    const refHost = new URL(document.referrer).hostname;
+                    if (refHost) return utils.getRegistrableBase(refHost);
+                }
+            } catch (_e) {}
+            return utils.getRegistrableBase(window.location.hostname || "local");
         };
 
-        var originBase = utils.getRegistrableBase(window.location.hostname || "local");
-        var visitNonce = resolveVisitNonce();
-        var fpState = {
-            originBase: originBase,
-            sessionKey: cfg.fpSessionSalt || "uh_session_default",
-            salt: (cfg.fpSessionSalt || "") + ":" + visitNonce,
-            seed: 0,
-            strict: cfg.paused !== true && cfg.antiFingerprint !== false && cfg.fpMode !== 0,
-            disabled: cfg.paused === true || cfg.antiFingerprint === false || cfg.fpMode === 0,
-            geoIpSync: cfg.fpGeoIpSync === true,
-            geoTz: cfg.fpGeoTz || "",
-            geoOffsetMin: typeof cfg.fpGeoOffsetMin === "number" ? cfg.fpGeoOffsetMin : null,
-            geoLocale: cfg.fpGeoLocale || ""
+        const computeSeed = (sessionKey, originBase) =>
+            utils.fnv1a(`${String(sessionKey || "uh_session")}|${String(originBase || "local")}`);
+
+        const originBase = resolveTopOriginBase(cfg);
+        const sessionKey = cfg.fpSessionSalt || "uh_session";
+        const fpState = {
+            originBase,
+            sessionKey,
+            seed: computeSeed(sessionKey, originBase),
+            disabled: cfg.paused === true || cfg.antiFingerprint === false
         };
-        fpState.seed = utils.fnv1a(fpState.salt + "|" + fpState.originBase);
         S.fpState = fpState;
 
-        var patchTargetWindow = function (targetWin) {
+        const patchTargetWindow = (targetWin) => {
             if (!targetWin) return;
             try {
-                var targetS = targetWin[API_KEY] || (targetWin[API_KEY] = {});
+                const targetS = targetWin[API_KEY] || (targetWin[API_KEY] = {});
                 if (targetS.fpHardened) return;
                 targetS.fpHardened = true;
-                targetS.visitNonce = visitNonce;
-                var targetUtils = targetWin === window ? utils : createPageUtils(targetWin, false);
+                const targetUtils = targetWin === window ? utils : createPageUtils(targetWin, false);
                 installGraphicsGuard(fpState, targetUtils, selectWebGlProfile);
                 installSensorsGuard(fpState, targetUtils);
+                installWorkersGuard(fpState, targetUtils, selectWebGlProfile);
                 installSurfaceGuard(fpState, targetUtils);
                 installAudioAndFontGuard(fpState, targetUtils);
                 installFontsGuard(fpState, targetUtils);
@@ -91,22 +88,22 @@
             patchTargetWindow(window);
 
             try {
-                var cwDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+                const cwDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
                 if (cwDesc && typeof cwDesc.get === "function") {
-                    var origCw = cwDesc.get;
+                    const origCw = cwDesc.get;
                     utils.defineProtoGetter(HTMLIFrameElement.prototype, "contentWindow", function () {
-                        var cw = origCw.call(this);
+                        const cw = origCw.call(this);
                         if (cw && !fpState.disabled) {
                             try { patchTargetWindow(cw); } catch (_e) {}
                         }
                         return cw;
                     });
                 }
-                var cdDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentDocument");
+                const cdDesc = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentDocument");
                 if (cdDesc && typeof cdDesc.get === "function") {
-                    var origCd = cdDesc.get;
+                    const origCd = cdDesc.get;
                     utils.defineProtoGetter(HTMLIFrameElement.prototype, "contentDocument", function () {
-                        var cd = origCd.call(this);
+                        const cd = origCd.call(this);
                         if (cd && cd.defaultView && !fpState.disabled) {
                             try { patchTargetWindow(cd.defaultView); } catch (_e) {}
                         }
@@ -116,27 +113,28 @@
             } catch (_e) {}
         }
 
-        document.addEventListener("UH_FP_LIVE_UPDATE", function (ev) {
+        document.addEventListener("UH_FP_LIVE_UPDATE", (ev) => {
             try {
-                var d = ev && ev.detail;
+                const d = ev && ev.detail;
                 if (!d || typeof d !== "object") return;
-                fpState.geoIpSync = d.fpGeoIpSync === true;
-                fpState.geoTz = d.fpGeoTz || "";
-                fpState.geoOffsetMin = typeof d.fpGeoOffsetMin === "number" ? d.fpGeoOffsetMin : null;
-                fpState.geoLocale = d.fpGeoLocale || "";
-                if (d.paused === true || d.antiFingerprint === false || d.fpMode === 0) {
+                if (d.paused === true || d.antiFingerprint === false) {
                     fpState.disabled = true;
-                    fpState.strict = false;
                 } else {
                     fpState.disabled = false;
-                    fpState.strict = true;
-                    if (d.fpSessionSalt) {
+                    let seedChanged = false;
+                    if (d.fpSessionSalt && d.fpSessionSalt !== fpState.sessionKey) {
                         fpState.sessionKey = d.fpSessionSalt;
-                        var nextSalt = d.fpSessionSalt + ":" + visitNonce;
-                        if (nextSalt !== fpState.salt) {
-                            fpState.salt = nextSalt;
-                            fpState.seed = utils.fnv1a(fpState.salt + "|" + fpState.originBase);
-                        }
+                        seedChanged = true;
+                    }
+                    const nextBase = d.topOriginBase
+                        ? String(d.topOriginBase).toLowerCase()
+                        : (d.topHost ? utils.getRegistrableBase(d.topHost) : "");
+                    if (nextBase && nextBase !== fpState.originBase) {
+                        fpState.originBase = nextBase;
+                        seedChanged = true;
+                    }
+                    if (seedChanged) {
+                        fpState.seed = computeSeed(fpState.sessionKey, fpState.originBase);
                     }
                     if (!S.fpHardened) {
                         patchTargetWindow(window);
@@ -148,68 +146,58 @@
             } catch (_e) {}
         });
 
-        var shieldActive = !cfg.paused && (cfg.shieldLevel === undefined || cfg.shieldLevel > 0);
+        const shieldActive = !cfg.paused && (cfg.shieldLevel === undefined || cfg.shieldLevel > 0);
         if (cfg.blockPopups === true && shieldActive && !S.popupGuardInstalled) {
             installPopupGuard(utils);
         }
     }
 
     // Unified CSP-immune Xray installer reusing the exact same modular guards
-    var xrayStateRef = null;
-    var xrayFnv1a = null;
+    let xrayStateRef = null;
+    let xrayUtilsRef = null;
     function installViaXray(cfg) {
         try {
-            var pageWin = window.wrappedJSObject;
+            const pageWin = window.wrappedJSObject;
             if (!pageWin || typeof exportFunction !== "function") return;
-            var API_KEY = pageWin.Symbol && typeof pageWin.Symbol.for === "function"
+            const API_KEY = pageWin.Symbol && typeof pageWin.Symbol.for === "function"
                 ? pageWin.Symbol.for("uh.page.internal.api")
                 : "__uh_page_internal_api";
-            var S = pageWin[API_KEY];
+            let S = pageWin[API_KEY];
             if (S && (S.syncArmed || S.fpHardened)) return;
 
-            var utils = ns.createPageUtils(pageWin, true);
-            xrayFnv1a = utils.fnv1a;
+            const utils = ns.createPageUtils(pageWin, true);
+            xrayUtilsRef = utils;
             S = pageWin[API_KEY];
             if (S) {
                 try { S.syncArmed = true; } catch (_e) {}
             }
             if (typeof ns.isCaptchaFrame === "function" && ns.isCaptchaFrame()) return;
 
-            var visitNonce = "";
-            try {
-                if (window.top && window.top !== window && window.top.wrappedJSObject) {
-                    var topS = window.top.wrappedJSObject[API_KEY];
-                    if (topS && topS.visitNonce) visitNonce = String(topS.visitNonce);
-                }
-            } catch (_e) {}
-            if (!visitNonce) {
+            const resolveTopBase = () => {
+                if (cfg && cfg.topOriginBase) return String(cfg.topOriginBase).toLowerCase();
+                if (cfg && cfg.topHost) return utils.getRegistrableBase(cfg.topHost);
                 try {
-                    var buf = new Uint32Array(2);
-                    crypto.getRandomValues(buf);
-                    visitNonce = buf[0].toString(16) + buf[1].toString(16);
-                } catch (_e) {
-                    visitNonce = String(Math.random()).slice(2) + "_" + Date.now();
-                }
-            }
-            if (S) {
-                try { S.visitNonce = visitNonce; } catch (_e) {}
-            }
-
-            var originBase = utils.getRegistrableBase(window.location.hostname || "local");
-            xrayStateRef = {
-                originBase: originBase,
-                sessionKey: cfg.fpSessionSalt || "uh_session_default",
-                visitNonce: visitNonce,
-                salt: (cfg.fpSessionSalt || "") + ":" + visitNonce,
-                seed: 0,
-                strict: cfg.paused !== true && cfg.antiFingerprint !== false && cfg.fpMode !== 0,
-                disabled: cfg.paused === true || cfg.antiFingerprint === false || cfg.fpMode === 0,
-                geoIpSync: cfg.fpGeoIpSync === true,
-                geoTz: cfg.fpGeoTz || "",
-                geoOffsetMin: typeof cfg.fpGeoOffsetMin === "number" ? cfg.fpGeoOffsetMin : null,
-                geoLocale: cfg.fpGeoLocale || ""
+                    if (window.top && window.top.location && window.top.location.hostname) {
+                        return utils.getRegistrableBase(window.top.location.hostname);
+                    }
+                } catch (_e) {}
+                try {
+                    if (document.referrer) {
+                        const h = new URL(document.referrer).hostname;
+                        if (h) return utils.getRegistrableBase(h);
+                    }
+                } catch (_e) {}
+                return utils.getRegistrableBase(window.location.hostname || "local");
             };
-            xrayStateRef.seed = utils.fnv1a(xrayStateRef.salt + "|" + originBase);
+
+            const originBase = resolveTopBase();
+            const sessionKey = cfg.fpSessionSalt || "uh_session";
+            xrayStateRef = {
+                originBase,
+                sessionKey,
+                seed: utils.fnv1a(`${sessionKey}|${originBase}`),
+                disabled: cfg.paused === true || cfg.antiFingerprint === false
+            };
 
             if (!xrayStateRef.disabled) {
                 if (S) {
@@ -224,24 +212,20 @@
         } catch (_e) {}
     }
 
-    var bootCfg = {
+    let bootCfg = {
         shieldLevel: 2,
         paused: false,
         blockPopups: true,
-        fpMode: 2,
         antiFingerprint: true,
-        strictFingerprint: true,
-        fpGeoIpSync: false,
-        fpGeoTz: "",
-        fpGeoOffsetMin: null,
-        fpGeoLocale: "",
         dnt: false,
-        fpSessionSalt: ""
+        fpSessionSalt: "",
+        topHost: "",
+        topOriginBase: ""
     };
     try {
-        var cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
+        const cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
         if (cached) {
-            var parsed = JSON.parse(cached);
+            const parsed = JSON.parse(cached);
             if (parsed && typeof parsed === "object") {
                 bootCfg = Object.assign(bootCfg, parsed);
             }
@@ -253,38 +237,39 @@
         }
     } catch (_e) {}
 
-    root.__uhFpOnDynamicBoot = function (dynCfg) {
+    root.__uhFpOnDynamicBoot = (dynCfg) => {
         if (!dynCfg || typeof dynCfg !== "object") return;
         bootCfg = Object.assign(bootCfg, dynCfg);
-        if (xrayStateRef) {
-            xrayStateRef.geoIpSync = dynCfg.fpGeoIpSync === true;
-            xrayStateRef.geoTz = dynCfg.fpGeoTz || "";
-            xrayStateRef.geoOffsetMin = typeof dynCfg.fpGeoOffsetMin === "number" ? dynCfg.fpGeoOffsetMin : null;
-            xrayStateRef.geoLocale = dynCfg.fpGeoLocale || "";
-            if (dynCfg.paused === true || dynCfg.antiFingerprint === false || dynCfg.fpMode === 0) {
+        if (xrayStateRef && xrayUtilsRef) {
+            if (dynCfg.paused === true || dynCfg.antiFingerprint === false) {
                 xrayStateRef.disabled = true;
-                xrayStateRef.strict = false;
             } else {
                 xrayStateRef.disabled = false;
-                xrayStateRef.strict = true;
-                if (dynCfg.fpSessionSalt && xrayFnv1a) {
+                let changed = false;
+                if (dynCfg.fpSessionSalt && dynCfg.fpSessionSalt !== xrayStateRef.sessionKey) {
                     xrayStateRef.sessionKey = dynCfg.fpSessionSalt;
-                    var nextSalt = dynCfg.fpSessionSalt + ":" + xrayStateRef.visitNonce;
-                    if (nextSalt !== xrayStateRef.salt) {
-                        xrayStateRef.salt = nextSalt;
-                        xrayStateRef.seed = xrayFnv1a(nextSalt + "|" + xrayStateRef.originBase);
-                    }
+                    changed = true;
+                }
+                const nextBase = dynCfg.topOriginBase
+                    ? String(dynCfg.topOriginBase).toLowerCase()
+                    : (dynCfg.topHost ? xrayUtilsRef.getRegistrableBase(dynCfg.topHost) : "");
+                if (nextBase && nextBase !== xrayStateRef.originBase) {
+                    xrayStateRef.originBase = nextBase;
+                    changed = true;
+                }
+                if (changed) {
+                    xrayStateRef.seed = xrayUtilsRef.fnv1a(`${xrayStateRef.sessionKey}|${xrayStateRef.originBase}`);
                 }
             }
         }
         try {
-            var detail = typeof cloneInto === "function" ? cloneInto(dynCfg, window) : dynCfg;
-            document.dispatchEvent(new CustomEvent("UH_FP_LIVE_UPDATE", { detail: detail }));
+            const detail = typeof cloneInto === "function" ? cloneInto(dynCfg, window) : dynCfg;
+            document.dispatchEvent(new CustomEvent("UH_FP_LIVE_UPDATE", { detail }));
         } catch (_e) {}
     };
 
-    var shouldInstallFp = !bootCfg.paused && bootCfg.antiFingerprint !== false && bootCfg.fpMode !== 0;
-    var shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.shieldLevel || 0) > 0;
+    const shouldInstallFp = !bootCfg.paused && bootCfg.antiFingerprint !== false;
+    const shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.shieldLevel || 0) > 0;
     if (!shouldInstallFp && !shouldInstallPopups) {
         return;
     }
@@ -293,33 +278,35 @@
         return;
     }
 
-    var pageGuardArmed = false;
+    let pageGuardArmed = false;
     try {
-        var rootEl = document.documentElement || document.head || document;
+        const rootEl = document.documentElement || document.head || document;
         if (rootEl &&
             typeof ns.isCaptchaFrame === "function" &&
             typeof ns.createPageUtils === "function" &&
             typeof ns.selectWebGlProfile === "function" &&
             typeof ns.installGraphicsGuard === "function" &&
             typeof ns.installSensorsGuard === "function" &&
+            typeof ns.installWorkersGuard === "function" &&
             typeof ns.installSurfaceGuard === "function" &&
             typeof ns.installAudioAndFontGuard === "function" &&
             typeof ns.installFontsGuard === "function" &&
             typeof ns.installPopupGuard === "function"
         ) {
-            var s = document.createElement("script");
-            s.textContent = "(" + __uhSyncPageGuard.toString() + ")(" +
-                JSON.stringify(bootCfg) + ", " +
-                ns.isCaptchaFrame.toString() + ", " +
-                ns.createPageUtils.toString() + ", " +
-                ns.selectWebGlProfile.toString() + ", " +
-                ns.installGraphicsGuard.toString() + ", " +
-                ns.installSensorsGuard.toString() + ", " +
-                ns.installSurfaceGuard.toString() + ", " +
-                ns.installAudioAndFontGuard.toString() + ", " +
-                ns.installFontsGuard.toString() + ", " +
-                ns.installPopupGuard.toString() +
-            ");";
+            const s = document.createElement("script");
+            s.textContent = `(${__uhSyncPageGuard.toString()})(` +
+                `${JSON.stringify(bootCfg)}, ` +
+                `${ns.isCaptchaFrame.toString()}, ` +
+                `${ns.createPageUtils.toString()}, ` +
+                `${ns.selectWebGlProfile.toString()}, ` +
+                `${ns.installGraphicsGuard.toString()}, ` +
+                `${ns.installSensorsGuard.toString()}, ` +
+                `${ns.installWorkersGuard.toString()}, ` +
+                `${ns.installSurfaceGuard.toString()}, ` +
+                `${ns.installAudioAndFontGuard.toString()}, ` +
+                `${ns.installFontsGuard.toString()}, ` +
+                `${ns.installPopupGuard.toString()}` +
+            `);`;
             if (rootEl.firstChild) {
                 rootEl.insertBefore(s, rootEl.firstChild);
             } else {
@@ -327,8 +314,8 @@
             }
             s.remove();
 
-            var pw = window.wrappedJSObject;
-            var key = pw && pw.Symbol && typeof pw.Symbol.for === "function"
+            const pw = window.wrappedJSObject;
+            const key = pw && pw.Symbol && typeof pw.Symbol.for === "function"
                 ? pw.Symbol.for("uh.page.internal.api")
                 : null;
             if (pw && key && pw[key] && pw[key].syncArmed === true) {

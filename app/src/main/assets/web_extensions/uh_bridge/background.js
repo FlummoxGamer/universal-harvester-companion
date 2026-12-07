@@ -73,12 +73,21 @@
                 : Promise.resolve({ ok: false });
         }
         if (message.type === "UH_GET_PAGE_PROTECT") {
+            const tabUrl = (sender && sender.tab && sender.tab.url) || message.url || "";
+            const topHost = B.normalizeHost(tabUrl);
+            const topOriginBase = topHost ? B.getRegistrableBase(topHost) : "";
             return api.runtime.sendNativeMessage("uhApp", {
                 type: "GET_PAGE_PROTECT",
                 url: message.url || ""
             }).then((cfg) => {
-                if (!cfg || !userPaused) return cfg;
-                return Object.assign({}, cfg, {
+                if (!cfg) return null;
+                const withPartition = Object.assign({}, cfg, {
+                    topHost,
+                    topOriginBase,
+                    fpSessionSalt: cfg.fpSessionSalt || B.shieldState.fpSessionSalt || ""
+                });
+                if (!userPaused) return withPartition;
+                return Object.assign({}, withPartition, {
                     shieldLevel: 0,
                     paused: true,
                     cosmetics: [],
@@ -89,8 +98,7 @@
                     annoyances: false,
                     cookieBanners: false,
                     blockPopups: false,
-                    antiFingerprint: false,
-                    strictFingerprint: false
+                    antiFingerprint: false
                 });
             }).catch(() => null);
         }

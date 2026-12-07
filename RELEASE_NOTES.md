@@ -1,11 +1,13 @@
-## What's New in 2.4.165
+# UH Browser v2.4.166
 
-### Features & Improvements
-- **Always-Full Anti-Fingerprinting Toggle**: Simplified Privacy Guard to a single **Anti-Fingerprinting** switch (enabled by default at maximum strength), combining crowd-blended device traits with per-site rendering farbling and automatic WebRTC Relay Only protection.
-- **Zero-Leak Mobile WebGL Profile Rotation**: Replaced exposed GPU hardware parameters, extensions, and shader precision tables with internally consistent, session-rotated mobile GPU profiles while keeping per-site WebGL and Canvas pixel randomization active.
-- **Four-Channel System Font Hardening**: Restricted local font probing to the 4 core Android system fonts alongside per-site metric farbling across DOM layout, text measurement, and SVG text APIs, keeping web fonts and smooth scrolling intact.
-- **UTC Timezone Lock with Opt-In Exit-IP Override**: Enforced UTC timezone protection by default when Anti-Fingerprinting is enabled, with seamless live switching when **Match IP Timezone & Language** is turned on for VPN or proxy connections.
-- **Stronger Cross-Site Referer Stripping**: Removed cross-site `Referer` headers completely while Anti-Fingerprinting is enabled, while preserving same-site navigation, verification challenges, and video embeds.
+## Privacy & Anti-Fingerprinting Upgrades
+- **Per-Site Crowd-Blended Identity**: Rotates Android OS version and stable browser version together per website across HTTP headers, JavaScript, and background Workers so your real Android version never leaks and cross-site trackers see a different mainstream profile on every domain.
+- **Per-Site Graphics & WebGL Randomization**: Expands mobile GPU masking to a full pool of realistic Adreno and Mali profiles selected per website with shuffled safe extensions, plus per-site farbling across WebGL pixel readbacks, OffscreenCanvas, Canvas exports, and WebAudio.
+- **Per-Site Hardware, Plugin & Font Protection**: Randomizes reported CPU core counts, shuffles PDF plugins, varies exposed standard Android font subsets per website, and shuffles generic pre-permission microphone/camera/speaker placeholders to stop cross-site linking while blending into real Android crowds.
+- **Third-Party Iframe & Worker Isolation**: Partitions embedded third-party frames by the top-level website and mirrors spoofed identity, CPU cores, GPU metadata, and OffscreenCanvas protection inside Web Workers and SharedWorkers.
+- **Screen & Media Query Parity**: Aligns CSS `device-width`, `device-height`, and `resolution` media queries with the standardized `360x800` screen profile so real display dimensions never contradict spoofed screen values.
+- **Network-Layer Supercookie Hardening**: Adds OCSP cache and Blob URL partitioning and disables TLS and HTTP/3 0-RTT session correlation when Anti-Fingerprinting is enabled.
 
-### Bug Fixes
-- **Major Fingerprint Uniqueness Reduction**: Eliminated high-entropy leaks caused by bleeding-edge User-Agent versions, toolbar-subtracted screen heights, a malformed mobile platform string, synthetic unsupported permission entries, pre-permission media device counts, and uncommon audio/video codec probes—all while keeping Widevine DRM playback and camera/mic calls working normally.
+## Fixes & UI Polish
+- **Streamlined Privacy Guard UI**: Removed the extra timezone/language sync sub-toggle so Anti-Fingerprinting is controlled by one clean switch with automatic UTC protection.
+- **Restored Crowd Platform & Native Media Codecs**: Fixed platform reporting (`Linux armv81`) and removed artificial audio/video codec filtering for higher crowd similarity and smooth DRM playback.

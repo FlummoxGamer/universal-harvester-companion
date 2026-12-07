@@ -38,7 +38,6 @@ import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.ProtectionStatsPanel
 import app.harvester.companion.privacy.ShieldLevel
-import app.harvester.companion.privacy.UhGeoIpSyncManager
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.settings.components.SettingsCategory
@@ -78,11 +77,6 @@ class PrivacyGuardActivity : AppCompatActivity() {
                 var fpEnabled by remember {
                     mutableStateOf(SettingsPrefs.isAntiFingerprintEnabled(context))
                 }
-                var geoIpSync by remember {
-                    mutableStateOf(SettingsPrefs.isAntiFpGeoIpSyncEnabled(context))
-                }
-                val geoProfile by UhGeoIpSyncManager.profile.collectAsState()
-                val geoSyncing by UhGeoIpSyncManager.isSyncing.collectAsState()
 
                 var showShieldDialog by remember { mutableStateOf(false) }
                 var showHttpsDialog by remember { mutableStateOf(false) }
@@ -266,48 +260,16 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         UhSettingsDivider()
                         SettingsSwitchItem(
                             title = "Anti-Fingerprinting",
-                            subtitle = "Full engine-level spoofing, per-site farbling, UTC lock & WebRTC Relay Only",
+                            subtitle = "Per-site randomization, crowd spoofing & WebRTC Relay Only",
                             checked = fpEnabled,
                             iconRes = R.drawable.uh_ic_pg_fingerprint_24,
                             insideCard = true,
                             onCheckedChange = { enabled ->
                                 fpEnabled = enabled
                                 SettingsPrefs.setAntiFingerprintEnabled(context, enabled)
-                                if (enabled && geoIpSync) {
-                                    UhGeoIpSyncManager.refreshIfEnabled(context, force = true)
-                                } else if (!enabled) {
-                                    UhGeoIpSyncManager.clear()
-                                }
                                 UhPrivacyController.applyAllToEngine(context)
                             },
                         )
-                        if (fpEnabled) {
-                            UhSettingsDivider()
-                            val activeGeo = geoProfile
-                            val geoSubtitle = when {
-                                !geoIpSync -> "Using UTC by default • Enable to match exit-IP timezone & language (VPN)"
-                                geoSyncing -> "Syncing timezone & language to active IP..."
-                                activeGeo != null -> "Synced: ${activeGeo.ianaTimeZone} • ${activeGeo.primaryLocale}"
-                                else -> "Will align timezone & language to your exit IP when online"
-                            }
-                            SettingsSwitchItem(
-                                title = "Match IP Timezone & Language",
-                                subtitle = geoSubtitle,
-                                checked = geoIpSync,
-                                iconRes = R.drawable.uh_ic_pg_doh_dns_24,
-                                insideCard = true,
-                                onCheckedChange = { enabled ->
-                                    geoIpSync = enabled
-                                    SettingsPrefs.setAntiFpGeoIpSyncEnabled(context, enabled)
-                                    if (enabled) {
-                                        UhGeoIpSyncManager.refreshIfEnabled(context, force = true)
-                                    } else {
-                                        UhGeoIpSyncManager.clear()
-                                    }
-                                    UhPrivacyController.applyAllToEngine(context)
-                                },
-                            )
-                        }
                         UhSettingsDivider()
                         SettingsSwitchRow(
                             title = "Auto-Shred Closed Sites",

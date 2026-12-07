@@ -32,10 +32,7 @@ internal object UhShieldPayloadBuilder {
         val darkBypassArr = JSONArray().apply {
             SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS).forEach { put(it) }
         }
-        val fpMode = SettingsPrefs.getAntiFingerprintMode(ctx)
-        val antiFingerprint = fpMode > 0
-        val strictFingerprint = fpMode == 2
-        val geoProfile = UhGeoIpSyncManager.currentProfile(ctx)
+        val antiFingerprint = SettingsPrefs.isAntiFingerprintEnabled(ctx)
         val effectiveWebRtcCode = UhAntiFingerprintPolicy.resolveEffectiveWebRtcPolicy(ctx).code
         val clearUrls = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_CLEAR_URLS, true)
         val shieldActive = state.level != ShieldLevel.OFF
@@ -54,15 +51,8 @@ internal object UhShieldPayloadBuilder {
             put("clearUrls", clearUrls)
             put("deAmp", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DEAMP, true))
             put("blockPopups", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true))
-            put("fpMode", fpMode)
             put("antiFingerprint", antiFingerprint)
-            put("strictFingerprint", strictFingerprint)
             put("fpSessionSalt", fpSessionSalt)
-            put("fpGeoIpSync", geoProfile != null)
-            put("fpGeoTz", geoProfile?.ianaTimeZone ?: "")
-            put("fpGeoOffsetMin", geoProfile?.jsTimezoneOffsetMin ?: Int.MIN_VALUE)
-            put("fpGeoLocale", geoProfile?.primaryLocale ?: "")
-            put("fpGeoAcceptLang", geoProfile?.acceptLanguageHeader ?: "")
             put("refererTrim", antiFingerprint || clearUrls)
             put("lanGuard", shieldActive)
             put("annoyances", shieldActive)
@@ -325,11 +315,7 @@ internal object UhShieldPayloadBuilder {
             }
         }
 
-        val fpModePref = SettingsPrefs.getAntiFingerprintMode(ctx)
-        val effectiveFpMode = if (userPaused) 0 else fpModePref
-        val antiFpActive = effectiveFpMode > 0
-        val strictFpActive = effectiveFpMode == 2
-        val geoProfile = if (antiFpActive) UhGeoIpSyncManager.currentProfile(ctx) else null
+        val antiFpActive = !userPaused && SettingsPrefs.isAntiFingerprintEnabled(ctx)
         val effectiveWebRtcCode = if (userPaused) 0 else UhAntiFingerprintPolicy.resolveEffectiveWebRtcPolicy(ctx).code
         val effectiveDnt = !antiFpActive && SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DNT, false)
         val blockPopupsActive = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_POPUP_BLOCK, true) && !userPaused
@@ -347,14 +333,7 @@ internal object UhShieldPayloadBuilder {
             put("annoyances", shieldActive && !elemhide)
             put("cookieBanners", SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_COOKIE_BANNERS, true) && !userPaused)
             put("blockPopups", blockPopupsActive)
-            put("fpMode", effectiveFpMode)
             put("antiFingerprint", antiFpActive)
-            put("strictFingerprint", strictFpActive)
-            put("fpGeoIpSync", geoProfile != null)
-            put("fpGeoTz", geoProfile?.ianaTimeZone ?: "")
-            put("fpGeoOffsetMin", geoProfile?.jsTimezoneOffsetMin ?: Int.MIN_VALUE)
-            put("fpGeoLocale", geoProfile?.primaryLocale ?: "")
-            put("fpGeoAcceptLang", geoProfile?.acceptLanguageHeader ?: "")
             put("dnt", effectiveDnt)
             put("fpSessionSalt", fpSessionSalt)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))

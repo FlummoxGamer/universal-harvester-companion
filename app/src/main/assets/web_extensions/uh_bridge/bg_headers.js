@@ -43,8 +43,13 @@
                     if (!Array.isArray(rawHeaders)) return {};
 
                     const reqHost = B.normalizeHost(details.url || "");
+                    if (details.type === "main_frame" && typeof details.tabId === "number" && details.tabId >= 0 && details.url) {
+                        B.tabUrlMap.set(details.tabId, details.url);
+                        if (reqHost) B.activeMainHost = reqHost;
+                    }
                     const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
                     const pageHost = details.type === "main_frame" ? reqHost : (B.normalizeHost(tabUrl) || B.activeMainHost || reqHost);
+                    const topSiteBase = pageHost ? B.getRegistrableBase(pageHost) : "local";
                     const isPaused = B.isTabPaused(typeof details.tabId === "number" ? details.tabId : -1, pageHost);
                     // Never rewrite Referer, UA, Client Hints, or privacy headers when Privacy Guard is OFF or site is paused
                     if (shieldState.shieldLevel === 0 || isPaused) return {};
@@ -73,9 +78,9 @@
                             continue;
                         }
 
-                        // Crowd-blend User-Agent (freeze Android 10 Mobile token, strip wv/OEM leaks)
+                        // Synchronized per-domain crowd User-Agent (matches navigator.userAgent & Workers 100%)
                         if (lname === "user-agent" && fpActive && h.value) {
-                            const cleanedUa = B.sanitizeUserAgent(h.value);
+                            const cleanedUa = B.sanitizeUserAgent(h.value, topSiteBase, shieldState.fpSessionSalt);
                             if (cleanedUa && cleanedUa !== h.value) {
                                 headers.push({ name: h.name, value: cleanedUa });
                                 modified = true;
@@ -83,18 +88,13 @@
                             }
                         }
 
-                        // Normalize Accept-Language to match navigator.languages (or opt-in exit-IP locale)
+                        // Normalize Accept-Language to match crowd-blended navigator.languages
                         if (lname === "accept-language" && fpActive && h.value) {
-                            let normalizedLang;
-                            if (shieldState.fpGeoIpSync && shieldState.fpGeoAcceptLang) {
-                                normalizedLang = shieldState.fpGeoAcceptLang;
-                            } else {
-                                const primaryMatch = String(h.value).trim().match(/^([a-z]{2,3})(?:-[A-Za-z0-9]{2,4})?/i);
-                                const baseLang = primaryMatch ? primaryMatch[1].toLowerCase() : "en";
-                                normalizedLang = baseLang === "en"
-                                    ? "en-US,en;q=0.5"
-                                    : (baseLang + ",en-US;q=0.7,en;q=0.3");
-                            }
+                            const primaryMatch = String(h.value).trim().match(/^([a-z]{2,3})(?:-[A-Za-z0-9]{2,4})?/i);
+                            const baseLang = primaryMatch ? primaryMatch[1].toLowerCase() : "en";
+                            const normalizedLang = baseLang === "en"
+                                ? "en-US,en;q=0.5"
+                                : `${baseLang},en-US;q=0.7,en;q=0.3`;
                             if (h.value !== normalizedLang) {
                                 headers.push({ name: h.name, value: normalizedLang });
                                 modified = true;

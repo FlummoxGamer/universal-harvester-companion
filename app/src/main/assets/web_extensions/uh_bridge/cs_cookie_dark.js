@@ -153,24 +153,19 @@
         if (!cfg) return;
         C.pageProtectState = cfg;
         const paused = cfg.paused === true;
-        const effFpMode = paused ? 0 : (typeof cfg.fpMode === "number" ? cfg.fpMode : (cfg.antiFingerprint ? (cfg.strictFingerprint ? 2 : 1) : 0));
+        const antiFp = !paused && cfg.antiFingerprint === true;
         const fpPayload = {
             shieldLevel: paused ? 0 : (cfg.shieldLevel || 0),
-            paused: paused,
+            paused,
             blockPopups: paused ? false : cfg.blockPopups === true,
             backgroundPlay: cfg.backgroundPlay === true,
             webrtcPolicy: paused ? 0 : (cfg.webrtcPolicy || 0),
-            fpMode: effFpMode,
-            antiFingerprint: effFpMode > 0,
-            strictFingerprint: effFpMode === 2,
-            fpGeoIpSync: effFpMode > 0 && cfg.fpGeoIpSync === true,
-            fpGeoTz: effFpMode > 0 ? (cfg.fpGeoTz || "") : "",
-            fpGeoOffsetMin: effFpMode > 0 && typeof cfg.fpGeoOffsetMin === "number" ? cfg.fpGeoOffsetMin : null,
-            fpGeoLocale: effFpMode > 0 ? (cfg.fpGeoLocale || "") : "",
-            fpGeoAcceptLang: effFpMode > 0 ? (cfg.fpGeoAcceptLang || "") : "",
-            dnt: cfg.dnt === true && effFpMode === 0,
+            antiFingerprint: antiFp,
+            dnt: cfg.dnt === true && !antiFp,
             annoyances: !paused && cfg.annoyances !== false,
             fpSessionSalt: cfg.fpSessionSalt || "",
+            topHost: cfg.topHost || "",
+            topOriginBase: cfg.topOriginBase || "",
             forceDarkWeb: cfg.forceDarkWeb === true,
             enhanceDark: cfg.enhanceDark === true,
             darkBypassed: cfg.darkBypassed === true

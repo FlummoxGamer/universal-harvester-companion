@@ -237,49 +237,36 @@ object SettingsPrefs {
     const val K_PG_HTTPS = "pg_https"               // Boolean legacy + K_PG_HTTPS_MODE: 0=Off, 1=Private, 2=Always
     const val K_PG_HTTPS_MODE = "pg_https_mode"
     const val K_PG_FINGERPRINT = "pg_fingerprint"
-    const val K_PG_FP_MODE = "pg_fingerprint_mode"  // Legacy mode key kept synced: 0 = Off, 2 = Strict (ON)
+    private const val K_PG_FP_LEGACY_MODE = "pg_fingerprint_mode"
     const val K_PG_SCRIPT = "pg_script"             // Global Block JavaScript
     const val K_PG_COOKIES = "pg_cookies"           // 0 = Total Cookie Protection (default), 1 = Block All 3P, 2 = Block All, 3 = Allow All
     const val K_PG_COOKIE_BANNERS = "pg_cookie_banners" // Auto-reject cookie banners
     const val K_PG_REDIRECT = "pg_redirect"         // 0 = Stop redirecting to app, 1 = Ask, 2 = Always allow
     const val K_PG_POPUP_BLOCK = "pg_popup_block"   // Block popups & ad-tab hijacks
     const val K_PG_CLEAR_URLS = "pg_clear_urls"     // Strip tracking URL parameters
-    const val K_PG_FP_STRICT = "pg_fingerprint_strict" // Legacy strict flag mirrored with K_PG_FINGERPRINT
-    const val K_PG_FP_GEOIP_SYNC = "pg_fingerprint_geoip_sync" // Opt-in exit-IP timezone & locale sync
 
     /**
-     * Binary Anti-Fingerprinting state (ON by default at full Strict strength).
-     * Migrates legacy Standard (1) and Strict (2) users to ON while keeping Off (0) as OFF.
+     * Binary Anti-Fingerprinting state (ON by default at full protection).
+     * Automatically migrates legacy multi-mode preferences on first read.
      */
     fun isAntiFingerprintEnabled(ctx: Context): Boolean {
         val prefs = p(ctx)
-        if (prefs.contains(K_PG_FP_MODE)) {
-            return prefs.getInt(K_PG_FP_MODE, 2) > 0
+        if (prefs.contains(K_PG_FINGERPRINT)) {
+            return prefs.getBoolean(K_PG_FINGERPRINT, true)
         }
-        return prefs.getBoolean(K_PG_FINGERPRINT, true)
+        if (prefs.contains(K_PG_FP_LEGACY_MODE)) {
+            val migrated = prefs.getInt(K_PG_FP_LEGACY_MODE, 2) > 0
+            prefs.edit().putBoolean(K_PG_FINGERPRINT, migrated).remove(K_PG_FP_LEGACY_MODE).apply()
+            return migrated
+        }
+        return true
     }
 
     fun setAntiFingerprintEnabled(ctx: Context, enabled: Boolean) {
         p(ctx).edit()
             .putBoolean(K_PG_FINGERPRINT, enabled)
-            .putBoolean(K_PG_FP_STRICT, enabled)
-            .putInt(K_PG_FP_MODE, if (enabled) 2 else 0)
+            .remove(K_PG_FP_LEGACY_MODE)
             .apply()
-    }
-
-    /** Returns 2 (Strict) when enabled or 0 (Off) when disabled. */
-    fun getAntiFingerprintMode(ctx: Context): Int =
-        if (isAntiFingerprintEnabled(ctx)) 2 else 0
-
-    fun setAntiFingerprintMode(ctx: Context, mode: Int) {
-        setAntiFingerprintEnabled(ctx, mode > 0)
-    }
-
-    fun isAntiFpGeoIpSyncEnabled(ctx: Context): Boolean =
-        getBool(ctx, K_PG_FP_GEOIP_SYNC, false)
-
-    fun setAntiFpGeoIpSyncEnabled(ctx: Context, enabled: Boolean) {
-        setBool(ctx, K_PG_FP_GEOIP_SYNC, enabled)
     }
     const val K_PG_AUTO_SHRED = "pg_auto_shred"     // Opt-in auto-clear site data when last tab closes
     const val K_PG_AUTO_SHRED_ALLOW_HOSTS = "pg_auto_shred_allow_hosts"

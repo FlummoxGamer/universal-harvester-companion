@@ -109,18 +109,63 @@
         return false;
     }
 
-    function sanitizeGeckoUserAgent(rawUa) {
+    const ANDROID_CROWD_VERSIONS = ["10", "11", "12", "13", "14"];
+    const GECKO_CROWD_VERSIONS = ["128.0", "134.0", "136.0", "138.0", "140.0", "142.0"];
+
+    function fnv1a(str) {
+        let h = 0x811c9dc5;
+        const s = String(str || "");
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 0x01000193);
+        }
+        return h >>> 0;
+    }
+
+    function generateFallbackSalt() {
+        try {
+            if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+                const buf = new Uint32Array(2);
+                crypto.getRandomValues(buf);
+                return buf[0].toString(16).padStart(8, "0") + buf[1].toString(16).padStart(8, "0");
+            }
+        } catch (_e) {}
+        return String(Date.now().toString(16)) + Math.random().toString(16).slice(2, 10);
+    }
+
+    function resolveDomainIdentity(sessionSalt, topSiteBase, rawUa) {
+        const cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
+        const isDesktop = Boolean(
+            cleaned && /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(cleaned) && !/Android|Mobile/i.test(cleaned)
+        );
+        const domainKey = `${String(sessionSalt || "uh_session")}|${String(topSiteBase || "local")}`;
+        const geckoVer = GECKO_CROWD_VERSIONS[fnv1a(`ua_ver:${domainKey}`) % GECKO_CROWD_VERSIONS.length];
+        const androidVer = ANDROID_CROWD_VERSIONS[fnv1a(`android_ver:${domainKey}`) % ANDROID_CROWD_VERSIONS.length];
+        if (isDesktop) {
+            return {
+                isDesktop: true,
+                androidVer,
+                geckoVer,
+                ua: `Mozilla/5.0 (X11; Linux x86_64; rv:${geckoVer}) Gecko/20100101 Firefox/${geckoVer}`,
+                appVersion: "5.0 (X11)"
+            };
+        }
+        return {
+            isDesktop: false,
+            androidVer,
+            geckoVer,
+            ua: `Mozilla/5.0 (Android ${androidVer}; Mobile; rv:${geckoVer}) Gecko/${geckoVer} Firefox/${geckoVer}`,
+            appVersion: `5.0 (Android ${androidVer})`
+        };
+    }
+
+    function sanitizeGeckoUserAgent(rawUa, topSiteBase, sessionSalt) {
         if (!rawUa || typeof rawUa !== "string") return rawUa;
         const cleaned = rawUa.replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
         if (!/Gecko\//i.test(cleaned) && !/Firefox\//i.test(cleaned)) {
             return cleaned;
         }
-        // Crowd-blend into the high-population stable Gecko ESR release (rv:140.0)
-        const ver = "140.0";
-        if (/Mobile|Android/i.test(cleaned)) {
-            return "Mozilla/5.0 (Android 10; Mobile; rv:" + ver + ") Gecko/" + ver + " Firefox/" + ver;
-        }
-        return "Mozilla/5.0 (X11; Linux x86_64; rv:" + ver + ") Gecko/20100101 Firefox/" + ver;
+        return resolveDomainIdentity(sessionSalt || shieldState.fpSessionSalt, topSiteBase, cleaned).ua;
     }
 
     function createEmptyRuleEngine() {
@@ -156,15 +201,8 @@
         clearUrls: true,
         deAmp: true,
         blockPopups: true,
-        fpMode: 2,
         antiFingerprint: true,
-        strictFingerprint: true,
-        fpSessionSalt: "",
-        fpGeoIpSync: false,
-        fpGeoTz: "",
-        fpGeoOffsetMin: null,
-        fpGeoLocale: "",
-        fpGeoAcceptLang: "",
+        fpSessionSalt: generateFallbackSalt(),
         refererTrim: true,
         lanGuard: true,
         annoyances: true,
@@ -219,12 +257,14 @@
         tabJsBlockedMap: new Map(),
         recentPopupCandidates: new Map(),
         createEmptyRuleEngine,
+        fnv1a,
         normalizeHost,
         getRegistrableBase,
         extractBrandToken,
         matchesDomainSet,
         matchesDomainList,
         isCaptchaOrChallengeUrl,
+        resolveDomainIdentity,
         sanitizeUserAgent: sanitizeGeckoUserAgent,
         isHostPaused,
         isTabPaused

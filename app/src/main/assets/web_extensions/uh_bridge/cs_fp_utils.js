@@ -1,91 +1,125 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 2: Unified Hashing, PRNG, Native Cloak & Anti-Tamper Utils
-// Supports both direct page-world execution and CSP-immune Xray execution.
+// UH Bridge FP Module 2: Unified Hashing, PRNG, Per-Domain Crowd Identity,
+// Native Cloak & Anti-Tamper Utils (Page World + CSP-Immune Xray)
 // -----------------------------------------------------------------------------
-(function (root) {
+((root) => {
     "use strict";
 
     function createPageUtils(targetWin, isXray) {
-        var win = targetWin || window;
-        var xray = isXray === true;
-        var API_KEY = (win.Symbol && typeof win.Symbol.for === "function")
+        const win = targetWin || window;
+        const xray = isXray === true;
+        const API_KEY = (win.Symbol && typeof win.Symbol.for === "function")
             ? win.Symbol.for("uh.page.internal.api")
             : "__uh_page_internal_api";
-        var S = win[API_KEY];
+        let S = win[API_KEY];
         if (!S) {
             S = xray && typeof cloneInto === "function" ? cloneInto({}, win) : {};
             try { win[API_KEY] = S; } catch (_e) {}
         }
 
-        function toPageVal(val) {
+        const toPageVal = (val) => {
             if (!xray || val == null || typeof val !== "object") return val;
             if (typeof cloneInto === "function") {
                 try { return cloneInto(val, win, { cloneFunctions: true }); } catch (_e) {}
                 try { return cloneInto(val, win); } catch (_e) {}
             }
             return val;
-        }
+        };
 
-        function getRegistrableBase(host) {
-            var clean = String(host || "").toLowerCase().replace(/^www\./, "");
-            var parts = clean.split(".");
+        const getRegistrableBase = (host) => {
+            const clean = String(host || "").toLowerCase().replace(/^www\./, "");
+            const parts = clean.split(".");
             if (parts.length <= 2) return clean;
-            var last2 = parts.slice(-2).join(".");
+            const last2 = parts.slice(-2).join(".");
             if (
                 last2.length <= 6 &&
-                (last2.indexOf("co.") === 0 ||
-                    last2.indexOf("com.") === 0 ||
-                    last2.indexOf("org.") === 0 ||
-                    last2.indexOf("net.") === 0 ||
-                    last2.indexOf("gov.") === 0)
+                (last2.startsWith("co.") ||
+                    last2.startsWith("com.") ||
+                    last2.startsWith("org.") ||
+                    last2.startsWith("net.") ||
+                    last2.startsWith("gov."))
             ) {
                 return parts.slice(-3).join(".");
             }
             return last2;
-        }
+        };
 
-        function fnv1a(str) {
-            var h = 0x811c9dc5;
-            for (var i = 0; i < str.length; i++) {
-                h ^= str.charCodeAt(i);
+        const fnv1a = (str) => {
+            let h = 0x811c9dc5;
+            const s = String(str || "");
+            for (let i = 0; i < s.length; i++) {
+                h ^= s.charCodeAt(i);
                 h = Math.imul(h, 0x01000193);
             }
             return h >>> 0;
-        }
+        };
 
-        function createPrng(seed) {
-            var a = seed >>> 0;
-            return function () {
+        const createPrng = (seed) => {
+            let a = seed >>> 0;
+            return () => {
                 a = (a + 0x6d2b79f5) >>> 0;
-                var t = Math.imul(a ^ (a >>> 15), 1 | a);
+                let t = Math.imul(a ^ (a >>> 15), 1 | a);
                 t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
                 return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
             };
-        }
+        };
 
-        function sanitizeLiveUa(rawUa) {
-            var cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
-            var ver = "140.0";
-            var isDesktop = cleaned && /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(cleaned) && !/Android|Mobile/i.test(cleaned);
-            if (isDesktop) {
-                return "Mozilla/5.0 (X11; Linux x86_64; rv:" + ver + ") Gecko/20100101 Firefox/" + ver;
+        const shuffleList = (list, seed, tag) => {
+            const out = Array.isArray(list) ? list.slice() : [];
+            if (out.length <= 1) return out;
+            const rand = createPrng(fnv1a(`${seed}:${tag || "shuf"}`));
+            for (let i = out.length - 1; i > 0; i--) {
+                const j = Math.floor(rand() * (i + 1));
+                const tmp = out[i];
+                out[i] = out[j];
+                out[j] = tmp;
             }
-            return "Mozilla/5.0 (Android 10; Mobile; rv:" + ver + ") Gecko/" + ver + " Firefox/" + ver;
-        }
+            return out;
+        };
+
+        // Must stay bit-for-bit identical to bg_rules.js resolveDomainIdentity for 100% HTTP/JS/Worker parity
+        const ANDROID_CROWD_VERSIONS = ["10", "11", "12", "13", "14"];
+        const GECKO_CROWD_VERSIONS = ["128.0", "134.0", "136.0", "138.0", "140.0", "142.0"];
+
+        const resolveDomainIdentity = (sessionSalt, topSiteBase, rawUa) => {
+            const cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
+            const isDesktop = Boolean(
+                cleaned && /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(cleaned) && !/Android|Mobile/i.test(cleaned)
+            );
+            const domainKey = `${String(sessionSalt || "uh_session")}|${String(topSiteBase || "local")}`;
+            const geckoVer = GECKO_CROWD_VERSIONS[fnv1a(`ua_ver:${domainKey}`) % GECKO_CROWD_VERSIONS.length];
+            const androidVer = ANDROID_CROWD_VERSIONS[fnv1a(`android_ver:${domainKey}`) % ANDROID_CROWD_VERSIONS.length];
+            if (isDesktop) {
+                return {
+                    isDesktop: true,
+                    androidVer,
+                    geckoVer,
+                    ua: `Mozilla/5.0 (X11; Linux x86_64; rv:${geckoVer}) Gecko/20100101 Firefox/${geckoVer}`,
+                    appVersion: "5.0 (X11)"
+                };
+            }
+            return {
+                isDesktop: false,
+                androidVer,
+                geckoVer,
+                ua: `Mozilla/5.0 (Android ${androidVer}; Mobile; rv:${geckoVer}) Gecko/${geckoVer} Firefox/${geckoVer}`,
+                appVersion: `5.0 (Android ${androidVer})`
+            };
+        };
 
         // Preserve [native code] signatures across both direct and Xray exports
-        var nativeCloakMap = S._cloakMap || (S._cloakMap = new WeakMap());
+        const nativeCloakMap = S._cloakMap || (S._cloakMap = new WeakMap());
         if (!S._toStringCloaked) {
             try { S._toStringCloaked = true; } catch (_e) {}
             try {
-                var origFnToString = win.Function.prototype.toString;
-                var toStringImpl = function toString() {
+                const origFnToString = win.Function.prototype.toString;
+                const toStringImpl = function toString() {
                     if (nativeCloakMap.has(this)) {
                         return nativeCloakMap.get(this);
                     }
                     return origFnToString.apply(this, arguments);
                 };
-                var exportedToString = (xray && typeof exportFunction === "function")
+                const exportedToString = (xray && typeof exportFunction === "function")
                     ? exportFunction(toStringImpl, win, { defineAs: "toString" })
                     : toStringImpl;
                 nativeCloakMap.set(exportedToString, "function toString() { [native code] }");
@@ -102,28 +136,22 @@
         if (!S._stackScrubbed && win.Error && win.Error.prototype) {
             try { S._stackScrubbed = true; } catch (_e) {}
             try {
-                var stackDesc = Object.getOwnPropertyDescriptor(win.Error.prototype, "stack");
+                const stackDesc = Object.getOwnPropertyDescriptor(win.Error.prototype, "stack");
                 if (stackDesc && typeof stackDesc.get === "function") {
-                    var origStackGet = stackDesc.get;
-                    var origStackSet = stackDesc.set;
-                    var cleanStackGet = function stack() {
-                        var raw = origStackGet.call(this);
+                    const origStackGet = stackDesc.get;
+                    const origStackSet = stackDesc.set;
+                    const cleanStackGet = function stack() {
+                        const raw = origStackGet.call(this);
                         if (typeof raw !== "string" || raw.length === 0) return raw;
-                        if (raw.indexOf("moz-extension://") === -1 && raw.indexOf("__uhSyncPageGuard") === -1) {
+                        if (!raw.includes("moz-extension://") && !raw.includes("__uhSyncPageGuard")) {
                             return raw;
                         }
-                        var lines = raw.split("\n");
-                        var kept = [];
-                        for (var i = 0; i < lines.length; i++) {
-                            var line = lines[i];
-                            if (line.indexOf("moz-extension://") !== -1 || line.indexOf("__uhSyncPageGuard") !== -1) {
-                                continue;
-                            }
-                            kept.push(line);
-                        }
-                        return kept.join("\n");
+                        return raw
+                            .split("\n")
+                            .filter((line) => !line.includes("moz-extension://") && !line.includes("__uhSyncPageGuard"))
+                            .join("\n");
                     };
-                    var exportedStackGet = (xray && typeof exportFunction === "function")
+                    const exportedStackGet = (xray && typeof exportFunction === "function")
                         ? exportFunction(cleanStackGet, win)
                         : cleanStackGet;
                     nativeCloakMap.set(exportedStackGet, "function get stack() { [native code] }");
@@ -137,27 +165,32 @@
             } catch (_e) {}
         }
 
-        function cloak(fn, name) {
+        const cloak = (fn, name, arity) => {
             if (typeof fn !== "function") return fn;
-            var label = name ? String(name) : (fn.name || "");
-            var wrapped = (xray && typeof exportFunction === "function")
+            const label = name !== undefined ? String(name) : (fn.name || "");
+            const wrapped = (xray && typeof exportFunction === "function")
                 ? exportFunction(fn, win)
                 : fn;
             try {
-                nativeCloakMap.set(wrapped, "function " + label + "() { [native code] }");
+                nativeCloakMap.set(wrapped, `function ${label}() { [native code] }`);
             } catch (_e) {}
             try {
                 Object.defineProperty(wrapped, "name", { value: label, configurable: true });
             } catch (_e) {}
+            if (typeof arity === "number" && arity >= 0) {
+                try {
+                    Object.defineProperty(wrapped, "length", { value: arity, configurable: true });
+                } catch (_e) {}
+            }
             return wrapped;
-        }
+        };
 
-        function defineProtoGetter(proto, prop, getter) {
+        const defineProtoGetter = (proto, prop, getter) => {
             if (!proto) return;
-            var existing = null;
+            let existing = null;
             try { existing = Object.getOwnPropertyDescriptor(proto, prop); } catch (_e) {}
             if (existing && existing.configurable === false) return;
-            var cloaked = cloak(getter, "get " + prop);
+            const cloaked = cloak(getter, `get ${prop}`, 0);
             try {
                 Object.defineProperty(proto, prop, {
                     get: cloaked,
@@ -166,19 +199,19 @@
                     configurable: true
                 });
             } catch (_e) {}
-        }
+        };
 
-        function reportBlockedRedirect(targetUrl, isPopupTab) {
+        const reportBlockedRedirect = (targetUrl, isPopupTab) => {
             try {
                 if (!targetUrl) return;
-                var detail = toPageVal({
+                const detail = toPageVal({
                     sourceHost: (win.location.hostname || "").toLowerCase().replace(/^www\./, ""),
                     targetUrl: String(targetUrl),
                     isPopupTab: isPopupTab === true
                 });
-                win.document.dispatchEvent(new win.CustomEvent("UH_SCRIPTLET_BLOCKED_REDIRECT", { detail: detail }));
+                win.document.dispatchEvent(new win.CustomEvent("UH_SCRIPTLET_BLOCKED_REDIRECT", { detail }));
             } catch (_e) {}
-        }
+        };
 
         if (!xray) {
             try {
@@ -190,19 +223,20 @@
         }
 
         return {
-            win: win,
-            xray: xray,
-            toPageVal: toPageVal,
-            getRegistrableBase: getRegistrableBase,
-            fnv1a: fnv1a,
-            createPrng: createPrng,
-            sanitizeLiveUa: sanitizeLiveUa,
-            cloak: cloak,
-            defineProtoGetter: defineProtoGetter,
-            reportBlockedRedirect: reportBlockedRedirect
+            win,
+            xray,
+            toPageVal,
+            getRegistrableBase,
+            fnv1a,
+            createPrng,
+            shuffleList,
+            resolveDomainIdentity,
+            cloak,
+            defineProtoGetter,
+            reportBlockedRedirect
         };
     }
 
-    var ns = root.__uhFpSync || (root.__uhFpSync = {});
+    const ns = root.__uhFpSync || (root.__uhFpSync = {});
     ns.createPageUtils = createPageUtils;
 })(globalThis);

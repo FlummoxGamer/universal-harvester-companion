@@ -94,7 +94,6 @@ internal object UhGeckoEngineSettings {
         val baseClearUrls = SettingsPrefs.getBool(app, SettingsPrefs.K_PG_CLEAR_URLS, true)
         val nativeFpp = SettingsPrefs.isAntiFingerprintEnabled(app)
         val targetFingerprint = if (isPrivate) nativeFpp else (nativeFpp && !paused && !shieldOff)
-        val geoIpSynced = targetFingerprint && UhGeoIpSyncManager.currentProfile(app) != null
         val targetQueryStrip = if (isPrivate) true else (baseClearUrls && !paused && !shieldOff)
         val targetHttpsMode = when {
             isPrivate -> Engine.HttpsOnlyMode.ENABLED
@@ -122,7 +121,6 @@ internal object UhGeckoEngineSettings {
                 UhAntiFingerprintPolicy.applyOverridesToRuntime(
                     runtimeSettings = runtimeSettings,
                     enabled = targetFingerprint || nativeFpp,
-                    geoIpSynced = geoIpSynced,
                 )
                 if (s.queryParameterStripping != targetQueryStrip) {
                     s.queryParameterStripping = targetQueryStrip
@@ -153,11 +151,6 @@ internal object UhGeckoEngineSettings {
         val app = ctx.applicationContext
         val eng = engine ?: return
         UhAntiFingerprintPolicy.stageModeAwareGeckoConfig(app)
-        if (UhGeoIpSyncManager.isFeatureActive(app)) {
-            UhGeoIpSyncManager.refreshIfEnabled(app)
-        } else {
-            UhGeoIpSyncManager.clear()
-        }
         mainHandler.post {
             try {
                 val s = eng.settings
@@ -166,7 +159,6 @@ internal object UhGeckoEngineSettings {
                 val backgroundPlay = SettingsPrefs.getBool(app, SettingsPrefs.K_BACKGROUND_PLAY, true)
                 val gpc = SettingsPrefs.getBool(app, SettingsPrefs.K_ADV_GPC, true)
                 val nativeFpp = SettingsPrefs.isAntiFingerprintEnabled(app)
-                val geoIpSynced = nativeFpp && UhGeoIpSyncManager.currentProfile(app) != null
 
                 val pausedActive = !activeTabIsPrivate && activeTabUrl.isNotBlank() && UhShieldEngine.isSitePaused(activeTabUrl)
                 val shieldOffActive = !activeTabIsPrivate && ShieldLevel.fromCode(
@@ -201,7 +193,6 @@ internal object UhGeckoEngineSettings {
                 UhAntiFingerprintPolicy.applyOverridesToRuntime(
                     runtimeSettings = runtimeSettings,
                     enabled = nativeFpp,
-                    geoIpSynced = geoIpSynced,
                 )
                 runtimeSettings?.preferredColorScheme = if (ThemePrefs.isDark(app)) {
                     org.mozilla.geckoview.GeckoRuntimeSettings.COLOR_SCHEME_DARK

@@ -36,6 +36,7 @@
                 "cs_fp_webgl_profiles.js",
                 "cs_fp_graphics.js",
                 "cs_fp_sensors.js",
+                "cs_fp_workers.js",
                 "cs_fp_surface.js",
                 "cs_fp_audio_fonts.js",
                 "cs_fp_fonts.js",

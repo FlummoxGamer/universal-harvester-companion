@@ -76,7 +76,7 @@ internal object UhWebRtcAndTrackingPolicy {
             SettingsPrefs.getInt(ctx, SettingsPrefs.K_PG_SHIELD_LEVEL, ShieldLevel.AGGRESSIVE.code)
         )
         val cookieMode = SettingsPrefs.getInt(ctx, SettingsPrefs.K_PG_COOKIES, 0)
-        val antiFp = SettingsPrefs.getAntiFingerprintMode(ctx) > 0
+        val antiFp = SettingsPrefs.isAntiFingerprintEnabled(ctx)
 
         val cookiePolicy = when (cookieMode) {
             1 -> CookiePolicy.ACCEPT_ONLY_FIRST_PARTY

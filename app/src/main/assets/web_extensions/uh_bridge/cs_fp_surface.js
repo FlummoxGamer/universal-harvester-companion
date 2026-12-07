@@ -1,28 +1,26 @@
 // -----------------------------------------------------------------------------
 // UH Bridge FP Module 3C: Android Crowd Screen Bucket (360x800, DPR 2),
-// Storage Quota Normalization, Genuine Gecko Permissions & UTC / GeoIP Parity
+// CSS matchMedia Device-Surface Parity, Storage Quota & Automatic UTC Parity
 // -----------------------------------------------------------------------------
-(function (root) {
+((root) => {
     "use strict";
 
     function installSurfaceGuard(fpState, utils) {
-        var win = utils.win || window;
-        var cloak = utils.cloak;
-        var defineProtoGetter = utils.defineProtoGetter;
-        var toPageVal = utils.toPageVal;
+        const win = utils.win || window;
+        const { cloak, defineProtoGetter, toPageVal } = utils;
 
-        var isDesktopUa = false;
+        let isDesktopUa = false;
         try {
-            var ua = String((win.navigator && win.navigator.userAgent) || "");
+            const ua = String((win.navigator && win.navigator.userAgent) || "");
             isDesktopUa = /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(ua) && !/Android|Mobile/i.test(ua);
         } catch (_e) {}
 
-        var getBucketDims = function () {
+        const getBucketDims = () => {
             if (isDesktopUa) {
                 return { w: 1920, h: 1080, dpr: 1 };
             }
-            var iw = Number(win.innerWidth) || 0;
-            var ih = Number(win.innerHeight) || 0;
+            const iw = Number(win.innerWidth) || 0;
+            const ih = Number(win.innerHeight) || 0;
             if (iw > 0 && ih > 0 && iw > ih + 60) {
                 return { w: 800, h: 360, dpr: 2 };
             }
@@ -31,149 +29,281 @@
 
         // 1) Fixed Android Crowd Screen Bucket (360x800, DPR 2; leaves innerWidth/innerHeight untouched)
         try {
-            var scrProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || (win.screen && Object.getPrototypeOf(win.screen));
+            const scrProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || (win.screen && Object.getPrototypeOf(win.screen));
             if (scrProto) {
-                var origW = Object.getOwnPropertyDescriptor(scrProto, "width");
-                var origH = Object.getOwnPropertyDescriptor(scrProto, "height");
-                var origAW = Object.getOwnPropertyDescriptor(scrProto, "availWidth");
-                var origAH = Object.getOwnPropertyDescriptor(scrProto, "availHeight");
-                var origCD = Object.getOwnPropertyDescriptor(scrProto, "colorDepth");
-                var origPD = Object.getOwnPropertyDescriptor(scrProto, "pixelDepth");
+                const origW = Object.getOwnPropertyDescriptor(scrProto, "width");
+                const origH = Object.getOwnPropertyDescriptor(scrProto, "height");
+                const origAW = Object.getOwnPropertyDescriptor(scrProto, "availWidth");
+                const origAH = Object.getOwnPropertyDescriptor(scrProto, "availHeight");
+                const origCD = Object.getOwnPropertyDescriptor(scrProto, "colorDepth");
+                const origPD = Object.getOwnPropertyDescriptor(scrProto, "pixelDepth");
 
                 defineProtoGetter(scrProto, "width", function () {
-                    if (fpState.disabled && origW && origW.get) return origW.get.call(this);
-                    return getBucketDims().w;
+                    return (fpState.disabled && origW && origW.get) ? origW.get.call(this) : getBucketDims().w;
                 });
                 defineProtoGetter(scrProto, "height", function () {
-                    if (fpState.disabled && origH && origH.get) return origH.get.call(this);
-                    return getBucketDims().h;
+                    return (fpState.disabled && origH && origH.get) ? origH.get.call(this) : getBucketDims().h;
                 });
                 defineProtoGetter(scrProto, "availWidth", function () {
-                    if (fpState.disabled && origAW && origAW.get) return origAW.get.call(this);
-                    return getBucketDims().w;
+                    return (fpState.disabled && origAW && origAW.get) ? origAW.get.call(this) : getBucketDims().w;
                 });
                 defineProtoGetter(scrProto, "availHeight", function () {
-                    if (fpState.disabled && origAH && origAH.get) return origAH.get.call(this);
-                    return getBucketDims().h;
+                    return (fpState.disabled && origAH && origAH.get) ? origAH.get.call(this) : getBucketDims().h;
                 });
                 defineProtoGetter(scrProto, "colorDepth", function () {
-                    if (fpState.disabled && origCD && origCD.get) return origCD.get.call(this);
-                    return 24;
+                    return (fpState.disabled && origCD && origCD.get) ? origCD.get.call(this) : 24;
                 });
                 defineProtoGetter(scrProto, "pixelDepth", function () {
-                    if (fpState.disabled && origPD && origPD.get) return origPD.get.call(this);
-                    return 24;
+                    return (fpState.disabled && origPD && origPD.get) ? origPD.get.call(this) : 24;
                 });
-                defineProtoGetter(scrProto, "availLeft", function () { return 0; });
-                defineProtoGetter(scrProto, "availTop", function () { return 0; });
+                defineProtoGetter(scrProto, "availLeft", () => 0);
+                defineProtoGetter(scrProto, "availTop", () => 0);
             }
 
-            var origDpr = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
+            const origDpr = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
             defineProtoGetter(win, "devicePixelRatio", function () {
-                if (fpState.disabled && origDpr && origDpr.get) return origDpr.get.call(this);
-                return getBucketDims().dpr;
+                return (fpState.disabled && origDpr && origDpr.get) ? origDpr.get.call(this) : getBucketDims().dpr;
             });
 
-            var origOuterW = Object.getOwnPropertyDescriptor(win, "outerWidth");
-            var origOuterH = Object.getOwnPropertyDescriptor(win, "outerHeight");
+            const origOuterW = Object.getOwnPropertyDescriptor(win, "outerWidth");
+            const origOuterH = Object.getOwnPropertyDescriptor(win, "outerHeight");
             defineProtoGetter(win, "outerWidth", function () {
-                if (fpState.disabled && origOuterW && origOuterW.get) return origOuterW.get.call(this);
-                return getBucketDims().w;
+                return (fpState.disabled && origOuterW && origOuterW.get) ? origOuterW.get.call(this) : getBucketDims().w;
             });
             defineProtoGetter(win, "outerHeight", function () {
-                if (fpState.disabled && origOuterH && origOuterH.get) return origOuterH.get.call(this);
-                return getBucketDims().h;
+                return (fpState.disabled && origOuterH && origOuterH.get) ? origOuterH.get.call(this) : getBucketDims().h;
             });
-            defineProtoGetter(win, "screenX", function () { return 0; });
-            defineProtoGetter(win, "screenY", function () { return 0; });
-            defineProtoGetter(win, "screenLeft", function () { return 0; });
-            defineProtoGetter(win, "screenTop", function () { return 0; });
+            defineProtoGetter(win, "screenX", () => 0);
+            defineProtoGetter(win, "screenY", () => 0);
+            defineProtoGetter(win, "screenLeft", () => 0);
+            defineProtoGetter(win, "screenTop", () => 0);
         } catch (_e) {}
 
-        // 2) Storage Quota Normalization (prevents disk-size and private-browsing probing)
+        // 2) CSS window.matchMedia() Device-Surface Parity Guard
+        // Aligns device-width, device-height, device-aspect-ratio, resolution, and
+        // -webkit-device-pixel-ratio with the 360x800 DPR 2 bucket while leaving
+        // responsive viewport queries (min-width / max-width / prefers-color-scheme) untouched.
+        try {
+            if (typeof win.matchMedia === "function") {
+                const origMatchMedia = win.matchMedia;
+                const DEVICE_FEATURE_RE = /\(\s*(min-|max-)?(device-width|device-height|device-aspect-ratio|resolution|-webkit-device-pixel-ratio|-webkit-min-device-pixel-ratio|-webkit-max-device-pixel-ratio)\s*:\s*([^)]+)\)/gi;
+
+                const parseCssPx = (raw) => {
+                    const m = String(raw || "").trim().match(/^([0-9.]+)\s*(px|em|rem)?$/i);
+                    if (!m) return NaN;
+                    const n = parseFloat(m[1]);
+                    const unit = (m[2] || "px").toLowerCase();
+                    return (unit === "em" || unit === "rem") ? n * 16 : n;
+                };
+
+                const parseResolutionDppx = (raw) => {
+                    const m = String(raw || "").trim().match(/^([0-9.]+)\s*(dppx|x|dpi|dpcm)?$/i);
+                    if (!m) return NaN;
+                    const n = parseFloat(m[1]);
+                    const unit = (m[2] || "dppx").toLowerCase();
+                    if (unit === "dpi") return n / 96;
+                    if (unit === "dpcm") return (n * 2.54) / 96;
+                    return n;
+                };
+
+                const parseRatio = (raw) => {
+                    const m = String(raw || "").trim().match(/^([0-9.]+)\s*\/\s*([0-9.]+)$/);
+                    if (!m) return NaN;
+                    const den = parseFloat(m[2]);
+                    return den > 0 ? (parseFloat(m[1]) / den) : NaN;
+                };
+
+                const evalDeviceQuery = (queryStr) => {
+                    const q = String(queryStr || "");
+                    DEVICE_FEATURE_RE.lastIndex = 0;
+                    if (!DEVICE_FEATURE_RE.test(q)) return null;
+
+                    const dims = getBucketDims();
+                    // Split comma-separated media query list (OR semantics)
+                    const branches = q.split(",");
+                    let anyMatched = false;
+                    let handledAny = false;
+
+                    for (let b = 0; b < branches.length; b++) {
+                        let branch = branches[b].trim();
+                        if (!branch) continue;
+                        const isNegated = /^not\s+/i.test(branch);
+                        if (isNegated) branch = branch.replace(/^not\s+/i, "");
+
+                        DEVICE_FEATURE_RE.lastIndex = 0;
+                        let branchOk = true;
+                        let branchHadDeviceFeature = false;
+                        let m;
+                        while ((m = DEVICE_FEATURE_RE.exec(branch)) !== null) {
+                            branchHadDeviceFeature = true;
+                            handledAny = true;
+                            let prefix = (m[1] || "").toLowerCase();
+                            let feat = m[2].toLowerCase();
+                            const valStr = m[3].trim();
+
+                            if (feat === "-webkit-min-device-pixel-ratio") {
+                                prefix = "min-";
+                                feat = "-webkit-device-pixel-ratio";
+                            } else if (feat === "-webkit-max-device-pixel-ratio") {
+                                prefix = "max-";
+                                feat = "-webkit-device-pixel-ratio";
+                            }
+
+                            let actual = NaN;
+                            let target = NaN;
+                            if (feat === "device-width") {
+                                actual = dims.w;
+                                target = parseCssPx(valStr);
+                            } else if (feat === "device-height") {
+                                actual = dims.h;
+                                target = parseCssPx(valStr);
+                            } else if (feat === "device-aspect-ratio") {
+                                actual = dims.w / dims.h;
+                                target = parseRatio(valStr);
+                            } else if (feat === "resolution" || feat === "-webkit-device-pixel-ratio") {
+                                actual = dims.dpr;
+                                target = parseResolutionDppx(valStr);
+                            }
+
+                            if (!Number.isFinite(actual) || !Number.isFinite(target)) {
+                                return null;
+                            }
+                            let cmp = false;
+                            if (prefix === "min-") cmp = actual >= target - 1e-4;
+                            else if (prefix === "max-") cmp = actual <= target + 1e-4;
+                            else cmp = Math.abs(actual - target) <= 0.01;
+                            if (!cmp) {
+                                branchOk = false;
+                                break;
+                            }
+                        }
+
+                        if (!branchHadDeviceFeature) {
+                            // Evaluate non-device branch natively
+                            branchOk = origMatchMedia.call(win, branch).matches === true;
+                        } else if (branchOk) {
+                            // If branch also contains non-device clauses (e.g. "screen and (min-width: ...)"), evaluate remainder natively
+                            const stripped = branch
+                                .replace(DEVICE_FEATURE_RE, " ")
+                                .replace(/\band\s+and\b/gi, "and")
+                                .replace(/^\s*and\s+|\s+and\s*$/gi, "")
+                                .trim();
+                            if (stripped && stripped.toLowerCase() !== "screen" && stripped.toLowerCase() !== "all" && stripped.toLowerCase() !== "only screen") {
+                                branchOk = origMatchMedia.call(win, stripped).matches === true;
+                            }
+                        }
+
+                        if (isNegated) branchOk = !branchOk;
+                        if (branchOk) {
+                            anyMatched = true;
+                            break;
+                        }
+                    }
+
+                    return handledAny ? anyMatched : null;
+                };
+
+                win.matchMedia = cloak(function matchMedia(query) {
+                    const nativeMql = origMatchMedia.apply(this, arguments);
+                    if (fpState.disabled || !nativeMql || typeof query !== "string") {
+                        return nativeMql;
+                    }
+                    try {
+                        const overrideMatch = evalDeviceQuery(query);
+                        if (overrideMatch === null || overrideMatch === nativeMql.matches) {
+                            return nativeMql;
+                        }
+                        const wrapped = Object.create(Object.getPrototypeOf(nativeMql));
+                        Object.defineProperties(wrapped, {
+                            matches: {
+                                get: cloak(() => overrideMatch, "get matches", 0),
+                                enumerable: true,
+                                configurable: true
+                            },
+                            media: {
+                                get: cloak(() => nativeMql.media, "get media", 0),
+                                enumerable: true,
+                                configurable: true
+                            },
+                            onchange: {
+                                get: cloak(() => nativeMql.onchange, "get onchange", 0),
+                                set: cloak((fn) => { nativeMql.onchange = fn; }, "set onchange", 1),
+                                enumerable: true,
+                                configurable: true
+                            },
+                            addEventListener: {
+                                value: cloak((...args) => nativeMql.addEventListener(...args), "addEventListener", 2),
+                                configurable: true
+                            },
+                            removeEventListener: {
+                                value: cloak((...args) => nativeMql.removeEventListener(...args), "removeEventListener", 2),
+                                configurable: true
+                            },
+                            addListener: {
+                                value: cloak((cb) => nativeMql.addListener && nativeMql.addListener(cb), "addListener", 1),
+                                configurable: true
+                            },
+                            removeListener: {
+                                value: cloak((cb) => nativeMql.removeListener && nativeMql.removeListener(cb), "removeListener", 1),
+                                configurable: true
+                            },
+                            dispatchEvent: {
+                                value: cloak((ev) => nativeMql.dispatchEvent(ev), "dispatchEvent", 1),
+                                configurable: true
+                            }
+                        });
+                        return toPageVal(wrapped);
+                    } catch (_e) {
+                        return nativeMql;
+                    }
+                }, "matchMedia", 1);
+            }
+        } catch (_e) {}
+
+        // 3) Storage Quota Normalization (prevents disk-size and private-browsing probing)
         try {
             if (win.navigator && win.navigator.storage && typeof win.navigator.storage.estimate === "function") {
-                var origEstimate = win.navigator.storage.estimate;
+                const origEstimate = win.navigator.storage.estimate;
                 win.navigator.storage.estimate = cloak(function estimate() {
                     if (fpState.disabled) return origEstimate.apply(this, arguments);
                     return win.Promise.resolve(toPageVal({
                         quota: 10737418240,
                         usage: 0
                     }));
-                }, "estimate");
+                }, "estimate", 0);
             }
         } catch (_e) {}
 
-        // 3) Genuine Gecko Permissions API
-        // Deliberately do NOT wrap or fabricate unsupported permission names (e.g. clipboard-read/midi)
-        // so the permission capability matrix stays 100% authentic to stock Android Gecko.
-
-        // 4) Timezone Parity: UTC by Default + Opt-In Exit-IP GeoIP Override
+        // 4) Automatic Native UTC Parity Backup (complements C++ +JSDateTimeUTC seamlessly)
         try {
-            var resolveTargetTz = function () {
-                return (fpState.geoIpSync && fpState.geoTz) ? fpState.geoTz : "UTC";
-            };
-            var resolveTargetOffset = function () {
-                return (fpState.geoIpSync && typeof fpState.geoOffsetMin === "number") ? fpState.geoOffsetMin : 0;
-            };
-            var resolveTargetLocale = function () {
-                return (fpState.geoIpSync && fpState.geoLocale)
-                    ? fpState.geoLocale
-                    : (fpState.baseDeviceLang || "en-US");
-            };
-
+            const resolveLocale = () => fpState.baseDeviceLang || "en-US";
             if (win.Intl && win.Intl.DateTimeFormat && win.Intl.DateTimeFormat.prototype &&
                 typeof win.Intl.DateTimeFormat.prototype.resolvedOptions === "function") {
-                var OrigDtf = win.Intl.DateTimeFormat;
-                var origResolved = OrigDtf.prototype.resolvedOptions;
-
-                // Wrap constructor in page world only (under Xray, exportFunction cannot be invoked with `new`).
-                if (!utils.xray) {
-                    var WrappedDtf = cloak(function DateTimeFormat(locales, options) {
-                        var effLocales = locales;
-                        var effOptions = options;
-                        if (!fpState.disabled) {
-                            if (effLocales === undefined) {
-                                effLocales = resolveTargetLocale();
-                            }
-                            if (!effOptions || !effOptions.timeZone) {
-                                effOptions = Object.assign({}, effOptions || {}, { timeZone: resolveTargetTz() });
-                            }
-                        }
-                        return new OrigDtf(effLocales, effOptions);
-                    }, "DateTimeFormat");
-                    WrappedDtf.prototype = OrigDtf.prototype;
-                    if (typeof OrigDtf.supportedLocalesOf === "function") {
-                        WrappedDtf.supportedLocalesOf = OrigDtf.supportedLocalesOf;
-                    }
-                    try { win.Intl.DateTimeFormat = WrappedDtf; } catch (_e) {}
-                }
+                const OrigDtf = win.Intl.DateTimeFormat;
+                const origResolved = OrigDtf.prototype.resolvedOptions;
 
                 OrigDtf.prototype.resolvedOptions = cloak(function resolvedOptions() {
-                    var opts = origResolved.apply(this, arguments);
+                    const opts = origResolved.apply(this, arguments);
                     if (fpState.disabled || !opts || typeof opts !== "object") return opts;
                     try {
-                        opts.locale = resolveTargetLocale();
+                        opts.locale = resolveLocale();
                         opts.calendar = "gregory";
                         opts.numberingSystem = "latn";
-                        opts.timeZone = resolveTargetTz();
+                        opts.timeZone = "UTC";
                     } catch (_e) {}
                     return opts;
-                }, "resolvedOptions");
+                }, "resolvedOptions", 0);
             }
 
             if (win.Date && win.Date.prototype && typeof win.Date.prototype.getTimezoneOffset === "function") {
-                var origGetTzOffset = win.Date.prototype.getTimezoneOffset;
+                const origGetTzOffset = win.Date.prototype.getTimezoneOffset;
                 win.Date.prototype.getTimezoneOffset = cloak(function getTimezoneOffset() {
-                    if (!fpState.disabled) {
-                        return resolveTargetOffset();
-                    }
-                    return origGetTzOffset.apply(this, arguments);
-                }, "getTimezoneOffset");
+                    return fpState.disabled ? origGetTzOffset.apply(this, arguments) : 0;
+                }, "getTimezoneOffset", 0);
             }
         } catch (_e) {}
     }
 
-    var ns = root.__uhFpSync || (root.__uhFpSync = {});
+    const ns = root.__uhFpSync || (root.__uhFpSync = {});
     ns.installSurfaceGuard = installSurfaceGuard;
 })(globalThis);

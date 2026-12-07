@@ -21,15 +21,22 @@ prefs:
   privacy.resistFingerprinting.randomization.daily_reset.enabled: true
   privacy.resistFingerprinting.randomization.daily_reset.private.enabled: true
   privacy.partition.network_state: true
+  privacy.partition.network_state.ocsp_cache: true
+  privacy.partition.bloburl_per_partition_key: true
   privacy.partition.serviceWorkers: true
   privacy.partition.always_partition_third_party_non_cookie_storage: true
   privacy.partition.always_partition_third_party_non_cookie_storage.exempt_sessionstorage: false
   privacy.bounceTrackingProtection.mode: 1
+  security.tls.enable_0rtt_data: false
+  network.http.http3.enable_0rtt: false
+  network.predictor.enabled: false
+  network.http.speculative-parallel-limit: 0
   layout.css.font-visibility.standard: 1
   layout.css.font-visibility.private: 1
   layout.css.font-visibility.resistFingerprinting: 1
   dom.netinfo.enabled: false
   dom.battery.enabled: false
+  dom.gamepad.enabled: false
   device.sensors.enabled: false
   media.webspeech.synth.enabled: false
   privacy.reduceTimerPrecision: true

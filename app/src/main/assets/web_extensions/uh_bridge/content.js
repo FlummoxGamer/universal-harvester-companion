@@ -122,28 +122,23 @@
             const host = C.currentNormalizedHost();
             const paused = Array.isArray(msg.pausedHosts) && msg.pausedHosts.includes(host);
             const darkBypassed = Array.isArray(msg.darkBypassHosts) && msg.darkBypassHosts.includes(host);
-            const effFpMode = paused ? 0 : (typeof msg.fpMode === "number" ? msg.fpMode : (msg.antiFingerprint ? (msg.strictFingerprint ? 2 : 1) : 0));
+            const antiFp = !paused && msg.antiFingerprint === true;
             const merged = Object.assign({}, C.pageProtectState || {}, {
                 shieldLevel: msg.shieldLevel,
-                paused: paused,
+                paused,
                 cookieBanners: msg.cookieBanners,
                 annoyances: msg.annoyances !== false && !paused,
                 blockPopups: msg.blockPopups,
-                fpMode: effFpMode,
-                antiFingerprint: effFpMode > 0,
-                strictFingerprint: effFpMode === 2,
-                fpGeoIpSync: effFpMode > 0 && msg.fpGeoIpSync === true,
-                fpGeoTz: effFpMode > 0 ? (msg.fpGeoTz || "") : "",
-                fpGeoOffsetMin: effFpMode > 0 && typeof msg.fpGeoOffsetMin === "number" ? msg.fpGeoOffsetMin : null,
-                fpGeoLocale: effFpMode > 0 ? (msg.fpGeoLocale || "") : "",
-                fpGeoAcceptLang: effFpMode > 0 ? (msg.fpGeoAcceptLang || "") : "",
-                dnt: msg.dnt === true && effFpMode === 0,
+                antiFingerprint: antiFp,
+                dnt: msg.dnt === true && !antiFp,
                 fpSessionSalt: msg.fpSessionSalt || (C.pageProtectState && C.pageProtectState.fpSessionSalt) || "",
+                topHost: msg.topHost || (C.pageProtectState && C.pageProtectState.topHost) || "",
+                topOriginBase: msg.topOriginBase || (C.pageProtectState && C.pageProtectState.topOriginBase) || "",
                 backgroundPlay: msg.backgroundPlay,
                 webrtcPolicy: msg.webrtcPolicy,
                 forceDarkWeb: msg.forceDarkWeb,
                 enhanceDark: msg.enhanceDark,
-                darkBypassed: darkBypassed
+                darkBypassed
             });
             C.applyPageProtectConfig(merged);
         }
