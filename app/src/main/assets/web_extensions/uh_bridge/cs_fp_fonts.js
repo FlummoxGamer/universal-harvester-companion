@@ -18,14 +18,23 @@
         const AOSP_CROWD_FONTS = new Set([
             "roboto",
             "roboto condensed",
+            "roboto slab",
             "noto sans",
             "noto serif",
+            "noto sans mono",
             "noto color emoji",
             "noto sans symbols",
+            "noto sans symbols 2",
             "noto sans cjk",
+            "noto sans cjk sc",
+            "noto sans cjk jp",
             "droid sans",
             "droid serif",
-            "droid sans mono"
+            "droid sans mono",
+            "cutive mono",
+            "coming soon",
+            "dancing script",
+            "carrois gothic sc"
         ]);
 
         const CSS_GENERIC_FONTS = new Set([

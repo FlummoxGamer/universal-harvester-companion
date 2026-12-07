@@ -1,6 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge FP Module 3C: Android Crowd Screen Bucket (360x800, DPR 2),
-// CSS matchMedia Device-Surface Parity, Storage Quota & Automatic UTC Parity
+// Expanded CSS matchMedia (Gamut/HDR/Motion/Pointer), visualViewport Parity,
+// CSS System Colors Masking & Storage Quota Normalization
 // -----------------------------------------------------------------------------
 ((root) => {
     "use strict";
@@ -9,27 +10,31 @@
         const win = utils.win || window;
         const { cloak, defineProtoGetter, toPageVal } = utils;
 
-        let isDesktopUa = false;
-        try {
-            const ua = String((win.navigator && win.navigator.userAgent) || "");
-            isDesktopUa = /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(ua) && !/Android|Mobile/i.test(ua);
-        } catch (_e) {}
+        const isDesktopMode = () => {
+            try {
+                const ua = String((win.navigator && win.navigator.userAgent) || "");
+                return /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(ua) && !/Android|Mobile/i.test(ua);
+            } catch (_e) {
+                return false;
+            }
+        };
 
         const getBucketDims = () => {
-            if (isDesktopUa) {
-                return { w: 1920, h: 1080, dpr: 1 };
+            if (isDesktopMode()) {
+                return { w: 1920, h: 1080, dpr: 1, desktop: true };
             }
             const iw = Number(win.innerWidth) || 0;
             const ih = Number(win.innerHeight) || 0;
             if (iw > 0 && ih > 0 && iw > ih + 60) {
-                return { w: 800, h: 360, dpr: 2 };
+                return { w: 800, h: 360, dpr: 2, desktop: false };
             }
-            return { w: 360, h: 800, dpr: 2 };
+            return { w: 360, h: 800, dpr: 2, desktop: false };
         };
 
-        // 1) Fixed Android Crowd Screen Bucket (360x800, DPR 2; leaves innerWidth/innerHeight untouched)
+        // 1) Fixed Crowd Screen Bucket (360x800 DPR 2 mobile / 1920x1080 DPR 1 desktop)
         try {
-            const scrProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) || (win.screen && Object.getPrototypeOf(win.screen));
+            const scrProto = (typeof win.Screen !== "undefined" && win.Screen.prototype) ||
+                (win.screen && Object.getPrototypeOf(win.screen));
             if (scrProto) {
                 const origW = Object.getOwnPropertyDescriptor(scrProto, "width");
                 const origH = Object.getOwnPropertyDescriptor(scrProto, "height");
@@ -79,14 +84,11 @@
             defineProtoGetter(win, "screenTop", () => 0);
         } catch (_e) {}
 
-        // 2) CSS window.matchMedia() Device-Surface Parity Guard
-        // Aligns device-width, device-height, device-aspect-ratio, resolution, and
-        // -webkit-device-pixel-ratio with the 360x800 DPR 2 bucket while leaving
-        // responsive viewport queries (min-width / max-width / prefers-color-scheme) untouched.
+        // 2) Expanded CSS window.matchMedia() Display, Gamut, HDR, Motion & Pointer Parity
         try {
             if (typeof win.matchMedia === "function") {
                 const origMatchMedia = win.matchMedia;
-                const DEVICE_FEATURE_RE = /\(\s*(min-|max-)?(device-width|device-height|device-aspect-ratio|resolution|-webkit-device-pixel-ratio|-webkit-min-device-pixel-ratio|-webkit-max-device-pixel-ratio)\s*:\s*([^)]+)\)/gi;
+                const GUARDED_MEDIA_RE = /\(\s*(min-|max-)?(device-width|device-height|device-aspect-ratio|resolution|-webkit-device-pixel-ratio|-webkit-min-device-pixel-ratio|-webkit-max-device-pixel-ratio|color-gamut|dynamic-range|video-dynamic-range|prefers-reduced-motion|prefers-contrast|forced-colors|inverted-colors|pointer|any-pointer|hover|any-hover|color|monochrome)(?:\s*:\s*([^)]+))?\s*\)/gi;
 
                 const parseCssPx = (raw) => {
                     const m = String(raw || "").trim().match(/^([0-9.]+)\s*(px|em|rem)?$/i);
@@ -113,13 +115,88 @@
                     return den > 0 ? (parseFloat(m[1]) / den) : NaN;
                 };
 
-                const evalDeviceQuery = (queryStr) => {
+                const evalFeature = (prefix, feat, valStr, dims) => {
+                    const v = String(valStr || "").trim().toLowerCase();
+                    if (feat === "color-gamut") {
+                        if (!v) return true;
+                        return v === "srgb";
+                    }
+                    if (feat === "dynamic-range" || feat === "video-dynamic-range") {
+                        if (!v) return true;
+                        return v === "standard";
+                    }
+                    if (feat === "prefers-reduced-motion") {
+                        return !v ? false : v === "no-preference";
+                    }
+                    if (feat === "prefers-contrast") {
+                        return !v ? false : v === "no-preference";
+                    }
+                    if (feat === "forced-colors" || feat === "inverted-colors") {
+                        return !v ? false : v === "none";
+                    }
+                    if (feat === "pointer" || feat === "any-pointer") {
+                        if (!v) return true;
+                        return dims.desktop ? (v === "fine") : (v === "coarse");
+                    }
+                    if (feat === "hover" || feat === "any-hover") {
+                        if (!v) return dims.desktop;
+                        return dims.desktop ? (v === "hover") : (v === "none");
+                    }
+                    if (feat === "color") {
+                        if (!v) return true;
+                        const target = parseFloat(v);
+                        if (!Number.isFinite(target)) return null;
+                        if (prefix === "min-") return 8 >= target;
+                        if (prefix === "max-") return 8 <= target;
+                        return 8 === target;
+                    }
+                    if (feat === "monochrome") {
+                        if (!v) return false;
+                        const target = parseFloat(v);
+                        if (!Number.isFinite(target)) return null;
+                        if (prefix === "min-") return 0 >= target;
+                        if (prefix === "max-") return 0 <= target;
+                        return 0 === target;
+                    }
+
+                    let effPrefix = prefix;
+                    let effFeat = feat;
+                    if (effFeat === "-webkit-min-device-pixel-ratio") {
+                        effPrefix = "min-";
+                        effFeat = "-webkit-device-pixel-ratio";
+                    } else if (effFeat === "-webkit-max-device-pixel-ratio") {
+                        effPrefix = "max-";
+                        effFeat = "-webkit-device-pixel-ratio";
+                    }
+
+                    let actual = NaN;
+                    let target = NaN;
+                    if (effFeat === "device-width") {
+                        actual = dims.w;
+                        target = parseCssPx(v);
+                    } else if (effFeat === "device-height") {
+                        actual = dims.h;
+                        target = parseCssPx(v);
+                    } else if (effFeat === "device-aspect-ratio") {
+                        actual = dims.w / dims.h;
+                        target = parseRatio(v);
+                    } else if (effFeat === "resolution" || effFeat === "-webkit-device-pixel-ratio") {
+                        actual = dims.dpr;
+                        target = parseResolutionDppx(v);
+                    }
+
+                    if (!Number.isFinite(actual) || !Number.isFinite(target)) return null;
+                    if (effPrefix === "min-") return actual >= target - 1e-4;
+                    if (effPrefix === "max-") return actual <= target + 1e-4;
+                    return Math.abs(actual - target) <= 0.01;
+                };
+
+                const evalGuardedQuery = (queryStr) => {
                     const q = String(queryStr || "");
-                    DEVICE_FEATURE_RE.lastIndex = 0;
-                    if (!DEVICE_FEATURE_RE.test(q)) return null;
+                    GUARDED_MEDIA_RE.lastIndex = 0;
+                    if (!GUARDED_MEDIA_RE.test(q)) return null;
 
                     const dims = getBucketDims();
-                    // Split comma-separated media query list (OR semantics)
                     const branches = q.split(",");
                     let anyMatched = false;
                     let handledAny = false;
@@ -130,61 +207,26 @@
                         const isNegated = /^not\s+/i.test(branch);
                         if (isNegated) branch = branch.replace(/^not\s+/i, "");
 
-                        DEVICE_FEATURE_RE.lastIndex = 0;
+                        GUARDED_MEDIA_RE.lastIndex = 0;
                         let branchOk = true;
-                        let branchHadDeviceFeature = false;
+                        let branchHadGuarded = false;
                         let m;
-                        while ((m = DEVICE_FEATURE_RE.exec(branch)) !== null) {
-                            branchHadDeviceFeature = true;
+                        while ((m = GUARDED_MEDIA_RE.exec(branch)) !== null) {
+                            branchHadGuarded = true;
                             handledAny = true;
-                            let prefix = (m[1] || "").toLowerCase();
-                            let feat = m[2].toLowerCase();
-                            const valStr = m[3].trim();
-
-                            if (feat === "-webkit-min-device-pixel-ratio") {
-                                prefix = "min-";
-                                feat = "-webkit-device-pixel-ratio";
-                            } else if (feat === "-webkit-max-device-pixel-ratio") {
-                                prefix = "max-";
-                                feat = "-webkit-device-pixel-ratio";
-                            }
-
-                            let actual = NaN;
-                            let target = NaN;
-                            if (feat === "device-width") {
-                                actual = dims.w;
-                                target = parseCssPx(valStr);
-                            } else if (feat === "device-height") {
-                                actual = dims.h;
-                                target = parseCssPx(valStr);
-                            } else if (feat === "device-aspect-ratio") {
-                                actual = dims.w / dims.h;
-                                target = parseRatio(valStr);
-                            } else if (feat === "resolution" || feat === "-webkit-device-pixel-ratio") {
-                                actual = dims.dpr;
-                                target = parseResolutionDppx(valStr);
-                            }
-
-                            if (!Number.isFinite(actual) || !Number.isFinite(target)) {
-                                return null;
-                            }
-                            let cmp = false;
-                            if (prefix === "min-") cmp = actual >= target - 1e-4;
-                            else if (prefix === "max-") cmp = actual <= target + 1e-4;
-                            else cmp = Math.abs(actual - target) <= 0.01;
+                            const cmp = evalFeature((m[1] || "").toLowerCase(), m[2].toLowerCase(), m[3], dims);
+                            if (cmp === null) return null;
                             if (!cmp) {
                                 branchOk = false;
                                 break;
                             }
                         }
 
-                        if (!branchHadDeviceFeature) {
-                            // Evaluate non-device branch natively
+                        if (!branchHadGuarded) {
                             branchOk = origMatchMedia.call(win, branch).matches === true;
                         } else if (branchOk) {
-                            // If branch also contains non-device clauses (e.g. "screen and (min-width: ...)"), evaluate remainder natively
                             const stripped = branch
-                                .replace(DEVICE_FEATURE_RE, " ")
+                                .replace(GUARDED_MEDIA_RE, " ")
                                 .replace(/\band\s+and\b/gi, "and")
                                 .replace(/^\s*and\s+|\s+and\s*$/gi, "")
                                 .trim();
@@ -209,7 +251,7 @@
                         return nativeMql;
                     }
                     try {
-                        const overrideMatch = evalDeviceQuery(query);
+                        const overrideMatch = evalGuardedQuery(query);
                         if (overrideMatch === null || overrideMatch === nativeMql.matches) {
                             return nativeMql;
                         }
@@ -260,7 +302,151 @@
             }
         } catch (_e) {}
 
-        // 3) Storage Quota Normalization (prevents disk-size and private-browsing probing)
+        // 3) visualViewport Parity (eliminates sub-pixel notch/bar mismatches without breaking pinch-zoom)
+        try {
+            const vvProto = (typeof win.VisualViewport !== "undefined" && win.VisualViewport.prototype) ||
+                (win.visualViewport && Object.getPrototypeOf(win.visualViewport));
+            if (vvProto) {
+                const origScale = Object.getOwnPropertyDescriptor(vvProto, "scale");
+                const origVvW = Object.getOwnPropertyDescriptor(vvProto, "width");
+                const origVvH = Object.getOwnPropertyDescriptor(vvProto, "height");
+                const origOffL = Object.getOwnPropertyDescriptor(vvProto, "offsetLeft");
+                const origOffT = Object.getOwnPropertyDescriptor(vvProto, "offsetTop");
+
+                const isUnzoomed = (ctx) => {
+                    if (!origScale || typeof origScale.get !== "function") return true;
+                    const s = origScale.get.call(ctx);
+                    return typeof s !== "number" || Math.abs(s - 1) < 0.015;
+                };
+
+                if (origVvW && typeof origVvW.get === "function") {
+                    defineProtoGetter(vvProto, "width", function () {
+                        if (fpState.disabled || !isUnzoomed(this)) return origVvW.get.call(this);
+                        const iw = Number(win.innerWidth);
+                        return iw > 0 ? Math.round(iw) : getBucketDims().w;
+                    }, true);
+                }
+                if (origVvH && typeof origVvH.get === "function") {
+                    defineProtoGetter(vvProto, "height", function () {
+                        if (fpState.disabled || !isUnzoomed(this)) return origVvH.get.call(this);
+                        const ih = Number(win.innerHeight);
+                        return ih > 0 ? Math.round(ih) : getBucketDims().h;
+                    }, true);
+                }
+                if (origScale && typeof origScale.get === "function") {
+                    defineProtoGetter(vvProto, "scale", function () {
+                        const s = origScale.get.call(this);
+                        if (fpState.disabled || typeof s !== "number") return s;
+                        return Math.abs(s - 1) < 0.015 ? 1 : s;
+                    }, true);
+                }
+                if (origOffL && typeof origOffL.get === "function") {
+                    defineProtoGetter(vvProto, "offsetLeft", function () {
+                        return (fpState.disabled || !isUnzoomed(this)) ? origOffL.get.call(this) : 0;
+                    }, true);
+                }
+                if (origOffT && typeof origOffT.get === "function") {
+                    defineProtoGetter(vvProto, "offsetTop", function () {
+                        return (fpState.disabled || !isUnzoomed(this)) ? origOffT.get.call(this) : 0;
+                    }, true);
+                }
+            }
+        } catch (_e) {}
+
+        // 4) CSS System Colors Masking (blocks OEM Material You / OS accent color fingerprinting)
+        try {
+            if (typeof win.getComputedStyle === "function" && typeof win.Proxy === "function") {
+                const origGetComputedStyle = win.getComputedStyle;
+                const CANONICAL_SYS_COLORS = {
+                    canvas: "rgb(255, 255, 255)",
+                    canvastext: "rgb(0, 0, 0)",
+                    linktext: "rgb(0, 0, 238)",
+                    visitedtext: "rgb(85, 26, 139)",
+                    activetext: "rgb(255, 0, 0)",
+                    buttonface: "rgb(239, 239, 239)",
+                    buttontext: "rgb(0, 0, 0)",
+                    buttonborder: "rgb(118, 118, 118)",
+                    field: "rgb(255, 255, 255)",
+                    fieldtext: "rgb(0, 0, 0)",
+                    highlight: "rgb(0, 120, 215)",
+                    highlighttext: "rgb(255, 255, 255)",
+                    selecteditem: "rgb(0, 120, 215)",
+                    selecteditemtext: "rgb(255, 255, 255)",
+                    mark: "rgb(255, 255, 0)",
+                    marktext: "rgb(0, 0, 0)",
+                    graytext: "rgb(109, 109, 109)",
+                    accentcolor: "rgb(0, 120, 215)",
+                    accentcolortext: "rgb(255, 255, 255)",
+                    window: "rgb(255, 255, 255)",
+                    windowtext: "rgb(0, 0, 0)",
+                    activeborder: "rgb(180, 180, 180)",
+                    inactiveborder: "rgb(244, 247, 252)",
+                    threedface: "rgb(239, 239, 239)",
+                    threedhighlight: "rgb(255, 255, 255)",
+                    threedshadow: "rgb(160, 160, 160)",
+                    appworkspace: "rgb(171, 171, 171)",
+                    infobackground: "rgb(255, 255, 225)",
+                    infotext: "rgb(0, 0, 0)",
+                    menu: "rgb(240, 240, 240)",
+                    menutext: "rgb(0, 0, 0)"
+                };
+
+                const lookupSysColor = (rawVal) => {
+                    if (typeof rawVal !== "string" || !rawVal) return null;
+                    const key = rawVal.trim().toLowerCase();
+                    return Object.prototype.hasOwnProperty.call(CANONICAL_SYS_COLORS, key)
+                        ? CANONICAL_SYS_COLORS[key]
+                        : null;
+                };
+
+                win.getComputedStyle = cloak(function getComputedStyle(el) {
+                    const styleDecl = origGetComputedStyle.apply(this, arguments);
+                    if (fpState.disabled || !styleDecl || !el || !el.style) return styleDecl;
+                    try {
+                        const colorSub = lookupSysColor(el.style.color);
+                        const bgSub = lookupSysColor(el.style.backgroundColor);
+                        const borderSub = lookupSysColor(el.style.borderColor);
+                        if (!colorSub && !bgSub && !borderSub) return styleDecl;
+
+                        const overrides = {};
+                        if (colorSub) overrides.color = colorSub;
+                        if (bgSub) {
+                            overrides.backgroundColor = bgSub;
+                            overrides["background-color"] = bgSub;
+                        }
+                        if (borderSub) {
+                            overrides.borderColor = borderSub;
+                            overrides["border-color"] = borderSub;
+                            overrides.borderTopColor = borderSub;
+                            overrides["border-top-color"] = borderSub;
+                        }
+
+                        return new win.Proxy(styleDecl, {
+                            get(target, prop) {
+                                if (typeof prop === "string" && Object.prototype.hasOwnProperty.call(overrides, prop)) {
+                                    return overrides[prop];
+                                }
+                                if (prop === "getPropertyValue") {
+                                    return cloak(function getPropertyValue(name) {
+                                        const k = String(name || "").trim().toLowerCase();
+                                        if (Object.prototype.hasOwnProperty.call(overrides, k)) {
+                                            return overrides[k];
+                                        }
+                                        return target.getPropertyValue(name);
+                                    }, "getPropertyValue", 1);
+                                }
+                                const val = target[prop];
+                                return typeof val === "function" ? val.bind(target) : val;
+                            }
+                        });
+                    } catch (_e) {
+                        return styleDecl;
+                    }
+                }, "getComputedStyle", 1);
+            }
+        } catch (_e) {}
+
+        // 5) Storage Quota Normalization (prevents disk-size and private-browsing probing)
         try {
             if (win.navigator && win.navigator.storage && typeof win.navigator.storage.estimate === "function") {
                 const origEstimate = win.navigator.storage.estimate;
@@ -271,35 +457,6 @@
                         usage: 0
                     }));
                 }, "estimate", 0);
-            }
-        } catch (_e) {}
-
-        // 4) Automatic Native UTC Parity Backup (complements C++ +JSDateTimeUTC seamlessly)
-        try {
-            const resolveLocale = () => fpState.baseDeviceLang || "en-US";
-            if (win.Intl && win.Intl.DateTimeFormat && win.Intl.DateTimeFormat.prototype &&
-                typeof win.Intl.DateTimeFormat.prototype.resolvedOptions === "function") {
-                const OrigDtf = win.Intl.DateTimeFormat;
-                const origResolved = OrigDtf.prototype.resolvedOptions;
-
-                OrigDtf.prototype.resolvedOptions = cloak(function resolvedOptions() {
-                    const opts = origResolved.apply(this, arguments);
-                    if (fpState.disabled || !opts || typeof opts !== "object") return opts;
-                    try {
-                        opts.locale = resolveLocale();
-                        opts.calendar = "gregory";
-                        opts.numberingSystem = "latn";
-                        opts.timeZone = "UTC";
-                    } catch (_e) {}
-                    return opts;
-                }, "resolvedOptions", 0);
-            }
-
-            if (win.Date && win.Date.prototype && typeof win.Date.prototype.getTimezoneOffset === "function") {
-                const origGetTzOffset = win.Date.prototype.getTimezoneOffset;
-                win.Date.prototype.getTimezoneOffset = cloak(function getTimezoneOffset() {
-                    return fpState.disabled ? origGetTzOffset.apply(this, arguments) : 0;
-                }, "getTimezoneOffset", 0);
             }
         } catch (_e) {}
     }

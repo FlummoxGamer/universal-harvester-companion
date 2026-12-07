@@ -106,7 +106,7 @@
 
                     // 0) Local Network / Private-IP Port-Scan Guard
                     if (
-                        shieldState.lanGuard &&
+                        (shieldState.lanGuard || shieldState.antiFingerprint) &&
                         pageHost &&
                         !B.isPrivateOrLanHost(pageHost) &&
                         B.isPrivateOrLanHost(reqHost)

@@ -109,9 +109,9 @@
         return false;
     }
 
-    // Frozen Android 10 token (matches mainstream Android privacy crowd) + active ESR/current releases
-    const ANDROID_CROWD_VERSIONS = ["10"];
-    const GECKO_CROWD_VERSIONS = ["140.0", "148.0"];
+    // Modern Android versions rotated per domain + highest-crowd Gecko ESR 140.0
+    const ANDROID_CROWD_VERSIONS = ["13", "14", "15"];
+    const GECKO_CROWD_VERSIONS = ["140.0"];
 
     function fnv1a(str) {
         let h = 0x811c9dc5;

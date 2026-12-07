@@ -15,6 +15,9 @@ prefs:
   media.peerconnection.ice.default_address_only: true
   media.peerconnection.ice.no_host: true
   media.peerconnection.ice.proxy_only_if_behind_proxy: true
+  media.peerconnection.ice.relay_only: true
+  media.peerconnection.ice.obfuscate_host_addresses: true
+  geo.enabled: false
   privacy.fingerprintingProtection: true
   privacy.fingerprintingProtection.pbmode: true
   privacy.fingerprintingProtection.overrides: "+AllTargets,+CanvasRandomization,-CanvasImageExtractionPrompt,-CSSPrefersColorScheme,-HttpUserAgent,-MediaCapabilities,-WindowOuterSize,-ScreenRect"

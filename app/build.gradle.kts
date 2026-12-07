@@ -27,8 +27,8 @@ android {
     //      and packaging exclusively to GitHub Actions (.github/workflows/build.yml).
     //    - NEVER create or leave behind local build artifacts (debug.keystore, debug.keystore.base64,
     //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
-    versionCode = 237
-    versionName = "2.4.167"
+    versionCode = 238
+    versionName = "2.4.168"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

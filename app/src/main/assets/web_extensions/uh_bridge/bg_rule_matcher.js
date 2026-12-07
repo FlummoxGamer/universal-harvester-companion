@@ -457,15 +457,18 @@
 
     function isPrivateOrLanHost(host) {
         if (!host) return false;
-        const h = host.toLowerCase();
+        const raw = host.toLowerCase();
+        const h = raw.startsWith("[") && raw.endsWith("]") ? raw.slice(1, -1) : raw;
         if (
-            h === "localhost" || h === "0.0.0.0" || h === "::1" || h === "[::1]" ||
+            h === "localhost" || h === "0.0.0.0" || h === "::" || h === "::1" ||
             h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") ||
-            h.endsWith(".lan") || h.endsWith(".home.arpa")
+            h.endsWith(".lan") || h.endsWith(".home") || h.endsWith(".home.arpa") ||
+            h.endsWith(".corp") || h.endsWith(".localdomain")
         ) {
             return true;
         }
-        const m = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+        const ipv4Str = h.startsWith("::ffff:") ? h.slice(7) : h;
+        const m = ipv4Str.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
         if (m) {
             const a = Number(m[1]);
             const b = Number(m[2]);
@@ -475,7 +478,13 @@
             if (a === 172 && b >= 16 && b <= 31) return true;
             if (a === 100 && b >= 64 && b <= 127) return true;
         }
-        return h.startsWith("[fc") || h.startsWith("[fd") || h.startsWith("[fe80:");
+        if (h.startsWith("::ffff:")) {
+            const hex = h.slice(7);
+            if (/^(7f|0?a|c0a8|a9fe|0000|ac1[0-9a-f]|64[4-7][0-9a-f])/.test(hex.replace(/:/g, ""))) {
+                return true;
+            }
+        }
+        return h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80:");
     }
 
     B.isEssentialSmartJsHost = isEssentialSmartJsHost;

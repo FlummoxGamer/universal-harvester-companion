@@ -100,6 +100,10 @@ object UhAntiFingerprintPolicy {
                 "media.peerconnection.ice.default_address_only" to (effectiveWebRtc.code >= 1).toString(),
                 "media.peerconnection.ice.no_host" to (effectiveWebRtc.code >= 1).toString(),
                 "media.peerconnection.ice.proxy_only_if_behind_proxy" to forceProxyOnly.toString(),
+                "media.peerconnection.ice.relay_only" to forceProxyOnly.toString(),
+                "media.peerconnection.ice.obfuscate_host_addresses" to (effectiveWebRtc.code >= 1).toString(),
+                "geo.enabled" to (!enabled).toString(),
+                "network.trr.disable-ECS" to "true",
                 "network.http.referer.XOriginPolicy" to if (enabled) "2" else "0",
                 "network.http.referer.XOriginTrimmingPolicy" to if (enabled) "2" else "0",
             )

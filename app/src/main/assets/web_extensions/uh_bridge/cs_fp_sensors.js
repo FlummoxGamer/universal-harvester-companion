@@ -1,14 +1,13 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 3B: Per-Domain Crowd Navigator Identity, Linux armv81,
-// Hardware Concurrency Farbling, Farbled Plugins, Shuffled Generic MediaDevices,
-// PointerEvent Clamping & Range Sub-Pixel Farbling (Native Codecs Preserved)
+// UH Bridge FP Module 3B: Per-Domain Crowd Navigator Identity, Hardware API
+// Lockdown, ScreenOrientation & Motion Masking, Pointer & Range Guard
 // -----------------------------------------------------------------------------
 ((root) => {
     "use strict";
 
     function installSensorsGuard(fpState, utils) {
         const win = utils.win || window;
-        const { fnv1a, shuffleList, cloak, defineProtoGetter, toPageVal, resolveDomainIdentity } = utils;
+        const { fnv1a, cloak, defineProtoGetter, toPageVal, resolveDomainIdentity } = utils;
 
         const HARDWARE_CORE_POOL = [2, 4, 8];
         const getFarbledCores = () => {
@@ -17,11 +16,14 @@
         };
 
         // 1) Prototype-Level Per-Domain Crowd Navigator Identity & Platform Parity
-        let baseDeviceLang = "en-US";
-        let baseDeviceLangs = ["en-US", "en"];
+        const LOCKED_LANG = "en-US";
+        const LOCKED_LANGS = ["en-US", "en"];
         let rawInitialUa = "";
+        let cachedDesktop = false;
+
         try {
-            const navProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) || Object.getPrototypeOf(win.navigator);
+            const navProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) ||
+                (win.navigator && Object.getPrototypeOf(win.navigator));
             if (navProto) {
                 const origUaDesc = Object.getOwnPropertyDescriptor(navProto, "userAgent");
                 const origUaGetter = origUaDesc && typeof origUaDesc.get === "function" ? origUaDesc.get : null;
@@ -29,8 +31,13 @@
                     try { rawInitialUa = String(origUaGetter.call(win.navigator) || ""); } catch (_e) {}
                 }
 
-                const getDomainIdentity = () =>
-                    resolveDomainIdentity(fpState.sessionKey, fpState.originBase, rawInitialUa);
+                const getDomainIdentity = () => {
+                    const ident = resolveDomainIdentity(fpState.sessionKey, fpState.originBase, rawInitialUa);
+                    cachedDesktop = ident.isDesktop === true;
+                    return ident;
+                };
+                // Prime desktop detection for orientation & touch checks
+                getDomainIdentity();
 
                 if (origUaGetter) {
                     defineProtoGetter(navProto, "userAgent", function () {
@@ -39,24 +46,12 @@
                     });
                 }
 
-                const origLangDesc = Object.getOwnPropertyDescriptor(navProto, "language");
-                const origLangsDesc = Object.getOwnPropertyDescriptor(navProto, "languages");
-                try {
-                    const rawLang = (origLangDesc && origLangDesc.get ? origLangDesc.get.call(win.navigator) : win.navigator.language) || "en-US";
-                    const langMatch = String(rawLang).trim().match(/^([a-z]{2,3})/i);
-                    const baseLang = langMatch ? langMatch[1].toLowerCase() : "en";
-                    if (baseLang === "en") {
-                        baseDeviceLang = "en-US";
-                        baseDeviceLangs = ["en-US", "en"];
-                    } else {
-                        baseDeviceLang = baseLang;
-                        baseDeviceLangs = [baseLang, "en-US", "en"];
-                    }
-                } catch (_e) {}
-                fpState.baseDeviceLang = baseDeviceLang;
-                fpState.baseDeviceLangs = baseDeviceLangs;
+                fpState.baseDeviceLang = LOCKED_LANG;
+                fpState.baseDeviceLangs = LOCKED_LANGS;
                 fpState.rawInitialUa = rawInitialUa;
 
+                const origLangDesc = Object.getOwnPropertyDescriptor(navProto, "language");
+                const origLangsDesc = Object.getOwnPropertyDescriptor(navProto, "languages");
                 const origDntDesc = Object.getOwnPropertyDescriptor(navProto, "doNotTrack");
                 const origPlatformDesc = Object.getOwnPropertyDescriptor(navProto, "platform");
                 const origOscpuDesc = Object.getOwnPropertyDescriptor(navProto, "oscpu");
@@ -70,7 +65,6 @@
                     if (fpState.disabled && origDntDesc && origDntDesc.get) return origDntDesc.get.call(this);
                     return "unspecified";
                 }, true);
-                // Crowd-dominant Android ARM platform token ("Linux armv81" saves ~5.4 bits vs armv8l)
                 defineProtoGetter(navProto, "platform", function () {
                     if (fpState.disabled && origPlatformDesc && origPlatformDesc.get) return origPlatformDesc.get.call(this);
                     return getDomainIdentity().isDesktop ? "Linux x86_64" : "Linux armv81";
@@ -104,177 +98,93 @@
                 defineProtoGetter(navProto, "pdfViewerEnabled", () => true, true);
                 defineProtoGetter(navProto, "language", function () {
                     if (fpState.disabled && origLangDesc && origLangDesc.get) return origLangDesc.get.call(this);
-                    return baseDeviceLang;
+                    return LOCKED_LANG;
                 }, true);
                 defineProtoGetter(navProto, "languages", function () {
                     if (fpState.disabled && origLangsDesc && origLangsDesc.get) return origLangsDesc.get.call(this);
-                    const exported = toPageVal(baseDeviceLangs.slice());
+                    const exported = toPageVal(LOCKED_LANGS.slice());
                     try { Object.freeze(exported); } catch (_e) {}
                     return exported;
                 }, true);
 
-                // 2) Per-Domain Shuffled Standard HTML-Spec PDF Plugins (5 authentic entries, zero fake plugin names)
-                const origPluginsDesc = Object.getOwnPropertyDescriptor(navProto, "plugins");
-                if (origPluginsDesc && typeof origPluginsDesc.get === "function") {
-                    const origPluginsGet = origPluginsDesc.get;
-                    let cachedPluginSeed = null;
-                    let cachedPluginArray = null;
-
-                    const STANDARD_PDF_NAMES = [
-                        "PDF Viewer",
-                        "Chrome PDF Viewer",
-                        "Chromium PDF Viewer",
-                        "Microsoft Edge PDF Viewer",
-                        "WebKit built-in PDF"
-                    ];
-
-                    const buildPluginArray = (seed) => {
-                        const shuffled = shuffleList(STANDARD_PDF_NAMES, seed, "plugins_order");
-
-                        const entries = shuffled.map((name) => ({
-                            name,
-                            filename: "internal-pdf-viewer",
-                            description: "Portable Document Format",
-                            mimeType: "application/pdf",
-                            mimeDesc: "Portable Document Format",
-                            suffixes: "pdf"
-                        }));
-
-                        const pluginProto = (win.Plugin && win.Plugin.prototype) || Object.prototype;
-                        const mimeProto = (win.MimeType && win.MimeType.prototype) || Object.prototype;
-                        const arrayProto = (win.PluginArray && win.PluginArray.prototype) || Object.prototype;
-
-                        const pluginsObj = Object.create(arrayProto);
-                        const builtPlugins = [];
-
-                        for (let i = 0; i < entries.length; i++) {
-                            const spec = entries[i];
-                            const pObj = Object.create(pluginProto);
-                            const mObj = Object.create(mimeProto);
-                            Object.defineProperties(mObj, {
-                                type: { value: spec.mimeType, enumerable: true, configurable: true },
-                                description: { value: spec.mimeDesc, enumerable: true, configurable: true },
-                                suffixes: { value: spec.suffixes, enumerable: true, configurable: true },
-                                enabledPlugin: { value: pObj, enumerable: true, configurable: true }
-                            });
-                            Object.defineProperties(pObj, {
-                                0: { value: mObj, enumerable: true, configurable: true },
-                                [spec.mimeType]: { value: mObj, enumerable: false, configurable: true },
-                                name: { value: spec.name, enumerable: true, configurable: true },
-                                filename: { value: spec.filename, enumerable: true, configurable: true },
-                                description: { value: spec.description, enumerable: true, configurable: true },
-                                length: { value: 1, enumerable: true, configurable: true },
-                                item: {
-                                    value: cloak((idx) => (idx === 0 ? mObj : null), "item", 1),
-                                    enumerable: false,
-                                    configurable: true
-                                },
-                                namedItem: {
-                                    value: cloak((k) => (k === spec.mimeType ? mObj : null), "namedItem", 1),
-                                    enumerable: false,
-                                    configurable: true
-                                }
-                            });
-                            builtPlugins.push(pObj);
-                            Object.defineProperty(pluginsObj, i, { value: pObj, enumerable: true, configurable: true });
-                            Object.defineProperty(pluginsObj, spec.name, { value: pObj, enumerable: false, configurable: true });
-                        }
-
-                        Object.defineProperties(pluginsObj, {
-                            length: { value: builtPlugins.length, enumerable: true, configurable: true },
-                            item: {
-                                value: cloak((idx) => builtPlugins[idx] || null, "item", 1),
-                                enumerable: false,
-                                configurable: true
-                            },
-                            namedItem: {
-                                value: cloak((n) => builtPlugins.find((p) => p.name === n) || null, "namedItem", 1),
-                                enumerable: false,
-                                configurable: true
-                            },
-                            refresh: {
-                                value: cloak(() => {}, "refresh", 0),
-                                enumerable: false,
-                                configurable: true
-                            }
-                        });
-                        if (win.Symbol && win.Symbol.iterator) {
-                            Object.defineProperty(pluginsObj, win.Symbol.iterator, {
-                                value: cloak(function () {
-                                    let cursor = 0;
-                                    return toPageVal({
-                                        next: cloak(() => (
-                                            cursor < builtPlugins.length
-                                                ? toPageVal({ value: builtPlugins[cursor++], done: false })
-                                                : toPageVal({ value: undefined, done: true })
-                                        ), "next", 0)
-                                    });
-                                }, "values", 0),
-                                enumerable: false,
-                                configurable: true
-                            });
-                        }
-                        return toPageVal(pluginsObj);
-                    };
-
-                    defineProtoGetter(navProto, "plugins", function () {
-                        if (fpState.disabled) return origPluginsGet.call(this);
-                        try {
-                            if (!cachedPluginArray || cachedPluginSeed !== fpState.seed) {
-                                cachedPluginSeed = fpState.seed;
-                                cachedPluginArray = buildPluginArray(fpState.seed);
-                            }
-                            return cachedPluginArray;
-                        } catch (_e) {
-                            return origPluginsGet.call(this);
-                        }
+                // 2) Hardware Peripheral API Lockdown (WebBluetooth, WebUSB, WebSerial, WebHID, WebNFC)
+                ["bluetooth", "usb", "serial", "hid", "nfc"].forEach((hwProp) => {
+                    const desc = Object.getOwnPropertyDescriptor(navProto, hwProp);
+                    if (desc && desc.configurable !== false) {
+                        const origGet = desc.get;
+                        defineProtoGetter(navProto, hwProp, function () {
+                            if (fpState.disabled && origGet) return origGet.call(this);
+                            return undefined;
+                        }, true);
+                    }
+                });
+            }
+            if (typeof win.NDEFReader !== "undefined") {
+                try {
+                    Object.defineProperty(win, "NDEFReader", {
+                        get: cloak(() => undefined, "get NDEFReader", 0),
+                        configurable: true
                     });
+                } catch (_e) {}
+            }
+        } catch (_e) {}
+
+        // 3) ScreenOrientation API Normalization (consistent with portrait/landscape screen bucket)
+        try {
+            const orientProto = (typeof win.ScreenOrientation !== "undefined" && win.ScreenOrientation.prototype) ||
+                (win.screen && win.screen.orientation && Object.getPrototypeOf(win.screen.orientation));
+            if (orientProto) {
+                const origTypeDesc = Object.getOwnPropertyDescriptor(orientProto, "type");
+                const origAngleDesc = Object.getOwnPropertyDescriptor(orientProto, "angle");
+                const isLandscape = () => {
+                    if (cachedDesktop) return true;
+                    const iw = Number(win.innerWidth) || 0;
+                    const ih = Number(win.innerHeight) || 0;
+                    return iw > 0 && ih > 0 && iw > ih + 60;
+                };
+                if (origTypeDesc && typeof origTypeDesc.get === "function") {
+                    defineProtoGetter(orientProto, "type", function () {
+                        if (fpState.disabled) return origTypeDesc.get.call(this);
+                        return isLandscape() ? "landscape-primary" : "portrait-primary";
+                    }, true);
+                }
+                if (origAngleDesc && typeof origAngleDesc.get === "function") {
+                    defineProtoGetter(orientProto, "angle", function () {
+                        if (fpState.disabled) return origAngleDesc.get.call(this);
+                        return (!cachedDesktop && isLandscape()) ? 90 : 0;
+                    }, true);
                 }
             }
         } catch (_e) {}
 
-        // 3) Canonical Generic MediaDevices Tuple (1 mic, 1 speaker, 1 cam in mainstream order; zero real leak pre-grant)
+        // 4) DeviceMotion & DeviceOrientation Sensor Suppression (blocks gyro/accelerometer fingerprinting)
         try {
-            if (typeof win.MediaDevices !== "undefined" && win.MediaDevices.prototype &&
-                typeof win.MediaDevices.prototype.enumerateDevices === "function") {
-                const origEnum = win.MediaDevices.prototype.enumerateDevices;
-                win.MediaDevices.prototype.enumerateDevices = cloak(function enumerateDevices() {
-                    const p = origEnum.apply(this, arguments);
-                    if (!p || typeof p.then !== "function") return p;
-                    return p.then(cloak((list) => {
-                        if (fpState.disabled || !Array.isArray(list)) return list;
-                        const hasGrantedLabel = list.some((d) => d && d.label && String(d.label).length > 0);
-                        if (hasGrantedLabel) return list;
-
-                        const kinds = ["audioinput", "audiooutput", "videoinput"];
-                        const infoProto = (typeof win.MediaDeviceInfo !== "undefined" && win.MediaDeviceInfo.prototype)
-                            ? win.MediaDeviceInfo.prototype
-                            : Object.prototype;
-                        const tuple = kinds.map((kind) => {
-                            const dev = Object.create(infoProto);
-                            const plain = { deviceId: "", kind, label: "", groupId: "" };
-                            Object.defineProperties(dev, {
-                                deviceId: { value: "", enumerable: true, configurable: true },
-                                kind: { value: kind, enumerable: true, configurable: true },
-                                label: { value: "", enumerable: true, configurable: true },
-                                groupId: { value: "", enumerable: true, configurable: true },
-                                toJSON: {
-                                    value: cloak(() => toPageVal(plain), "toJSON", 0),
-                                    enumerable: false,
-                                    configurable: true
-                                }
-                            });
-                            return dev;
-                        });
-                        return toPageVal(tuple);
-                    }, ""));
-                }, "enumerateDevices", 0);
+            const MOTION_EVENTS = new Set(["devicemotion", "deviceorientation", "deviceorientationabsolute"]);
+            if (typeof win.addEventListener === "function") {
+                const origWinAdd = win.addEventListener;
+                win.addEventListener = cloak(function addEventListener(type) {
+                    if (!fpState.disabled && MOTION_EVENTS.has(String(type || "").toLowerCase())) {
+                        return;
+                    }
+                    return origWinAdd.apply(this, arguments);
+                }, "addEventListener", 2);
             }
+            ["ondevicemotion", "ondeviceorientation", "ondeviceorientationabsolute"].forEach((prop) => {
+                const desc = Object.getOwnPropertyDescriptor(win, prop);
+                if (desc && desc.configurable !== false) {
+                    Object.defineProperty(win, prop, {
+                        configurable: true,
+                        enumerable: desc.enumerable === true,
+                        get: cloak(function () {
+                            return fpState.disabled && desc.get ? desc.get.call(this) : null;
+                        }, `get ${prop}`, 0),
+                        set: cloak(function (fn) {
+                            if (fpState.disabled && desc.set) return desc.set.call(this, fn);
+                        }, `set ${prop}`, 1)
+                    });
+                }
+            });
         } catch (_e) {}
-
-        // 4) Native Audio & Video Codecs Preserved Unmodified
-        // Deliberately do NOT override HTMLMediaElement.canPlayType or MediaSource.isTypeSupported
-        // so native Gecko codecs remain at high-crowd baseline and Widevine DRM stays untouched.
 
         // 5) PointerEvent Pressure & Contact Geometry Clamping
         try {

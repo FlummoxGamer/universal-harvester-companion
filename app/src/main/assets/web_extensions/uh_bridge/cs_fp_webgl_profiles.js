@@ -1,7 +1,8 @@
 // -----------------------------------------------------------------------------
-// UH Bridge FP Module 3A-Data: Per-Domain Authentic Android GPU Profile Pool
-// Supplies 15 high-population Qualcomm Adreno & ARM Mali profiles with
-// tier-authentic limits, shader precisions, and per-domain shuffled extensions.
+// UH Bridge FP Module 3A-Data: Universal Generic WebGL Identity Profile
+// Masks WebGL vendor/renderer to universal Gecko crowd ("Mozilla" / "Mozilla")
+// with consistent hardware limits, canonical IEEE-754 shader precisions, and
+// per-domain shuffled safe WebGL1/WebGL2 extension lists.
 // -----------------------------------------------------------------------------
 ((root) => {
     "use strict";
@@ -80,51 +81,7 @@
             "EXT_texture_norm16"
         ];
 
-        // Tier-authentic Android GPU hardware specifications
-        const TIER_ADRENO_MID = {
-            maxTex: 16384, maxCube: 16384, maxRb: 16384, maxVp: [16384, 16384],
-            maxVertAttribs: 16, maxVertUniforms: 256, maxFragUniforms: 256, maxVarying: 15,
-            maxCombTex: 32, maxVertTex: 16, maxFragTex: 16,
-            pointRange: [1, 1024], lineRange: [1, 1], aniso: 16,
-            max3d: 2048, maxLayers: 2048, maxSamples: 4, maxDrawBufs: 8, maxUboSize: 65536
-        };
-        const TIER_ADRENO_HIGH = {
-            maxTex: 16384, maxCube: 16384, maxRb: 16384, maxVp: [16384, 16384],
-            maxVertAttribs: 32, maxVertUniforms: 512, maxFragUniforms: 512, maxVarying: 31,
-            maxCombTex: 32, maxVertTex: 16, maxFragTex: 16,
-            pointRange: [1, 1024], lineRange: [1, 1], aniso: 16,
-            max3d: 2048, maxLayers: 2048, maxSamples: 4, maxDrawBufs: 8, maxUboSize: 65536
-        };
-        const TIER_MALI_MID = {
-            maxTex: 8192, maxCube: 8192, maxRb: 8192, maxVp: [8192, 8192],
-            maxVertAttribs: 16, maxVertUniforms: 1024, maxFragUniforms: 1024, maxVarying: 15,
-            maxCombTex: 32, maxVertTex: 16, maxFragTex: 16,
-            pointRange: [1, 511], lineRange: [1, 1], aniso: 16,
-            max3d: 2048, maxLayers: 2048, maxSamples: 4, maxDrawBufs: 4, maxUboSize: 65536
-        };
-        const TIER_MALI_HIGH = {
-            maxTex: 16384, maxCube: 16384, maxRb: 16384, maxVp: [16384, 16384],
-            maxVertAttribs: 16, maxVertUniforms: 1024, maxFragUniforms: 1024, maxVarying: 31,
-            maxCombTex: 32, maxVertTex: 16, maxFragTex: 16,
-            pointRange: [1, 511], lineRange: [1, 1], aniso: 16,
-            max3d: 2048, maxLayers: 2048, maxSamples: 4, maxDrawBufs: 8, maxUboSize: 65536
-        };
-
-        // Concentrated on the 6 highest-population mainstream Android GPUs to minimize
-        // static renderer entropy while still rotating GPUs per domain.
-        const PROFILES = [
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 650", tier: TIER_ADRENO_MID },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 660", tier: TIER_ADRENO_HIGH },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 730", tier: TIER_ADRENO_HIGH },
-            { unmaskedVendor: "Qualcomm", unmaskedRenderer: "Adreno (TM) 740", tier: TIER_ADRENO_HIGH },
-            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G68", tier: TIER_MALI_MID },
-            { unmaskedVendor: "ARM", unmaskedRenderer: "Mali-G78", tier: TIER_MALI_HIGH }
-        ];
-
         const seedStr = String(domainSeed || "default");
-        const h = hash(`uh:gpu:v2:${seedStr}`);
-        const picked = PROFILES[h % PROFILES.length];
-        const t = picked.tier;
 
         const buildShuffledExts = (coreList, optList, tag) => {
             const list = coreList.slice();
@@ -153,32 +110,33 @@
             0x8DF5: { rangeMin: 31, rangeMax: 30, precision: 0 }
         };
 
+        // Universal generic Gecko crowd GPU identity (zero real GPU model leakage)
         return {
-            vendor: picked.unmaskedVendor,
-            renderer: picked.unmaskedRenderer,
-            unmaskedVendor: picked.unmaskedVendor,
-            unmaskedRenderer: picked.unmaskedRenderer,
+            vendor: "Mozilla",
+            renderer: "Mozilla",
+            unmaskedVendor: "Mozilla",
+            unmaskedRenderer: "Mozilla",
             extensions1: buildShuffledExts(CORE_EXT_1, OPT_EXT_1, "w1"),
             extensions2: buildShuffledExts(CORE_EXT_2, OPT_EXT_2, "w2"),
-            maxTex: t.maxTex,
-            maxCube: t.maxCube,
-            maxRb: t.maxRb,
-            maxVp: t.maxVp,
-            maxVertAttribs: t.maxVertAttribs,
-            maxVertUniforms: t.maxVertUniforms,
-            maxFragUniforms: t.maxFragUniforms,
-            maxVarying: t.maxVarying,
-            maxCombTex: t.maxCombTex,
-            maxVertTex: t.maxVertTex,
-            maxFragTex: t.maxFragTex,
-            pointRange: t.pointRange,
-            lineRange: t.lineRange,
-            aniso: t.aniso,
-            max3d: t.max3d,
-            maxLayers: t.maxLayers,
-            maxSamples: t.maxSamples,
-            maxDrawBufs: t.maxDrawBufs,
-            maxUboSize: t.maxUboSize,
+            maxTex: 16384,
+            maxCube: 16384,
+            maxRb: 16384,
+            maxVp: [16384, 16384],
+            maxVertAttribs: 16,
+            maxVertUniforms: 512,
+            maxFragUniforms: 512,
+            maxVarying: 15,
+            maxCombTex: 32,
+            maxVertTex: 16,
+            maxFragTex: 16,
+            pointRange: [1, 1024],
+            lineRange: [1, 1],
+            aniso: 16,
+            max3d: 2048,
+            maxLayers: 2048,
+            maxSamples: 4,
+            maxDrawBufs: 8,
+            maxUboSize: 65536,
             shaderPrecision
         };
     }

@@ -20,6 +20,9 @@
         installSurfaceGuard,
         installAudioAndFontGuard,
         installFontsGuard,
+        installPluginsMediaGuard,
+        installIntlLocaleGuard,
+        installWebRtcGeoGuard,
         installPopupGuard
     ) {
         const API_KEY = Symbol.for("uh.page.internal.api");
@@ -81,6 +84,9 @@
                 installSurfaceGuard(fpState, targetUtils);
                 installAudioAndFontGuard(fpState, targetUtils);
                 installFontsGuard(fpState, targetUtils);
+                installPluginsMediaGuard(fpState, targetUtils);
+                installIntlLocaleGuard(fpState, targetUtils);
+                installWebRtcGeoGuard(fpState, targetUtils);
             } catch (_e) {}
         };
 
@@ -208,6 +214,9 @@
                 ns.installSurfaceGuard(xrayStateRef, utils);
                 ns.installAudioAndFontGuard(xrayStateRef, utils);
                 ns.installFontsGuard(xrayStateRef, utils);
+                if (typeof ns.installPluginsMediaGuard === "function") ns.installPluginsMediaGuard(xrayStateRef, utils);
+                if (typeof ns.installIntlLocaleGuard === "function") ns.installIntlLocaleGuard(xrayStateRef, utils);
+                if (typeof ns.installWebRtcGeoGuard === "function") ns.installWebRtcGeoGuard(xrayStateRef, utils);
             }
         } catch (_e) {}
     }
@@ -291,6 +300,9 @@
             typeof ns.installSurfaceGuard === "function" &&
             typeof ns.installAudioAndFontGuard === "function" &&
             typeof ns.installFontsGuard === "function" &&
+            typeof ns.installPluginsMediaGuard === "function" &&
+            typeof ns.installIntlLocaleGuard === "function" &&
+            typeof ns.installWebRtcGeoGuard === "function" &&
             typeof ns.installPopupGuard === "function"
         ) {
             const s = document.createElement("script");
@@ -305,6 +317,9 @@
                 `${ns.installSurfaceGuard.toString()}, ` +
                 `${ns.installAudioAndFontGuard.toString()}, ` +
                 `${ns.installFontsGuard.toString()}, ` +
+                `${ns.installPluginsMediaGuard.toString()}, ` +
+                `${ns.installIntlLocaleGuard.toString()}, ` +
+                `${ns.installWebRtcGeoGuard.toString()}, ` +
                 `${ns.installPopupGuard.toString()}` +
             `);`;
             if (rootEl.firstChild) {

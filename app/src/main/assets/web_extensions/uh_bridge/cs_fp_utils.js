@@ -78,8 +78,8 @@
         };
 
         // Must stay bit-for-bit identical to bg_rules.js resolveDomainIdentity for 100% HTTP/JS/Worker parity
-        const ANDROID_CROWD_VERSIONS = ["10"];
-        const GECKO_CROWD_VERSIONS = ["140.0", "148.0"];
+        const ANDROID_CROWD_VERSIONS = ["13", "14", "15"];
+        const GECKO_CROWD_VERSIONS = ["140.0"];
 
         const resolveDomainIdentity = (sessionSalt, topSiteBase, rawUa) => {
             const cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();

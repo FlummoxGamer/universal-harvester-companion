@@ -73,15 +73,39 @@
                 }
             }
 
+            const baseAudioProto = (typeof win.BaseAudioContext !== "undefined" && win.BaseAudioContext.prototype) ||
+                (typeof win.AudioContext !== "undefined" && win.AudioContext.prototype) || null;
+            if (baseAudioProto) {
+                const srDesc = Object.getOwnPropertyDescriptor(baseAudioProto, "sampleRate");
+                if (srDesc && typeof srDesc.get === "function") {
+                    const origSr = srDesc.get;
+                    defineProtoGetter(baseAudioProto, "sampleRate", function () {
+                        if (fpState.disabled) return origSr.call(this);
+                        if (typeof win.OfflineAudioContext !== "undefined" && this instanceof win.OfflineAudioContext) {
+                            return origSr.call(this);
+                        }
+                        return 48000;
+                    }, true);
+                }
+            }
+
             if (typeof win.AudioContext !== "undefined" && win.AudioContext.prototype) {
-                const baseLatDesc = Object.getOwnPropertyDescriptor(win.AudioContext.prototype, "baseLatency");
+                const acProto = win.AudioContext.prototype;
+                const baseLatDesc = Object.getOwnPropertyDescriptor(acProto, "baseLatency");
                 if (baseLatDesc && typeof baseLatDesc.get === "function") {
                     const origBaseLat = baseLatDesc.get;
-                    defineProtoGetter(win.AudioContext.prototype, "baseLatency", function () {
-                        const v = origBaseLat.call(this);
-                        if (fpState.disabled || typeof v !== "number") return v;
-                        return v + ((fnv1a(`${fpState.seed}:alat`) & 15) * 0.0001);
-                    });
+                    defineProtoGetter(acProto, "baseLatency", function () {
+                        if (fpState.disabled) return origBaseLat.call(this);
+                        return 0.01 + ((fnv1a(`${fpState.seed}:alat`) & 15) * 0.0001);
+                    }, true);
+                }
+                const outLatDesc = Object.getOwnPropertyDescriptor(acProto, "outputLatency");
+                if (outLatDesc && typeof outLatDesc.get === "function") {
+                    const origOutLat = outLatDesc.get;
+                    defineProtoGetter(acProto, "outputLatency", function () {
+                        if (fpState.disabled) return origOutLat.call(this);
+                        return 0.02;
+                    }, true);
                 }
             }
 
