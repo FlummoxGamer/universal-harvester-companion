@@ -199,7 +199,7 @@ internal class BrowserDownloadCoordinator(
                 }
             },
             fileHasNotEnoughStorageDialog = { filename ->
-                val name = filename.value ?: "file"
+                val name = filename.value.ifBlank { "file" }
                 UHLog.w("download_warn", "Insufficient storage space for download: $name")
                 if (canShowDownloadDialog()) {
                     _alertState.value = BrowserDownloadAlertState.InsufficientStorage(fileName = name)

@@ -52,8 +52,8 @@ internal object UhMediaStateReconciler {
             pageUrl,
         )
 
-        val geckoDur = ms.positionState?.duration ?: 0.0
-        val geckoPos = ms.positionState?.position ?: 0.0
+        val geckoDur = ms.positionState.duration
+        val geckoPos = ms.positionState.position
         val durationMs = when {
             geckoDur.isFinite() && geckoDur > 0.0 -> (geckoDur * 1000.0).toLong()
             web.durationMs > 0L -> web.durationMs
@@ -64,7 +64,7 @@ internal object UhMediaStateReconciler {
             web.positionMs > 0L -> web.positionMs
             else -> 0L
         }
-        val rate = (ms.positionState?.playbackRate ?: 1.0).toFloat().coerceIn(0.25f, 4f)
+        val rate = ms.positionState.playbackRate.toFloat().coerceIn(0.25f, 4f)
 
         val artKey = "${tab.id}|$rawTitle|$pageUrl"
         if (!isPrivate && geckoArtworkKey != artKey) {

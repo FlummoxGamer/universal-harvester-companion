@@ -5,6 +5,7 @@ import app.harvester.companion.UHLog
 import app.harvester.companion.core.network.UhHttpClient
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Response
@@ -27,6 +28,7 @@ data class SynthesizedChunk(
  * Synthesizes spoken audio chunks over WebSocket (with clock-skew retry and HTTP fallback)
  * and manages bounded lookahead prefetch caching.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class NeuralTtsSynthesizer(
     private val scope: CoroutineScope,
 ) {
@@ -132,8 +134,8 @@ internal class NeuralTtsSynthesizer(
         ssmlLang: String,
         ratePct: Int
     ): Pair<SynthesizedChunk?, Boolean> {
-        val text = rawText.trim()
-        if (text.isEmpty()) return null to false
+        val trimmedText = rawText.trim()
+        if (trimmedText.isEmpty()) return null to false
 
         val resultDeferred = CompletableDeferred<Pair<SynthesizedChunk?, Boolean>>()
         val connId = UUID.randomUUID().toString().replace("-", "")
@@ -141,7 +143,7 @@ internal class NeuralTtsSynthesizer(
         val request = NeuralTtsEndpointConfig.buildWebSocketRequest(connId)
         val audioBuffer = ByteArrayOutputStream(28 * 1024)
         val words = mutableListOf<WordMark>()
-        val ssml = NeuralTtsEndpointConfig.buildSsml(text, voiceShortName, ssmlLang, ratePct)
+        val ssml = NeuralTtsEndpointConfig.buildSsml(trimmedText, voiceShortName, ssmlLang, ratePct)
 
         var ws: WebSocket? = null
         try {
@@ -152,19 +154,19 @@ internal class NeuralTtsSynthesizer(
                     webSocket.send(NeuralTtsEndpointConfig.buildSsmlMessage(reqId, ts, ssml))
                 }
 
-                override fun onMessage(webSocket: WebSocket, textMsg: String) {
-                    if (textMsg.contains("Path:audio.metadata")) {
-                        val idx = textMsg.indexOf("\r\n\r\n")
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("Path:audio.metadata")) {
+                        val idx = text.indexOf("\r\n\r\n")
                         if (idx >= 0) {
-                            NeuralTtsWordTracker.parseWordMetadata(textMsg.substring(idx + 4), words)
+                            NeuralTtsWordTracker.parseWordMetadata(text.substring(idx + 4), words)
                         }
-                    } else if (textMsg.contains("Path:turn.end")) {
+                    } else if (text.contains("Path:turn.end")) {
                         val bytes = audioBuffer.toByteArray()
                         if (NeuralTtsEndpointConfig.isValidAudioBytes(bytes)) {
                             val dir = File(ctx.cacheDir, NeuralTtsEndpointConfig.CACHE_DIR_NAME).apply { mkdirs() }
                             val file = File(dir, "chunk_${reqId}.mp3")
                             runCatching { file.writeBytes(bytes) }
-                            val aligned = NeuralTtsWordTracker.alignWordOffsetsToText(words, text)
+                            val aligned = NeuralTtsWordTracker.alignWordOffsetsToText(words, trimmedText)
                             resultDeferred.complete(SynthesizedChunk(file, aligned) to false)
                         } else {
                             resultDeferred.complete(null to false)

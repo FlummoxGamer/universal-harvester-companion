@@ -142,7 +142,7 @@ fun BrowserOverlays(
                 .align(bannerAlignment),
         ) {
             AnimatedVisibility(
-                visible = showHomographBanner && homographWarning != null,
+                visible = showHomographBanner,
                 enter = fadeIn() + slideInVertically { if (isBarBottom) it / 2 else -it / 2 },
                 exit = fadeOut() + slideOutVertically { if (isBarBottom) it / 2 else -it / 2 },
             ) {

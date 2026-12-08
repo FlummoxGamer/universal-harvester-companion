@@ -120,7 +120,7 @@ internal fun HeroUpdateStatusCard(
                     Spacer(modifier = Modifier.height(3.dp))
                     val sub = when {
                         downloadState is UpdateDownloadState.Error -> downloadState.message
-                        hasUpdate && manifest != null -> {
+                        hasUpdate -> {
                             val sizeStr = if (manifest.apkSizeBytes > 0L) {
                                 " • ${formatUpdateBytes(context, manifest.apkSizeBytes)}"
                             } else ""
@@ -335,7 +335,7 @@ internal fun HeroUpdateStatusCard(
                         else -> {
                             Spacer(modifier = Modifier.height(16.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                if (hasUpdate && manifest != null) {
+                                if (hasUpdate) {
                                     Button(
                                         onClick = { onStartDownload(manifest) },
                                         shape = RoundedCornerShape(16.dp),

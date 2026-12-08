@@ -88,7 +88,7 @@ internal class BrowserGeckoCompositorHelper(
     fun applyClearColor(tab: TabSessionState?, colorInt: Int) {
         val session = unwrapGeckoSession(tab?.engineState?.engineSession) ?: return
         try {
-            val cc = session.compositorController ?: return
+            val cc = session.compositorController
             val method = cc.javaClass.methods.firstOrNull {
                 it.name == "setClearColor" && it.parameterTypes.size == 1
             }

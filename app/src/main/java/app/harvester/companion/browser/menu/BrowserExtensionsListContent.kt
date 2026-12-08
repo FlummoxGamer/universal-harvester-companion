@@ -290,7 +290,7 @@ private fun BrowserExtensionUnifiedRow(
                 val subtitle = when {
                     !entry.enabled -> "Disabled · Tap for settings"
                     isPrivateTab && !entry.allowedInPrivateBrowsing -> "Blocked in Private Browsing · Tap to allow"
-                    hasPopupAction -> action?.title?.takeIf {
+                    hasPopupAction -> action.title?.takeIf {
                         it.isNotBlank() && !it.equals(entry.name, ignoreCase = true)
                     } ?: "Tap to open popup"
                     !entry.meta?.optionsPageUrl.isNullOrBlank() -> "Active · Tap for settings"

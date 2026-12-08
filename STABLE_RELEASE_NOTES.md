@@ -13,6 +13,7 @@ CUMULATIVE STABLE RELEASE NOTES GUARDRAIL:
 - **Active-Tab Focus & Refined Tabs Tray**: Automatically centers the active tab when opening the tabs tray in Grid or List mode, remembers scroll positions per section, upgrades active card highlights cleanly, and displays an unobtrusive quick-jump pill when the active tab scrolls out of view.
 - **Full-Screen Userscript Settings & Editor QOL**: Dedicated full-screen Universal and Per-Script settings pages alongside starter script templates, live syntax validation, SPA navigation auto-matching, and frame match indicators.
 - **CSP-Resilient Hybrid Userscript Engine**: True page-world + sandboxed userscript execution with neutral identity, optional compatibility mode, and strict Private-tab permission enforcement.
+- **Seamless Update & Wallpaper Continuity**: Aligned in-app update mirrors, post-update installer cleanup, and curated wallpaper sources with the UH-Browser repository while preserving smooth, verified in-place upgrades.
 
 ### Bug Fixes
 - **Search Display, White Screen & Compositor Recovery**: Fixed Home-screen searches staying stuck behind the Home view, eliminated white screens during website browsing and after extended backgrounding, and added automatic compositor and session wakeup recovery.

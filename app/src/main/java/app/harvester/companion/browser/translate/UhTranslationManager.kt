@@ -50,13 +50,8 @@ object UhTranslationManager {
     private val _state = MutableStateFlow(State())
     val state: StateFlow<State> = _state.asStateFlow()
 
-    private lateinit var timers: TranslationTimers
-    private lateinit var reducer: TranslationStateReducer
-    private lateinit var onlineCoordinator: OnlineTranslationCoordinator
-    private lateinit var offlineCoordinator: OfflineTranslationCoordinator
-
-    init {
-        timers = TranslationTimers(
+    private val timers: TranslationTimers by lazy {
+        TranslationTimers(
             mainHandler = mainHandler,
             state = _state,
             onWatchdogTimedOut = {
@@ -64,13 +59,19 @@ object UhTranslationManager {
                 onlineCoordinator.abortOnTimeout()
             }
         )
-        reducer = TranslationStateReducer(
+    }
+
+    private val reducer: TranslationStateReducer by lazy {
+        TranslationStateReducer(
             state = _state,
             contextProvider = { appContext },
             timers = timers,
             onOfferDismissed = { tabId, host -> offlineCoordinator.markOfferDismissed(tabId, host) },
         )
-        onlineCoordinator = OnlineTranslationCoordinator(
+    }
+
+    private val onlineCoordinator: OnlineTranslationCoordinator by lazy {
+        OnlineTranslationCoordinator(
             mainHandler = mainHandler,
             state = _state,
             timers = timers,
@@ -78,7 +79,10 @@ object UhTranslationManager {
             displayNameProvider = { languageDisplayName(it) },
             onClearOfflinePending = { offlineCoordinator.clearPending() },
         )
-        offlineCoordinator = OfflineTranslationCoordinator(
+    }
+
+    private val offlineCoordinator: OfflineTranslationCoordinator by lazy {
+        OfflineTranslationCoordinator(
             mainHandler = mainHandler,
             state = _state,
             timers = timers,

@@ -134,7 +134,7 @@ fun BrowserExtensionsSheet(
                             (!isPrivateTab || entry.allowedInPrivateBrowsing) &&
                             action != null &&
                             action.enabled != false
-                        if (canRunAction && action != null) {
+                        if (canRunAction) {
                             onDismiss()
                             action.onClick()
                         } else {

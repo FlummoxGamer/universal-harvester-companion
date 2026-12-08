@@ -116,7 +116,7 @@ internal object WallpaperVideoFfmpegTrimmer {
                 },
                 null,
                 { stats ->
-                    val currentMs = stats.time.toDouble()
+                    val currentMs = stats.time
                     if (currentMs > 0.0 && targetDurationMs > 0.0) {
                         val frac = (currentMs / targetDurationMs).coerceIn(0.0, 1.0).toFloat()
                         val pct = (basePct + frac * (maxPct - basePct)).coerceIn(basePct, maxPct)

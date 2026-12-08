@@ -118,7 +118,7 @@ object UhMediaController {
             val geckoPaused = tab?.mediaSessionState?.playbackState == MediaSession.PlaybackState.PAUSED
             if (!geckoPlaying && !geckoPaused) {
                 clearMediaState()
-            } else if (tab != null) {
+            } else {
                 reconcileFromTab(tab)
             }
             return

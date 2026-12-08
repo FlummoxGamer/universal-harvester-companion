@@ -36,13 +36,13 @@ internal fun resolveHomeSystemBarOverrides(
 
     val lightStatusOverride = when {
         showComposeSplash -> null
-        isInReader -> readerState?.prefs?.theme?.isDark?.let { !it }
+        isInReader -> !readerState.prefs.theme.isDark
         isOnHome -> wallpaperState?.isTopDark?.let { !it }
         else -> null
     }
     val lightNavOverride = when {
         showComposeSplash -> null
-        isInReader -> readerState?.prefs?.theme?.isDark?.let { !it }
+        isInReader -> !readerState.prefs.theme.isDark
         isOnHome -> wallpaperState?.isBottomDark?.let { !it }
         else -> null
     }

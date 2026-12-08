@@ -37,21 +37,29 @@ jobs:
           gradle-version: '9.6.0'
           cache-cleanup: on-success
 
-      - name: Decode keystore
+      - name: Decode keystores
         working-directory: src
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          NEW_KEYSTORE_B64: ${{ secrets.NEW_KEYSTORE_BASE64 }}
+          NEW_KEY_PASS: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+          NEW_KEY_ALIAS_VAL: ${{ secrets.NEW_KEY_ALIAS }}
         run: |
           if [ -z "$KEYSTORE_B64" ]; then
             echo "::error::KEYSTORE_BASE64 secret is not set. Aborting build to prevent publishing with a mismatched signing key."
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 -d > uh-debug.jks
-          if [ ! -s uh-debug.jks ]; then
-            echo "::error::Decoded uh-debug.jks is empty or invalid."
+          if [ -z "$NEW_KEYSTORE_B64" ] || [ -z "$NEW_KEY_PASS" ] || [ -z "$NEW_KEY_ALIAS_VAL" ]; then
+            echo "::error::NEW_KEYSTORE_BASE64, NEW_KEYSTORE_PASSWORD, or NEW_KEY_ALIAS secret is not set."
             exit 1
           fi
-          ls -la uh-debug.jks
+          echo "$KEYSTORE_B64" | base64 -d > uh-debug.jks
+          echo "$NEW_KEYSTORE_B64" | base64 -d > uh-new.jks
+          if [ ! -s uh-debug.jks ] || [ ! -s uh-new.jks ]; then
+            echo "::error::Decoded keystore file is empty or invalid."
+            exit 1
+          fi
+          ls -lh uh-debug.jks uh-new.jks
 
       - name: Set Build Variables
         id: vars
@@ -97,6 +105,70 @@ jobs:
           echo "Tasks from cache: $(grep -c 'FROM-CACHE' build.log || true)"
           echo "Tasks up-to-date: $(grep -c 'UP-TO-DATE' build.log || true)"
           echo "=========================================================="
+
+      - name: Rotate and Sign APKs with New Key
+        working-directory: src
+        env:
+          NEW_KEYSTORE_PASSWORD: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+          NEW_KEY_ALIAS: ${{ secrets.NEW_KEY_ALIAS }}
+        run: |
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER=""
+          if [ -n "$SDK_ROOT" ] && [ -d "$SDK_ROOT/build-tools" ]; then
+            APKSIGNER=$(find "$SDK_ROOT/build-tools" -maxdepth 2 -name apksigner -type f | sort -V | tail -n 1)
+          fi
+          if [ -z "$APKSIGNER" ] && command -v apksigner >/dev/null 2>&1; then
+            APKSIGNER=$(command -v apksigner)
+          fi
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::Could not locate apksigner in Android SDK build-tools."
+            exit 1
+          fi
+          echo "Using apksigner: $APKSIGNER"
+
+          "$APKSIGNER" rotate \
+            --out signing_lineage.bin \
+            --old-signer \
+            --ks uh-debug.jks \
+            --ks-key-alias uhdebug \
+            --ks-pass pass:uhdebug123 \
+            --key-pass pass:uhdebug123 \
+            --new-signer \
+            --ks uh-new.jks \
+            --ks-key-alias "$NEW_KEY_ALIAS" \
+            --ks-pass env:NEW_KEYSTORE_PASSWORD \
+            --key-pass env:NEW_KEYSTORE_PASSWORD
+
+          APK_COUNT=0
+          while IFS= read -r -d '' apk; do
+            APK_COUNT=$((APK_COUNT + 1))
+            echo "Signing with v3 rotation lineage: $apk"
+            "$APKSIGNER" sign \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --min-sdk-version 26 \
+              --ks uh-debug.jks \
+              --ks-key-alias uhdebug \
+              --ks-pass pass:uhdebug123 \
+              --key-pass pass:uhdebug123 \
+              --next-signer \
+              --ks uh-new.jks \
+              --ks-key-alias "$NEW_KEY_ALIAS" \
+              --ks-pass env:NEW_KEYSTORE_PASSWORD \
+              --key-pass env:NEW_KEYSTORE_PASSWORD \
+              --lineage signing_lineage.bin \
+              "$apk"
+            "$APKSIGNER" verify --verbose --min-sdk-version 26 --print-certs "$apk"
+          done < <(find app/build/outputs/apk -name "*-${{ steps.vars.outputs.APK_SUFFIX }}.apk" -print0)
+
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "::error::No APKs found to sign."
+            exit 1
+          fi
+
+          rm -f uh-debug.jks uh-new.jks signing_lineage.bin
 
       - name: Read version
         id: ver
