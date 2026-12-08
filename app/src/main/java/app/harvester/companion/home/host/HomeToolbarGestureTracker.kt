@@ -9,25 +9,28 @@ import app.harvester.companion.browser.reader.ReaderModeManager
 import kotlin.math.abs
 
 /**
- * Finger-tracked vertical scroll tracker driving [BrowserViewModel.toolbarHideProgress] 1:1.
- * Locks the toolbar visible on short non-scrollable pages and yields cleanly on horizontal drags.
+ * Lightweight touch coordinator paired with [app.harvester.companion.browser.BrowserScrollCoordinator]:
+ * tracks active finger state for crisp rest-snapping and provides fallback tracking only for
+ * nested inner-div scrollers where root engine ScrollDelegate stays stationary.
  */
 internal class HomeToolbarGestureTracker(
     private val resources: Resources,
     private val browserViewModel: BrowserViewModel,
+    private val hasRecentEngineScroll: () -> Boolean = { false },
 ) {
     companion object {
         private const val AXIS_LOCK_RATIO = 1.25f
-        private const val FLING_VELOCITY_DP_PER_SEC = 420f
+        private const val FLING_VELOCITY_DP_PER_SEC = 380f
     }
 
     private var startX = 0f
     private var startY = 0f
     private var lastY = 0f
     private var lastEventTimeMs = 0L
-    private var velocityPxPerSec = 0f // > 0 means scrolling down (hiding toolbar), < 0 means scrolling up (revealing)
+    private var velocityPxPerSec = 0f
     private var tracking = false
     private var axisLockedVertical = false
+    private var fallbackDriven = false
 
     fun onTouchEvent(
         ev: MotionEvent,
@@ -46,12 +49,14 @@ internal class HomeToolbarGestureTracker(
             readerActive ||
             isInPipMode
         ) {
+            browserViewModel.setUserTouchActive(false)
             resetTracking()
             return
         }
 
         if (ev.pointerCount > 1) {
-            settleIfDragging()
+            browserViewModel.setUserTouchActive(false)
+            settleIfNeeded()
             resetTracking()
             return
         }
@@ -61,21 +66,25 @@ internal class HomeToolbarGestureTracker(
         val measuredBarPx = browserViewModel.measuredToolbarHeightPx.value
         val fallbackBarPx = ((if (isLandscape) 50f else 58f) * density).toInt()
         val effectiveBarPx = (if (measuredBarPx > 0) measuredBarPx else fallbackBarPx).coerceAtLeast(1)
-        val toolbarZonePx = effectiveBarPx + (28f * density)
+        val visibleRatio = (1f - browserViewModel.toolbarHideProgress.value).coerceIn(0f, 1f)
+        val activeBarZonePx = effectiveBarPx * visibleRatio
         val screenH = resources.displayMetrics.heightPixels.toFloat()
         val isBottom = browserViewModel.isBarBottom.value
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val y = ev.rawY
-                val inToolbarZone = if (isBottom) y > (screenH - toolbarZonePx) else y < toolbarZonePx
-                tracking = !inToolbarZone
+                val inVisibleBar = activeBarZonePx > 4f &&
+                    if (isBottom) y > (screenH - activeBarZonePx) else y < activeBarZonePx
+                tracking = !inVisibleBar
+                browserViewModel.setUserTouchActive(tracking)
                 startX = ev.rawX
                 startY = y
                 lastY = y
                 lastEventTimeMs = ev.eventTime
                 velocityPxPerSec = 0f
                 axisLockedVertical = false
+                fallbackDriven = false
             }
 
             MotionEvent.ACTION_MOVE -> {
@@ -105,27 +114,37 @@ internal class HomeToolbarGestureTracker(
 
                 val instantVel = (-dy / dtMs.toFloat()) * 1000f
                 velocityPxPerSec = (velocityPxPerSec * 0.4f) + (instantVel * 0.6f)
-                val deltaProgress = -dy / effectiveBarPx.toFloat()
-                browserViewModel.dragToolbarProgressBy(deltaProgress)
+
+                // Defer primary driving to GeckoSession.ScrollDelegate whenever engine scroll is firing
+                if (!hasRecentEngineScroll()) {
+                    fallbackDriven = true
+                    val deltaProgress = -dy / effectiveBarPx.toFloat()
+                    browserViewModel.dragToolbarProgressBy(deltaProgress)
+                } else {
+                    fallbackDriven = false
+                }
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                settleIfDragging()
+                browserViewModel.setUserTouchActive(false)
+                settleIfNeeded()
                 resetTracking()
             }
         }
     }
 
-    private fun settleIfDragging() {
+    private fun settleIfNeeded() {
         if (!axisLockedVertical) return
+        val progress = browserViewModel.toolbarHideProgress.value
+        val needsSettle = fallbackDriven || (progress > 0.005f && progress < 0.995f)
+        if (!needsSettle) return
         val density = resources.displayMetrics.density
         val flingThreshold = FLING_VELOCITY_DP_PER_SEC * density
-        val progress = browserViewModel.toolbarHideProgress.value
         val shouldHide = when {
             !browserViewModel.isPageScrollable.value -> false
             velocityPxPerSec > flingThreshold -> true
             velocityPxPerSec < -flingThreshold -> false
-            else -> progress >= 0.45f
+            else -> progress >= 0.42f
         }
         browserViewModel.finishToolbarDrag(hide = shouldHide)
     }
@@ -133,6 +152,7 @@ internal class HomeToolbarGestureTracker(
     private fun resetTracking() {
         tracking = false
         axisLockedVertical = false
+        fallbackDriven = false
         velocityPxPerSec = 0f
     }
 }

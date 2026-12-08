@@ -52,8 +52,33 @@ object GeckoWebExtensionBridge {
     private val _pageScrollable = MutableStateFlow(true)
     val pageScrollable: StateFlow<Boolean> = _pageScrollable.asStateFlow()
 
+    private val _pageAtBottom = MutableStateFlow(false)
+    val pageAtBottom: StateFlow<Boolean> = _pageAtBottom.asStateFlow()
+
+    private val _pageAtTop = MutableStateFlow(true)
+    val pageAtTop: StateFlow<Boolean> = _pageAtTop.asStateFlow()
+
+    private val _spaNavigatedTick = MutableStateFlow(0L)
+    val spaNavigatedTick: StateFlow<Long> = _spaNavigatedTick.asStateFlow()
+
     fun resetPageScrollable() {
         _pageScrollable.value = true
+        _pageAtBottom.value = false
+        _pageAtTop.value = true
+    }
+
+    fun isBridgePortAlive(): Boolean = activeBridgePort != null
+
+    fun ensureExtensionsHealthy(runtime: GeckoRuntime) {
+        if (activeBridgePort != null && headerInjectorPort != null) return
+        mainHandler.post {
+            if (activeBridgePort == null) {
+                installBridgeExtension(runtime)
+            }
+            if (headerInjectorPort == null) {
+                installHeaderInjectorExtension(runtime)
+            }
+        }
     }
 
     fun init(ctx: Context, runtime: GeckoRuntime, components: Components) {
@@ -303,6 +328,21 @@ object GeckoWebExtensionBridge {
             }
             if (type == "PAGE_SCROLL_STATE") {
                 _pageScrollable.value = json.optBoolean("scrollable", true)
+                _pageAtBottom.value = json.optBoolean("atBottom", false)
+                _pageAtTop.value = json.optBoolean("atTop", true)
+                return GeckoResult.fromValue(true)
+            }
+            if (type == "PAGE_SPA_NAVIGATED") {
+                _spaNavigatedTick.value = System.currentTimeMillis()
+                val spaUrl = json.optString("url")
+                if (spaUrl.isNotBlank()) {
+                    mainHandler.post {
+                        app.harvester.companion.privacy.UhNavigationCompatState.onMainFrameNavigating(
+                            spaUrl,
+                            json.optString("host"),
+                        )
+                    }
+                }
                 return GeckoResult.fromValue(true)
             }
 

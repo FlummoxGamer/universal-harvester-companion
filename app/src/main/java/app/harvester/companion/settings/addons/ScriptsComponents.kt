@@ -48,6 +48,7 @@ internal data class ScriptRowUi(
     val enabled: Boolean,
     val iconUrl: String,
     val errorCount: Int,
+    val topFrameOnly: Boolean = false,
 ) {
     val canUpdate: Boolean get() = updateUrl.isNotBlank() || downloadUrl.isNotBlank()
 }
@@ -188,23 +189,41 @@ internal fun ScriptCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        if (row.errorCount > 0) MaterialTheme.colorScheme.errorContainer
-                        else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
-                    )
-                    .clickable(onClick = onLogs)
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = if (row.errorCount > 0) "${row.errorCount} error(s)" else "Logs",
-                    color = if (row.errorCount > 0) MaterialTheme.colorScheme.onErrorContainer
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (row.errorCount > 0) MaterialTheme.colorScheme.errorContainer
+                            else MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)
+                        )
+                        .clickable(onClick = onLogs)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = if (row.errorCount > 0) "${row.errorCount} error(s)" else "Logs",
+                        color = if (row.errorCount > 0) MaterialTheme.colorScheme.onErrorContainer
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f))
+                        .padding(horizontal = 7.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = if (row.topFrameOnly) "Top Only" else "All Frames",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {

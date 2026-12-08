@@ -100,9 +100,17 @@ internal fun ScriptSheetCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val cfg = app.harvester.companion.userscript.UserscriptSettingsStore.getScript(context, script.name)
+                val isTopOnly = when (cfg.frameMode) {
+                    "top" -> true
+                    "all" -> false
+                    else -> script.noFrames
+                }
                 val sub = buildString {
                     if (script.version.isNotBlank()) append("v${script.version} · ")
                     append(if (enabled) "Active" else "Disabled")
+                    append(if (isTopOnly) " · Top frame" else " · All frames")
                 }
                 Text(
                     text = sub,
@@ -156,6 +164,19 @@ internal fun ScriptSheetCard(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = if (isTopOnly) "Top Only" else "All Frames",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
                 if (errorCount > 0) {
                     Box(

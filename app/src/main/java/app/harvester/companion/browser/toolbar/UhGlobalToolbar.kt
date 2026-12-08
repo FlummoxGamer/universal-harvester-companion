@@ -1,15 +1,10 @@
 package app.harvester.companion.browser.toolbar
 
 import android.content.res.Configuration
-import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -19,18 +14,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
+import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.R
 import app.harvester.companion.SessionRecorder
 import app.harvester.companion.SettingsPrefs
@@ -39,15 +33,10 @@ import app.harvester.companion.UserscriptManager
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.GROUP_STRIP_HEIGHT_DP
-import app.harvester.companion.browser.tabs.InBrowserPrivateLockOverlay
 import app.harvester.companion.browser.tabs.LANDSCAPE_TAB_STRIP_HEIGHT_DP
-import app.harvester.companion.browser.tabs.LandscapeTopTabStrip
 import app.harvester.companion.browser.tabs.PrivateLockManager
-import app.harvester.companion.browser.tabs.PrivateSessionNotificationManager
 import app.harvester.companion.browser.tabs.TabGroupStore
 import app.harvester.companion.browser.tabs.TabMetaStore
-import app.harvester.companion.browser.translate.TranslateCornerOfferButton
-import app.harvester.companion.browser.translate.TranslatePillPhase
 import app.harvester.companion.browser.translate.UhTranslationManager
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.search.UhSearchViewModel
@@ -202,7 +191,8 @@ fun UhGlobalToolbar(
             ""
         }
     }
-    val scriptMatchCount = remember(displayUrl, showScriptsSheet) {
+    val spaNavigatedTick by GeckoWebExtensionBridge.spaNavigatedTick.collectAsState()
+    val scriptMatchCount = remember(displayUrl, showScriptsSheet, spaNavigatedTick) {
         if (isBrowser && displayUrl.isNotBlank() && displayUrl != "about:blank") {
             UserscriptManager.matchingEnabledCount(context, displayUrl)
         } else 0
@@ -306,34 +296,29 @@ fun UhGlobalToolbar(
         } else {
             val isTabTranslateBusy = selectedTab?.translationsState?.isTranslateProcessing == true ||
                 selectedTab?.translationsState?.isRestoreProcessing == true
-            val statusBarBackingColor = if (readerState.isActive) {
-                Color(readerState.prefs.theme.bgColorInt)
-            } else {
-                MaterialTheme.colorScheme.background
-            }
 
-            if (showLandscapeStrip && isBarBottom && !readerState.isActive) {
-                LandscapeTopTabStrip(
-                    tabs = browserState.tabs,
-                    groups = allGroups,
-                    pinnedIds = pinnedTabIds,
-                    selectedTabId = selectedTab?.id,
-                    isPrivate = isPrivateMode,
-                    applyStatusBarPadding = true,
-                    onSelectTab = actions.selectStripTab,
-                    onCloseTab = actions.closeStripTab,
-                    onNewTab = { actions.openNewModeTab(isPrivateMode) },
-                    modifier = Modifier.align(Alignment.TopCenter)
-                )
-            } else if (isBrowser && selectedTab?.content?.fullScreen != true) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .align(Alignment.TopCenter)
-                        .background(statusBarBackingColor)
-                        .statusBarsPadding()
-                )
-            }
+            UhToolbarSystemChrome(
+                components = components,
+                browserState = browserState,
+                selectedTab = selectedTab,
+                allGroups = allGroups,
+                pinnedTabIds = pinnedTabIds,
+                actions = actions,
+                isBrowser = isBrowser,
+                isBarBottom = isBarBottom,
+                isPrivateMode = isPrivateMode,
+                isPrivateLocked = isPrivateLocked,
+                isReaderActive = readerState.isActive,
+                isReaderFullscreen = isReaderFullscreen,
+                isImmersiveFullscreen = isImmersiveFullscreen,
+                isAnyBrowserFullscreen = isAnyBrowserFullscreen,
+                showLandscapeStrip = showLandscapeStrip,
+                showFindInPage = showFindInPage,
+                showZoomBar = showZoomBar,
+                readerBgColorInt = readerState.prefs.theme.bgColorInt,
+                translateState = translateState,
+                onExitImmersiveFullscreen = { viewModel.setImmersiveFullscreen(false) },
+            )
 
             UhToolbarDockStack(
                 viewModel = viewModel,
@@ -380,60 +365,6 @@ fun UhGlobalToolbar(
                 toolbarHideProgress = toolbarHideProgress,
                 onOpenSearchEnginePicker = { showSearchEnginePicker = true },
             )
-
-            val showCornerTranslateOffer = isBrowser &&
-                !isEditing &&
-                !isAnyBrowserFullscreen &&
-                !readerState.isActive &&
-                !showFindInPage &&
-                !showZoomBar &&
-                translateState.autoOfferEnabled &&
-                !translateState.barVisible &&
-                translateState.pillPhase == TranslatePillPhase.OFFER
-
-            TranslateCornerOfferButton(
-                visible = showCornerTranslateOffer,
-                onClick = { UhTranslationManager.acceptTranslateOffer() },
-                modifier = Modifier
-                    .align(if (isBarBottom) Alignment.BottomEnd else Alignment.TopEnd)
-                    .then(if (isBarBottom) Modifier.navigationBarsPadding() else Modifier.statusBarsPadding())
-                    .padding(
-                        end = 14.dp,
-                        bottom = if (isBarBottom) 72.dp else 0.dp,
-                        top = if (!isBarBottom) 72.dp else 0.dp
-                    )
-            )
-
-            if (isBrowser && isImmersiveFullscreen && !isReaderFullscreen && !isEditing) {
-                ImmersiveSwipeExitEdgeZone(
-                    isBarBottom = isBarBottom,
-                    onExitFullscreen = { viewModel.setImmersiveFullscreen(false) },
-                    modifier = Modifier.align(if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter)
-                )
-                ImmersiveFullscreenExitPill(
-                    isBarBottom = isBarBottom,
-                    onExitFullscreen = { viewModel.setImmersiveFullscreen(false) },
-                    modifier = Modifier.align(if (isBarBottom) Alignment.BottomEnd else Alignment.TopEnd)
-                )
-            }
-
-            if (isPrivateMode && isPrivateLocked) {
-                InBrowserPrivateLockOverlay(
-                    onUnlock = {
-                        val activity = context as? AppCompatActivity
-                        if (activity != null) {
-                            PrivateLockManager.promptUnlock(
-                                context = activity,
-                                onError = { msg -> Toast.makeText(context, msg, Toast.LENGTH_SHORT).show() }
-                            )
-                        }
-                    },
-                    onCloseAllPrivate = {
-                        PrivateSessionNotificationManager.closeAllPrivateTabs(context, components)
-                        actions.navigateToHomeSafe()
-                    }
-                )
-            }
         }
 
         if (isBrowser && readerState.isActive && readerState.dimmerOverlayAlpha > 0.005f) {

@@ -36,6 +36,23 @@
         return VIDEO_MEDIA_EXT_RE.test(u) || VIDEO_EMBED_PATH_RE.test(u);
     }
 
+    function isSearchRedirectFlow(urlStr, reqHost) {
+        if (!urlStr) return false;
+        const h = (reqHost || "").toLowerCase();
+        if (h === "search.brave.com" || h === "r.search.yahoo.com") {
+            return true;
+        }
+        try {
+            const p = new URL(urlStr).pathname.toLowerCase();
+            if ((h.includes("google.") && p === "/url") ||
+                ((h === "duckduckgo.com" || h === "html.duckduckgo.com") && p.startsWith("/l/")) ||
+                (h.endsWith(".bing.com") && p.startsWith("/ck/"))) {
+                return true;
+            }
+        } catch (_e) {}
+        return false;
+    }
+
     if (api.webRequest && api.webRequest.onBeforeSendHeaders) {
         api.webRequest.onBeforeSendHeaders.addListener(
             (details) => {
@@ -56,7 +73,8 @@
                     if (shieldState.shieldLevel === 0 || isPaused) return {};
 
                     const isCaptcha = B.isCaptchaOrChallengeUrl(details.url, reqHost);
-                    const preserveReferer = isCaptcha || isVideoOrEmbedRequest(details);
+                    const isSearchFlow = isSearchRedirectFlow(details.url, reqHost);
+                    const preserveReferer = isCaptcha || isSearchFlow || isVideoOrEmbedRequest(details);
                     const fpActive = shieldState.antiFingerprint && !isPaused;
                     // Force DNT off when Anti-Fingerprinting is active so we never leak the DNT entropy bit
                     const effectiveDnt = !fpActive && shieldState.dnt === true;
@@ -68,7 +86,7 @@
                     let hasDnt = false;
                     let hasGpc = false;
                     const reqBase = reqHost ? B.getRegistrableBase(reqHost) : "";
-                    const stripEtagTrackers = fpActive && !isCaptcha && ETAG_TRACKING_TYPES.has(details.type);
+                    const stripEtagTrackers = fpActive && !isCaptcha && !isSearchFlow && ETAG_TRACKING_TYPES.has(details.type);
 
                     for (let i = 0; i < rawHeaders.length; i++) {
                         const h = rawHeaders[i];

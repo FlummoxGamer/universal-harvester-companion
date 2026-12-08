@@ -15,7 +15,7 @@
         .catch(() => {});
 
     if (typeof B.bootstrapUserscriptRegistry === "function") {
-        B.bootstrapUserscriptRegistry();
+        setTimeout(() => B.bootstrapUserscriptRegistry(0), 60);
     }
 
     api.runtime.onMessage.addListener((message, sender) => {
@@ -25,6 +25,25 @@
         const msgHost = B.normalizeHost(message.url || "");
         const userPaused = B.isHostPaused(msgHost);
 
+        if (message.type === "UH_SPA_URL_CHANGED") {
+            const tabId = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1;
+            const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
+            const isTop = message.isTop !== false && frameId === 0;
+            const nextUrl = String(message.url || "");
+            if (isTop && nextUrl) {
+                if (tabId >= 0) B.tabUrlMap.set(tabId, nextUrl);
+                if (msgHost) B.activeMainHost = msgHost;
+                api.runtime.sendNativeMessage("uhApp", {
+                    type: "PAGE_SPA_NAVIGATED",
+                    url: nextUrl,
+                    host: msgHost || ""
+                }).catch(() => {});
+            }
+            if (typeof B.manualRunUserscripts === "function" && tabId >= 0 && nextUrl) {
+                return B.manualRunUserscripts(tabId, frameId, nextUrl, isTop);
+            }
+            return Promise.resolve(true);
+        }
         if (message.type === "UH_USERSCRIPT_MANUAL_RUN") {
             const tabId = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1;
             const frameId = sender && typeof sender.frameId === "number" ? sender.frameId : 0;
@@ -170,7 +189,10 @@
             if (sender && sender.tab && sender.tab.active) {
                 api.runtime.sendNativeMessage("uhApp", {
                     type: "PAGE_SCROLL_STATE",
-                    scrollable: message.scrollable !== false
+                    scrollable: message.scrollable !== false,
+                    atBottom: message.atBottom === true,
+                    atTop: message.atTop === true,
+                    scrollY: Number(message.scrollY) || 0
                 }).catch(() => {});
             }
             return Promise.resolve(true);

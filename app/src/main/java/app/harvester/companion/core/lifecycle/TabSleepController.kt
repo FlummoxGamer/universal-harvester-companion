@@ -3,6 +3,8 @@ package app.harvester.companion.core.lifecycle
 import android.app.Application
 import android.content.ComponentCallbacks2
 import android.os.Build
+import android.os.SystemClock
+import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.SessionService
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHLog
@@ -34,11 +36,18 @@ internal class TabSleepController(
 ) {
     companion object {
         private const val DEFAULT_SLEEP_DELAY_SEC = 90
+        private const val PROLONGED_BG_RECOVERY_MS = 10 * 60_000L
     }
 
     @Volatile
     var isSleeping: Boolean = false
         private set
+
+    @Volatile
+    private var backgroundedAtMs: Long = 0L
+
+    @Volatile
+    private var trimOccurredInBackground: Boolean = false
 
     private var sleepJob: Job? = null
     private var processKillMonitorJob: Job? = null
@@ -118,6 +127,9 @@ internal class TabSleepController(
     }
 
     fun scheduleSleepIfEnabled(startedActivitiesProvider: () -> Int) {
+        if (backgroundedAtMs == 0L) {
+            backgroundedAtMs = SystemClock.elapsedRealtime()
+        }
         val sleepSec = SettingsPrefs.getInt(app, SettingsPrefs.K_TAB_SLEEP_SECONDS, DEFAULT_SLEEP_DELAY_SEC)
         sleepJob?.cancel()
         if (sleepSec > 0) {
@@ -131,6 +143,9 @@ internal class TabSleepController(
     fun enterSleepMode(startedActivities: Int) {
         if (startedActivities > 0 || isSleeping) return
         isSleeping = true
+        if (backgroundedAtMs == 0L) {
+            backgroundedAtMs = SystemClock.elapsedRealtime()
+        }
         scope.launch {
             snapshotManager.saveNormalSnapshot(flushEngine = true)
             withContext(Dispatchers.Main) {
@@ -150,10 +165,18 @@ internal class TabSleepController(
     fun wakeFromSleepMode() {
         sleepJob?.cancel()
         sleepJob = null
+        val elapsedBg = if (backgroundedAtMs > 0L) SystemClock.elapsedRealtime() - backgroundedAtMs else 0L
+        val prolongedWake = elapsedBg >= PROLONGED_BG_RECOVERY_MS || trimOccurredInBackground || isSleeping
+        backgroundedAtMs = 0L
+        trimOccurredInBackground = false
         isSleeping = false
         scope.launch(Dispatchers.Main) {
+            GeckoWebExtensionBridge.ensureExtensionsHealthy(components.runtime)
             val state = components.store.state
             val selectedTab = state.tabs.firstOrNull { it.id == state.selectedTabId }
+            if (selectedTab != null && (prolongedWake || selectedTab.engineState.engineSession == null)) {
+                pendingRecoveryTabIds.add(selectedTab.id)
+            }
             setGeckoSessionActive(selectedTab?.engineState?.engineSession, true)
             onWakeAutomations()
             SessionService.startOrUpdate(
@@ -169,7 +192,10 @@ internal class TabSleepController(
     fun ensureSelectedTabAwake() {
         sleepJob?.cancel()
         sleepJob = null
+        backgroundedAtMs = 0L
+        trimOccurredInBackground = false
         isSleeping = false
+        GeckoWebExtensionBridge.ensureExtensionsHealthy(components.runtime)
         val state = components.store.state
         val selectedTab = state.tabs.firstOrNull { it.id == state.selectedTabId }
         setGeckoSessionActive(selectedTab?.engineState?.engineSession, true)
@@ -186,6 +212,9 @@ internal class TabSleepController(
 
         when {
             isBackgroundPressure || isLegacyRunningPressure -> {
+                if (startedActivities == 0) {
+                    trimOccurredInBackground = true
+                }
                 runCatching {
                     Coil.imageLoader(app).memoryCache?.clear()
                     TabPreviewCache.trimMemory()

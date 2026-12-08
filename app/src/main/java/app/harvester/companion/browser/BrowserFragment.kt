@@ -7,13 +7,9 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
@@ -48,6 +44,8 @@ class BrowserFragment : Fragment() {
     private var engineViewRef: EngineView? = null
     private var loadCaptureJob: Job? = null
     private var compositorHelper: BrowserGeckoCompositorHelper? = null
+    private var scrollCoordinator: BrowserScrollCoordinator? = null
+    private var surfaceHelper: BrowserSurfaceLifecycleHelper? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -79,8 +77,17 @@ class BrowserFragment : Fragment() {
 
         val engineView = components.engine.createView(context, null)
         engineViewRef = engineView
+        val surface = BrowserSurfaceLifecycleHelper(engineView).also { surfaceHelper = it }
+        val scroller = BrowserScrollCoordinator(resources, viewModel).also { scrollCoordinator = it }
         val engineAndroidView = engineView.asView()
         binding.swipeRefresh.addView(engineAndroidView)
+        if (viewModel.isEditing.value || isHidden) {
+            surface.setEngineViewportVisible(
+                visible = false,
+                compositor = compositor,
+                engineSession = components.store.state.selectedTab?.engineState?.engineSession,
+            )
+        }
 
         val initialBg = ThemePrefs.resolveBackgroundColorInt(context)
         binding.swipeRefresh.setBackgroundColor(initialBg)
@@ -161,6 +168,8 @@ class BrowserFragment : Fragment() {
             browserLayoutProvider = { _binding?.browserLayout },
             engineViewProvider = { engineViewRef },
             compositorHelper = compositor,
+            scrollCoordinator = scroller,
+            surfaceHelper = surface,
             schedulePreviewCapture = ::schedulePreviewCapture,
         )
 
@@ -177,109 +186,19 @@ class BrowserFragment : Fragment() {
             onHandlePageBack = ::onBackPressed,
         )
 
-        fun syncDynamicToolbar() {
-            val isHtml5Fs = components.store.state.selectedTab?.content?.fullScreen == true
-            BrowserDynamicToolbarHelper.applyDynamicToolbarMetrics(
-                engineView = engineViewRef,
-                swipeRefresh = _binding?.swipeRefresh,
-                viewModel = viewModel,
-                isHtml5Fullscreen = isHtml5Fs,
-            )
-        }
-        syncDynamicToolbar()
-
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    viewModel.isBarBottom.collect {
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.isAutoHideBarEnabled.collect { enabled ->
-                        if (!enabled) viewModel.snapToolbarProgress(hide = false, animate = false)
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.toolbarHideProgress.collect {
-                        // Never call requestApplyInsets here: resizing SurfaceView mid-scroll causes white frames
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.measuredToolbarHeightPx.collect {
-                        if (!viewModel.isAutoHideBarEnabled.value) {
-                            _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.isPageScrollable.collect {
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.chromeExtraDp.collect {
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.capturePreviewSignal.collect { onDone ->
-                        captureCurrentTabPreview { onDone?.invoke() }
-                    }
-                }
-                launch {
-                    viewModel.geckoCoverSignal.collect {
-                        compositor.applyNativeCover(
-                            context = context,
-                            selectedTab = components.store.state.selectedTab,
-                            forceCoverUntilPaint = true,
-                        )
-                    }
-                }
-                launch {
-                    viewModel.isImmersiveFullscreen.collect {
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    ReaderModeManager.state.collect { readerState ->
-                        BrowserWindowController.updateKeepScreenOn(
-                            activity = activity,
-                            keepOn = readerState.isActive || readerState.ttsPlaying,
-                        )
-                        BrowserWindowController.updateReaderBrightness(
-                            activity = activity,
-                            brightness = if (readerState.isActive) readerState.prefs.brightness else -1f,
-                        )
-                        syncRootBackground()
-                        _binding?.swipeRefresh?.isEnabled = !viewModel.isInPipMode.value && !readerState.isActive
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    viewModel.isInPipMode.collect { inPip ->
-                        val readerActive = ReaderModeManager.state.value.isActive
-                        _binding?.swipeRefresh?.isEnabled = !inPip && !readerActive
-                        _binding?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
-                    }
-                }
-                launch {
-                    ThemePrefs.modeFlow(context).collect { syncRootBackground() }
-                }
-                launch {
-                    SettingsPrefs.enhanceDarkFlow(context).collect { syncRootBackground() }
-                }
-            }
-        }
+        BrowserLifecycleObservers.bind(
+            fragment = this,
+            context = context,
+            components = components,
+            viewModel = viewModel,
+            bindingProvider = { _binding },
+            engineViewProvider = { engineViewRef },
+            compositor = compositor,
+            surfaceHelper = surface,
+            scrollCoordinator = scroller,
+            syncRootBackground = ::syncRootBackground,
+            captureCurrentTabPreview = ::captureCurrentTabPreview,
+        )
     }
 
     private fun syncRootBackground() {
@@ -361,11 +280,34 @@ class BrowserFragment : Fragment() {
         return false
     }
 
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+        val components = (context?.applicationContext as? UHApp)?.components
+        val session = components?.store?.state?.selectedTab?.engineState?.engineSession
+        surfaceHelper?.setEngineViewportVisible(
+            visible = !hidden && !viewModel.isEditing.value,
+            compositor = compositorHelper,
+            engineSession = session,
+        )
+        if (!hidden && isResumed && !viewModel.isEditing.value) {
+            recoverCompositorSurface()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
-        recoverCompositorSurface()
+        if (!viewModel.isEditing.value && !isHidden) {
+            recoverCompositorSurface()
+        } else {
+            val components = (context?.applicationContext as? UHApp)?.components
+            surfaceHelper?.setEngineViewportVisible(
+                visible = false,
+                compositor = compositorHelper,
+                engineSession = components?.store?.state?.selectedTab?.engineState?.engineSession,
+            )
+        }
         _binding?.let { b ->
             b.tabPreviewOverlay.animate().cancel()
             b.tabPreviewOverlay.setImageDrawable(null)
@@ -397,10 +339,20 @@ class BrowserFragment : Fragment() {
         val components = (ctx.applicationContext as? UHApp)?.components ?: return
         val compositor = compositorHelper ?: return
         val ev = engineViewRef ?: return
-        compositor.ensureSessionActiveAndRendered(ctx, components, ev)
+        compositor.ensureSessionActiveAndRendered(
+            context = ctx,
+            components = components,
+            engineView = ev,
+            surfaceHelper = surfaceHelper,
+            scrollCoordinator = scrollCoordinator,
+        )
     }
 
     override fun onDestroyView() {
+        surfaceHelper?.detach()
+        surfaceHelper = null
+        scrollCoordinator?.attachToSession(null)
+        scrollCoordinator = null
         compositorHelper?.cancel()
         compositorHelper = null
         loadCaptureJob?.cancel()

@@ -22,15 +22,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -71,8 +67,7 @@ import java.net.URI
 
 /**
  * Slim host bottom sheet for active userscripts.
- * Cards are modularized in [ScriptSheetCard], commands open in [ScriptCommandsModal],
- * and disabling a script always toggles it globally.
+ * Script cards live in [ScriptSheetCard], modals/footer in [ScriptsSheetActions].
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,11 +80,12 @@ fun ScriptsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var refreshTick by remember { mutableIntStateOf(0) }
     var showAllScripts by remember { mutableStateOf(false) }
-    var showPasteDialog by remember { mutableStateOf(false) }
+    var showNewScriptDialog by remember { mutableStateOf(false) }
     var pendingPasteInstall by remember { mutableStateOf<PendingUserscriptInstall?>(null) }
     var commandsTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
     var logTarget by remember { mutableStateOf<UserscriptManager.Script?>(null) }
     val allLogs by UserscriptLogStore.logsFlow.collectAsState()
+    val spaTick by GeckoWebExtensionBridge.spaNavigatedTick.collectAsState()
 
     DisposableEffect(Unit) {
         val prev = MenuCommandStore.listener
@@ -103,7 +99,7 @@ fun ScriptsSheet(
         }
     }
 
-    val domain = remember(currentUrl) {
+    val domain = remember(currentUrl, spaTick) {
         try {
             URI(currentUrl).host?.removePrefix("www.").orEmpty()
         } catch (_: Exception) {
@@ -112,7 +108,7 @@ fun ScriptsSheet(
     }
 
     val allScripts = remember(refreshTick) { UserscriptManager.loadScripts(context) }
-    val matchedScripts = remember(currentUrl, refreshTick, allScripts) {
+    val matchedScripts = remember(currentUrl, refreshTick, spaTick, allScripts) {
         if (currentUrl.isBlank() || currentUrl == "about:blank") emptyList()
         else UserscriptManager.matchingScripts(context, currentUrl)
     }
@@ -143,51 +139,18 @@ fun ScriptsSheet(
         )
     }
 
-    if (showPasteDialog) {
-        var code by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showPasteDialog = false },
-            title = { Text("Install Userscript", color = MaterialTheme.colorScheme.onSurface) },
-            text = {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it },
-                    placeholder = {
-                        Text("// ==UserScript==\n// @name My Script\n// @match *://*/*\n// ==/UserScript==")
-                    },
-                    minLines = 6,
-                    maxLines = 12,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showPasteDialog = false
-                        val pending = UserscriptInstallCoordinator.buildPendingInstall(context, "", code)
-                        if (pending != null) {
-                            pendingPasteInstall = pending
-                        } else {
-                            Toast.makeText(context, "Invalid or empty script", Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                ) {
-                    Text("Review & Install", color = MaterialTheme.colorScheme.primary)
+    if (showNewScriptDialog) {
+        NewScriptTemplateDialog(
+            onReviewInstall = { code ->
+                showNewScriptDialog = false
+                val pending = UserscriptInstallCoordinator.buildPendingInstall(context, "", code)
+                if (pending != null) {
+                    pendingPasteInstall = pending
+                } else {
+                    Toast.makeText(context, "Invalid or empty script", Toast.LENGTH_SHORT).show()
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showPasteDialog = false }) {
-                    Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            },
-            containerColor = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.border(
-                1.dp,
-                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-                RoundedCornerShape(20.dp),
-            ),
+            onDismiss = { showNewScriptDialog = false },
         )
     }
 
@@ -209,7 +172,6 @@ fun ScriptsSheet(
                     .padding(horizontal = 18.dp, vertical = 6.dp)
                     .navigationBarsPadding(),
             ) {
-                // Header: title + domain + universal settings icon + capture pill
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -395,45 +357,19 @@ fun ScriptsSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (domain.isNotBlank()) {
-                        Button(
-                            onClick = {
-                                GeckoWebExtensionBridge.reloadScriptsOnActiveTab()
-                                Toast.makeText(context, "Scripts re-injected", Toast.LENGTH_SHORT).show()
-                                onDismiss()
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text("Apply", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = { showPasteDialog = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("New Script", fontSize = 13.sp)
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            onDismiss()
-                            context.startActivity(Intent(context, ScriptsActivity::class.java))
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text("Manage All", fontSize = 13.sp)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
+                ScriptsSheetFooterActions(
+                    hasDomain = domain.isNotBlank(),
+                    onApply = {
+                        GeckoWebExtensionBridge.reloadScriptsOnActiveTab()
+                        Toast.makeText(context, "Scripts re-injected", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    },
+                    onNewScript = { showNewScriptDialog = true },
+                    onManageAll = {
+                        onDismiss()
+                        context.startActivity(Intent(context, ScriptsActivity::class.java))
+                    },
+                )
             }
         }
     }

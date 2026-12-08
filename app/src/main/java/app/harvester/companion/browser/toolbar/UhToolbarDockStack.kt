@@ -101,7 +101,7 @@ internal fun UhToolbarDockStack(
                     }
                     .graphicsLayer {
                         translationY = dir * size.height * toolbarHideProgress
-                        alpha = (1f - toolbarHideProgress * 0.96f).coerceIn(0f, 1f)
+                        alpha = (1f - toolbarHideProgress).coerceIn(0f, 1f)
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {

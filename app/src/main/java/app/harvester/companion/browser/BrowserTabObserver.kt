@@ -43,6 +43,8 @@ internal object BrowserTabObserver {
         browserLayoutProvider: () -> View?,
         engineViewProvider: () -> EngineView?,
         compositorHelper: BrowserGeckoCompositorHelper,
+        scrollCoordinator: BrowserScrollCoordinator? = null,
+        surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
         schedulePreviewCapture: (Long) -> Unit,
     ) {
         var lastTabId: String? = null
@@ -104,7 +106,9 @@ internal object BrowserTabObserver {
                                 }
                                 if (hadSelectedTab || initialUrl.isNullOrBlank()) {
                                     TabPreviewCache.setLastActiveBitmap(null)
+                                    scrollCoordinator?.attachToSession(null)
                                     try {
+                                        engineViewProvider()?.asView()?.visibility = View.GONE
                                         engineViewProvider()?.release()
                                     } catch (_: Exception) {}
                                     if (!navigatedHomeOnEmpty && fragment.isAdded) {
@@ -130,6 +134,7 @@ internal object BrowserTabObserver {
                             val currentSession = tab.engineState.engineSession
                             if (currentSession !== observedSession) {
                                 detachSessionObserver()
+                                scrollCoordinator?.attachToSession(currentSession)
                                 if (currentSession != null) {
                                     val watchedTabId = tab.id
                                     val listener = object : mozilla.components.concept.engine.EngineSession.Observer {
@@ -141,6 +146,8 @@ internal object BrowserTabObserver {
                                                     tab = latest,
                                                     reason = "engine_onCrash",
                                                     context = fragment.context,
+                                                    surfaceHelper = surfaceHelper,
+                                                    scrollCoordinator = scrollCoordinator,
                                                 )
                                             }
                                         }
@@ -153,6 +160,8 @@ internal object BrowserTabObserver {
                                                     tab = latest,
                                                     reason = "engine_onProcessKilled",
                                                     context = fragment.context,
+                                                    surfaceHelper = surfaceHelper,
+                                                    scrollCoordinator = scrollCoordinator,
                                                 )
                                             }
                                         }
@@ -169,6 +178,8 @@ internal object BrowserTabObserver {
                                     tab = tab,
                                     reason = if (tab.engineState.crashed) "state_crashed" else "bg_process_killed",
                                     context = fragment.context,
+                                    surfaceHelper = surfaceHelper,
+                                    scrollCoordinator = scrollCoordinator,
                                 )
                             }
 
@@ -208,6 +219,7 @@ internal object BrowserTabObserver {
                                 UHLog.setPrivateModeActive(tab.content.private)
                                 if (tabChanged || hostChanged) {
                                     GeckoWebExtensionBridge.resetPageScrollable()
+                                    scrollCoordinator?.resetBaseline()
                                     viewModel.snapToolbarProgress(hide = false, animate = false)
                                 }
                                 viewModel.setToolbarAutoHidden(false)

@@ -10,13 +10,14 @@ CUMULATIVE STABLE RELEASE NOTES GUARDRAIL:
 ## Stable Release Notes
 
 ### Features & Improvements
-- **Full-Screen Userscript Settings**: Dedicated full-screen pages for Universal and Per-Script userscript settings with theme-matched dialogs.
-- **Upgraded Userscript Engine**: True page-world script execution with neutral browser identity, optional compatibility mode, and strict Private-tab permission enforcement.
+- **Active-Tab Focus & Refined Tabs Tray**: Automatically centers the active tab when opening the tabs tray in Grid or List mode, remembers scroll positions per section, upgrades active card highlights cleanly, and displays an unobtrusive quick-jump pill when the active tab scrolls out of view.
+- **Full-Screen Userscript Settings & Editor QOL**: Dedicated full-screen Universal and Per-Script settings pages alongside starter script templates, live syntax validation, SPA navigation auto-matching, and frame match indicators.
+- **CSP-Resilient Hybrid Userscript Engine**: True page-world + sandboxed userscript execution with neutral identity, optional compatibility mode, and strict Private-tab permission enforcement.
 
 ### Bug Fixes
-- **Synchronized Auto-Hide Toolbar & Website Bottom Strips**: Continuous finger-tracked scroll hiding aligned cleanly with website bottom navigation bars in both top and bottom toolbar layouts, locking the bar visible on short pages.
-- **Long-Background Resume Recovery**: Eliminated solid white screens, Home menu mix-ups, and unexpected exits after extended background stays, restoring tabs cleanly with silent auto-reload when needed.
-- **Reliable Userscript Navigation**: Fixed script injection race conditions, search-page overlay dragging, and immediate registry cleanup upon uninstall.
+- **Engine-Synced Dynamic Toolbar & Flush Bottom Bars**: Rebuilt auto-hide tracking using live engine scroll state for 1:1 finger and fling motion in both top and bottom bar layouts, revealing gently on up-scroll or page bottom and eliminating floating gaps under website bottom navigation bars.
+- **Long-Background White Screen & Compositor Recovery**: Eliminated solid white overlays across tabs, Home, and Search after extended backgrounding by isolating viewport layers and automatically resetting stalled compositor surfaces and extension bridges.
+- **Userscript Page & Search Link Stability**: Fixed script races, uninstall registry cleanup, strict-CSP blank pages, and broken outbound search result links.
 
 ### Performance & Stability
-- **Background Sleep & Memory Management**: Kept low-RAM tab sleep active while reliably catching and recovering background tab process kills.
+- **Background Sleep & Wake Reliability**: Kept low-RAM tab sleep active while cleanly detecting and recovering prolonged background process kills without jarring redraws.

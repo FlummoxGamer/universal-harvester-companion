@@ -120,8 +120,6 @@ object AppSleepManager : Application.ActivityLifecycleCallbacks, ComponentCallba
         if (initialized.get()) {
             if (prev == 0) {
                 sleepController.wakeFromSleepMode()
-            } else {
-                sleepController.ensureSelectedTabAwake()
             }
         }
     }

@@ -57,13 +57,22 @@ internal object BrowserDynamicToolbarHelper {
         }
 
         // Keep short pages locked visible, otherwise track continuous 0f..1f hide progress 1:1
-        val hideProgress = if (viewModel.isPageScrollable.value) {
+        val rawHideProgress = if (viewModel.isPageScrollable.value) {
             viewModel.toolbarHideProgress.value.coerceIn(0f, 1f)
         } else {
             0f
         }
+        val hideProgress = when {
+            rawHideProgress >= 0.995f -> 1f
+            rawHideProgress <= 0.005f -> 0f
+            else -> rawHideProgress
+        }
         val visibleFraction = (1f - hideProgress).coerceIn(0f, 1f)
-        val visiblePx = (totalBarPx * visibleFraction).roundToInt().coerceIn(0, totalBarPx)
+        val visiblePx = if (visibleFraction == 0f) {
+            0
+        } else {
+            (totalBarPx * visibleFraction).roundToInt().coerceIn(0, totalBarPx)
+        }
 
         // GeckoView expects non-negative visible bottom clipping in both top and bottom modes:
         // - Bottom mode: bottom bar covers `visiblePx` at bottom of EngineView.

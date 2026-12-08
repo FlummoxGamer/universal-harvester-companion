@@ -133,14 +133,19 @@ internal class BrowserGeckoCompositorHelper(
 
     /**
      * Single-flight foreground wake for the active GeckoSession: clears stuck covers,
-     * wakes compositor rendering, and awaits async EngineSession recreation + silent reload if killed.
+     * ensures extension bridge health, waits for a valid SurfaceHolder, and runs full
+     * compositor reset + silent reload if child processes or GPU surface died in background.
      */
     fun ensureSessionActiveAndRendered(
         context: Context?,
         components: Components,
         engineView: EngineView?,
+        surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
+        scrollCoordinator: BrowserScrollCoordinator? = null,
     ) {
         val ev = engineView ?: engineViewProvider() ?: return
+        app.harvester.companion.GeckoWebExtensionBridge.ensureExtensionsHealthy(components.runtime)
+
         val androidView = ev.asView()
         if (androidView.visibility != View.VISIBLE) {
             androidView.visibility = View.VISIBLE
@@ -166,6 +171,8 @@ internal class BrowserGeckoCompositorHelper(
                 reason = if (tab.engineState.crashed) "resume_crashed" else "resume_bg_killed",
                 context = context,
                 forceReload = hasRealUrl,
+                surfaceHelper = surfaceHelper,
+                scrollCoordinator = scrollCoordinator,
             )
             return
         }
@@ -178,7 +185,9 @@ internal class BrowserGeckoCompositorHelper(
                     tab = tab,
                     reason = "resume_missing_session",
                     context = context,
-                    forceReload = tab.engineState.engineSessionState == null,
+                    forceReload = true,
+                    surfaceHelper = surfaceHelper,
+                    scrollCoordinator = scrollCoordinator,
                 )
             }
             return
@@ -188,9 +197,19 @@ internal class BrowserGeckoCompositorHelper(
         if ((now - lastEnsureAtMs) < RESUME_COALESCE_MS) return
         lastEnsureAtMs = now
 
-        setSessionActive(engineSession, true)
-        runCatching { ev.render(engineSession) }
-        androidView.invalidate()
+        scrollCoordinator?.attachToSession(engineSession)
+        val renderTask = {
+            clearCover(ev)
+            setSessionActive(engineSession, true)
+            runCatching { ev.render(engineSession) }
+            androidView.requestLayout()
+            androidView.invalidate()
+        }
+        if (surfaceHelper != null) {
+            surfaceHelper.runWhenSurfaceReady(renderTask)
+        } else {
+            renderTask()
+        }
     }
 
     fun recoverTabProcess(
@@ -199,6 +218,8 @@ internal class BrowserGeckoCompositorHelper(
         reason: String,
         context: Context? = null,
         forceReload: Boolean = true,
+        surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
+        scrollCoordinator: BrowserScrollCoordinator? = null,
     ) {
         val now = SystemClock.elapsedRealtime()
         val tabId = tab.id
@@ -214,14 +235,18 @@ internal class BrowserGeckoCompositorHelper(
         lastRecoveredTabId = tabId
         lastRecoveryAtMs = now
         AppSleepManager.consumeTabNeedsRecovery(tabId)
-        UHLog.w("gecko_recover", "Auto-recovering engine session ($reason) for tab $tabId")
+        UHLog.w("gecko_recover", "Auto-recovering compositor/session ($reason) for tab $tabId")
+        app.harvester.companion.GeckoWebExtensionBridge.ensureExtensionsHealthy(components.runtime)
 
         val wasCrashed = tab.engineState.crashed
         val shouldReloadAfterAttach = forceReload || wasCrashed || tab.engineState.engineSessionState == null
 
         recoveryJob?.cancel()
         recoveryJob = scope.launch(Dispatchers.Main) {
-            clearCover(engineViewProvider())
+            engineViewProvider()?.let { ev ->
+                clearCover(ev)
+                runCatching { ev.release() }
+            }
             if (wasCrashed) {
                 components.store.dispatch(CrashAction.RestoreCrashedSessionAction(tabId))
             }
@@ -250,23 +275,35 @@ internal class BrowserGeckoCompositorHelper(
             if (context != null) {
                 applyClearColor(latestTab, resolveEffectiveBgColor(context))
             }
-            engineViewProvider()?.let { ev ->
-                val androidView = ev.asView()
-                androidView.visibility = View.VISIBLE
-                androidView.setBackgroundColor(Color.TRANSPARENT)
-                setSessionActive(resolvedSession, true)
-                runCatching { ev.render(resolvedSession) }
-                androidView.invalidate()
+            scrollCoordinator?.attachToSession(resolvedSession)
+            scrollCoordinator?.resetBaseline()
+
+            val attachAndReload = {
+                engineViewProvider()?.let { ev ->
+                    clearCover(ev)
+                    val androidView = ev.asView()
+                    androidView.visibility = View.VISIBLE
+                    androidView.setBackgroundColor(Color.TRANSPARENT)
+                    setSessionActive(resolvedSession, true)
+                    runCatching { ev.render(resolvedSession) }
+                    androidView.requestLayout()
+                    androidView.invalidate()
+                }
+                val currentLatest = components.store.state.tabs.firstOrNull { it.id == tabId }
+                val targetUrl = currentLatest?.content?.url.orEmpty()
+                val canSilentlyReload = shouldReloadAfterAttach &&
+                    targetUrl.isNotBlank() &&
+                    targetUrl != "about:blank" &&
+                    currentLatest?.content?.loading != true
+                if (canSilentlyReload) {
+                    components.useCases.sessionUseCases.reload(tabId)
+                }
             }
 
-            val targetUrl = latestTab?.content?.url.orEmpty()
-            val canSilentlyReload = shouldReloadAfterAttach &&
-                targetUrl.isNotBlank() &&
-                targetUrl != "about:blank" &&
-                latestTab?.content?.loading != true
-            if (canSilentlyReload) {
-                // Silent auto-reload preserves normal address bar progress without interruption.
-                components.useCases.sessionUseCases.reload(tabId)
+            if (surfaceHelper != null) {
+                surfaceHelper.runWhenSurfaceReady(attachAndReload)
+            } else {
+                attachAndReload()
             }
         }
     }

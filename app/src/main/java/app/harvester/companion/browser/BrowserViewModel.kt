@@ -28,6 +28,7 @@ import app.harvester.companion.browser.viewmodel.BrowserExternalAppController
 import app.harvester.companion.browser.viewmodel.BrowserFindInPageController
 import app.harvester.companion.browser.viewmodel.BrowserGeckoSessionLookup
 import app.harvester.companion.browser.viewmodel.BrowserSearchController
+import app.harvester.companion.browser.viewmodel.BrowserToolbarMotionController
 import app.harvester.companion.components.Components
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.privacy.UhShieldEngine
@@ -97,25 +98,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val isSwipeFullscreenEnabled: StateFlow<Boolean> = SettingsPrefs.swipeFullscreenFlow(context)
     val searchEngine: StateFlow<SearchEnginePrefs.Entry> = SearchEnginePrefs.activeEngineFlow(context)
 
-    private val _isToolbarAutoHidden = MutableStateFlow(false)
-    val isToolbarAutoHidden: StateFlow<Boolean> = _isToolbarAutoHidden.asStateFlow()
+    private val toolbarMotion = BrowserToolbarMotionController(
+        isAutoHideEnabledProvider = { isAutoHideBarEnabled.value },
+        isEditingProvider = { _isEditing.value },
+        isFindOpenProvider = { showFindInPage.value },
+        isZoomOpenProvider = { _showZoomBar.value },
+    )
 
-    private val _toolbarHideProgress = MutableStateFlow(0f)
-    val toolbarHideProgress: StateFlow<Float> = _toolbarHideProgress.asStateFlow()
-
-    private val _measuredToolbarHeightPx = MutableStateFlow(0)
-    val measuredToolbarHeightPx: StateFlow<Int> = _measuredToolbarHeightPx.asStateFlow()
-
-    private val _isPageScrollable = MutableStateFlow(true)
-    val isPageScrollable: StateFlow<Boolean> = _isPageScrollable.asStateFlow()
-
-    private var toolbarProgressAnimator: android.animation.ValueAnimator? = null
-
-    private val _isImmersiveFullscreen = MutableStateFlow(false)
-    val isImmersiveFullscreen: StateFlow<Boolean> = _isImmersiveFullscreen.asStateFlow()
-
-    private val _chromeExtraDp = MutableStateFlow(BrowserChromeExtraDp())
-    val chromeExtraDp: StateFlow<BrowserChromeExtraDp> = _chromeExtraDp.asStateFlow()
+    val isToolbarAutoHidden: StateFlow<Boolean> get() = toolbarMotion.isToolbarAutoHidden
+    val toolbarHideProgress: StateFlow<Float> get() = toolbarMotion.toolbarHideProgress
+    val measuredToolbarHeightPx: StateFlow<Int> get() = toolbarMotion.measuredToolbarHeightPx
+    val isPageScrollable: StateFlow<Boolean> get() = toolbarMotion.isPageScrollable
+    val isImmersiveFullscreen: StateFlow<Boolean> get() = toolbarMotion.isImmersiveFullscreen
+    val chromeExtraDp: StateFlow<BrowserChromeExtraDp> get() = toolbarMotion.chromeExtraDp
 
     private val _capturePreviewSignal = MutableSharedFlow<(() -> Unit)?>(extraBufferCapacity = 4)
     val capturePreviewSignal: SharedFlow<(() -> Unit)?> = _capturePreviewSignal.asSharedFlow()
@@ -180,92 +175,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             GeckoWebExtensionBridge.pageScrollable.collect { scrollable ->
-                _isPageScrollable.value = scrollable
-                if (!scrollable && _toolbarHideProgress.value > 0f) {
-                    snapToolbarProgress(hide = false, animate = true)
-                }
+                toolbarMotion.setPageScrollable(scrollable)
             }
         }
     }
 
-    fun updateMeasuredToolbarHeightPx(heightPx: Int) {
-        val clamped = heightPx.coerceAtLeast(0)
-        if (_measuredToolbarHeightPx.value != clamped) {
-            _measuredToolbarHeightPx.value = clamped
-        }
-    }
-
-    fun setPageScrollable(scrollable: Boolean) {
-        _isPageScrollable.value = scrollable
-        if (!scrollable && _toolbarHideProgress.value > 0f) {
-            snapToolbarProgress(hide = false, animate = true)
-        }
-    }
-
-    fun dragToolbarProgressBy(deltaProgress: Float) {
-        if (!isAutoHideBarEnabled.value || !_isPageScrollable.value || _isEditing.value ||
-            showFindInPage.value || _showZoomBar.value || _isImmersiveFullscreen.value
-        ) {
-            snapToolbarProgress(hide = false, animate = false)
-            return
-        }
-        toolbarProgressAnimator?.cancel()
-        toolbarProgressAnimator = null
-        val next = (_toolbarHideProgress.value + deltaProgress).coerceIn(0f, 1f)
-        if (_toolbarHideProgress.value != next) {
-            _toolbarHideProgress.value = next
-        }
-        val hiddenNow = next >= 0.5f
-        if (_isToolbarAutoHidden.value != hiddenNow) {
-            _isToolbarAutoHidden.value = hiddenNow
-        }
-    }
-
-    fun finishToolbarDrag(hide: Boolean) {
-        snapToolbarProgress(hide = hide && _isPageScrollable.value, animate = true)
-    }
-
-    fun snapToolbarProgress(hide: Boolean, animate: Boolean = true) {
-        val allowedHide = hide && isAutoHideBarEnabled.value && _isPageScrollable.value &&
-            !_isEditing.value && !showFindInPage.value && !_showZoomBar.value && !_isImmersiveFullscreen.value
-        val target = if (allowedHide) 1f else 0f
-        if (_isToolbarAutoHidden.value != allowedHide) {
-            _isToolbarAutoHidden.value = allowedHide
-        }
-        val current = _toolbarHideProgress.value
-        if (!animate || kotlin.math.abs(current - target) < 0.005f) {
-            toolbarProgressAnimator?.cancel()
-            toolbarProgressAnimator = null
-            if (current != target) _toolbarHideProgress.value = target
-            return
-        }
-        toolbarProgressAnimator?.cancel()
-        toolbarProgressAnimator = android.animation.ValueAnimator.ofFloat(current, target).apply {
-            duration = (190f * kotlin.math.abs(target - current)).toLong().coerceIn(80L, 190L)
-            interpolator = android.view.animation.DecelerateInterpolator()
-            addUpdateListener { anim ->
-                _toolbarHideProgress.value = (anim.animatedValue as Float).coerceIn(0f, 1f)
-            }
-            start()
-        }
-    }
-
-    fun setToolbarAutoHidden(hidden: Boolean) {
-        snapToolbarProgress(hide = hidden, animate = true)
-    }
-
-    fun setImmersiveFullscreen(fullscreen: Boolean) {
-        val next = fullscreen && !_isEditing.value && !showFindInPage.value && !_showZoomBar.value
-        if (_isImmersiveFullscreen.value != next) {
-            _isImmersiveFullscreen.value = next
-            if (next) snapToolbarProgress(hide = false, animate = false)
-        }
-    }
-
-    fun updateChromeExtraDp(topDp: Int, bottomDp: Int) {
-        val next = BrowserChromeExtraDp(topDp = topDp.coerceAtLeast(0), bottomDp = bottomDp.coerceAtLeast(0))
-        if (_chromeExtraDp.value != next) _chromeExtraDp.value = next
-    }
+    fun setUserTouchActive(active: Boolean) = toolbarMotion.setUserTouchActive(active)
+    fun isUserTouchActive(): Boolean = toolbarMotion.isUserTouchActive
+    fun reportEngineScrollActivity() = toolbarMotion.reportEngineScrollActivity()
+    fun hasRecentEngineScroll(): Boolean = toolbarMotion.hasRecentEngineScroll()
+    fun updateMeasuredToolbarHeightPx(heightPx: Int) = toolbarMotion.updateMeasuredToolbarHeightPx(heightPx)
+    fun setPageScrollable(scrollable: Boolean) = toolbarMotion.setPageScrollable(scrollable)
+    fun dragToolbarProgressBy(deltaProgress: Float, scheduleSettle: Boolean = false) =
+        toolbarMotion.dragToolbarProgressBy(deltaProgress, scheduleSettle)
+    fun finishToolbarDrag(hide: Boolean) = toolbarMotion.finishToolbarDrag(hide)
+    fun snapToolbarProgress(hide: Boolean, animate: Boolean = true) =
+        toolbarMotion.snapToolbarProgress(hide, animate)
+    fun setToolbarAutoHidden(hidden: Boolean) = toolbarMotion.snapToolbarProgress(hide = hidden, animate = true)
+    fun setImmersiveFullscreen(fullscreen: Boolean) = toolbarMotion.setImmersiveFullscreen(fullscreen)
+    fun updateChromeExtraDp(topDp: Int, bottomDp: Int) = toolbarMotion.updateChromeExtraDp(topDp, bottomDp)
 
     fun requestPreviewCapture() { _capturePreviewSignal.tryEmit(null) }
     fun requestNativeGeckoCover() { _geckoCoverSignal.tryEmit(Unit) }
@@ -287,8 +215,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setPipMode(inPip: Boolean) { _isInPipMode.value = inPip }
 
     fun enterEditMode(currentUrl: String) {
-        _isImmersiveFullscreen.value = false
-        snapToolbarProgress(hide = false, animate = false)
+        toolbarMotion.setImmersiveFullscreen(false)
+        toolbarMotion.snapToolbarProgress(hide = false, animate = false)
         findController.hideFlagOnly()
         _showZoomBar.value = false
         _isEditing.value = true

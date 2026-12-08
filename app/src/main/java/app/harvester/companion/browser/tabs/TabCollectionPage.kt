@@ -3,22 +3,30 @@ package app.harvester.companion.browser.tabs
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
 
 /**
  * Slim page host for Normal and Private tab collections.
- * Drag gestures live in [TabCollectionDragController] and list/grid layouts in [TabCollectionViews].
+ * Drag gestures live in [TabCollectionDragController], scroll centering/memory in [TabTrayScrollMemory],
+ * and list/grid layouts in [TabCollectionViews].
  */
 @Composable
 internal fun TabCollectionPage(
@@ -35,7 +43,9 @@ internal fun TabCollectionPage(
     mutedIdSet: Set<String>,
     isMultiSelect: Boolean,
     selectedIds: Set<String>,
-    blockPrivateScreenshots: Boolean,
+    hasUndoBar: Boolean,
+    hasAutoFocusedThisTray: Boolean,
+    onMarkAutoFocused: () -> Unit,
     palette: TabsTrayPalette,
     actions: TabsTrayActions,
     onToggleSelectId: (String) -> Unit,
@@ -51,9 +61,9 @@ internal fun TabCollectionPage(
             Brush.radialGradient(
                 colors = listOf(
                     PrivateAccentStrongColor.copy(alpha = 0.16f),
-                    Color.Transparent
+                    Color.Transparent,
                 ),
-                radius = 900f
+                radius = 900f,
             )
         )
     } else {
@@ -63,7 +73,7 @@ internal fun TabCollectionPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(backgroundGlowModifier)
+            .then(backgroundGlowModifier),
     ) {
         if (isPrivate && isPrivateLocked) {
             PrivateLockGate(
@@ -75,7 +85,7 @@ internal fun TabCollectionPage(
                 },
                 palette = palette,
                 onUnlock = actions.onUnlockPrivate,
-                onCloseAllPrivate = { actions.onCloseAllTabs(true) }
+                onCloseAllPrivate = { actions.onCloseAllTabs(true) },
             )
             return@Box
         }
@@ -85,11 +95,13 @@ internal fun TabCollectionPage(
             EmptyTabsState(
                 isPrivate = isPrivate,
                 isSearchActive = searchQuery.isNotBlank(),
-                palette = palette
+                palette = palette,
             )
             return@Box
         }
 
+        val scope = rememberCoroutineScope()
+        val density = LocalDensity.current
         val screenWidthDp = LocalConfiguration.current.screenWidthDp
         val gridColumns = remember(screenWidthDp) {
             when {
@@ -105,6 +117,38 @@ internal fun TabCollectionPage(
 
         val gridState = rememberLazyGridState()
         val listState = rememberLazyListState()
+        val pinnedRowState = rememberLazyListState()
+
+        val activeTarget = remember(selectedTabId, pinnedTabs, trayItems, inactiveTabs) {
+            locateActiveTabTarget(
+                selectedTabId = selectedTabId,
+                pinnedTabs = pinnedTabs,
+                trayItems = trayItems,
+                inactiveTabs = inactiveTabs,
+            )
+        }
+
+        TabCollectionScrollCoordinator(
+            isPrivate = isPrivate,
+            isListView = isListView,
+            searchQuery = searchQuery,
+            sortMode = sortMode,
+            listState = listState,
+            gridState = gridState,
+            pinnedRowState = pinnedRowState,
+            activeTarget = activeTarget,
+            hasAutoFocusedThisTray = hasAutoFocusedThisTray,
+            onMarkAutoFocused = onMarkAutoFocused,
+        )
+
+        val jumpStatus = rememberActiveTabViewportStatus(
+            isListView = isListView,
+            listState = listState,
+            gridState = gridState,
+            pinnedRowState = pinnedRowState,
+            activeTarget = activeTarget,
+            enabled = !isMultiSelect && searchQuery.isBlank() && !(isPrivate && isPrivateLocked),
+        )
 
         val dragController = rememberTabCollectionDragController(
             isPrivate = isPrivate,
@@ -123,6 +167,7 @@ internal fun TabCollectionPage(
         if (isListView) {
             TabCollectionListView(
                 listState = listState,
+                pinnedRowState = pinnedRowState,
                 pinnedTabs = pinnedTabs,
                 trayItems = trayItems,
                 inactiveTabs = inactiveTabs,
@@ -149,6 +194,7 @@ internal fun TabCollectionPage(
         } else {
             TabCollectionGridView(
                 gridState = gridState,
+                pinnedRowState = pinnedRowState,
                 gridColumns = gridColumns,
                 pinnedTabs = pinnedTabs,
                 trayItems = trayItems,
@@ -174,5 +220,29 @@ internal fun TabCollectionPage(
                 onCloseAllInactive = onCloseAllInactive,
             )
         }
+
+        TabsTrayFloatingJumpPill(
+            visible = jumpStatus.canJump,
+            direction = jumpStatus.direction,
+            palette = palette,
+            onJumpToActive = {
+                val target = activeTarget ?: return@TabsTrayFloatingJumpPill
+                scope.launch {
+                    if (target.kind == ActiveTabLocationKind.INACTIVE && !inactiveExpanded) {
+                        inactiveExpanded = true
+                    }
+                    val clearancePx = with(density) { 88.dp.toPx() }
+                    if (isListView) {
+                        centerListToTarget(listState, pinnedRowState, target, clearancePx, animate = true)
+                    } else {
+                        centerGridToTarget(gridState, pinnedRowState, target, clearancePx, animate = true)
+                    }
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = if (hasUndoBar) 136.dp else 88.dp),
+        )
     }
 }

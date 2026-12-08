@@ -89,6 +89,11 @@ class ScriptsActivity : AppCompatActivity() {
                     scripts.map { s ->
                         val cfg = UserscriptSettingsStore.getScript(context, s.name)
                         val errCount = allLogs.count { it.scriptName == s.name && it.level == UserscriptLogLevel.ERROR }
+                        val isTopOnly = when (cfg.frameMode) {
+                            "top" -> true
+                            "all" -> false
+                            else -> s.noFrames
+                        }
                         ScriptRowUi(
                             name = s.name,
                             displayName = s.displayName,
@@ -104,6 +109,7 @@ class ScriptsActivity : AppCompatActivity() {
                             enabled = UserscriptStore.isEnabled(context, s.name),
                             iconUrl = s.iconUrl,
                             errorCount = errCount,
+                            topFrameOnly = isTopOnly,
                         )
                     }
                 }

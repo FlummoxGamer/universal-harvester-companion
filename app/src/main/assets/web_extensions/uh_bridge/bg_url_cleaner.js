@@ -69,9 +69,26 @@
         return urlStr;
     }
 
+    function isProtectedRedirectUrl(urlStr) {
+        if (!urlStr) return false;
+        const lower = urlStr.toLowerCase();
+        if (lower.includes("/cdn-cgi/") || lower.includes("__cf_chl")) return true;
+        if (B.isCaptchaOrChallengeUrl && B.isCaptchaOrChallengeUrl(urlStr)) return true;
+        try {
+            const u = new URL(urlStr);
+            const host = u.hostname.toLowerCase();
+            const path = u.pathname.toLowerCase();
+            if (host === "search.brave.com" && (path.startsWith("/go/") || path.startsWith("/a/"))) return true;
+            if ((host === "duckduckgo.com" || host === "html.duckduckgo.com") && path.startsWith("/l/")) return true;
+            if (host.endsWith(".bing.com") && path.startsWith("/ck/")) return true;
+            if (host === "r.search.yahoo.com") return true;
+        } catch (_e) {}
+        return false;
+    }
+
     function cleanTrackingUrl(urlStr, allowRedirectUnwrap) {
         if (!urlStr || (!urlStr.startsWith("http://") && !urlStr.startsWith("https://"))) return null;
-        if (urlStr.includes("/cdn-cgi/") || urlStr.includes("__cf_chl") || (B.isCaptchaOrChallengeUrl && B.isCaptchaOrChallengeUrl(urlStr))) return null;
+        if (isProtectedRedirectUrl(urlStr)) return null;
 
         let next = urlStr;
         let changed = false;
@@ -131,7 +148,7 @@
 
     function applyRemoveParamRules(urlStr, pageHost) {
         if (!urlStr || !urlStr.includes("?")) return null;
-        if (urlStr.includes("/cdn-cgi/") || urlStr.includes("__cf_chl") || (B.isCaptchaOrChallengeUrl && B.isCaptchaOrChallengeUrl(urlStr))) return null;
+        if (isProtectedRedirectUrl(urlStr)) return null;
         const rules = B.activeRules && B.activeRules.removeParamRules;
         if (!rules || rules.length === 0) return null;
 

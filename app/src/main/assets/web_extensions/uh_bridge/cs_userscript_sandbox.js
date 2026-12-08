@@ -168,6 +168,10 @@
                 }
             },
             set: function (_target, prop, value) {
+                if (prop === "location") {
+                    try { window.location = value; } catch (_e) {}
+                    return true;
+                }
                 if (prop === "onurlchange") {
                     if (onUrlChangeHandler) urlChangeListeners.delete(onUrlChangeHandler);
                     onUrlChangeHandler = typeof value === "function" ? value : null;
@@ -197,7 +201,7 @@
             has: function (_target, prop) {
                 if (prop === "onurlchange" || prop === "unsafeWindow" || prop === "GM" || prop === "GM_info") return true;
                 if (prop in shadowTarget) return true;
-                if (prop in window) return true;
+                try { if (prop in window) return true; } catch (_e) {}
                 try { return prop in unsafeWin; } catch (_e) { return false; }
             },
             deleteProperty: function (_target, prop) {

@@ -31,8 +31,13 @@ android {
     //      and packaging exclusively to GitHub Actions (.github/workflows/build.yml).
     //    - NEVER create or leave behind local build artifacts (debug.keystore, debug.keystore.base64,
     //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
-    versionCode = 239
-    versionName = "2.4.169"
+    // 4. Anti-God-File & Modular Architecture Guardrail (MANDATORY ON EVERY BATCH):
+    //    - NEVER create god files and NEVER append unrelated responsibilities to an existing file.
+    //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
+    //      feature modules wired cleanly through a slim host file.
+    //    - Keep new features and utilities in their own dedicated modular files.
+    versionCode = 240
+    versionName = "2.4.170"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

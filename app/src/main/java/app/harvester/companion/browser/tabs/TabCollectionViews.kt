@@ -26,6 +26,7 @@ import mozilla.components.browser.state.state.TabSessionState
 @Composable
 internal fun TabCollectionListView(
     listState: LazyListState,
+    pinnedRowState: LazyListState,
     pinnedTabs: List<TabSessionState>,
     trayItems: List<TrayItem>,
     inactiveTabs: List<TabSessionState>,
@@ -63,6 +64,7 @@ internal fun TabCollectionListView(
                     selectedTabId = selectedTabId,
                     mutedIdSet = mutedIdSet,
                     palette = palette,
+                    pinnedRowState = pinnedRowState,
                     onSelect = actions.onSelectTab,
                     onUnpin = actions.onTogglePinTab,
                     onClose = actions.onCloseTab
@@ -194,6 +196,7 @@ internal fun TabCollectionListView(
 @Composable
 internal fun TabCollectionGridView(
     gridState: LazyGridState,
+    pinnedRowState: LazyListState,
     gridColumns: Int,
     pinnedTabs: List<TabSessionState>,
     trayItems: List<TrayItem>,
@@ -234,6 +237,7 @@ internal fun TabCollectionGridView(
                     selectedTabId = selectedTabId,
                     mutedIdSet = mutedIdSet,
                     palette = palette,
+                    pinnedRowState = pinnedRowState,
                     onSelect = actions.onSelectTab,
                     onUnpin = actions.onTogglePinTab,
                     onClose = actions.onCloseTab

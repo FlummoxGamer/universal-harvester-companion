@@ -32,6 +32,11 @@
         return ts > 0 && (Date.now() - ts) <= 3200;
     }
 
+    const SAFE_SEARCH_SOURCE_BASES = new Set([
+        "brave.com", "google.com", "bing.com", "duckduckgo.com", "yahoo.com",
+        "startpage.com", "kagi.com", "ecosia.org", "qwant.com", "mojeek.com"
+    ]);
+
     function isMainFrameAdRedirect(urlStr, sourceHost, opts) {
         if (!urlStr || (!urlStr.startsWith("http://") && !urlStr.startsWith("https://"))) return false;
         const reqHost = B.normalizeHost(urlStr);
@@ -40,6 +45,9 @@
 
         const targetBase = B.getRegistrableBase(reqHost);
         const sourceBase = sourceHost ? B.getRegistrableBase(sourceHost) : "";
+        if (sourceBase && SAFE_SEARCH_SOURCE_BASES.has(sourceBase) && !(opts && opts.isNewPopupTab)) {
+            return false;
+        }
         const isThirdParty = !sourceBase || targetBase !== sourceBase;
         if (!isThirdParty) return false;
 

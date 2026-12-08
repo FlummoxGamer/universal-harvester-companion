@@ -5,8 +5,6 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -35,7 +32,7 @@ fun TabsTrayScreen(
     groups: List<TabGroup>,
     selectedTabId: String?,
     actions: TabsTrayActions,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -52,15 +49,14 @@ fun TabsTrayScreen(
     val initialPrivate = remember { tabs.find { it.id == selectedTabId }?.content?.private ?: false }
     val pagerState = rememberPagerState(
         initialPage = if (initialPrivate) TraySection.PRIVATE.ordinal else TraySection.NORMAL.ordinal,
-        pageCount = { TraySection.entries.size }
+        pageCount = { TraySection.entries.size },
     )
     val activeSection = TraySection.entries[pagerState.currentPage]
     val palette = rememberTabsTrayPalette(
         isDark = isDark,
-        isPrivateSection = activeSection == TraySection.PRIVATE
+        isPrivateSection = activeSection == TraySection.PRIVATE,
     )
 
-    // Store & reactive Settings flows
     val pinnedIds by TabMetaStore.pinnedIdsFlow.collectAsState()
     val pinnedIdSet = remember(pinnedIds) { pinnedIds.toSet() }
     val sortMode by TabMetaStore.sortModeFlow.collectAsState()
@@ -87,7 +83,6 @@ fun TabsTrayScreen(
         mutableStateOf(SettingsPrefs.getBool(context, SettingsPrefs.K_TAB_PRIVATE_SECURE_SCREEN, true))
     }
 
-    // Re-sync prefs whenever user returns from unified TabSettingsActivity
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -103,21 +98,19 @@ fun TabsTrayScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // UI overlay & selection states
     var isSearchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var isMultiSelect by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showOverflowMenu by remember { mutableStateOf(false) }
+    var autoFocusedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
 
-    // Modal sheets & dialogs
     var activeGroupDetailId by remember { mutableStateOf<String?>(null) }
     var createGroupDraft by remember { mutableStateOf<CreateGroupDraft?>(null) }
     var addToGroupTabIds by remember { mutableStateOf<Pair<List<String>, Boolean>?>(null) }
     var showSortSheet by remember { mutableStateOf(false) }
     var showRecentlyClosed by remember { mutableStateOf(false) }
 
-    // Sync stores cleanly with current tab list
     val normalTabs = remember(tabs) { tabs.filter { !it.content.private } }
     val privateTabs = remember(tabs) { tabs.filter { it.content.private } }
     val tabsById = remember(tabs) { tabs.associateBy { it.id } }
@@ -142,7 +135,6 @@ fun TabsTrayScreen(
         }
     }
 
-    // Build Normal page collections (Pinned, naturally ordered mixed TrayItems, Inactive Tabs)
     val normalData = remember(
         normalTabs, groups, normalOrder, normalTrayOrder, pinnedIds, pinnedIdSet,
         sortMode, lastAccessedMap, inactiveDays, selectedTabId, searchQuery
@@ -159,11 +151,10 @@ fun TabsTrayScreen(
             inactiveDays = inactiveDays,
             selectedTabId = selectedTabId,
             searchQuery = searchQuery,
-            isPrivate = false
+            isPrivate = false,
         )
     }
 
-    // Build Private page collections (naturally ordered mixed TrayItems)
     val privateData = remember(
         privateTabs, groups, privateOrder, privateTrayOrder, sortMode, lastAccessedMap, selectedTabId, searchQuery
     ) {
@@ -179,7 +170,7 @@ fun TabsTrayScreen(
             inactiveDays = 0,
             selectedTabId = selectedTabId,
             searchQuery = searchQuery,
-            isPrivate = true
+            isPrivate = true,
         )
     }
 
@@ -196,10 +187,9 @@ fun TabsTrayScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.pageBg)
+            .background(palette.pageBg),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Top Chrome: Multi-Select / Search / Compact Centered Icon-Only Switcher
             when {
                 isMultiSelect -> {
                     val selectableIds = remember(activeSection, normalData, privateData) {
@@ -215,7 +205,7 @@ fun TabsTrayScreen(
                         onDone = {
                             isMultiSelect = false
                             selectedIds = emptySet()
-                        }
+                        },
                     )
                 }
                 isSearchOpen -> {
@@ -226,7 +216,7 @@ fun TabsTrayScreen(
                         onCloseSearch = {
                             searchQuery = ""
                             isSearchOpen = false
-                        }
+                        },
                     )
                 }
                 else -> {
@@ -238,518 +228,108 @@ fun TabsTrayScreen(
                         palette = palette,
                         onSelectSection = { section ->
                             scope.launch { pagerState.animateScrollToPage(section.ordinal) }
-                        }
+                        },
                     )
                 }
             }
 
-            // Main Swipeable Pager (Normal | Private | Groups)
-            HorizontalPager(
-                state = pagerState,
-                userScrollEnabled = !isMultiSelect,
-                modifier = Modifier.weight(1f)
-            ) { pageIndex ->
-                when (TraySection.entries[pageIndex]) {
-                    TraySection.NORMAL -> {
-                        val normalPalette = rememberTabsTrayPalette(isDark = isDark, isPrivateSection = false)
-                        TabCollectionPage(
-                            isPrivate = false,
-                            isPrivateLocked = false,
-                            isListView = isListView,
-                            sortMode = sortMode,
-                            searchQuery = searchQuery,
-                            pinnedTabs = normalData.pinnedTabs,
-                            trayItems = normalData.trayItems,
-                            inactiveTabs = normalData.inactiveTabs,
-                            selectedTabId = selectedTabId,
-                            pinnedIdSet = pinnedIdSet,
-                            mutedIdSet = mutedIdSet,
-                            isMultiSelect = isMultiSelect && activeSection == TraySection.NORMAL,
-                            selectedIds = selectedIds,
-                            blockPrivateScreenshots = blockPrivateScreenshots,
-                            palette = normalPalette,
-                            actions = actions,
-                            onToggleSelectId = { id ->
-                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                            },
-                            onOpenGroupDetail = { activeGroupDetailId = it.id },
-                            onEditGroup = { grp ->
-                                createGroupDraft = CreateGroupDraft(
-                                    tabIds = grp.tabIds,
-                                    isPrivate = grp.isPrivate,
-                                    editingGroup = grp
-                                )
-                            },
-                            onRequestAddTabToGroup = { tab ->
-                                addToGroupTabIds = listOf(tab.id) to false
-                            },
-                            onRequestMergeCreateGroup = { ids, isPriv ->
-                                createGroupDraft = CreateGroupDraft(tabIds = ids, isPrivate = isPriv)
-                            },
-                            onCloseAllInactive = {
-                                val ids = normalData.inactiveTabs.map { it.id }
-                                if (ids.isNotEmpty()) {
-                                    actions.onCloseTabsBatch(
-                                        ids,
-                                        "Closed ${ids.size} inactive ${if (ids.size == 1) "tab" else "tabs"}",
-                                        false
-                                    )
-                                }
-                            },
-                            onResetSortToManual = {
-                                TabMetaStore.setSortMode(context, TabSortMode.MANUAL)
-                            }
-                        )
-                    }
-
-                    TraySection.PRIVATE -> {
-                        val privatePalette = rememberTabsTrayPalette(isDark = isDark, isPrivateSection = true)
-                        TabCollectionPage(
-                            isPrivate = true,
-                            isPrivateLocked = isPrivateLocked,
-                            isListView = isListView,
-                            sortMode = sortMode,
-                            searchQuery = searchQuery,
-                            pinnedTabs = emptyList(),
-                            trayItems = privateData.trayItems,
-                            inactiveTabs = emptyList(),
-                            selectedTabId = selectedTabId,
-                            pinnedIdSet = emptySet(),
-                            mutedIdSet = mutedIdSet,
-                            isMultiSelect = isMultiSelect && activeSection == TraySection.PRIVATE,
-                            selectedIds = selectedIds,
-                            blockPrivateScreenshots = blockPrivateScreenshots,
-                            palette = privatePalette,
-                            actions = actions,
-                            onToggleSelectId = { id ->
-                                selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
-                            },
-                            onOpenGroupDetail = { activeGroupDetailId = it.id },
-                            onEditGroup = { grp ->
-                                createGroupDraft = CreateGroupDraft(
-                                    tabIds = grp.tabIds,
-                                    isPrivate = grp.isPrivate,
-                                    editingGroup = grp
-                                )
-                            },
-                            onRequestAddTabToGroup = { tab ->
-                                addToGroupTabIds = listOf(tab.id) to true
-                            },
-                            onRequestMergeCreateGroup = { ids, isPriv ->
-                                createGroupDraft = CreateGroupDraft(tabIds = ids, isPrivate = isPriv)
-                            },
-                            onCloseAllInactive = {},
-                            onResetSortToManual = {
-                                TabMetaStore.setSortMode(context, TabSortMode.MANUAL)
-                            }
-                        )
-                    }
-
-                    TraySection.GROUPS -> {
-                        val groupsPalette = rememberTabsTrayPalette(isDark = isDark, isPrivateSection = false)
-                        GroupsDirectoryPage(
-                            groups = groups,
-                            tabsById = tabsById,
-                            selectedTabId = selectedTabId,
-                            isListView = isListView,
-                            isPrivateLocked = isPrivateLocked,
-                            searchQuery = searchQuery,
-                            palette = groupsPalette,
-                            actions = actions,
-                            onOpenGroupDetail = { activeGroupDetailId = it.id },
-                            onEditGroup = { grp ->
-                                createGroupDraft = CreateGroupDraft(
-                                    tabIds = grp.tabIds,
-                                    isPrivate = grp.isPrivate,
-                                    editingGroup = grp
-                                )
-                            }
-                        )
-                    }
-                }
-            }
-        }
-
-        // Floating Bottom Overlay: Undo Snackbar stacked cleanly above the Floating Frosted Pill Dock
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-        ) {
-            TabsUndoSnackbar(
-                batch = activeUndo,
-                palette = palette,
-                onUndo = actions.onUndoClose,
-                onDismiss = { TabHistoryStore.dismissUndo() }
-            )
-
-            if (isMultiSelect) {
-                val isPrivateMulti = activeSection == TraySection.PRIVATE
-                MultiSelectBottomDock(
-                    selectedCount = selectedIds.size,
-                    isPrivate = isPrivateMulti,
-                    palette = palette,
-                    onGroupSelected = {
-                        val ids = selectedIds.toList()
-                        if (ids.isNotEmpty()) {
-                            addToGroupTabIds = ids to isPrivateMulti
-                            isMultiSelect = false
-                            selectedIds = emptySet()
-                        }
-                    },
-                    onBookmarkSelected = {
-                        val ids = selectedIds.toList()
-                        if (ids.isNotEmpty()) {
-                            actions.onBookmarkTabs(ids)
-                            isMultiSelect = false
-                            selectedIds = emptySet()
-                        }
-                    },
-                    onShareSelected = {
-                        val ids = selectedIds.toList()
-                        if (ids.isNotEmpty()) {
-                            actions.onShareTabs(ids)
-                            isMultiSelect = false
-                            selectedIds = emptySet()
-                        }
-                    },
-                    onCloseSelected = {
-                        val ids = selectedIds.toList()
-                        if (ids.isNotEmpty()) {
-                            actions.onCloseTabsBatch(
-                                ids,
-                                "Closed ${ids.size} ${if (ids.size == 1) "tab" else "tabs"}",
-                                isPrivateMulti
-                            )
-                            isMultiSelect = false
-                            selectedIds = emptySet()
-                        }
-                    }
-                )
-            } else {
-                TabsTrayBottomDock(
-                    activeSection = activeSection,
-                    isListView = isListView,
-                    sortMode = sortMode,
-                    groupStripEnabled = groupStripEnabled,
-                    recentlyClosedCount = recentlyClosed.size,
-                    duplicateCount = activeDuplicates.size,
-                    hasModeTabs = activeModeTabs.isNotEmpty(),
-                    isPrivateLocked = isPrivateLocked,
-                    showOverflowMenu = showOverflowMenu,
-                    palette = palette,
-                    onToggleOverflowMenu = { showOverflowMenu = it },
-                    onOpenSearch = { isSearchOpen = true },
-                    onToggleViewMode = {
-                        SettingsPrefs.setInt(context, SettingsPrefs.K_TAB_VIEW_MODE, if (isListView) 0 else 1)
-                    },
-                    onPrimaryCta = {
-                        when (activeSection) {
-                            TraySection.NORMAL -> actions.onNewTab(false)
-                            TraySection.PRIVATE -> {
-                                if (isPrivateLocked) {
-                                    actions.onUnlockPrivate()
-                                } else {
-                                    actions.onNewTab(true)
-                                }
-                            }
-                            TraySection.GROUPS -> {
-                                createGroupDraft = CreateGroupDraft(tabIds = emptyList(), isPrivate = false)
-                            }
-                        }
-                    },
-                    onStartMultiSelect = {
-                        isMultiSelect = true
-                        selectedIds = emptySet()
-                    },
-                    onOpenNewGroupDialog = {
-                        createGroupDraft = CreateGroupDraft(
-                            tabIds = emptyList(),
-                            isPrivate = activeSection == TraySection.PRIVATE
-                        )
-                    },
-                    onAutoGroupByDomain = {
-                        actions.onAutoGroupByDomain(activeSection == TraySection.PRIVATE)
-                    },
-                    onOpenSortSheet = { showSortSheet = true },
-                    onToggleGroupStrip = { enabled ->
-                        SettingsPrefs.setBool(context, SettingsPrefs.K_TAB_GROUP_STRIP_ENABLED, enabled)
-                    },
-                    onOpenRecentlyClosed = { showRecentlyClosed = true },
-                    onBookmarkAllModeTabs = {
-                        actions.onBookmarkTabs(normalTabs.map { it.id })
-                    },
-                    onShareAllModeTabs = {
-                        actions.onShareTabs(activeModeTabs.map { it.id })
-                    },
-                    onCloseDuplicates = {
-                        val ids = activeDuplicates.map { it.id }
-                        if (ids.isNotEmpty()) {
-                            actions.onCloseTabsBatch(
-                                ids,
-                                "Closed ${ids.size} duplicate ${if (ids.size == 1) "tab" else "tabs"}",
-                                activeSection == TraySection.PRIVATE
-                            )
-                        }
-                    },
-                    onOpenSettings = actions.onOpenTabSettings,
-                    onCloseAllInSection = {
-                        actions.onCloseAllTabs(activeSection == TraySection.PRIVATE)
-                    }
-                )
-            }
-        }
-    }
-
-    // Expandable Group Detail Sheet
-    val detailGroup = activeGroupDetailId?.let { id -> groups.firstOrNull { it.id == id } }
-    if (detailGroup != null) {
-        val members = detailGroup.tabIds.mapNotNull { tabsById[it] }
-        if (members.isEmpty()) {
-            activeGroupDetailId = null
-        } else {
-            val detailPalette = rememberTabsTrayPalette(isDark = isDark, isPrivateSection = detailGroup.isPrivate)
-            GroupDetailSheet(
-                group = detailGroup,
-                members = members,
+            TabsTrayPagerContent(
+                context = context,
+                pagerState = pagerState,
+                activeSection = activeSection,
+                isDark = isDark,
+                isListView = isListView,
+                isPrivateLocked = isPrivateLocked,
+                isMultiSelect = isMultiSelect,
+                selectedIds = selectedIds,
+                hasUndoBar = activeUndo != null,
+                sortMode = sortMode,
+                searchQuery = searchQuery,
+                normalData = normalData,
+                privateData = privateData,
+                groups = groups,
+                tabsById = tabsById,
                 selectedTabId = selectedTabId,
                 pinnedIdSet = pinnedIdSet,
                 mutedIdSet = mutedIdSet,
-                initialIsListView = isListView,
-                palette = detailPalette,
+                autoFocusedKeys = autoFocusedKeys,
                 actions = actions,
-                onEditGroup = {
+                onMarkAutoFocused = { key -> autoFocusedKeys = autoFocusedKeys + key },
+                onToggleSelectId = { id ->
+                    selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+                },
+                onOpenGroupDetail = { activeGroupDetailId = it },
+                onOpenEditGroup = { grp ->
                     createGroupDraft = CreateGroupDraft(
-                        tabIds = detailGroup.tabIds,
-                        isPrivate = detailGroup.isPrivate,
-                        editingGroup = detailGroup
+                        tabIds = grp.tabIds,
+                        isPrivate = grp.isPrivate,
+                        editingGroup = grp,
                     )
                 },
-                onMoveTabToGroup = { tab ->
-                    addToGroupTabIds = listOf(tab.id) to detailGroup.isPrivate
-                },
-                onRequestMergeCreateGroup = { ids, isPriv ->
+                onRequestAddToGroup = { ids, isPriv -> addToGroupTabIds = ids to isPriv },
+                onRequestCreateGroup = { ids, isPriv ->
                     createGroupDraft = CreateGroupDraft(tabIds = ids, isPrivate = isPriv)
                 },
-                onDismiss = { activeGroupDetailId = null }
+                modifier = Modifier.weight(1f),
             )
         }
-    }
 
-    // Add to Existing / New Group Sheet
-    addToGroupTabIds?.let { (tabIds, isPriv) ->
-        val sameModeGroups = groups.filter { it.isPrivate == isPriv }
-        AddToGroupSheet(
-            groups = sameModeGroups,
-            isPrivate = isPriv,
-            tabCount = tabIds.size,
-            onSelectExistingGroup = { targetGroup ->
-                actions.onAddTabsToGroup(targetGroup.id, tabIds)
-                addToGroupTabIds = null
+        TabsTrayBottomOverlay(
+            context = context,
+            activeSection = activeSection,
+            isMultiSelect = isMultiSelect,
+            selectedIds = selectedIds,
+            isListView = isListView,
+            sortMode = sortMode,
+            groupStripEnabled = groupStripEnabled,
+            recentlyClosedCount = recentlyClosed.size,
+            activeDuplicates = activeDuplicates,
+            activeModeTabs = activeModeTabs,
+            normalTabs = normalTabs,
+            isPrivateLocked = isPrivateLocked,
+            showOverflowMenu = showOverflowMenu,
+            activeUndo = activeUndo,
+            palette = palette,
+            actions = actions,
+            onToggleOverflowMenu = { showOverflowMenu = it },
+            onOpenSearch = { isSearchOpen = true },
+            onStartMultiSelect = {
+                isMultiSelect = true
+                selectedIds = emptySet()
             },
-            onCreateNewGroup = {
-                addToGroupTabIds = null
-                createGroupDraft = CreateGroupDraft(tabIds = tabIds, isPrivate = isPriv)
+            onClearMultiSelect = {
+                isMultiSelect = false
+                selectedIds = emptySet()
             },
-            onDismiss = { addToGroupTabIds = null }
+            onUpdateAddToGroup = { addToGroupTabIds = it },
+            onOpenCreateGroupDraft = { createGroupDraft = it },
+            onOpenSortSheet = { showSortSheet = true },
+            onOpenRecentlyClosed = { showRecentlyClosed = true },
         )
     }
 
-    // Create / Edit Group Dialog
-    createGroupDraft?.let { draft ->
-        val editing = draft.editingGroup
-        CreateOrEditGroupDialog(
-            initialName = editing?.name ?: "",
-            initialColorArgb = editing?.colorArgb ?: TabGroupStore.GROUP_COLORS.first(),
-            isEditing = editing != null,
-            isPrivate = draft.isPrivate,
-            onConfirm = { name, colorArgb ->
-                if (editing != null) {
-                    actions.onRenameGroup(editing.id, name, colorArgb)
-                } else {
-                    actions.onCreateGroup(name, colorArgb, draft.tabIds, draft.isPrivate)
-                }
-                createGroupDraft = null
-            },
-            onDismiss = { createGroupDraft = null }
-        )
-    }
-
-    // Sort Tabs Sheet
-    if (showSortSheet) {
-        TabSortSheet(
-            currentMode = sortMode,
-            onSelectMode = { mode -> TabMetaStore.setSortMode(context, mode) },
-            onDismiss = { showSortSheet = false }
-        )
-    }
-
-    // Recently Closed Sheet with inline ON/OFF toggle
-    if (showRecentlyClosed) {
-        RecentlyClosedSheet(
-            records = recentlyClosed,
-            isEnabled = recentlyClosedEnabled,
-            onToggleEnabled = { enabled ->
-                SettingsPrefs.setBool(context, SettingsPrefs.K_TAB_RECENTLY_CLOSED_ENABLED, enabled)
-            },
-            onRestoreRecord = { rec ->
-                showRecentlyClosed = false
-                actions.onRestoreRecentlyClosed(rec)
-            },
-            onRestoreAll = actions.onRestoreAllRecentlyClosed,
-            onClearAll = actions.onClearRecentlyClosed,
-            onDismiss = { showRecentlyClosed = false }
-        )
-    }
-}
-
-private data class TabCollectionData(
-    val pinnedTabs: List<TabSessionState>,
-    val trayItems: List<TrayItem>,
-    val inactiveTabs: List<TabSessionState>
-)
-
-private fun buildCollectionData(
-    modeTabs: List<TabSessionState>,
-    modeGroups: List<TabGroup>,
-    manualOrder: List<String>,
-    trayOrder: List<String>,
-    pinnedOrder: List<String>,
-    pinnedSet: Set<String>,
-    sortMode: TabSortMode,
-    lastAccessedMap: Map<String, Long>,
-    inactiveDays: Int,
-    selectedTabId: String?,
-    searchQuery: String,
-    isPrivate: Boolean
-): TabCollectionData {
-    val tabsById = modeTabs.associateBy { it.id }
-    val q = searchQuery.trim().lowercase()
-
-    fun matchesQuery(tab: TabSessionState): Boolean {
-        if (q.isEmpty()) return true
-        return tab.content.title.lowercase().contains(q) || tab.content.url.lowercase().contains(q)
-    }
-
-    // Pinned tabs (Normal only)
-    val pinnedTabs = if (isPrivate) {
-        emptyList()
-    } else {
-        pinnedOrder.mapNotNull { tabsById[it] }.filter { matchesQuery(it) }
-    }
-
-    val groupedTabIds = modeGroups.flatMap { it.tabIds }.toSet()
-    val nowMs = System.currentTimeMillis()
-    val inactiveThresholdMs = if (!isPrivate && inactiveDays > 0) inactiveDays * 86_400_000L else Long.MAX_VALUE
-
-    val inactiveTabs = mutableListOf<TabSessionState>()
-    val activeUngrouped = mutableListOf<TabSessionState>()
-
-    for (tab in modeTabs) {
-        if (tab.id in pinnedSet || tab.id in groupedTabIds) continue
-        if (!isPrivate && q.isEmpty() && inactiveDays > 0 && tab.id != selectedTabId) {
-            val lastAccess = lastAccessedMap[tab.id] ?: nowMs
-            if (nowMs - lastAccess >= inactiveThresholdMs) {
-                inactiveTabs.add(tab)
-                continue
-            }
-        }
-        if (matchesQuery(tab)) {
-            activeUngrouped.add(tab)
-        }
-    }
-
-    // Build GroupCardItems
-    val groupItems = modeGroups.mapNotNull { grp ->
-        val members = grp.tabIds.mapNotNull { tabsById[it] }
-        if (members.isEmpty()) return@mapNotNull null
-        if (q.isNotEmpty() && !grp.name.lowercase().contains(q) && members.none { matchesQuery(it) }) {
-            return@mapNotNull null
-        }
-        TrayItem.GroupCardItem(group = grp, members = members)
-    }
-
-    val orderIndex = manualOrder.withIndex().associate { (i, id) -> id to i }
-    val trayOrderIndex = trayOrder.withIndex().associate { (i, key) -> key to i }
-
-    val orderedTrayItems: List<TrayItem> = when (sortMode) {
-        TabSortMode.MANUAL -> {
-            // Preserve true natural mixed ordering between tabs and groups — groups NEVER jump to #1!
-            val singleItems = activeUngrouped.map { TrayItem.SingleTabItem(it) }
-            (singleItems + groupItems).sortedWith(
-                compareBy<TrayItem>(
-                    { trayOrderIndex[it.key] ?: Int.MAX_VALUE },
-                    {
-                        when (it) {
-                            is TrayItem.SingleTabItem -> orderIndex[it.tab.id] ?: Int.MAX_VALUE
-                            is TrayItem.GroupCardItem -> Int.MAX_VALUE
-                        }
-                    }
-                )
-            )
-        }
-        TabSortMode.RECENT -> {
-            val sortedSingles = activeUngrouped.sortedByDescending { lastAccessedMap[it.id] ?: it.createdAt }
-            val sortedGroups = groupItems.sortedByDescending { grp ->
-                grp.members.maxOfOrNull { lastAccessedMap[it.id] ?: it.createdAt } ?: 0L
-            }
-            sortedGroups + sortedSingles.map { TrayItem.SingleTabItem(it) }
-        }
-        TabSortMode.OLDEST -> {
-            val sortedSingles = activeUngrouped.sortedBy { it.createdAt }
-            val sortedGroups = groupItems.sortedBy { grp ->
-                grp.members.minOfOrNull { it.createdAt } ?: Long.MAX_VALUE
-            }
-            sortedGroups + sortedSingles.map { TrayItem.SingleTabItem(it) }
-        }
-        TabSortMode.TITLE_AZ -> {
-            val sortedSingles = activeUngrouped.sortedBy {
-                it.content.title.ifBlank { extractHostLabel(it.content.url) }.lowercase()
-            }
-            val sortedGroups = groupItems.sortedBy { it.group.name.lowercase() }
-            sortedGroups + sortedSingles.map { TrayItem.SingleTabItem(it) }
-        }
-        TabSortMode.DOMAIN -> {
-            val sortedSingles = activeUngrouped.sortedBy {
-                extractHostLabel(it.content.url).lowercase().ifBlank { "zzz" }
-            }
-            val sortedGroups = groupItems.sortedBy { grp ->
-                grp.members.firstOrNull()?.let { extractHostLabel(it.content.url).lowercase() } ?: "zzz"
-            }
-            sortedGroups + sortedSingles.map { TrayItem.SingleTabItem(it) }
-        }
-    }
-
-    return TabCollectionData(
-        pinnedTabs = pinnedTabs,
-        trayItems = orderedTrayItems,
-        inactiveTabs = inactiveTabs
+    TabsTrayModals(
+        context = context,
+        groups = groups,
+        tabsById = tabsById,
+        selectedTabId = selectedTabId,
+        pinnedIdSet = pinnedIdSet,
+        mutedIdSet = mutedIdSet,
+        isListView = isListView,
+        isDark = isDark,
+        sortMode = sortMode,
+        recentlyClosed = recentlyClosed,
+        recentlyClosedEnabled = recentlyClosedEnabled,
+        activeGroupDetailId = activeGroupDetailId,
+        onDismissGroupDetail = { activeGroupDetailId = null },
+        addToGroupTabIds = addToGroupTabIds,
+        onUpdateAddToGroup = { addToGroupTabIds = it },
+        createGroupDraft = createGroupDraft,
+        onUpdateCreateGroupDraft = { createGroupDraft = it },
+        showSortSheet = showSortSheet,
+        onDismissSortSheet = { showSortSheet = false },
+        showRecentlyClosed = showRecentlyClosed,
+        onDismissRecentlyClosed = { showRecentlyClosed = false },
+        actions = actions,
     )
-}
-
-private fun findDuplicateTabs(
-    modeTabs: List<TabSessionState>,
-    pinnedSet: Set<String>,
-    selectedTabId: String?
-): List<TabSessionState> {
-    val byNormalized = linkedMapOf<String, MutableList<TabSessionState>>()
-    for (tab in modeTabs) {
-        val norm = normalizeUrlForDedup(tab.content.url)
-        if (norm.isBlank()) continue
-        byNormalized.getOrPut(norm) { mutableListOf() }.add(tab)
-    }
-    val duplicates = mutableListOf<TabSessionState>()
-    for ((_, list) in byNormalized) {
-        if (list.size <= 1) continue
-        // Prefer keeping the active tab or any pinned tab, otherwise the newest copy
-        val keeper = list.firstOrNull { it.id == selectedTabId }
-            ?: list.firstOrNull { it.id in pinnedSet }
-            ?: list.last()
-        for (t in list) {
-            if (t.id != keeper.id && t.id !in pinnedSet) {
-                duplicates.add(t)
-            }
-        }
-    }
-    return duplicates
 }

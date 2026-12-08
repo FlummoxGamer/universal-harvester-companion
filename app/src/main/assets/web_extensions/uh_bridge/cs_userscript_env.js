@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Host: Userscript Runtime Bridge
-// Delegates URL/Private matching to cs_userscript_matcher.js, sandbox execution
-// to cs_userscript_sandbox.js, and page-world GM bridging to cs_userscript_page_bridge.js.
+// UH Bridge Content Host: Userscript Runtime Bridge & SPA Route Coordinator
+// Tracks per-route execution so SPA navigation re-evaluates and runs matching
+// scripts cleanly while preventing duplicate runs on identical URLs.
 // -----------------------------------------------------------------------------
 (function (root) {
     "use strict";
@@ -10,12 +10,27 @@
     if (!Core || root.__uhUsBridge) return;
 
     const api = Core.api;
-    const executedScripts = new Set();
+    const executedRouteKeys = new Set();
+
+    function currentRouteKey() {
+        try {
+            const loc = window.location;
+            const base = (loc.origin || "") + (loc.pathname || "/") + (loc.search || "");
+            const hash = loc.hash || "";
+            if (hash.startsWith("#/") || hash.startsWith("#!/")) {
+                return base + hash;
+            }
+            return base;
+        } catch (_e) {
+            return window.location.href || "";
+        }
+    }
 
     function claimExecution(scriptName, forceRerun) {
         const sn = String(scriptName || "userscript");
-        if (!forceRerun && executedScripts.has(sn)) return false;
-        executedScripts.add(sn);
+        const key = sn + "::" + currentRouteKey();
+        if (!forceRerun && executedRouteKeys.has(key)) return false;
+        executedRouteKeys.add(key);
         return true;
     }
 
@@ -49,13 +64,29 @@
         }
     };
     C.reloadUserscripts = function () {
-        executedScripts.clear();
+        executedRouteKeys.clear();
         api.runtime.sendMessage({
             type: "UH_USERSCRIPT_MANUAL_RUN",
             url: window.location.href || "",
             isTop: window === window.top
         }).catch(() => {});
     };
+
+    let lastNotifiedRoute = currentRouteKey();
+    if (typeof Core.addUrlChangeListener === "function") {
+        Core.addUrlChangeListener((info) => {
+            const nextRoute = currentRouteKey();
+            if (!nextRoute || nextRoute === lastNotifiedRoute) return;
+            lastNotifiedRoute = nextRoute;
+            const nextUrl = (info && info.url) || window.location.href || "";
+            if (!/^https?:\/\//i.test(nextUrl)) return;
+            api.runtime.sendMessage({
+                type: "UH_SPA_URL_CHANGED",
+                url: nextUrl,
+                isTop: window === window.top
+            }).catch(() => {});
+        });
+    }
 
     if (window === window.top && /^https?:\/\//i.test(window.location.href || "")) {
         api.runtime.sendMessage({

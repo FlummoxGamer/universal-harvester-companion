@@ -1,22 +1,21 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Background Module: Chunked Native Gecko Userscript Registry & Runner
-// Registers scripts individually via GET_USERSCRIPT_MANIFEST + GET_USERSCRIPT_ITEM
-// and SYNC_USERSCRIPT_BEGIN/ITEM/END to stay well under Binder IPC size limits.
+// UH Bridge Background Module: Hybrid Userscript Registry, Runner & SPA Hook
+// Handles startup delegate handshake retries, domain-specific match registration,
+// SPA navigation re-matching, and manual script execution.
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
 
     const api = B.api;
-    const gmTabDataMap = new Map();
+    const isHttpUrl = (u) => (typeof B.isUserscriptHttpUrl === "function" ? B.isUserscriptHttpUrl(u) : (typeof u === "string" && /^https?:\/\//i.test(u.trim())));
+
     let registeredHandles = [];
     let seedHandle = null;
     let registryGeneration = 0;
     let activeSyncGen = 0;
     let currentAllowInPrivateTabs = false;
-
-    function isHttpUrl(u) {
-        return typeof u === "string" && /^https?:\/\//i.test(u.trim());
-    }
+    let bootstrapRetryTimer = null;
+    let hasSyncedOnce = false;
 
     function reportNativeLog(scriptName, level, message, pageUrl) {
         try {
@@ -30,38 +29,11 @@
         } catch (_e) {}
     }
 
-    function mapRunAt(rawRunAt, forceRerun) {
-        if (forceRerun) return "document_start";
-        switch (String(rawRunAt || "document-end").toLowerCase()) {
-            case "document-start":
-            case "document-body":
-                return "document_start";
-            case "document-idle":
-                return "document_idle";
-            case "document-end":
-            default:
-                return "document_end";
+    function cancelBootstrapRetry() {
+        if (bootstrapRetryTimer) {
+            clearTimeout(bootstrapRetryTimer);
+            bootstrapRetryTimer = null;
         }
-    }
-
-    function toValidGeckoMatches(patterns) {
-        if (!Array.isArray(patterns) || patterns.length === 0) {
-            return ["http://*/*", "https://*/*"];
-        }
-        const out = [];
-        for (let i = 0; i < patterns.length; i++) {
-            const p = String(patterns[i] || "").trim();
-            if (!p) continue;
-            if (p === "*" || p === "<all_urls>" || p === "*://*/*") {
-                return ["http://*/*", "https://*/*"];
-            }
-            if (/^(https?|\*):\/\/(\*|\*\.[a-z0-9.-]+|[a-z0-9.-]+)\/.*$/i.test(p)) {
-                out.push(p);
-            } else {
-                return ["http://*/*", "https://*/*"];
-            }
-        }
-        return out.length > 0 ? out : ["http://*/*", "https://*/*"];
     }
 
     async function clearRegisteredScripts() {
@@ -101,9 +73,9 @@
         if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
         const compiled = B.buildCompiledUserscript(packet, false, allowInPrivateTabs);
         const regOpts = {
-            matches: toValidGeckoMatches(packet.patterns),
+            matches: B.toValidGeckoMatches(packet.patterns),
             allFrames: packet.noFrames !== true,
-            runAt: mapRunAt(packet.runAt, false),
+            runAt: B.mapRunAt(packet.runAt, false),
             js: [{ code: compiled }]
         };
         try {
@@ -118,7 +90,7 @@
                 const fallbackHandle = await api.contentScripts.register({
                     matches: ["http://*/*", "https://*/*"],
                     allFrames: packet.noFrames !== true,
-                    runAt: mapRunAt(packet.runAt, false),
+                    runAt: B.mapRunAt(packet.runAt, false),
                     js: [{ code: compiled }]
                 });
                 if (gen === registryGeneration) {
@@ -137,19 +109,30 @@
         }
     }
 
-    async function bootstrapUserscriptRegistry() {
+    async function bootstrapUserscriptRegistry(attempt) {
         if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
-        const gen = ++registryGeneration;
-        await clearRegisteredScripts();
+        const tryIdx = typeof attempt === "number" ? attempt : 0;
+        if (hasSyncedOnce && tryIdx > 0) return;
 
+        const gen = ++registryGeneration;
         let manifest;
         try {
             manifest = await api.runtime.sendNativeMessage("uhApp", { type: "GET_USERSCRIPT_MANIFEST" });
         } catch (err) {
-            reportNativeLog("runtime", "ERROR", "Failed loading manifest: " + ((err && err.message) || err), "");
+            // Native MessageDelegate binds asynchronously on cold startup; retry with backoff before warning.
+            if (tryIdx < 4 && !hasSyncedOnce) {
+                const delayMs = [180, 450, 1000, 2000][tryIdx] || 1500;
+                cancelBootstrapRetry();
+                bootstrapRetryTimer = setTimeout(() => { bootstrapUserscriptRegistry(tryIdx + 1); }, delayMs);
+                return;
+            }
+            reportNativeLog("runtime", "WARN", "Deferred userscript manifest retry exhausted: " + ((err && err.message) || err), "");
             return;
         }
-        if (!manifest || gen !== registryGeneration) return;
+        if (!manifest || gen !== registryGeneration || (hasSyncedOnce && tryIdx > 0)) return;
+        hasSyncedOnce = true;
+        cancelBootstrapRetry();
+        await clearRegisteredScripts();
 
         currentAllowInPrivateTabs = manifest.allowInPrivateTabs === true;
         const names = Array.isArray(manifest.scriptNames) ? manifest.scriptNames : [];
@@ -168,6 +151,9 @@
                 });
                 if (gen !== registryGeneration) break;
                 if (bundle && bundle.packet) {
+                    if (bundle.resources || bundle.gmData) {
+                        await registerSeed(bundle.gmData || {}, bundle.resources || {}, gen);
+                    }
                     await registerSingleScript(bundle.packet, currentAllowInPrivateTabs, gen);
                 }
             } catch (err) {
@@ -177,6 +163,8 @@
     }
 
     async function syncUserscriptRegistry(registry) {
+        hasSyncedOnce = true;
+        cancelBootstrapRetry();
         const gen = ++registryGeneration;
         await clearRegisteredScripts();
         if (!registry || typeof registry !== "object") return;
@@ -199,6 +187,8 @@
     function handleChunkedUserscriptSyncMessage(msg) {
         if (!msg || !msg.action) return false;
         if (msg.action === "SYNC_USERSCRIPT_BEGIN") {
+            hasSyncedOnce = true;
+            cancelBootstrapRetry();
             const gen = ++registryGeneration;
             activeSyncGen = Number(msg.generation) || 0;
             currentAllowInPrivateTabs = msg.allowInPrivateTabs === true;
@@ -230,6 +220,27 @@
         try {
             const tab = await api.tabs.get(tabId);
             return Boolean(tab && tab.incognito === true);
+        } catch (_e) {
+            return false;
+        }
+    }
+
+    async function executeInMainWorldIfSupported(tabId, frameId, sourceCode) {
+        if (!api.scripting || typeof api.scripting.executeScript !== "function") return false;
+        try {
+            const target = typeof frameId === "number" && frameId >= 0
+                ? { tabId: tabId, frameIds: [frameId] }
+                : { tabId: tabId, allFrames: false };
+            await api.scripting.executeScript({
+                target: target,
+                world: "MAIN",
+                injectImmediately: true,
+                func: (src) => {
+                    try { (0, eval)(src); } catch (_e) {}
+                },
+                args: [sourceCode]
+            });
+            return true;
         } catch (_e) {
             return false;
         }
@@ -306,98 +317,33 @@
         }
     }
 
-    function handleGmCookie(op, details, pageUrl) {
-        if (!api.cookies) return Promise.resolve({ error: "Cookies API unavailable" });
-        const targetUrl = isHttpUrl(details.url) ? details.url : pageUrl;
-        if (!isHttpUrl(targetUrl)) return Promise.resolve({ error: "Invalid cookie URL" });
+    // SPA navigation detector: notifies native toolbar badge and re-triggers matching scripts
+    function onSpaNavigation(details) {
         try {
-            if (op === "list") {
-                const query = {};
-                if (details.url && isHttpUrl(details.url)) query.url = details.url;
-                else if (details.domain) query.domain = String(details.domain);
-                else query.url = targetUrl;
-                if (details.name) query.name = String(details.name);
-                if (details.path) query.path = String(details.path);
-                return api.cookies.getAll(query)
-                    .then((cookies) => ({ cookies: cookies || [] }))
-                    .catch((e) => ({ cookies: [], error: String((e && e.message) || e) }));
+            if (!details || typeof details.tabId !== "number" || details.tabId < 0) return;
+            if (!isHttpUrl(details.url)) return;
+            const isTop = details.frameId === 0;
+            if (isTop) {
+                B.tabUrlMap.set(details.tabId, details.url);
+                const host = B.normalizeHost(details.url);
+                if (host) B.activeMainHost = host;
+                api.runtime.sendNativeMessage("uhApp", {
+                    type: "PAGE_SPA_NAVIGATED",
+                    url: details.url,
+                    host: host || ""
+                }).catch(() => {});
             }
-            if (op === "set") {
-                if (!details.name) return Promise.resolve({ error: "Missing cookie name" });
-                const payload = {
-                    url: targetUrl,
-                    name: String(details.name),
-                    value: details.value != null ? String(details.value) : ""
-                };
-                if (details.domain) payload.domain = String(details.domain);
-                if (details.path) payload.path = String(details.path);
-                if (typeof details.secure === "boolean") payload.secure = details.secure;
-                if (typeof details.httpOnly === "boolean") payload.httpOnly = details.httpOnly;
-                if (typeof details.expirationDate === "number") payload.expirationDate = details.expirationDate;
-                if (details.sameSite) payload.sameSite = String(details.sameSite);
-                return api.cookies.set(payload)
-                    .then(() => ({ ok: true }))
-                    .catch((e) => ({ error: String((e && e.message) || e) }));
-            }
-            if (op === "delete") {
-                if (!details.name) return Promise.resolve({ error: "Missing cookie name" });
-                return api.cookies.remove({ url: targetUrl, name: String(details.name) })
-                    .then(() => ({ ok: true }))
-                    .catch((e) => ({ error: String((e && e.message) || e) }));
-            }
-            return Promise.resolve({ error: "Unsupported cookie operation" });
-        } catch (e) {
-            return Promise.resolve({ error: String((e && e.message) || e) });
-        }
+            manualRunUserscripts(details.tabId, details.frameId, details.url, isTop).catch(() => {});
+        } catch (_e) {}
     }
 
-    function handleGmTab(op, tabId, scriptName, tabObj) {
-        const sn = String(scriptName || "userscript");
-        if (op === "get") {
-            const perTab = gmTabDataMap.get(tabId);
-            return Promise.resolve((perTab && perTab[sn]) ? perTab[sn] : {});
+    if (api.webNavigation) {
+        if (api.webNavigation.onHistoryStateUpdated) {
+            api.webNavigation.onHistoryStateUpdated.addListener(onSpaNavigation);
         }
-        if (op === "save") {
-            let perTab = gmTabDataMap.get(tabId);
-            if (!perTab) {
-                perTab = Object.create(null);
-                gmTabDataMap.set(tabId, perTab);
-            }
-            perTab[sn] = (tabObj && typeof tabObj === "object") ? tabObj : {};
-            return Promise.resolve(true);
+        if (api.webNavigation.onReferenceFragmentUpdated) {
+            api.webNavigation.onReferenceFragmentUpdated.addListener(onSpaNavigation);
         }
-        if (op === "getAll") {
-            const all = Object.create(null);
-            gmTabDataMap.forEach((perTab, tid) => {
-                if (perTab && perTab[sn]) all[String(tid)] = perTab[sn];
-            });
-            return Promise.resolve(all);
-        }
-        return Promise.resolve({});
-    }
-
-    function fetchUserscriptForInstall(url) {
-        if (!isHttpUrl(url)) return Promise.resolve({ ok: false });
-        return fetch(url, { credentials: "omit", redirect: "follow" })
-            .then((resp) => {
-                if (!resp.ok) return { ok: false };
-                return resp.text().then((code) => {
-                    if (!code || code.indexOf("==UserScript==") === -1 || code.indexOf("==/UserScript==") === -1) {
-                        return { ok: false };
-                    }
-                    return api.runtime.sendNativeMessage("uhApp", {
-                        type: "USERSCRIPT_INSTALL_PROMPT",
-                        url: resp.url || url,
-                        code: code
-                    }).then((accepted) => ({ ok: accepted !== false }))
-                        .catch(() => ({ ok: false }));
-                });
-            })
-            .catch(() => ({ ok: false }));
-    }
-
-    if (api.tabs && api.tabs.onRemoved) {
-        api.tabs.onRemoved.addListener((tabId) => { gmTabDataMap.delete(tabId); });
     }
 
     B.bootstrapUserscriptRegistry = bootstrapUserscriptRegistry;
@@ -405,7 +351,5 @@
     B.handleChunkedUserscriptSyncMessage = handleChunkedUserscriptSyncMessage;
     B.manualRunUserscripts = manualRunUserscripts;
     B.injectBootHooksIfActive = injectBootHooksIfActive;
-    B.handleGmCookie = handleGmCookie;
-    B.handleGmTab = handleGmTab;
-    B.fetchUserscriptForInstall = fetchUserscriptForInstall;
+    B.executeInMainWorldIfSupported = executeInMainWorldIfSupported;
 })(globalThis.__uhBg);

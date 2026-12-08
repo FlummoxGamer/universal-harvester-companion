@@ -163,41 +163,111 @@
     }
 
     if (isTopFrame) {
-        let lastScrollable = null;
+        let lastSentKey = "";
+        let lastHref = window.location.href;
         let scrollCheckTimer = 0;
+        let scrollRaf = 0;
+
+        const findActiveScroller = () => {
+            const docEl = document.documentElement;
+            const body = document.body;
+            const viewH = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 0;
+            const rootScrollH = Math.max(
+                docEl ? docEl.scrollHeight : 0,
+                body ? body.scrollHeight : 0
+            );
+            const rootY = window.scrollY || window.pageYOffset ||
+                (docEl ? docEl.scrollTop : 0) || (body ? body.scrollTop : 0) || 0;
+
+            if (viewH <= 0 || (rootScrollH - viewH) > 24) {
+                return {
+                    scrollH: rootScrollH,
+                    clientH: viewH,
+                    scrollTop: rootY,
+                    isRoot: true
+                };
+            }
+
+            // Detect large inner scroll containers used by modern SPAs
+            const candidates = document.querySelectorAll("main, [role='main'], #app, #root, body > div, section");
+            let best = null;
+            for (let i = 0; i < candidates.length && i < 36; i++) {
+                const el = candidates[i];
+                if (!el || el.clientHeight < viewH * 0.55) continue;
+                const sh = el.scrollHeight || 0;
+                const ch = el.clientHeight || 0;
+                if (sh - ch <= 24) continue;
+                try {
+                    const oy = getComputedStyle(el).overflowY;
+                    if (oy === "auto" || oy === "scroll" || oy === "overlay") {
+                        if (!best || (sh - ch) > (best.scrollH - best.clientH)) {
+                            best = {
+                                scrollH: sh,
+                                clientH: ch,
+                                scrollTop: el.scrollTop || 0,
+                                isRoot: false
+                            };
+                        }
+                    }
+                } catch (_e) {}
+            }
+            return best || {
+                scrollH: rootScrollH,
+                clientH: viewH,
+                scrollTop: rootY,
+                isRoot: true
+            };
+        };
+
         const reportScrollability = () => {
             scrollCheckTimer = 0;
+            scrollRaf = 0;
             try {
-                const docEl = document.documentElement;
-                const body = document.body;
-                const scrollH = Math.max(
-                    docEl ? docEl.scrollHeight : 0,
-                    body ? body.scrollHeight : 0
-                );
-                const viewH = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 0;
-                const scrollable = viewH <= 0 ? true : (scrollH - viewH) > 24;
-                if (scrollable !== lastScrollable) {
-                    lastScrollable = scrollable;
+                if (window.location.href !== lastHref) {
+                    lastHref = window.location.href;
+                    lastSentKey = "";
+                }
+                const info = findActiveScroller();
+                const scrollable = info.clientH <= 0 ? true : (info.scrollH - info.clientH) > 24;
+                const atTop = info.scrollTop <= 4;
+                const atBottom = scrollable && info.clientH > 0 &&
+                    (info.scrollTop + info.clientH) >= (info.scrollH - 28);
+                const roundedY = Math.max(0, Math.round(info.scrollTop));
+                const key = (scrollable ? "1" : "0") + "|" + (atBottom ? "1" : "0") + "|" + (atTop ? "1" : "0");
+                if (key !== lastSentKey) {
+                    lastSentKey = key;
                     api.runtime.sendMessage({
                         type: "UH_PAGE_SCROLL_STATE",
-                        scrollable
+                        scrollable,
+                        atBottom,
+                        atTop,
+                        scrollY: roundedY
                     }).catch(() => {});
                 }
             } catch (_e) {}
         };
-        const scheduleScrollCheck = () => {
+
+        const scheduleScrollCheck = (delayMs) => {
             if (scrollCheckTimer) return;
-            scrollCheckTimer = setTimeout(reportScrollability, 120);
+            scrollCheckTimer = setTimeout(reportScrollability, typeof delayMs === "number" ? delayMs : 90);
         };
-        window.addEventListener("DOMContentLoaded", scheduleScrollCheck, { passive: true });
-        window.addEventListener("load", scheduleScrollCheck, { passive: true });
-        window.addEventListener("resize", scheduleScrollCheck, { passive: true });
+        const scheduleScrollRaf = () => {
+            if (scrollRaf) return;
+            scrollRaf = requestAnimationFrame(reportScrollability);
+        };
+
+        window.addEventListener("DOMContentLoaded", () => scheduleScrollCheck(40), { passive: true });
+        window.addEventListener("load", () => scheduleScrollCheck(60), { passive: true });
+        window.addEventListener("resize", () => scheduleScrollCheck(80), { passive: true });
+        window.addEventListener("popstate", () => { lastSentKey = ""; scheduleScrollCheck(80); }, { passive: true });
+        window.addEventListener("hashchange", () => { lastSentKey = ""; scheduleScrollCheck(80); }, { passive: true });
+        window.addEventListener("scroll", scheduleScrollRaf, { passive: true, capture: true });
         if (typeof ResizeObserver === "function") {
             const target = document.documentElement || document;
             try {
-                new ResizeObserver(scheduleScrollCheck).observe(target);
+                new ResizeObserver(() => scheduleScrollCheck(110)).observe(target);
             } catch (_e) {}
         }
-        scheduleScrollCheck();
+        scheduleScrollCheck(50);
     }
 })(globalThis.__uhCs);

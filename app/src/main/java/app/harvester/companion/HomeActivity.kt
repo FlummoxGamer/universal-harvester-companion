@@ -150,7 +150,11 @@ class HomeActivity : AppCompatActivity() {
         pendingStartupIntent = intent
 
         windowController = HomeWindowController(this, browserViewModel)
-        gestureTracker = HomeToolbarGestureTracker(resources, browserViewModel)
+        gestureTracker = HomeToolbarGestureTracker(
+            resources = resources,
+            browserViewModel = browserViewModel,
+            hasRecentEngineScroll = { browserViewModel.hasRecentEngineScroll() },
+        )
         pipController = HomePipController(this, browserViewModel).also {
             it.register(lifecycleScope)
         }

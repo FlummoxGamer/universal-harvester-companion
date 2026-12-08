@@ -33,21 +33,14 @@ internal object UserscriptRegistryBuilder {
             }
 
         val namesArray = JSONArray()
-        val resourcesRoot = JSONObject()
-        val gmDataRoot = loadGmDataForScripts(appCtx, enabledScripts.map { it.name }.toSet())
-
         for (script in enabledScripts) {
             namesArray.put(script.name)
-            val resObj = UserscriptDependencyCache.loadCachedResources(appCtx, script)
-            if (resObj.length() > 0) {
-                resourcesRoot.put(script.name, resObj)
-            }
         }
 
         return JSONObject().apply {
             put("scriptNames", namesArray)
-            put("gmData", gmDataRoot)
-            put("resources", resourcesRoot)
+            put("gmData", JSONObject())
+            put("resources", JSONObject())
             put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
         }
     }

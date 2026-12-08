@@ -187,6 +187,7 @@ internal fun PinnedTabsStrip(
     selectedTabId: String?,
     mutedIdSet: Set<String>,
     palette: TabsTrayPalette,
+    pinnedRowState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     onSelect: (String) -> Unit,
     onUnpin: (TabSessionState) -> Unit,
     onClose: (String) -> Unit
@@ -206,6 +207,7 @@ internal fun PinnedTabsStrip(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         LazyRow(
+            state = pinnedRowState,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(pinnedTabs, key = { it.id }) { tab ->
@@ -215,11 +217,11 @@ internal fun PinnedTabsStrip(
 
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (isSelected) palette.accent.copy(alpha = 0.2f) else palette.cardBg,
+                    color = if (isSelected) palette.accent.copy(alpha = if (palette.isDark) 0.22f else 0.14f) else palette.cardBg,
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
                         .border(
-                            width = if (isSelected) 1.5.dp else 0.8.dp,
+                            width = if (isSelected) 1.8.dp else 0.8.dp,
                             color = if (isSelected) palette.accent else palette.subtleBorder,
                             shape = RoundedCornerShape(14.dp)
                         )
@@ -235,7 +237,7 @@ internal fun PinnedTabsStrip(
                             text = label,
                             color = palette.onSurface,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1
                         )
                         if (tab.id in mutedIdSet) {

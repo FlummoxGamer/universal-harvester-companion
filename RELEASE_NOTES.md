@@ -1,14 +1,13 @@
-## v2.4.169 (Build 239)
+## v2.4.170 (Build 240)
 
 ### Features & Improvements
-- **Full-Screen Userscript Settings**: Converted both Universal Userscript Settings and Per-Script Settings into dedicated full-screen pages with consistent app surface dialogs and subtle outlines.
-- **Enhanced Page-World Userscript Compatibility**: Upgraded the userscript runtime with an isolated page-world bridge, neutral browser handler identity with optional per-script compatibility mode, and smoother support for draggable overlays across search and web pages.
-- **Strict Private Tab Gating**: Enforced the per-script "Allow in Private tabs" setting (defaulting off for Private tabs) across both page injection and menu commands.
+- **Active-Tab Focus & Quick Jump in Tabs Tray**: Opening the tabs tray now centers cleanly on your active tab across pinned, single, and grouped views, highlights active cards with a crisp static outline and tag, remembers scroll positions per section, and offers a compact quick-jump button when scrolled away.
+- **Engine-Synced Dynamic Address Bar**: Rebuilt toolbar auto-hide around native page scroll telemetry so top and bottom toolbars follow finger and fling velocity 1:1, reveal cleanly on gentle upward scrolls or at the bottom of a page, and keep website bottom navigation bars flush against the screen edge.
+- **Userscript SPA Matching & Editor Tools**: Added automatic route-change detection for search engines and single-page apps, a top-frame vs. iframe match indicator, a starter template picker, and live syntax validation inside the userscript editor.
 
 ### Bug Fixes
-- **Smooth Finger-Tracked Toolbar & Bottom Strip Sync**: Synchronized toolbar auto-hide scrolling 1:1 with finger movement and viewport clipping in both top and bottom bar modes, preventing floating or jittering website bottom navigation bars and keeping the toolbar visible on short non-scrollable pages.
-- **Background Resume & Tab Recovery**: Fixed blank white screens, misrouted Home menus, and accidental back-navigation exits after long background stays, silently reloading killed background tabs cleanly with normal address bar progress.
-- **Userscript Loading & Uninstall Sync**: Resolved script storage race conditions and ensured uninstalled scripts clear immediately without blocking page navigation.
+- **White Screen Recovery After Backgrounding**: Fixed an issue where returning after 20+ minutes in the background could leave open tabs, Home, or Search covered by a solid white layer; viewport surfaces now hide cleanly behind Home/Search overlays and stalled tabs or extension bridges recover automatically.
+- **CSP-Resilient Userscripts & Link Reliability**: Fixed userscripts breaking strict sites, causing blank loads, or interfering with outbound search links via nonce-aware page bridging, safer sandboxing, and automatic search redirect protection.
 
 ### Performance & Stability
-- **Low-Memory Background Sleep**: Preserved low-RAM sleep for backgrounded tabs while detecting background engine kills and modernizing memory-pressure cleanup.
+- **Compositor Wakeup & Scroll Settlement**: Added smooth momentum-settle snapping and extended background recovery checks while preserving low-memory background tab sleep.
