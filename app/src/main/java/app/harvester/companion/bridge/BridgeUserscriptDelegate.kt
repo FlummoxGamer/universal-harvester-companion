@@ -96,7 +96,7 @@ internal class BridgeUserscriptDelegate(
     }
 
     private inline fun runSafeAsyncResult(
-        fallbackFactory: () -> Any,
+        crossinline fallbackFactory: () -> Any,
         crossinline block: () -> Any,
     ): GeckoResult<Any> {
         val result = GeckoResult<Any>()

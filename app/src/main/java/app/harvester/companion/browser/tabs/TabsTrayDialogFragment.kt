@@ -46,6 +46,7 @@ class TabsTrayDialogFragment : DialogFragment() {
         setStyle(STYLE_NO_FRAME, android.R.style.Theme_Translucent_NoTitleBar)
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         return Dialog(requireContext(), theme).apply {
             window?.let { w ->
