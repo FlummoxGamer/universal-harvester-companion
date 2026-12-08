@@ -249,8 +249,8 @@ internal object PackageInstallerStager {
         if (staged != null) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()) {
                 pendingConfirmIntent = null
-                runCatching { activity.startActivity(staged) }
-                return
+                val launched = runCatching { activity.startActivity(staged) }.isSuccess
+                if (launched) return
             }
         }
         val path = DebugPrefs.pendingApk(activity) ?: return

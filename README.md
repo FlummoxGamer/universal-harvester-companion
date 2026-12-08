@@ -1,82 +1,67 @@
 <div align="center">
 
-# UH Browser
+<img src="./docs/assets/uh-banner.png" alt="UH Browser" width="100%" />
 
-**A fast, privacy-first Android browser built for speed, strong defense, and power-user control.**
+<br />
 
-[![Platform](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?style=flat-square&logo=android&logoColor=white)](#download--install)
-[![Stack](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#privacy-architecture)
-[![Engine](https://img.shields.io/badge/Engine-GeckoView-0F172A?style=flat-square)](#privacy-architecture)
+**A fast, privacy-hardened Android browser built for strong tracker defense, on-device tools, and power-user control.**
+
+[![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026%2B%29-3DDC84?style=flat-square&logo=android&logoColor=white)](#download--install)
+[![Engine](https://img.shields.io/badge/Engine-GeckoView-0F172A?style=flat-square)](#privacy--protection)
+[![Stack](https://img.shields.io/badge/Kotlin-Jetpack%20Compose-7F52FF?style=flat-square&logo=kotlin&logoColor=white)](#power-features--workflow)
 [![License](https://img.shields.io/badge/License-Apache%202.0-2563EB?style=flat-square)](LICENSE)
 
-[Highlights](#highlights) · [Feature Deep-Dive](#feature-deep-dive) · [Privacy Architecture](#privacy-architecture) · [Download & Install](#download--install) · [License](#license)
+[Privacy & Protection](#privacy--protection) · [Power Features](#power-features--workflow) · [Reader, Translate & DevTools](#reader-translate--devtools) · [Download & Install](#download--install) · [License](#license)
 
 </div>
 
 ---
 
-## Highlights
+## Privacy & Protection
 
-UH Browser pairs a GeckoView web engine with a native Kotlin and Jetpack Compose Material 3 interface—bringing encrypted DNS, anti-fingerprinting, tracker and ad blocking, extensions, userscripts, smart tab organization, reader mode, and built-in developer tools together in one Android browser.
+UH Browser pairs a sandboxed **GeckoView** rendering engine with layered network, fingerprint, and transport defenses turned on cleanly out of the box:
 
-| Privacy & Protection | Power-User Tooling | Reading, Media & Tabs |
-| :--- | :--- | :--- |
-| **UH Shield** — multi-list network, cosmetic, popup, redirect, and phishing defense with CNAME unmasking and a visual element picker | **WebExtensions & Userscripts** — install browser extensions alongside a hybrid `MAIN` + sandboxed userscript runtime with templates and live syntax checking | **Reader Mode & Neural TTS** — distraction-free reading with word-synced speech playback and background media controls |
-| **Unified Anti-Fingerprinting** — native engine protection, normalized traits, aligned media queries, and per-origin Canvas, WebGL, Audio, Font, and Rects defense | **SPA-Aware Script Matching** — automatic route-change detection and clean frame indicators for modern single-page apps and search engines | **Page Translation** — fast on-device offline language packs alongside multi-provider cloud translation |
-| **Strict Secure DNS (DoH)** — encrypted DNS with ECH support, automatic secondary failover, VPN yield, and resilient connection recovery | **Built-in DevTools** — live DOM, Console, Network, Storage, and Timing inspectors plus session capture and diagnostics | **Refined Tabs Tray** — drag-and-drop groups, pinned tabs, active-tab centering, biometric private mode lock, custom wallpapers, and PiP video |
-
----
-
-## Feature Deep-Dive
-
-### Organized Tabs & Smooth Navigation
-- **Smart Tabs Tray**: Switch seamlessly between Grid and List layouts, organize pages into color-coded tab groups, pin essential tabs, and auto-center on your active tab with a compact quick-jump button whenever you scroll away.
-- **Scroll-Synchronized Address Bar**: Engine scroll telemetry keeps dynamic toolbar hiding in 1:1 sync with finger and fling motion across both top and bottom bar layouts, preventing website bottom navigation bars from floating and smoothly revealing on gentle upward scrolls or reaching page bottom.
-- **Background Resilience**: Low-memory background sleep preserves battery while automatically recovering rendering surfaces and inactive sessions seamlessly when returning to the app.
-
-### Userscripts & Extensions
-- **Hybrid Userscript Runtime**: Runs userscripts cleanly across `MAIN` page world and sandboxed `GM_*` contexts with CSP-resilient execution, private-tab permission gating, and frame-aware badges.
-- **Search & SPA Compatibility**: Automatically detects History API and hash navigation transitions on search engines and modern web apps so userscripts attach without needing full page reloads.
-- **Integrated Script Editor**: Write and inspect scripts comfortably with starter `@UserScript` templates (`@match`, `@grant`, `@run-at`) and live syntax validation.
-
-### Media, Translation & Developer Workflow
-- **Media & Downloads**: Multi-threaded file downloads, Picture-in-Picture playback controls, and sleeping/muted tab indicators right inside tab cards.
-- **On-Device Intelligence**: Offline OCR, language detection, and downloadable translation models keep page data on your device.
-- **Built-in Web Inspector**: Inspect DOM structure, runtime console output, network requests, storage keys, and page timing without connecting a desktop machine.
+- **UH Shield** — Multi-list network, cosmetic, popup, redirect, crypto-miner, and phishing protection backed by CNAME unmasking, tracking-parameter stripping, and an interactive visual element picker.
+- **Anti-Fingerprinting Defense** — Standardized browser/media surface paired with per-origin hardening across Canvas, WebGL, AudioContext, Font metrics, and ClientRects probes.
+- **Strict Encrypted DNS (DoH + ECH)** — DNS-over-HTTPS with Encrypted Client Hello, automatic secondary resolver failover, active VPN detection to avoid routing conflicts, and one-tap recovery controls.
+- **Locked Private Browsing** — Isolated session storage protected with optional biometric/device authentication (`Private Lock`) and hardware screenshot blocking (`FLAG_SECURE`).
 
 ---
 
-## Privacy Architecture
+## Power Features & Workflow
 
-UH Browser enforces privacy by default across the network stack, rendering engine, and UI surface:
+Designed for speed, ergonomics, and desktop-class control directly on Android:
 
-| Layer | Design & Protection |
-| :--- | :--- |
-| **Rendering & Process Isolation** | Powered by GeckoView with sandboxed content processes, isolated extension execution, and separate state storage for Private Browsing tabs. |
-| **Network & Content Shield** | Multi-list request filtering blocks ads, trackers, crypto-miners, abusive popups, tracking query parameters, and suspicious redirects before connections complete, backed by CNAME unmasking and cosmetic hiding. |
-| **Anti-Fingerprinting Surface** | Standardizes viewport/media signals and randomizes or hardens per-origin Canvas, WebGL, AudioContext, Font metrics, and ClientRects probes. |
-| **Encrypted Transport** | Strict DNS-over-HTTPS (DoH) with Encrypted Client Hello (ECH), automatic resolver failover, active VPN detection to avoid conflicts, and instant recovery controls. |
-| **Interface & Storage Privacy** | Native Kotlin + Jetpack Compose UI with optional biometric Private Tab locking, screenshot blocking (`FLAG_SECURE`) in Private mode, Room/local persistence, and local crash diagnostics. |
+- **Extensions & Hybrid Userscripts** — Install WebExtensions alongside a full userscript engine featuring CSP-resilient hybrid execution (`MAIN` page world + sandboxed `GM_*` APIs), automatic SPA route matching, per-script frame indicators, starter templates, and live syntax checks.
+- **Organized Tabs Tray** — Switch between grid and list views, group tabs by color or domain, pin and mute tabs, undo multi-tab closes, and keep your workspace centered on the active tab.
+- **Adaptive Interface & Wallpapers** — Flexible top or bottom address bar placement, edge-to-edge theming, custom static wallpapers, and trimmed looping video home wallpapers processed losslessly on-device.
+- **Media, PiP & Smart Downloads** — Unified background media controls, automatic Picture-in-Picture video support, and a multi-threaded download manager with pause/resume and storage checks.
+
+---
+
+## Reader, Translate & DevTools
+
+Built-in tools that keep sensitive page processing on your own device:
+
+- **Reader Mode & Neural TTS** — Strip web clutter into a customizable typography view with word-highlighted text-to-speech playback.
+- **Offline & Multi-Provider Translation** — Downloadable on-device neural language packs for private offline page translation, plus instant cloud translation and local OCR image text extraction.
+- **On-Device Web Inspector** — Built-in **DevTools** sheet with live DOM, Console, Network, Storage, and Timing panels, request inspection, and local session capture without needing a PC.
 
 ---
 
 ## Download & Install
 
-### Requirements
-- **Android 8.0 (API 26) or newer**
-- Architecture: `arm64-v8a` or `armeabi-v7a`
+| Build Channel | Purpose | Package Behavior |
+| :--- | :--- | :--- |
+| **UH (Stable)** | Production releases for daily browsing | Clean, verified release builds |
+| **UH Dev** | Early preview builds & diagnostics | Installs side-by-side (`app.harvester.companion.dev`) |
 
-### Release Channels
-- **Stable (`UH`)** — Production releases built for daily browsing.
-- **Dev (`UH Dev`)** — Pre-release builds that install side-by-side (`app.harvester.companion.dev`) with background diagnostics enabled.
-
-### Installing & Updating
-1. Download the matching APK (`arm64-v8a` or `armeabi-v7a`) from **GitHub Releases**.
+1. Download the APK matching your device architecture (**`arm64-v8a`** for most modern Android phones, or **`armeabi-v7a`** for older 32-bit devices) from **GitHub Releases** (`Android 8.0+ / API 26+`).
 2. Open the APK on your device to install.
-3. To update later, open **Settings → About → System Update** for verified in-place updates without losing tabs, scripts, or preferences.
+3. Update anytime inside the app via **Settings → About → System Update** for SHA-256 verified in-place upgrades.
 
 ---
 
 ## License
 
-Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for full copyright and third-party open-source attributions.
+Licensed under the **Apache License, Version 2.0**. See [LICENSE](LICENSE) and [NOTICE](NOTICE) for copyright details and open-source attributions.

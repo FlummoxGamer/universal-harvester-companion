@@ -178,16 +178,17 @@ class ShortcutAdapter(
                 } catch (_: Exception) { }
             }
 
+            val loadedBmp = bmp
             h.itemView.post {
-                iconCache[iconUrl] = bmp
-                if (bmp != null) {
+                iconCache[iconUrl] = loadedBmp
+                if (loadedBmp != null) {
                     try {
                         file.parentFile?.mkdirs()
                         file.outputStream().use { out ->
-                            bmp!!.compress(Bitmap.CompressFormat.PNG, 100, out)
+                            loadedBmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                         }
                     } catch (_: Exception) {}
-                    if (h.icon.tag == iconUrl) applyImage(h, bmp!!)
+                    if (h.icon.tag == iconUrl) applyImage(h, loadedBmp)
                 } else {
                     if (h.icon.tag == iconUrl) setFallback(h)
                 }

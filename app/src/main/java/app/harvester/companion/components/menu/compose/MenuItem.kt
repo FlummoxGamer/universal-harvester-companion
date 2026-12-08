@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription as semanticsStateDescription
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -28,6 +30,11 @@ internal fun MenuItem(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .semantics {
+                if (stateDescription.isNotBlank()) {
+                    semanticsStateDescription = stateDescription
+                }
+            }
             .clickable(enabled = onClick != null) { onClick?.invoke() }
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .padding(horizontal = 16.dp, vertical = 12.dp),

@@ -24,14 +24,14 @@ import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.fragment.NavHostFragment
 import app.harvester.companion.browser.BrowserViewModel
-import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.toolbar.UhGlobalToolbar
+import app.harvester.companion.home.host.HomeActivityNavHelper
 import app.harvester.companion.home.host.HomeBackNavigator
 import app.harvester.companion.home.host.HomeStartupController
 import app.harvester.companion.home.host.HomeToolbarGestureTracker
 import app.harvester.companion.home.host.HomeWindowController
+import app.harvester.companion.home.host.resolveHomeSystemBarOverrides
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.settings.update.UpdateAvailableBottomSheet
 import app.harvester.companion.splash.ComposeSplashScreen
@@ -59,9 +59,9 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var warmupCoordinator: StartupWarmupCoordinator
     private lateinit var windowController: HomeWindowController
     private lateinit var gestureTracker: HomeToolbarGestureTracker
+    private lateinit var navHelper: HomeActivityNavHelper
 
     private var navControllerState by mutableStateOf<NavController?>(null)
-    private var attachedNavController: NavController? = null
     private var trackedDestinationId by mutableStateOf<Int?>(null)
     private var isBrowserFragmentVisible by mutableStateOf(false)
     private var isCoreReady by mutableStateOf(false)
@@ -71,65 +71,18 @@ class HomeActivity : AppCompatActivity() {
     private var isInPipMode by mutableStateOf(false)
     private var launchUpdateChecked = false
 
-    private val navDestinationListener = NavController.OnDestinationChangedListener { controller, destination, _ ->
-        trackedDestinationId = destination.id
-        isBrowserFragmentVisible = isBrowserFragmentAttachedAndVisible() || destination.id == R.id.browserFragment
-        if (controller !== attachedNavController) {
-            attachedNavController = controller
-        }
-    }
-
-    private val fragmentVisibilityCallbacks = object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
-        override fun onFragmentStarted(fm: androidx.fragment.app.FragmentManager, f: androidx.fragment.app.Fragment) {
-            syncNavigationSnapshot(navControllerState)
-        }
-
-        override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager, f: androidx.fragment.app.Fragment) {
-            syncNavigationSnapshot(navControllerState)
-        }
-
-        override fun onFragmentStopped(fm: androidx.fragment.app.FragmentManager, f: androidx.fragment.app.Fragment) {
-            syncNavigationSnapshot(navControllerState)
-        }
-
-        override fun onFragmentDestroyed(fm: androidx.fragment.app.FragmentManager, f: androidx.fragment.app.Fragment) {
-            syncNavigationSnapshot(navControllerState)
-        }
-    }
-
-    private fun isBrowserFragmentAttachedAndVisible(): Boolean {
-        val navHost = supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
-            ?: supportFragmentManager.findFragmentByTag("uh_nav_host")
-            ?: return false
-        return navHost.childFragmentManager.fragments.any { frag ->
-            frag is app.harvester.companion.browser.BrowserFragment && frag.isAdded && !frag.isHidden
-        }
-    }
-
-    private fun syncNavigationSnapshot(controller: NavController?) {
-        val currentId = controller?.currentDestination?.id
-        if (currentId != null) {
-            trackedDestinationId = currentId
-        }
-        isBrowserFragmentVisible = isBrowserFragmentAttachedAndVisible()
-    }
-
-    private fun attachNavController(controller: NavController) {
-        if (attachedNavController !== controller) {
-            attachedNavController?.removeOnDestinationChangedListener(navDestinationListener)
-            controller.addOnDestinationChangedListener(navDestinationListener)
-            attachedNavController = controller
-        }
-        syncNavigationSnapshot(controller)
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         ThemePrefs.applyNightModeOnly(this)
         window?.setBackgroundDrawable(ColorDrawable(ThemePrefs.resolveBackgroundColorInt(this)))
         val splashScreen = installSplashScreen()
         splashScreen.setKeepOnScreenCondition { false }
         splashScreen.setOnExitAnimationListener { provider -> provider.remove() }
-        supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentVisibilityCallbacks, true)
+
+        navHelper = HomeActivityNavHelper(this) { destId, browserVisible ->
+            if (destId != null) trackedDestinationId = destId
+            isBrowserFragmentVisible = browserVisible
+        }.also { it.register() }
+
         super.onCreate(savedInstanceState)
 
         if (HomeStartupController.shouldRedirectToSafeMode(this)) {
@@ -144,7 +97,6 @@ class HomeActivity : AppCompatActivity() {
 
         val app = application as? UHApp
         isCoreReady = app?.isCoreInitialized() == true
-        // Never hide NavHost behind cold splash when restoring from savedInstanceState after background kill.
         showComposeSplash = savedInstanceState == null && HomeStartupController.shouldShowColdSplash(app, intent)
         mountNavHost = !showComposeSplash
         pendingStartupIntent = intent
@@ -155,9 +107,7 @@ class HomeActivity : AppCompatActivity() {
             browserViewModel = browserViewModel,
             hasRecentEngineScroll = { browserViewModel.hasRecentEngineScroll() },
         )
-        pipController = HomePipController(this, browserViewModel).also {
-            it.register(lifecycleScope)
-        }
+        pipController = HomePipController(this, browserViewModel).also { it.register(lifecycleScope) }
         warmupCoordinator = StartupWarmupCoordinator(
             activity = this,
             onFirstFramePainted = { mountNavHost = true },
@@ -167,7 +117,6 @@ class HomeActivity : AppCompatActivity() {
             },
         )
 
-        // Observe process-wide coreReadyFlow directly so rapid close-and-reopen never stalls.
         if (app != null) {
             lifecycleScope.launch {
                 app.coreReadyFlow.collect { ready ->
@@ -192,35 +141,18 @@ class HomeActivity : AppCompatActivity() {
                 ?: trackedDestinationId
                 ?: if (isBrowserFragmentVisible) R.id.browserFragment else null
             val isEditing by browserViewModel.isEditing.collectAsState()
-            val wallpaperState = if (mountNavHost) {
-                WallpaperStore.wallpaperFlow(this).collectAsState().value
-            } else {
-                null
-            }
-            val readerState = if (mountNavHost) {
-                ReaderModeManager.state.collectAsState().value
-            } else {
-                null
-            }
-            val isOnBrowser = (currentDestId == R.id.browserFragment || isBrowserFragmentVisible) && !isEditing
-            val isOnHome = !isOnBrowser && (currentDestId == R.id.homeFragment || currentDestId == null) && !isEditing
-            val isInReader = isOnBrowser && readerState?.isActive == true
-            val lightStatusOverride = when {
-                showComposeSplash -> null
-                isInReader -> readerState?.prefs?.theme?.isDark?.let { !it }
-                isOnHome -> wallpaperState?.isTopDark?.let { !it }
-                else -> null
-            }
-            val lightNavOverride = when {
-                showComposeSplash -> null
-                isInReader -> readerState?.prefs?.theme?.isDark?.let { !it }
-                isOnHome -> wallpaperState?.isBottomDark?.let { !it }
-                else -> null
-            }
+            val barOverrides = resolveHomeSystemBarOverrides(
+                context = this,
+                mountNavHost = mountNavHost,
+                showComposeSplash = showComposeSplash,
+                currentDestId = currentDestId,
+                isBrowserFragmentVisible = isBrowserFragmentVisible,
+                isEditing = isEditing,
+            )
 
             LaunchedEffect(controller) {
                 if (controller != null) {
-                    attachNavController(controller)
+                    navHelper.attachNavController(controller)
                     warmupCoordinator.markHomeVisuallyReady()
                 }
             }
@@ -245,38 +177,23 @@ class HomeActivity : AppCompatActivity() {
             val updateDownloadState by UpdateRepository.downloadState.collectAsState()
 
             UHTheme(
-                lightStatusBarOverride = lightStatusOverride,
-                lightNavigationBarOverride = lightNavOverride
+                lightStatusBarOverride = barOverrides.lightStatusBar,
+                lightNavigationBarOverride = barOverrides.lightNavigationBar,
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (mountNavHost) {
                         AndroidView(
                             factory = { context ->
-                                FragmentContainerView(context).apply {
-                                    id = R.id.nav_host_fragment
-                                }
+                                FragmentContainerView(context).apply { id = R.id.nav_host_fragment }
                             },
                             modifier = Modifier.fillMaxSize(),
                             update = {
-                                if (navControllerState != null) return@AndroidView
-                                try {
-                                    val existing = (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
-                                        ?: (supportFragmentManager.findFragmentByTag("uh_nav_host") as? NavHostFragment)
-                                    val host = existing ?: NavHostFragment.create(R.navigation.nav_graph).also { created ->
-                                        supportFragmentManager.beginTransaction()
-                                            .replace(R.id.nav_host_fragment, created, "uh_nav_host")
-                                            .setPrimaryNavigationFragment(created)
-                                            .commitNowAllowingStateLoss()
+                                if (navControllerState == null) {
+                                    navHelper.ensureNavHostCreated()?.let { navCtrl ->
+                                        if (navControllerState !== navCtrl) navControllerState = navCtrl
                                     }
-                                    val navCtrl = host.navController
-                                    if (navControllerState !== navCtrl) {
-                                        navControllerState = navCtrl
-                                    }
-                                    attachNavController(navCtrl)
-                                } catch (e: Exception) {
-                                    UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
                                 }
-                            }
+                            },
                         )
 
                         if (!isInPipMode) {
@@ -285,7 +202,7 @@ class HomeActivity : AppCompatActivity() {
                                     viewModel = browserViewModel,
                                     navController = controller,
                                     onDismiss = { browserViewModel.exitEditMode() },
-                                    modifier = Modifier.fillMaxSize()
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
                                 InstantHomeToolbarShell(
@@ -294,10 +211,8 @@ class HomeActivity : AppCompatActivity() {
                                         warmupCoordinator.warmImmediatelyIfNeeded()
                                         browserViewModel.enterEditMode("")
                                     },
-                                    onRequestWarmOnly = {
-                                        warmupCoordinator.warmImmediatelyIfNeeded()
-                                    },
-                                    modifier = Modifier.fillMaxSize()
+                                    onRequestWarmOnly = { warmupCoordinator.warmImmediatelyIfNeeded() },
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             }
                         }
@@ -309,7 +224,7 @@ class HomeActivity : AppCompatActivity() {
                             onSplashFinished = {
                                 StartupSessionState.markColdSplashShown()
                                 showComposeSplash = false
-                            }
+                            },
                         )
                     }
 
@@ -334,12 +249,8 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        attachedNavController?.removeOnDestinationChangedListener(navDestinationListener)
-        attachedNavController = null
-        supportFragmentManager.unregisterFragmentLifecycleCallbacks(fragmentVisibilityCallbacks)
-        if (::pipController.isInitialized) {
-            pipController.unregister()
-        }
+        if (::navHelper.isInitialized) navHelper.unregister()
+        if (::pipController.isInitialized) pipController.unregister()
         super.onDestroy()
     }
 
@@ -358,15 +269,13 @@ class HomeActivity : AppCompatActivity() {
     }
 
     fun navigateFromMenu(destinationId: Int) {
-        val controller = navControllerState
-            ?: (supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)?.navController
-            ?: (supportFragmentManager.findFragmentByTag("uh_nav_host") as? NavHostFragment)?.navController
+        val controller = navControllerState ?: if (::navHelper.isInitialized) navHelper.resolveNavController() else null
         HomeIntentRouter.navigateFromMenu(this, controller, destinationId)
     }
 
     override fun onResume() {
         super.onResume()
-        syncNavigationSnapshot(navControllerState)
+        if (::navHelper.isInitialized) navHelper.syncSnapshot(navControllerState)
         PackageInstallerStager.resumePendingInstallIfPossible(this)
         window?.setBackgroundDrawable(ColorDrawable(ThemePrefs.resolveBackgroundColorInt(this)))
         val app = application as? UHApp ?: return
@@ -391,28 +300,21 @@ class HomeActivity : AppCompatActivity() {
         if (!::pipController.isInitialized) return
         val onBrowser = navControllerState?.currentDestination?.id == R.id.browserFragment ||
             trackedDestinationId == R.id.browserFragment ||
-            isBrowserFragmentAttachedAndVisible()
+            (::navHelper.isInitialized && navHelper.isBrowserFragmentAttachedAndVisible())
         pipController.tryEnterPipIfVideoPlaying(onBrowser)
     }
 
-    override fun onPictureInPictureModeChanged(
-        isInPictureInPictureMode: Boolean,
-        newConfig: Configuration,
-    ) {
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
-        if (::pipController.isInitialized) {
-            pipController.onPipModeChanged(isInPictureInPictureMode)
-        }
+        if (::pipController.isInitialized) pipController.onPipModeChanged(isInPictureInPictureMode)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         mountNavHost = true
-        if (!isCoreReady) {
-            warmupCoordinator.warmImmediatelyIfNeeded()
-        }
+        if (!isCoreReady) warmupCoordinator.warmImmediatelyIfNeeded()
         val controller = navControllerState
         if (isCoreReady && controller != null) {
             HomeIntentRouter.handleIntent(this, intent, controller, browserViewModel)

@@ -1,13 +1,9 @@
-## v2.4.170 (Build 240)
-
-### Features & Improvements
-- **Active-Tab Focus & Quick Jump in Tabs Tray**: Opening the tabs tray now centers cleanly on your active tab across pinned, single, and grouped views, highlights active cards with a crisp static outline and tag, remembers scroll positions per section, and offers a compact quick-jump button when scrolled away.
-- **Engine-Synced Dynamic Address Bar**: Rebuilt toolbar auto-hide around native page scroll telemetry so top and bottom toolbars follow finger and fling velocity 1:1, reveal cleanly on gentle upward scrolls or at the bottom of a page, and keep website bottom navigation bars flush against the screen edge.
-- **Userscript SPA Matching & Editor Tools**: Added automatic route-change detection for search engines and single-page apps, a top-frame vs. iframe match indicator, a starter template picker, and live syntax validation inside the userscript editor.
+## v2.4.171 (Build 241)
 
 ### Bug Fixes
-- **White Screen Recovery After Backgrounding**: Fixed an issue where returning after 20+ minutes in the background could leave open tabs, Home, or Search covered by a solid white layer; viewport surfaces now hide cleanly behind Home/Search overlays and stalled tabs or extension bridges recover automatically.
-- **CSP-Resilient Userscripts & Link Reliability**: Fixed userscripts breaking strict sites, causing blank loads, or interfering with outbound search links via nonce-aware page bridging, safer sandboxing, and automatic search redirect protection.
+- **Search Navigation & Blank Page Display**: Fixed searches launched from Home staying stuck on the Home screen while loading in the background, and eliminated white screens during active website browsing and session wakeups.
+- **Split-Screen In-App Update Stability**: Fixed a foreground notification crash when finishing or resuming an in-app browser update in split-screen mode or switching focus to another window.
+- **Userscript Startup Handshake**: Eliminated duplicate built-in extension initialization and startup race errors when attaching userscripts on launch.
 
-### Performance & Stability
-- **Compositor Wakeup & Scroll Settlement**: Added smooth momentum-settle snapping and extended background recovery checks while preserving low-memory background tab sleep.
+### Privacy & Performance
+- **Faster Secure DNS (DoH) Failover**: Tightened DNS-over-HTTPS query bounds and secondary resolver failover recovery so blocked or sluggish resolvers recover swiftly without stalling page loads.

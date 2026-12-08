@@ -437,13 +437,11 @@ class TrustPanelFragment : BottomSheetDialogFragment() {
                                     title = args.getString("title") ?: "",
                                     url = url,
                                     numberOfTrackersBlocked = trackersBlockedCount,
-                                    numberOfTrackersBlockedThisWeek = 0,
                                     bucketedTrackers = store.state.bucketedTrackers,
                                     onTrackerCategoryClick = { category ->
                                         store.dispatch(TrustPanelAction.UpdateDetailedTrackerCategory(category))
                                         contentState = Route.TrackerCategoryDetailsPanel
                                     },
-                                    onTrackersBlockedThisWeekClicked = {},
                                     onBackButtonClick = { contentState = Route.ProtectionPanel },
                                 )
                             }

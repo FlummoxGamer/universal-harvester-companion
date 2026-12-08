@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import app.harvester.companion.SearchEnginePrefs
-import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.browser.menu.ContextMenuDialog
 import app.harvester.companion.browser.menu.OcrResultDialog
 import app.harvester.companion.browser.menu.UserscriptInstallSheet

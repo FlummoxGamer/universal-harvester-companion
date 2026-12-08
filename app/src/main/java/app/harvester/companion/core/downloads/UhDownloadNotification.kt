@@ -20,7 +20,6 @@ import mozilla.components.feature.downloads.AbstractFetchDownloadService.Compani
 import app.harvester.companion.R
 import app.harvester.companion.UHApp
 import app.harvester.companion.utils.truncateMiddle
-import mozilla.components.support.utils.DownloadFileUtils
 
 internal object UhDownloadNotification {
 
@@ -138,7 +137,6 @@ internal object UhDownloadNotification {
         downloadState: DownloadState,
         createdTime: Long,
         notificationAccentColor: Int,
-        downloadFileUtils: DownloadFileUtils,
         contentIntent: PendingIntent?,
     ): Notification {
         val fileName = downloadState.fileName?.truncateMiddle(MAX_FILENAME_LENGTH).orEmpty()

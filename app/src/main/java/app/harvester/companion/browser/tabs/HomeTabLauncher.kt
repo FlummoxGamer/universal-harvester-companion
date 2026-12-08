@@ -25,6 +25,7 @@ object HomeTabLauncher {
         isPrivate: Boolean? = null,
     ) {
         if (url.isBlank()) return
+        viewModel.exitEditMode()
         val app = context.applicationContext as? UHApp ?: return
         if (!app.isCoreInitialized()) {
             app.ensureCoreInitialized(startedActivityCount = 1)
@@ -39,8 +40,8 @@ object HomeTabLauncher {
             currentTab.content.private == effectivePrivate &&
             (currentTab.content.url.isBlank() || currentTab.content.url == "about:blank")
 
-        if (canReuseBlankTab) {
-            components.useCases.sessionUseCases.loadUrl(url, currentTab!!.id)
+        if (currentTab != null && canReuseBlankTab) {
+            components.useCases.sessionUseCases.loadUrl(url, currentTab.id)
             if (!effectivePrivate) {
                 TabHistoryStore.recordTabAccess(currentTab.id)
             }

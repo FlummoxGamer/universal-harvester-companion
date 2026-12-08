@@ -145,13 +145,14 @@ object UhPrivacyController {
         syncPerSiteEngineProtections(app, urlOrHost)
     }
 
-    fun applyAllToEngine(ctx: Context) {
+    fun applyAllToEngine(ctx: Context, onApplied: (() -> Unit)? = null) {
         UhGeckoEngineSettings.applyAllToEngine(
             ctx = ctx,
             engine = engineRef,
             mainHandler = mainHandler,
             activeTabUrl = activeTabUrl,
             activeTabIsPrivate = activeTabIsPrivate,
+            onApplied = onApplied,
         )
         pushLightweightSettingsToExtension()
         pushRuntimeConfigToExtension()

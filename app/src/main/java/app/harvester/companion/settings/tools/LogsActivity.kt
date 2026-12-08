@@ -174,7 +174,7 @@ class LogsActivity : AppCompatActivity() {
                                     UHLog.e("diag-test", "Error test message")
                                     UHLog.w("diag-test", "Warning test message")
                                     UHLog.writeLeakLog("Simulated Memory Leak Test")
-                                    UHLog.netNav("GET", "https://test.url/diagnostic", null, false, false)
+                                    UHLog.netNav("GET", "https://test.url/diagnostic")
                                     Toast.makeText(context, "Diagnostics logged and mirrored", Toast.LENGTH_SHORT).show()
                                     refresh()
                                 },

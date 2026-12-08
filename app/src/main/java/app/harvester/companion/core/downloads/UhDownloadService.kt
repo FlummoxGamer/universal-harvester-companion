@@ -189,7 +189,6 @@ class UhDownloadService : AbstractFetchDownloadService() {
                     downloadState = download,
                     createdTime = download.createdTime,
                     notificationAccentColor = R.color.accent,
-                    downloadFileUtils = downloadFileUtils,
                     contentIntent = UhDownloadOpenIntentBuilder.buildOpenIntent(applicationContext, download),
                 )
             }

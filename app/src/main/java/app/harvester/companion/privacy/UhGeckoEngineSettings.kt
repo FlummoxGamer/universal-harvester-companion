@@ -147,11 +147,15 @@ internal object UhGeckoEngineSettings {
         mainHandler: Handler,
         activeTabUrl: String,
         activeTabIsPrivate: Boolean,
+        onApplied: (() -> Unit)? = null,
     ) {
         val app = ctx.applicationContext
-        val eng = engine ?: return
+        val eng = engine ?: run {
+            onApplied?.invoke()
+            return
+        }
         UhAntiFingerprintPolicy.stageModeAwareGeckoConfig(app)
-        mainHandler.post {
+        val applyTask = {
             try {
                 val s = eng.settings
                 val doh = UhDohConfig.resolve(app)
@@ -204,7 +208,14 @@ internal object UhGeckoEngineSettings {
                 applyTextScale(app, eng, mainHandler)
             } catch (e: Exception) {
                 UHLog.w("privacy", "Error applying live settings to GeckoEngine: ${e.message}")
+            } finally {
+                onApplied?.invoke()
             }
+        }
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            applyTask()
+        } else {
+            mainHandler.post { applyTask() }
         }
     }
 

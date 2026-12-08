@@ -119,7 +119,7 @@ object UHLog {
         privateModeMuted = active
     }
 
-    fun netNav(method: String, url: String, referer: String?, hasCookie: Boolean, hasAuth: Boolean) {
+    fun netNav(method: String, url: String) {
         if (privateModeMuted || !verbose) return
         write("net", "NAV $method $url")
     }

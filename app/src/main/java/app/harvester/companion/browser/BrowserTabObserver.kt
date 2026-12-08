@@ -107,10 +107,12 @@ internal object BrowserTabObserver {
                                 if (hadSelectedTab || initialUrl.isNullOrBlank()) {
                                     TabPreviewCache.setLastActiveBitmap(null)
                                     scrollCoordinator?.attachToSession(null)
-                                    try {
-                                        engineViewProvider()?.asView()?.visibility = View.GONE
-                                        engineViewProvider()?.release()
-                                    } catch (_: Exception) {}
+                                    surfaceHelper?.setEngineViewportVisible(
+                                        visible = false,
+                                        compositor = compositorHelper,
+                                        engineSession = null,
+                                    )
+                                    runCatching { engineViewProvider()?.release() }
                                     if (!navigatedHomeOnEmpty && fragment.isAdded) {
                                         navigatedHomeOnEmpty = true
                                         val nav = try {
@@ -233,11 +235,7 @@ internal object BrowserTabObserver {
                                     if (!ReaderModeManager.state.value.isActive) {
                                         val bg = ThemePrefs.resolveBackgroundColorInt(ctx)
                                         compositorHelper.applyClearColor(tab, bg)
-                                        if ((tabChanged || hostChanged) && content.loading && content.progress < 32) {
-                                            compositorHelper.applyCoverColor(engineViewProvider()?.asView(), bg)
-                                        } else if (!content.loading) {
-                                            compositorHelper.clearCover(engineViewProvider())
-                                        }
+                                        compositorHelper.clearCover(engineViewProvider())
                                     }
                                 }
                                 if (tabChanged) {
@@ -246,14 +244,6 @@ internal object BrowserTabObserver {
                                 if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
                                     schedulePreviewCapture(350L)
                                 }
-                            }
-
-                            if (!lastTabLoading && content.loading && content.progress < 25) {
-                                compositorHelper.applyNativeCover(
-                                    context = fragment.context,
-                                    selectedTab = tab,
-                                    forceCoverUntilPaint = true,
-                                )
                             }
 
                             if (!content.loading) {

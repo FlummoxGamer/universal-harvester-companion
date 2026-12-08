@@ -22,41 +22,35 @@ internal object RustPlacesConnection : Connection {
 
     fun init(parentDir: File) =
         synchronized(this) {
-            if (api == null) {
-                api = PlacesApi(File(parentDir, DB_NAME).canonicalPath)
-            }
-            cachedReader = api!!.openReader()
+            val activeApi = api ?: PlacesApi(File(parentDir, DB_NAME).canonicalPath).also { api = it }
+            cachedReader = activeApi.openReader()
         }
 
     override fun registerWithSyncManager() {
-        val api = safeGetApi()
-        check(api != null) { "must call init first" }
+        val api = checkNotNull(safeGetApi()) { "must call init first" }
         api.registerWithSyncManager()
     }
 
     override fun reader(): PlacesReaderConnection =
         synchronized(this) {
-            check(cachedReader != null) { "must call init first" }
-            return cachedReader!!
+            return checkNotNull(cachedReader) { "must call init first" }
         }
 
     override fun newReader(): PlacesReaderConnection =
         synchronized(this) {
-            val api = safeGetApi()
-            check(api != null) { "must call init first" }
+            val api = checkNotNull(safeGetApi()) { "must call init first" }
             return api.openReader()
         }
 
     override fun writer(): PlacesWriterConnection {
-        val api = safeGetApi()
-        check(api != null) { "must call init first" }
+        val api = checkNotNull(safeGetApi()) { "must call init first" }
         return api.getWriter()
     }
 
     override fun close() =
         synchronized(this) {
-            check(api != null) { "must call init first" }
-            api!!.close()
+            val activeApi = checkNotNull(api) { "must call init first" }
+            activeApi.close()
             api = null
         }
 

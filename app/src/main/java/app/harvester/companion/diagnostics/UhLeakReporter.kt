@@ -65,9 +65,9 @@ internal object UhLeakReporter {
             }
         }
 
-        val shouldNotify = context != null &&
+        if (context != null &&
             (entry.lastNotifiedAtMs == 0L || (now - entry.lastNotifiedAtMs) >= NOTIFY_COOLDOWN_MS)
-        if (shouldNotify && context != null) {
+        ) {
             entry.lastNotifiedAtMs = now
             postLeakNotification(context.applicationContext, source, normSig, summary, count)
         }

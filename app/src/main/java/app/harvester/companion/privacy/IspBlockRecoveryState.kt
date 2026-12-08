@@ -126,7 +126,7 @@ object IspBlockRecoveryState {
         // auto-failover to a healthy secondary DoH resolver instead of leaking to ISP DNS.
         if (dohCode != DohProvider.OFF.code || sessionDohEnabled.get()) {
             if (upperErr.contains("UNKNOWN_HOST") || upperErr.contains("NET_TIMEOUT") || upperErr.contains("NET_RESET")) {
-                if (UhDohConfig.advanceFailover(appCtx)) {
+                UhDohConfig.advanceFailover(appCtx) {
                     reloadCurrentTab(appCtx, url)
                 }
             }
@@ -150,8 +150,9 @@ object IspBlockRecoveryState {
         sessionBlockedHosts.add(host)
         val firstActivation = sessionDohEnabled.compareAndSet(false, true)
         UHLog.i("dns", "Silent ISP-block recovery ($reason) for $host -> session DoH active (first=$firstActivation)")
-        UhPrivacyController.applyAllToEngine(ctx)
-        reloadCurrentTab(ctx, url)
+        UhPrivacyController.applyAllToEngine(ctx) {
+            reloadCurrentTab(ctx, url)
+        }
     }
 
     private fun reloadCurrentTab(ctx: Context, fallbackUrl: String) {
@@ -167,7 +168,7 @@ object IspBlockRecoveryState {
             } catch (e: Exception) {
                 UHLog.w("dns", "Auto-reload after DoH switch skipped: ${e.message}")
             }
-        }, 140L)
+        }, 220L)
     }
 
     private fun resolveOsIpsFast(host: String): List<String> {

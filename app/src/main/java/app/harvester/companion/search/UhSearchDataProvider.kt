@@ -19,8 +19,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import mozilla.components.browser.state.selector.selectedTab
 import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -111,7 +109,7 @@ object UhSearchDataProvider {
                             return@async listOf(query)
                         }
                         try {
-                            val remote = suggestionClient.getSuggestions(activeEngine.id, activeEngine.suggestionsUrl, query)
+                            val remote = suggestionClient.getSuggestions(activeEngine.suggestionsUrl, query)
                             if (remote.isNullOrEmpty()) listOf(query) else remote.take(5)
                         } catch (ce: CancellationException) {
                             throw ce
@@ -202,7 +200,7 @@ object UhSearchDataProvider {
                         return@async listOf(query)
                     }
                     try {
-                        val remote = suggestionClient.getSuggestions(activeEngine.id, activeEngine.suggestionsUrl, query)
+                        val remote = suggestionClient.getSuggestions(activeEngine.suggestionsUrl, query)
                         if (remote.isNullOrEmpty()) listOf(query) else remote.take(5)
                     } catch (ce: CancellationException) {
                         throw ce

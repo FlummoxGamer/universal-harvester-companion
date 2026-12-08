@@ -9,14 +9,14 @@ import mozilla.components.concept.engine.EngineView
 
 /**
  * Monitors the internal [SurfaceView] backing [EngineView], defers compositor rendering
- * until [SurfaceHolder] owns a valid surface, and hides [EngineView] when overlays like
- * Search or Home cover the viewport so hardware surfaces never bleed solid white frames.
+ * until [SurfaceHolder] owns a valid surface, and toggles viewport visibility using
+ * [View.INVISIBLE] rather than [View.GONE] so layout geometry stays intact across overlays.
  */
 internal class BrowserSurfaceLifecycleHelper(
     private val engineView: EngineView,
 ) {
-    private val surfaceView: SurfaceView? = findSurfaceView(engineView.asView())
-    private var surfaceReady: Boolean = surfaceView?.holder?.surface?.isValid == true
+    private var trackedSurfaceView: SurfaceView? = findSurfaceView(engineView.asView())
+    private var surfaceReady: Boolean = trackedSurfaceView?.holder?.surface?.isValid == true
     private var pendingReadyAction: (() -> Unit)? = null
     private var fallbackPostRunnable: Runnable? = null
 
@@ -33,17 +33,28 @@ internal class BrowserSurfaceLifecycleHelper(
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             surfaceReady = false
-            cancelPendingAction()
         }
     }
 
     init {
-        surfaceView?.holder?.addCallback(surfaceCallback)
+        trackedSurfaceView?.holder?.addCallback(surfaceCallback)
+    }
+
+    private fun resolveSurfaceView(): SurfaceView? {
+        val current = findSurfaceView(engineView.asView())
+        if (current !== trackedSurfaceView) {
+            runCatching { trackedSurfaceView?.holder?.removeCallback(surfaceCallback) }
+            trackedSurfaceView = current
+            current?.holder?.addCallback(surfaceCallback)
+        }
+        return current
     }
 
     fun isSurfaceReady(): Boolean {
-        val sv = surfaceView ?: return engineView.asView().isAttachedToWindow
-        val valid = sv.holder?.surface?.isValid == true
+        val evView = engineView.asView()
+        if (evView.visibility != View.VISIBLE) return false
+        val sv = resolveSurfaceView() ?: return evView.isAttachedToWindow && evView.width > 0 && evView.height > 0
+        val valid = sv.visibility == View.VISIBLE && sv.holder?.surface?.isValid == true
         surfaceReady = valid
         return valid
     }
@@ -53,7 +64,7 @@ internal class BrowserSurfaceLifecycleHelper(
         if (view.visibility != View.VISIBLE) {
             view.visibility = View.VISIBLE
         }
-        surfaceView?.let { sv ->
+        resolveSurfaceView()?.let { sv ->
             if (sv.visibility != View.VISIBLE) {
                 sv.visibility = View.VISIBLE
             }
@@ -64,15 +75,27 @@ internal class BrowserSurfaceLifecycleHelper(
             return
         }
         pendingReadyAction = action
+        view.requestLayout()
+        scheduleSurfaceCheck(attempt = 0)
+    }
+
+    private fun scheduleSurfaceCheck(attempt: Int) {
+        val view = engineView.asView()
         fallbackPostRunnable?.let { view.removeCallbacks(it) }
-        val fallback = Runnable {
+        val delayMs = if (attempt == 0) 60L else 220L
+        val check = Runnable {
             fallbackPostRunnable = null
             if (isSurfaceReady()) {
                 flushPendingAction()
+            } else if (attempt == 0 && pendingReadyAction != null) {
+                scheduleSurfaceCheck(attempt = 1)
+            } else if (pendingReadyAction != null && view.isAttachedToWindow && view.visibility == View.VISIBLE) {
+                // Ensure the render action still executes if GeckoView uses a non-SurfaceView backing child.
+                flushPendingAction()
             }
         }
-        fallbackPostRunnable = fallback
-        view.postDelayed(fallback, 280L)
+        fallbackPostRunnable = check
+        view.postDelayed(check, delayMs)
     }
 
     fun setEngineViewportVisible(
@@ -81,29 +104,31 @@ internal class BrowserSurfaceLifecycleHelper(
         engineSession: EngineSession?,
     ) {
         val evView = engineView.asView()
+        val sv = resolveSurfaceView()
         if (!visible) {
             cancelPendingAction()
             compositor?.clearCover(engineView)
             compositor?.setSessionActive(engineSession, false)
-            if (evView.visibility != View.GONE) {
-                evView.visibility = View.GONE
+            if (evView.visibility != View.INVISIBLE) {
+                evView.visibility = View.INVISIBLE
             }
-            surfaceView?.let { sv ->
-                if (sv.visibility != View.GONE) sv.visibility = View.GONE
+            if (sv != null && sv.visibility != View.INVISIBLE) {
+                sv.visibility = View.INVISIBLE
             }
         } else {
             if (evView.visibility != View.VISIBLE) {
                 evView.visibility = View.VISIBLE
             }
-            surfaceView?.let { sv ->
-                if (sv.visibility != View.VISIBLE) sv.visibility = View.VISIBLE
+            if (sv != null && sv.visibility != View.VISIBLE) {
+                sv.visibility = View.VISIBLE
             }
         }
     }
 
     fun detach() {
         cancelPendingAction()
-        runCatching { surfaceView?.holder?.removeCallback(surfaceCallback) }
+        runCatching { trackedSurfaceView?.holder?.removeCallback(surfaceCallback) }
+        trackedSurfaceView = null
     }
 
     private fun flushPendingAction() {

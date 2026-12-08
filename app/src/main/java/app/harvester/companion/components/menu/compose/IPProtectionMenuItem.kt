@@ -9,11 +9,11 @@ import app.harvester.companion.components.menu.store.IPProtectionMenuState
 internal fun IPProtectionMenuItem(
     state: IPProtectionMenuState,
     onToggle: () -> Unit,
-    onNavigate: () -> Unit,
 ) {
     MenuItem(
         label = "IP Protection",
         beforeIconPainter = painterResource(R.drawable.ic_globe),
+        stateDescription = state.status.name,
         onClick = onToggle,
     )
 }

@@ -111,6 +111,7 @@ internal fun buildUhToolbarActions(
                 PrivateSearchHistoryStore.record(query)
             }
             try {
+                viewModel.exitEditMode()
                 if (isBrowser) {
                     viewModel.setPendingUrl(target)
                     components.useCases.sessionUseCases.loadUrl(target)
@@ -123,7 +124,6 @@ internal fun buildUhToolbarActions(
                         isPrivate = isPrivateMode,
                     )
                 }
-                viewModel.exitEditMode()
             } catch (e: Exception) {
                 UHLog.throwable("ui_error", "Failed to submit address bar query", e)
             }

@@ -45,6 +45,12 @@ object GeckoWebExtensionBridge {
     private var activeBridgePort: WebExtension.Port? = null
     @Volatile
     private var headerInjectorPort: WebExtension.Port? = null
+    private val bridgeInstallInFlight = AtomicBoolean(false)
+    private val headerInstallInFlight = AtomicBoolean(false)
+    @Volatile
+    private var bridgeExtensionRef: WebExtension? = null
+    @Volatile
+    private var headerExtensionRef: WebExtension? = null
 
     private val _devToolsVisible = MutableStateFlow(false)
     val devToolsVisible: StateFlow<Boolean> = _devToolsVisible.asStateFlow()
@@ -73,10 +79,22 @@ object GeckoWebExtensionBridge {
         if (activeBridgePort != null && headerInjectorPort != null) return
         mainHandler.post {
             if (activeBridgePort == null) {
-                installBridgeExtension(runtime)
+                val cached = bridgeExtensionRef
+                if (cached != null) {
+                    cached.setMessageDelegate(bridgeMessageDelegate, "uhApp")
+                    runtime.webExtensionController.setAllowedInPrivateBrowsing(cached, true)
+                } else {
+                    installBridgeExtension(runtime)
+                }
             }
             if (headerInjectorPort == null) {
-                installHeaderInjectorExtension(runtime)
+                val cachedHeader = headerExtensionRef
+                if (cachedHeader != null) {
+                    cachedHeader.setMessageDelegate(headerMessageDelegate, "uhApp")
+                    runtime.webExtensionController.setAllowedInPrivateBrowsing(cachedHeader, true)
+                } else {
+                    installHeaderInjectorExtension(runtime)
+                }
             }
         }
     }
@@ -94,33 +112,47 @@ object GeckoWebExtensionBridge {
     }
 
     private fun installBridgeExtension(runtime: GeckoRuntime) {
+        if (!bridgeInstallInFlight.compareAndSet(false, true)) return
         runtime.webExtensionController
             .ensureBuiltIn("resource://android/assets/web_extensions/uh_bridge/", "uh-bridge@harvester.app")
             .accept({ ext ->
+                bridgeInstallInFlight.set(false)
                 if (ext != null) {
+                    val firstAttach = bridgeExtensionRef == null
+                    bridgeExtensionRef = ext
                     mainHandler.post {
                         ext.setMessageDelegate(bridgeMessageDelegate, "uhApp")
                         runtime.webExtensionController.setAllowedInPrivateBrowsing(ext, true)
                     }
-                    UHLog.d("ext", "Installed built-in uh-bridge extension")
+                    if (firstAttach) {
+                        UHLog.d("ext", "Installed built-in uh-bridge extension")
+                    }
                 }
             }, { err ->
+                bridgeInstallInFlight.set(false)
                 UHLog.w("ext", "Failed ensuring uh-bridge extension: ${err?.message}")
             })
     }
 
     private fun installHeaderInjectorExtension(runtime: GeckoRuntime) {
+        if (!headerInstallInFlight.compareAndSet(false, true)) return
         runtime.webExtensionController
             .ensureBuiltIn("resource://android/assets/web_extensions/header_injector/", "header-injector@harvester.app")
             .accept({ ext ->
+                headerInstallInFlight.set(false)
                 if (ext != null) {
+                    val firstAttach = headerExtensionRef == null
+                    headerExtensionRef = ext
                     mainHandler.post {
                         ext.setMessageDelegate(headerMessageDelegate, "uhApp")
                         runtime.webExtensionController.setAllowedInPrivateBrowsing(ext, true)
                     }
-                    UHLog.d("ext", "Installed built-in header-injector extension")
+                    if (firstAttach) {
+                        UHLog.d("ext", "Installed built-in header-injector extension")
+                    }
                 }
             }, { err ->
+                headerInstallInFlight.set(false)
                 UHLog.w("ext", "Failed ensuring header-injector extension: ${err?.message}")
             })
     }

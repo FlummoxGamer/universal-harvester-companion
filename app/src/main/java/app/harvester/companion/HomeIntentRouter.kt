@@ -34,6 +34,7 @@ object HomeIntentRouter {
         val targetTabId = intent.getStringExtra(HomeActivity.EXTRA_SELECT_TAB_ID)
         if (!targetTabId.isNullOrBlank()) {
             intent.removeExtra(HomeActivity.EXTRA_SELECT_TAB_ID)
+            browserViewModel.exitEditMode()
             val components = (activity.application as? UHApp)?.components
             if (components != null) {
                 components.useCases.tabsUseCases.selectTab(targetTabId)

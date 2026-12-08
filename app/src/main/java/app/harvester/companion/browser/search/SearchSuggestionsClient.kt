@@ -23,7 +23,7 @@ class SearchSuggestionClient {
             .build()
     }
 
-    suspend fun getSuggestions(engineId: String, suggestionsUrl: String?, query: String): List<String>? {
+    suspend fun getSuggestions(suggestionsUrl: String?, query: String): List<String>? {
         if (suggestionsUrl.isNullOrBlank()) return emptyList()
 
         val url = suggestionsUrl.replace("%s", URLEncoder.encode(query, "UTF-8"))

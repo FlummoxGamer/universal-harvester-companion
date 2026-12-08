@@ -1,0 +1,171 @@
+package app.harvester.companion.wallpaper
+
+import android.content.Context
+import android.net.Uri
+import app.harvester.companion.UHLog
+import com.arthenica.ffmpegkit.FFmpegKit
+import com.arthenica.ffmpegkit.FFmpegKitConfig
+import com.arthenica.ffmpegkit.ReturnCode
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+internal object WallpaperVideoFfmpegTrimmer {
+
+    fun streamCopyTrimFromUriAsync(
+        ctx: Context,
+        uri: Uri,
+        destDir: File,
+        startMs: Long,
+        endMs: Long,
+        onProgress: ((Float) -> Unit)?,
+        cancelToken: WallpaperMediaProcessor.TrimCancellationToken?,
+    ): File? {
+        val ext = WallpaperVideoProbeHelper.guessVideoExtensionFromUri(ctx, uri)
+            .takeIf { it in setOf("mp4", "mkv", "webm", "mov", "m4v") } ?: "mp4"
+        val outFile = File(destDir, "motion_${System.currentTimeMillis()}.$ext")
+        val targetDurationMs = (endMs - startMs).coerceAtLeast(500L).toDouble()
+        val safInput = try {
+            FFmpegKitConfig.getSafParameterForRead(ctx, uri)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val startStr = "%.3f".format(Locale.US, startMs / 1000.0)
+        val durStr = "%.3f".format(Locale.US, targetDurationMs / 1000.0)
+        val faststart = if (ext == "mp4" || ext == "mov" || ext == "m4v") "-movflags +faststart " else ""
+        val cmd = "-y -noaccurate_seek -ss $startStr -i \"$safInput\" -t $durStr -map 0:v:0 -c:v copy -an -fflags +genpts -avoid_negative_ts make_zero $faststart\"${outFile.absolutePath}\""
+
+        return runFfmpegAsyncWithProgress(
+            cmd = cmd,
+            outFile = outFile,
+            targetDurationMs = targetDurationMs,
+            basePct = 0.16f,
+            maxPct = 0.92f,
+            timeoutSeconds = 25L,
+            onProgress = onProgress,
+            cancelToken = cancelToken,
+            verifyTrack = true,
+        )
+    }
+
+    fun reencodeTrimFromUriAsync(
+        ctx: Context,
+        uri: Uri,
+        destDir: File,
+        startMs: Long,
+        endMs: Long,
+        onProgress: ((Float) -> Unit)?,
+        cancelToken: WallpaperMediaProcessor.TrimCancellationToken?,
+    ): File? {
+        val outFile = File(destDir, "motion_${System.currentTimeMillis()}.mp4")
+        val targetDurationMs = (endMs - startMs).coerceAtLeast(500L).toDouble()
+        val safInput = try {
+            FFmpegKitConfig.getSafParameterForRead(ctx, uri)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val startStr = "%.3f".format(Locale.US, startMs / 1000.0)
+        val durStr = "%.3f".format(Locale.US, targetDurationMs / 1000.0)
+        val scaleFilter = "scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        val cmd = "-y -ss $startStr -i \"$safInput\" -t $durStr -map 0:v:0 -c:v libx264 -preset ultrafast -tune fastdecode -crf 21 -pix_fmt yuv420p -vf \"$scaleFilter\" -an -movflags +faststart \"${outFile.absolutePath}\""
+
+        return runFfmpegAsyncWithProgress(
+            cmd = cmd,
+            outFile = outFile,
+            targetDurationMs = targetDurationMs,
+            basePct = 0.18f,
+            maxPct = 0.92f,
+            timeoutSeconds = 45L,
+            onProgress = onProgress,
+            cancelToken = cancelToken,
+            verifyTrack = true,
+        )
+    }
+
+    private fun runFfmpegAsyncWithProgress(
+        cmd: String,
+        outFile: File,
+        targetDurationMs: Double,
+        basePct: Float,
+        maxPct: Float,
+        timeoutSeconds: Long,
+        onProgress: ((Float) -> Unit)?,
+        cancelToken: WallpaperMediaProcessor.TrimCancellationToken?,
+        verifyTrack: Boolean,
+    ): File? {
+        if (cancelToken?.isCancelled == true) return null
+        val latch = CountDownLatch(1)
+        val succeeded = AtomicBoolean(false)
+        var lastPct = basePct
+
+        val session = try {
+            FFmpegKit.executeAsync(
+                cmd,
+                { completed ->
+                    val ok = ReturnCode.isSuccess(completed.returnCode) &&
+                        cancelToken?.isCancelled != true &&
+                        outFile.exists() &&
+                        outFile.length() > 1024L
+                    succeeded.set(ok)
+                    cancelToken?.clearSession(completed.sessionId)
+                    latch.countDown()
+                },
+                null,
+                { stats ->
+                    val currentMs = stats.time.toDouble()
+                    if (currentMs > 0.0 && targetDurationMs > 0.0) {
+                        val frac = (currentMs / targetDurationMs).coerceIn(0.0, 1.0).toFloat()
+                        val pct = (basePct + frac * (maxPct - basePct)).coerceIn(basePct, maxPct)
+                        if (pct - lastPct >= 0.02f) {
+                            lastPct = pct
+                            onProgress?.invoke(pct)
+                        }
+                    }
+                },
+            )
+        } catch (e: Exception) {
+            UHLog.w("video_warn", "FFmpegKit executeAsync launch failed: ${e.message}")
+            outFile.delete()
+            return null
+        }
+
+        cancelToken?.attachSession(session.sessionId)
+
+        val finishedInTime = try {
+            latch.await(timeoutSeconds, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            try { FFmpegKit.cancel(session.sessionId) } catch (_: Exception) {}
+            cancelToken?.clearSession(session.sessionId)
+            outFile.delete()
+            return null
+        }
+
+        if (!finishedInTime) {
+            UHLog.w("video_warn", "FFmpeg trim timed out after ${timeoutSeconds}s; cancelling session.")
+            try { FFmpegKit.cancel(session.sessionId) } catch (_: Exception) {}
+            cancelToken?.clearSession(session.sessionId)
+            outFile.delete()
+            return null
+        }
+
+        if (!succeeded.get() || cancelToken?.isCancelled == true) {
+            outFile.delete()
+            return null
+        }
+
+        if (verifyTrack) {
+            val probe = WallpaperVideoProbeHelper.probeVideo(outFile.absolutePath)
+            if (!probe.hasVideoTrack && probe.width <= 0 && probe.height <= 0) {
+                UHLog.w("video_warn", "FFmpeg trimmed output had no valid video track; discarding.")
+                outFile.delete()
+                return null
+            }
+        }
+
+        return outFile
+    }
+}

@@ -26,10 +26,8 @@ internal fun TrackersBlockedPanel(
     title: String,
     url: String,
     numberOfTrackersBlocked: Int,
-    numberOfTrackersBlockedThisWeek: Int,
     bucketedTrackers: TrackerBuckets,
     onTrackerCategoryClick: (TrackingProtectionCategory) -> Unit,
-    onTrackersBlockedThisWeekClicked: () -> Unit,
     onBackButtonClick: () -> Unit,
 ) {
     MenuScaffold(

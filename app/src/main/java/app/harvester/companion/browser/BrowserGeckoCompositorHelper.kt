@@ -29,17 +29,18 @@ import org.mozilla.geckoview.GeckoSession
 import java.lang.reflect.Field
 
 /**
- * Synchronizes native engine clear-color, bounded first-paint covers, and deterministic
- * compositor/surface recovery after background sleep or child-process termination.
+ * Synchronizes native engine clear-color, clears stuck covers, waits cleanly for pending
+ * EngineSessions, and runs atomic compositor recovery only after verified crashes/kills.
  */
 internal class BrowserGeckoCompositorHelper(
     private val scope: CoroutineScope,
     private val engineViewProvider: () -> EngineView?,
 ) {
     companion object {
-        private const val COVER_FAILSAFE_MS = 350L
+        private const val COVER_FAILSAFE_MS = 280L
         private const val RECOVERY_COOLDOWN_MS = 2_500L
-        private const val RESUME_COALESCE_MS = 300L
+        private const val RENDER_COALESCE_MS = 60L
+        private const val PENDING_SESSION_GRACE_MS = 1_200L
         private const val SESSION_WAIT_TIMEOUT_MS = 4_000L
 
         private val geckoSessionField: Field? by lazy {
@@ -52,9 +53,12 @@ internal class BrowserGeckoCompositorHelper(
     }
 
     private var coverClearJob: Job? = null
+    private var pendingSessionWaitJob: Job? = null
     private var recoveryJob: Job? = null
     private var lastRecoveredTabId: String? = null
     private var lastRecoveryAtMs: Long = 0L
+    private var lastRenderedTabId: String? = null
+    private var lastRenderedSession: EngineSession? = null
     private var lastEnsureAtMs: Long = 0L
 
     fun resolveEffectiveBgColor(context: Context): Int {
@@ -78,7 +82,6 @@ internal class BrowserGeckoCompositorHelper(
         browserLayout.setBackgroundColor(bg)
         swipeRefresh.setBackgroundColor(bg)
         applyClearColor(selectedTab, bg)
-        // Keep EngineView wrapper transparent so it never paints a solid curtain over its SurfaceView
         engineViewProvider()?.asView()?.setBackgroundColor(Color.TRANSPARENT)
     }
 
@@ -94,10 +97,10 @@ internal class BrowserGeckoCompositorHelper(
     }
 
     fun applyCoverColor(rootView: View?, colorInt: Int) {
-        if (rootView == null) return
+        if (rootView == null || colorInt == Color.TRANSPARENT) return
         if (ReaderModeManager.state.value.isActive) return
         val applied = invokeCoverUntilFirstPaint(rootView, colorInt)
-        if (applied && colorInt != Color.TRANSPARENT) {
+        if (applied) {
             coverClearJob?.cancel()
             coverClearJob = scope.launch {
                 delay(COVER_FAILSAFE_MS)
@@ -117,24 +120,17 @@ internal class BrowserGeckoCompositorHelper(
     fun applyNativeCover(
         context: Context?,
         selectedTab: TabSessionState?,
-        forceCoverUntilPaint: Boolean,
+        @Suppress("UNUSED_PARAMETER") forceCoverUntilPaint: Boolean = false,
     ) {
         val ctx = context ?: return
-        val readerActive = ReaderModeManager.state.value.isActive
-        val bg = resolveEffectiveBgColor(ctx)
-        applyClearColor(selectedTab, bg)
-        engineViewProvider()?.asView()?.let { ev ->
-            ev.setBackgroundColor(Color.TRANSPARENT)
-            if (forceCoverUntilPaint && !readerActive) {
-                applyCoverColor(ev, bg)
-            }
-        }
+        applyClearColor(selectedTab, resolveEffectiveBgColor(ctx))
+        engineViewProvider()?.asView()?.setBackgroundColor(Color.TRANSPARENT)
+        clearCover(engineViewProvider())
     }
 
     /**
-     * Single-flight foreground wake for the active GeckoSession: clears stuck covers,
-     * ensures extension bridge health, waits for a valid SurfaceHolder, and runs full
-     * compositor reset + silent reload if child processes or GPU surface died in background.
+     * Ensures the active GeckoSession renders on screen without prematurely tearing down
+     * brand-new tabs whose EngineSession is still binding asynchronously.
      */
     fun ensureSessionActiveAndRendered(
         context: Context?,
@@ -142,6 +138,7 @@ internal class BrowserGeckoCompositorHelper(
         engineView: EngineView?,
         surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
         scrollCoordinator: BrowserScrollCoordinator? = null,
+        forceRender: Boolean = false,
     ) {
         val ev = engineView ?: engineViewProvider() ?: return
         app.harvester.companion.GeckoWebExtensionBridge.ensureExtensionsHealthy(components.runtime)
@@ -156,15 +153,13 @@ internal class BrowserGeckoCompositorHelper(
         if (context != null) {
             applyClearColor(tab, resolveEffectiveBgColor(context))
         }
-
-        if (!tab.content.loading || tab.content.progress >= 25) {
-            clearCover(ev)
-        }
+        clearCover(ev)
 
         val needsPendingRecovery = AppSleepManager.peekTabNeedsRecovery(tab.id)
         val hasRealUrl = tab.content.url.isNotBlank() && tab.content.url != "about:blank"
 
         if (tab.engineState.crashed || needsPendingRecovery) {
+            pendingSessionWaitJob?.cancel()
             recoverTabProcess(
                 components = components,
                 tab = tab,
@@ -180,12 +175,10 @@ internal class BrowserGeckoCompositorHelper(
         val engineSession = tab.engineState.engineSession
         if (engineSession == null) {
             if (hasRealUrl) {
-                recoverTabProcess(
-                    components = components,
-                    tab = tab,
-                    reason = "resume_missing_session",
+                waitAndRenderPendingSession(
                     context = context,
-                    forceReload = true,
+                    components = components,
+                    tabId = tab.id,
                     surfaceHelper = surfaceHelper,
                     scrollCoordinator = scrollCoordinator,
                 )
@@ -193,8 +186,18 @@ internal class BrowserGeckoCompositorHelper(
             return
         }
 
+        pendingSessionWaitJob?.cancel()
         val now = SystemClock.elapsedRealtime()
-        if ((now - lastEnsureAtMs) < RESUME_COALESCE_MS) return
+        val sameRendered = lastRenderedTabId == tab.id && lastRenderedSession === engineSession
+        if (!forceRender &&
+            sameRendered &&
+            (now - lastEnsureAtMs) < RENDER_COALESCE_MS &&
+            surfaceHelper?.isSurfaceReady() == true
+        ) {
+            return
+        }
+        lastRenderedTabId = tab.id
+        lastRenderedSession = engineSession
         lastEnsureAtMs = now
 
         scrollCoordinator?.attachToSession(engineSession)
@@ -209,6 +212,61 @@ internal class BrowserGeckoCompositorHelper(
             surfaceHelper.runWhenSurfaceReady(renderTask)
         } else {
             renderTask()
+        }
+    }
+
+    private fun waitAndRenderPendingSession(
+        context: Context?,
+        components: Components,
+        tabId: String,
+        surfaceHelper: BrowserSurfaceLifecycleHelper?,
+        scrollCoordinator: BrowserScrollCoordinator?,
+    ) {
+        if (pendingSessionWaitJob?.isActive == true) return
+        pendingSessionWaitJob = scope.launch(Dispatchers.Main) {
+            val attachedSession = withTimeoutOrNull(PENDING_SESSION_GRACE_MS) {
+                components.store.stateFlow
+                    .map { state -> state.tabs.firstOrNull { it.id == tabId }?.engineState?.engineSession }
+                    .firstOrNull { it != null }
+            }
+            val latestTab = components.store.state.tabs.firstOrNull { it.id == tabId } ?: return@launch
+            if (components.store.state.selectedTabId != tabId) return@launch
+
+            if (attachedSession != null && !latestTab.engineState.crashed) {
+                if (context != null) applyClearColor(latestTab, resolveEffectiveBgColor(context))
+                scrollCoordinator?.attachToSession(attachedSession)
+                val renderTask = {
+                    engineViewProvider()?.let { ev ->
+                        clearCover(ev)
+                        val androidView = ev.asView()
+                        androidView.visibility = View.VISIBLE
+                        androidView.setBackgroundColor(Color.TRANSPARENT)
+                        setSessionActive(attachedSession, true)
+                        runCatching { ev.render(attachedSession) }
+                        androidView.requestLayout()
+                        androidView.invalidate()
+                    }
+                    Unit
+                }
+                if (surfaceHelper != null) {
+                    surfaceHelper.runWhenSurfaceReady(renderTask)
+                } else {
+                    renderTask()
+                }
+                lastRenderedTabId = tabId
+                lastRenderedSession = attachedSession
+                lastEnsureAtMs = SystemClock.elapsedRealtime()
+            } else {
+                recoverTabProcess(
+                    components = components,
+                    tab = latestTab,
+                    reason = if (latestTab.engineState.crashed) "pending_crashed" else "resume_missing_session",
+                    context = context,
+                    forceReload = true,
+                    surfaceHelper = surfaceHelper,
+                    scrollCoordinator = scrollCoordinator,
+                )
+            }
         }
     }
 
@@ -243,11 +301,11 @@ internal class BrowserGeckoCompositorHelper(
 
         recoveryJob?.cancel()
         recoveryJob = scope.launch(Dispatchers.Main) {
-            engineViewProvider()?.let { ev ->
-                clearCover(ev)
-                runCatching { ev.release() }
-            }
             if (wasCrashed) {
+                engineViewProvider()?.let { ev ->
+                    clearCover(ev)
+                    runCatching { ev.release() }
+                }
                 components.store.dispatch(CrashAction.RestoreCrashedSessionAction(tabId))
             }
 
@@ -289,6 +347,9 @@ internal class BrowserGeckoCompositorHelper(
                     androidView.requestLayout()
                     androidView.invalidate()
                 }
+                lastRenderedTabId = tabId
+                lastRenderedSession = resolvedSession
+                lastEnsureAtMs = SystemClock.elapsedRealtime()
                 val currentLatest = components.store.state.tabs.firstOrNull { it.id == tabId }
                 val targetUrl = currentLatest?.content?.url.orEmpty()
                 val canSilentlyReload = shouldReloadAfterAttach &&
@@ -315,6 +376,8 @@ internal class BrowserGeckoCompositorHelper(
     fun cancel() {
         coverClearJob?.cancel()
         coverClearJob = null
+        pendingSessionWaitJob?.cancel()
+        pendingSessionWaitJob = null
         recoveryJob?.cancel()
         recoveryJob = null
     }

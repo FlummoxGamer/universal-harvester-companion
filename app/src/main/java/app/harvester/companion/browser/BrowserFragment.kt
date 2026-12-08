@@ -17,8 +17,6 @@ import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.databinding.FragmentBrowserBinding
 import app.harvester.companion.theme.UHTheme
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.concept.engine.EngineView
 
@@ -94,11 +92,7 @@ class BrowserFragment : Fragment() {
         engineAndroidView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         val initialTab = components.store.state.selectedTab
         compositor.applyClearColor(initialTab, initialBg)
-        val shouldCoverInitially = !ReaderModeManager.state.value.isActive &&
-            (initialTab == null || (initialTab.content.loading && initialTab.content.progress < 32))
-        if (shouldCoverInitially) {
-            compositor.applyCoverColor(engineAndroidView, initialBg)
-        }
+        compositor.clearCover(engineView)
 
         val overlayComposeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
@@ -113,10 +107,9 @@ class BrowserFragment : Fragment() {
                         isBarBottomFlow = viewModel.isBarBottom,
                         pendingUrlFlow = viewModel.pendingUrl,
                         onBeforeNavigation = {
-                            compositor.applyNativeCover(
-                                context = context,
-                                selectedTab = components.store.state.selectedTab,
-                                forceCoverUntilPaint = true,
+                            compositor.applyClearColor(
+                                components.store.state.selectedTab,
+                                ThemePrefs.resolveBackgroundColorInt(context),
                             )
                         },
                         downloadAlertFlow = downloadCoordinator.alertState,
@@ -144,8 +137,8 @@ class BrowserFragment : Fragment() {
                 val activeTab = components.store.state.selectedTab
                 val canReuseBlank = activeTab != null &&
                     (activeTab.content.url.isBlank() || activeTab.content.url == "about:blank")
-                if (canReuseBlank) {
-                    components.useCases.sessionUseCases.loadUrl(urlToLoad, activeTab!!.id)
+                if (activeTab != null && canReuseBlank) {
+                    components.useCases.sessionUseCases.loadUrl(urlToLoad, activeTab.id)
                 } else {
                     components.useCases.tabsUseCases.addTab(
                         url = urlToLoad,
@@ -214,21 +207,16 @@ class BrowserFragment : Fragment() {
             swipeRefresh = b.swipeRefresh,
             selectedTab = selected,
         )
-        if (selected?.content?.loading == true && selected.content.progress < 32) {
-            compositor.applyNativeCover(
-                context = ctx,
-                selectedTab = selected,
-                forceCoverUntilPaint = true,
-            )
-        }
     }
 
     private fun schedulePreviewCapture(delayMs: Long) {
-        loadCaptureJob?.cancel()
-        loadCaptureJob = viewLifecycleOwner.lifecycleScope.launch {
-            delay(delayMs)
-            captureCurrentTabPreview()
-        }
+        loadCaptureJob = BrowserPreviewCapture.schedulePreviewCapture(
+            scope = viewLifecycleOwner.lifecycleScope,
+            existingJob = loadCaptureJob,
+            delayMs = delayMs,
+            tabProvider = { (context?.applicationContext as? UHApp)?.components?.store?.state?.selectedTab },
+            engineViewProvider = { engineViewRef },
+        )
     }
 
     private fun captureCurrentTabPreview(onComplete: ((Bitmap?) -> Unit)? = null) {
@@ -253,22 +241,10 @@ class BrowserFragment : Fragment() {
         }
         val components = (requireContext().applicationContext as UHApp).components
         val state = components.store.state.selectedTab
-        if (state != null && state.content.canGoBack) {
-            compositorHelper?.applyNativeCover(
-                context = context,
-                selectedTab = state,
-                forceCoverUntilPaint = true,
-            )
-        }
         if (featureHost.onBackPressed()) {
             return true
         }
         if (state != null && state.content.canGoBack) {
-            compositorHelper?.applyNativeCover(
-                context = context,
-                selectedTab = state,
-                forceCoverUntilPaint = true,
-            )
             components.useCases.sessionUseCases.goBack.invoke(state.id)
             return true
         }
@@ -290,7 +266,7 @@ class BrowserFragment : Fragment() {
             engineSession = session,
         )
         if (!hidden && isResumed && !viewModel.isEditing.value) {
-            recoverCompositorSurface()
+            recoverCompositorSurface(forceRender = true)
         }
     }
 
@@ -299,7 +275,7 @@ class BrowserFragment : Fragment() {
         app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
         if (!viewModel.isEditing.value && !isHidden) {
-            recoverCompositorSurface()
+            recoverCompositorSurface(forceRender = true)
         } else {
             val components = (context?.applicationContext as? UHApp)?.components
             surfaceHelper?.setEngineViewportVisible(
@@ -334,7 +310,7 @@ class BrowserFragment : Fragment() {
         downloadCoordinator.onStop()
     }
 
-    private fun recoverCompositorSurface() {
+    private fun recoverCompositorSurface(forceRender: Boolean = false) {
         val ctx = context ?: return
         val components = (ctx.applicationContext as? UHApp)?.components ?: return
         val compositor = compositorHelper ?: return
@@ -345,6 +321,7 @@ class BrowserFragment : Fragment() {
             engineView = ev,
             surfaceHelper = surfaceHelper,
             scrollCoordinator = scrollCoordinator,
+            forceRender = forceRender,
         )
     }
 

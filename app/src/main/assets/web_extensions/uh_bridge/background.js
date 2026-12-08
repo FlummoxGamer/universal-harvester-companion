@@ -15,7 +15,7 @@
         .catch(() => {});
 
     if (typeof B.bootstrapUserscriptRegistry === "function") {
-        setTimeout(() => B.bootstrapUserscriptRegistry(0), 60);
+        setTimeout(() => B.bootstrapUserscriptRegistry(0), 450);
     }
 
     api.runtime.onMessage.addListener((message, sender) => {

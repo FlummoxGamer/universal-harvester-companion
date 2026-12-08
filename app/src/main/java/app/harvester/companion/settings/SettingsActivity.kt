@@ -159,10 +159,11 @@ class SettingsActivity : AppCompatActivity() {
 
                         SettingsCategory("About")
                         UhSettingsCardGroup {
+                            val latestManifest = updateManifest
                             val systemUpdateSubtitle = when {
                                 downloadState is UpdateDownloadState.ReadyToInstall -> "Update ready to install"
                                 downloadState is UpdateDownloadState.Downloading -> "Downloading update…"
-                                updateBadgeVisible && updateManifest != null -> "Update available • v${updateManifest!!.versionName}"
+                                updateBadgeVisible && latestManifest != null -> "Update available • v${latestManifest.versionName}"
                                 else -> null
                             }
                             SettingsRow(

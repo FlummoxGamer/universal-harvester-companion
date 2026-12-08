@@ -126,7 +126,7 @@ internal class BrowserSearchController(
             if (!isUrl && typed.length >= 2 && showRemote) {
                 try {
                     val engine = SearchEnginePrefs.currentEntry(context)
-                    val remote = suggestionClient.getSuggestions(engine.id, engine.suggestionsUrl, typed)
+                    val remote = suggestionClient.getSuggestions(engine.suggestionsUrl, typed)
                     if (remote != null) {
                         combined = remote + combined
                     }

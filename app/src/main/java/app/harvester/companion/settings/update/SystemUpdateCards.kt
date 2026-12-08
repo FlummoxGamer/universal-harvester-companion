@@ -64,13 +64,10 @@ internal fun HeroUpdateStatusCard(
     val hasUpdate = manifest != null && manifest.versionCode > BuildConfig.VERSION_CODE
     val isCrossChannel = channel != UpdateMirrorResolver.defaultChannel()
 
-    val surfaceColor = when (downloadState) {
-        is UpdateDownloadState.Error -> MaterialTheme.colorScheme.errorContainer
-        is UpdateDownloadState.ReadyToInstall -> MaterialTheme.colorScheme.surfaceContainerHigh
-        is UpdateDownloadState.Downloading,
-        is UpdateDownloadState.Verifying,
-        is UpdateDownloadState.Installing -> MaterialTheme.colorScheme.surfaceContainerHigh
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    val surfaceColor = if (downloadState is UpdateDownloadState.Error) {
+        MaterialTheme.colorScheme.errorContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val borderColor = when (downloadState) {
         is UpdateDownloadState.Error -> MaterialTheme.colorScheme.error.copy(alpha = 0.45f)

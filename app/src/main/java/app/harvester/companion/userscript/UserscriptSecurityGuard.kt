@@ -43,9 +43,10 @@ object UserscriptSecurityGuard {
      * Blocks non-HTTP(S) schemes and prevents remote websites from probing loopback/private LAN hosts.
      */
     fun isAllowedNetworkUrl(targetUrl: String?, pageUrl: String? = null): Boolean {
-        if (!isHttpOrHttps(targetUrl)) return false
+        val cleanTarget = targetUrl?.trim() ?: return false
+        if (!isHttpOrHttps(cleanTarget)) return false
         val targetHost = try {
-            URI(targetUrl!!.trim()).host?.lowercase().orEmpty()
+            URI(cleanTarget).host?.lowercase().orEmpty()
         } catch (_: Exception) {
             return false
         }

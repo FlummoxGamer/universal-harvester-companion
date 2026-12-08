@@ -248,10 +248,10 @@ private fun BrowserExtensionUnifiedRow(
                         modifier = Modifier.weight(1f, fill = false)
                     )
 
-                    if (badgeText.isNotEmpty()) {
-                        val badgeBg = action?.badgeBackgroundColor?.let { Color(it) }
+                    if (badgeText.isNotEmpty() && action != null) {
+                        val badgeBg = action.badgeBackgroundColor?.let { Color(it) }
                             ?: MaterialTheme.colorScheme.primary
-                        val badgeFg = action?.badgeTextColor?.let { Color(it) }
+                        val badgeFg = action.badgeTextColor?.let { Color(it) }
                             ?: MaterialTheme.colorScheme.onPrimary
                         Box(
                             modifier = Modifier
@@ -290,7 +290,7 @@ private fun BrowserExtensionUnifiedRow(
                 val subtitle = when {
                     !entry.enabled -> "Disabled · Tap for settings"
                     isPrivateTab && !entry.allowedInPrivateBrowsing -> "Blocked in Private Browsing · Tap to allow"
-                    hasPopupAction && action != null -> action.title?.takeIf {
+                    hasPopupAction -> action?.title?.takeIf {
                         it.isNotBlank() && !it.equals(entry.name, ignoreCase = true)
                     } ?: "Tap to open popup"
                     !entry.meta?.optionsPageUrl.isNullOrBlank() -> "Active · Tap for settings"

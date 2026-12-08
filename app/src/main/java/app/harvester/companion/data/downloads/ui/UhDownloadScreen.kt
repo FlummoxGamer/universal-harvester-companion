@@ -131,11 +131,12 @@ fun UhDownloadScreen(
             else -> {}
         }
 
-        if (uiState.fileToRename != null) {
+        val renameTarget = uiState.fileToRename
+        if (renameTarget != null) {
             UhDownloadRenameDialog(
-                originalName = uiState.fileToRename!!.fileName ?: "download",
+                originalName = renameTarget.fileName ?: "download",
                 onDismiss = { downloadsStore.dispatch(UhDownloadUIAction.RenameFileDismissed) },
-                onConfirm = { newName -> downloadsStore.dispatch(UhDownloadUIAction.RenameFileConfirmed(uiState.fileToRename!!, newName)) }
+                onConfirm = { newName -> downloadsStore.dispatch(UhDownloadUIAction.RenameFileConfirmed(renameTarget, newName)) }
             )
         }
 

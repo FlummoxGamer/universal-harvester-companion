@@ -36,6 +36,8 @@ class UhUpdateService : Service() {
     private var downloadJob: Job? = null
     @Volatile
     private var activeTargetKey: String = ""
+    @Volatile
+    private var isForegroundPromoted: Boolean = false
 
     private val pauseRequested = AtomicBoolean(false)
     private val cancelRequested = AtomicBoolean(false)
@@ -50,6 +52,7 @@ class UhUpdateService : Service() {
                 val apkUrl = intent.getStringExtra(EXTRA_APK_URL).orEmpty()
                 val sha256 = intent.getStringExtra(EXTRA_SHA256).orEmpty()
                 val isAuto = intent.getBooleanExtra(EXTRA_IS_AUTO, false)
+                ensureForegroundContract(versionName.ifBlank { UpdatePrefs.activeVersionName(this) })
                 beginOrRestartDownload(versionName, versionCode, apkUrl, sha256, isAuto)
             }
 
@@ -59,9 +62,11 @@ class UhUpdateService : Service() {
                 val apkUrl = UpdatePrefs.activeUrl(this)
                 val sha256 = UpdatePrefs.activeSha256(this)
                 val isAuto = UpdatePrefs.activeIsAuto(this)
+                ensureForegroundContract(versionName)
                 if (apkUrl.isNotBlank() && versionName.isNotBlank()) {
                     beginOrRestartDownload(versionName, versionCode, apkUrl, sha256, isAuto)
                 } else {
+                    stopForegroundSafely(removeNotification = true)
                     stopSelf()
                 }
             }
@@ -85,7 +90,7 @@ class UhUpdateService : Service() {
                         UhUpdateNotification.NOTIFICATION_ID,
                         UhUpdateNotification.createPausedNotification(this, vName, copied, -1L, "Paused by user"),
                     )
-                    stopForeground(STOP_FOREGROUND_DETACH)
+                    stopForegroundSafely(removeNotification = false)
                     stopSelf()
                 }
             }
@@ -104,7 +109,13 @@ class UhUpdateService : Service() {
                 UpdateRepository.onProgressUpdate(UpdateDownloadState.Idle)
                 UpdateRepository.refreshCacheSize(this)
                 UhUpdateNotification.cancelAll(this)
-                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopForegroundSafely(removeNotification = true)
+                stopSelf()
+            }
+
+            else -> {
+                ensureForegroundContract(UpdatePrefs.activeVersionName(this))
+                stopForegroundSafely(removeNotification = true)
                 stopSelf()
             }
         }
@@ -119,6 +130,7 @@ class UhUpdateService : Service() {
         isAutoDownload: Boolean,
     ) {
         if (apkUrl.isBlank() || versionName.isBlank()) {
+            stopForegroundSafely(removeNotification = true)
             stopSelf()
             return
         }
@@ -181,7 +193,7 @@ class UhUpdateService : Service() {
             DownloadOutcome.Cancelled -> {
                 if (activeTargetKey == "$versionCode:$apkUrl") {
                     UhUpdateNotification.cancelAll(this)
-                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopForegroundSafely(removeNotification = true)
                     stopSelf()
                 }
             }
@@ -197,7 +209,7 @@ class UhUpdateService : Service() {
                         waitingForPolicy = outcome.waitingForPolicy,
                     )
                 )
-                stopForeground(STOP_FOREGROUND_DETACH)
+                stopForegroundSafely(removeNotification = false)
                 UhUpdateNotification.ensureChannels(this).notify(
                     UhUpdateNotification.NOTIFICATION_ID,
                     UhUpdateNotification.createPausedNotification(
@@ -242,7 +254,7 @@ class UhUpdateService : Service() {
             return
         }
 
-        stopForeground(STOP_FOREGROUND_DETACH)
+        stopForegroundSafely(removeNotification = false)
         UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(versionName))
         UhUpdateNotification.ensureChannels(this).notify(
             UhUpdateNotification.NOTIFICATION_ID,
@@ -302,13 +314,29 @@ class UhUpdateService : Service() {
 
     private fun finishWithError(reason: String) {
         UpdateRepository.onProgressUpdate(UpdateDownloadState.Error(reason, canRetry = true))
-        stopForeground(STOP_FOREGROUND_DETACH)
+        stopForegroundSafely(removeNotification = false)
         UhUpdateNotification.ensureChannels(this).notify(
             UhUpdateNotification.NOTIFICATION_ID,
             UhUpdateNotification.createFailedNotification(this, reason),
         )
         UpdateRepository.refreshCacheSize(this)
         stopSelf()
+    }
+
+    private fun ensureForegroundContract(versionName: String) {
+        if (isForegroundPromoted) return
+        val label = versionName.ifBlank { UpdatePrefs.activeVersionName(this) }.ifBlank { "latest" }
+        promoteForeground(
+            UhUpdateNotification.createProgressNotification(
+                context = this,
+                versionName = label,
+                bytesDownloaded = 0L,
+                totalBytes = -1L,
+                speedBps = null,
+                etaSeconds = null,
+                mirrorLabel = "",
+            )
+        )
     }
 
     private fun promoteForeground(notification: android.app.Notification) {
@@ -321,9 +349,19 @@ class UhUpdateService : Service() {
         } else {
             startForeground(UhUpdateNotification.NOTIFICATION_ID, notification)
         }
+        isForegroundPromoted = true
+    }
+
+    private fun stopForegroundSafely(removeNotification: Boolean) {
+        if (!isForegroundPromoted) return
+        isForegroundPromoted = false
+        runCatching {
+            stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
+        }
     }
 
     override fun onDestroy() {
+        isForegroundPromoted = false
         serviceScope.cancel()
         super.onDestroy()
     }

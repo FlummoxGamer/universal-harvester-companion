@@ -112,24 +112,27 @@
     async function bootstrapUserscriptRegistry(attempt) {
         if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
         const tryIdx = typeof attempt === "number" ? attempt : 0;
-        if (hasSyncedOnce && tryIdx > 0) return;
+        if (hasSyncedOnce) return;
 
         const gen = ++registryGeneration;
         let manifest;
         try {
             manifest = await api.runtime.sendNativeMessage("uhApp", { type: "GET_USERSCRIPT_MANIFEST" });
         } catch (err) {
-            // Native MessageDelegate binds asynchronously on cold startup; retry with backoff before warning.
-            if (tryIdx < 4 && !hasSyncedOnce) {
-                const delayMs = [180, 450, 1000, 2000][tryIdx] || 1500;
+            if (hasSyncedOnce) return;
+            // Native MessageDelegate binds asynchronously on cold startup; retry with backoff.
+            if (tryIdx < 5 && !hasSyncedOnce) {
+                const delayMs = [250, 500, 900, 1500, 2200][tryIdx] || 1800;
                 cancelBootstrapRetry();
                 bootstrapRetryTimer = setTimeout(() => { bootstrapUserscriptRegistry(tryIdx + 1); }, delayMs);
                 return;
             }
-            reportNativeLog("runtime", "WARN", "Deferred userscript manifest retry exhausted: " + ((err && err.message) || err), "");
+            if (!hasSyncedOnce) {
+                reportNativeLog("runtime", "WARN", "Deferred userscript manifest retry exhausted: " + ((err && err.message) || err), "");
+            }
             return;
         }
-        if (!manifest || gen !== registryGeneration || (hasSyncedOnce && tryIdx > 0)) return;
+        if (!manifest || gen !== registryGeneration || hasSyncedOnce) return;
         hasSyncedOnce = true;
         cancelBootstrapRetry();
         await clearRegisteredScripts();
@@ -257,9 +260,19 @@
                 url: url,
                 isTop: isTop !== false
             });
-        } catch (err) {
-            reportNativeLog("runtime", "ERROR", "Failed matching scripts: " + ((err && err.message) || err), url);
-            return false;
+        } catch (_firstErr) {
+            await new Promise((r) => setTimeout(r, 250));
+            try {
+                if (typeof B.ensureNativePort === "function") B.ensureNativePort();
+                matchResp = await api.runtime.sendNativeMessage("uhApp", {
+                    type: "GET_MATCHING_SCRIPT_NAMES",
+                    url: url,
+                    isTop: isTop !== false
+                });
+            } catch (err) {
+                reportNativeLog("runtime", "ERROR", "Failed matching scripts: " + ((err && err.message) || err), url);
+                return false;
+            }
         }
         if (!matchResp) return false;
 

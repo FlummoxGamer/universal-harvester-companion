@@ -111,6 +111,7 @@ internal object BrowserLifecycleObservers {
                                 engineView = ev,
                                 surfaceHelper = surfaceHelper,
                                 scrollCoordinator = scrollCoordinator,
+                                forceRender = true,
                             )
                         }
                     }

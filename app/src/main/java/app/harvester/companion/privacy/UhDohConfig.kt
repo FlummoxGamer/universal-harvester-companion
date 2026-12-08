@@ -139,7 +139,7 @@ object UhDohConfig {
      * Advances to the next healthy secondary DoH resolver instead of falling back
      * to plaintext ISP DNS when a primary DoH endpoint is blocked or degraded.
      */
-    fun advanceFailover(ctx: Context): Boolean {
+    fun advanceFailover(ctx: Context, onApplied: (() -> Unit)? = null): Boolean {
         val appCtx = ctx.applicationContext
         if (VpnNetworkMonitor.isVpnOrPrivateDnsActive(appCtx)) return false
 
@@ -147,14 +147,18 @@ object UhDohConfig {
         val prev = lastFailoverAtMs.get()
         if (now - prev < FAILOVER_COOLDOWN_MS) return false
 
+        val configured = DohProvider.fromCode(
+            SettingsPrefs.getInt(appCtx, SettingsPrefs.K_ADV_DOH_PROVIDER, DohProvider.DEFAULT_PROVIDER.code)
+        )
+        val candidates = FAILOVER_CHAIN.filter { it != configured }
         val currentStep = failoverIndex.get()
-        if (currentStep >= FAILOVER_CHAIN.size) return false
+        if (currentStep >= candidates.size) return false
         if (!lastFailoverAtMs.compareAndSet(prev, now)) return false
 
         val nextStep = failoverIndex.incrementAndGet()
         val fallback = pickFailoverProvider(appCtx, nextStep) ?: return false
         UHLog.i("dns", "Strict DoH auto-failover -> ${fallback.label} (${fallback.dohUrl})")
-        UhPrivacyController.applyAllToEngine(appCtx)
+        UhPrivacyController.applyAllToEngine(appCtx, onApplied = onApplied)
         return true
     }
 

@@ -150,9 +150,10 @@ class SystemUpdateActivity : AppCompatActivity() {
                         },
                     )
 
-                    if (manifest != null && manifest!!.versionCode > BuildConfig.VERSION_CODE) {
+                    val latestManifest = manifest
+                    if (latestManifest != null && latestManifest.versionCode > BuildConfig.VERSION_CODE) {
                         Spacer(modifier = Modifier.height(14.dp))
-                        ExpandableChangelogCard(manifest = manifest)
+                        ExpandableChangelogCard(manifest = latestManifest)
                     }
 
                     SettingsCategory("Version & Engine")

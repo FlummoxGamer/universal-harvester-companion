@@ -1,7 +1,9 @@
 package app.harvester.companion.update
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
 import app.harvester.companion.BuildConfig
 import app.harvester.companion.DebugPrefs
 import app.harvester.companion.InstallReceiver
@@ -87,13 +89,13 @@ internal object UpdateCacheManager {
         runCatching {
             updatesDir(context).listFiles()?.forEach { f ->
                 if (f.isFile && f.name.endsWith(".apk")) {
-                    val pkgInfo = pm.getPackageArchiveInfo(f.absolutePath, 0)
-                    val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        pkgInfo?.longVersionCode ?: 0L
+                    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pm.getPackageArchiveInfo(f.absolutePath, PackageManager.PackageInfoFlags.of(0L))
                     } else {
                         @Suppress("DEPRECATION")
-                        (pkgInfo?.versionCode ?: 0).toLong()
+                        pm.getPackageArchiveInfo(f.absolutePath, 0)
                     }
+                    val code = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L
                     if (pkgInfo == null || code <= BuildConfig.VERSION_CODE.toLong()) {
                         f.delete()
                     }

@@ -10,6 +10,10 @@ import android.view.View
 import android.view.ViewGroup
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.tabs.TabPreviewCache
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.concept.engine.EngineView
 
@@ -17,6 +21,23 @@ import mozilla.components.concept.engine.EngineView
  * Captures hardware-composited tab thumbnails with SurfaceView PixelCopy and Canvas fallbacks.
  */
 internal object BrowserPreviewCapture {
+
+    fun schedulePreviewCapture(
+        scope: CoroutineScope,
+        existingJob: Job?,
+        delayMs: Long,
+        tabProvider: () -> TabSessionState?,
+        engineViewProvider: () -> EngineView?,
+    ): Job = existingJob?.cancel().let {
+        scope.launch {
+            delay(delayMs)
+            captureCurrentTabPreview(
+                tab = tabProvider(),
+                engineView = engineViewProvider(),
+                onComplete = null,
+            )
+        }
+    }
 
     fun captureCurrentTabPreview(
         tab: TabSessionState?,

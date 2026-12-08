@@ -65,8 +65,8 @@ internal object NeuralTtsHttpFallback {
 
         // 1. Primary multi-voice neural HTTPS path (exact voiceShortName via SSML)
         val neuralBytes = synthesizeViaWebSsml(cleanText, voiceShortName, ssmlLang, ratePct)
-        if (NeuralTtsEndpointConfig.isValidAudioBytes(neuralBytes)) {
-            return writeCachedChunk(ctx, neuralBytes!!, playbackSpeed = 1.0f)
+        if (neuralBytes != null && NeuralTtsEndpointConfig.isValidAudioBytes(neuralBytes)) {
+            return writeCachedChunk(ctx, neuralBytes, playbackSpeed = 1.0f)
         }
 
         // 2. Secondary per-voice HTTP fallback (mapped voice IDs, then language TTS)
@@ -124,10 +124,10 @@ internal object NeuralTtsHttpFallback {
             if (!NeuralTtsEndpointConfig.isValidAudioBytes(bytes)) {
                 bytes = postWebSsmlOnce(seg, voiceShortName, ssmlLang, ratePct, forceRefresh = true)
             }
-            if (!NeuralTtsEndpointConfig.isValidAudioBytes(bytes)) {
+            if (bytes == null || !NeuralTtsEndpointConfig.isValidAudioBytes(bytes)) {
                 return null
             }
-            merged.write(bytes!!)
+            merged.write(bytes)
         }
         val out = merged.toByteArray()
         return if (NeuralTtsEndpointConfig.isValidAudioBytes(out)) out else null
