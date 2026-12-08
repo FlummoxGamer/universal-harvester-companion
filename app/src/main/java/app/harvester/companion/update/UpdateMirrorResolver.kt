@@ -9,7 +9,7 @@ import app.harvester.companion.BuildConfig
  */
 internal object UpdateMirrorResolver {
 
-    private const val REPO_PATH = "FlummoxGamer/universal-harvester-companion"
+    private const val REPO_PATH = "FlummoxGamer/UH-Browser"
     private val KNOWN_PROXY_PREFIXES = listOf(
         "https://gh-proxy.com/",
         "https://ghfast.top/",

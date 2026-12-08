@@ -27,7 +27,7 @@ internal object UpdateManifestClient {
             try {
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", "Harvester-Updater/2.1 (Android)")
+                    .header("User-Agent", "UH-Browser-Updater/2.1 (Android)")
                     .header("Cache-Control", "no-cache")
                     .build()
                 apiClient.newCall(req).execute().use { resp ->
@@ -125,7 +125,7 @@ internal object UpdateManifestClient {
                 val req = Request.Builder()
                     .url(candidate)
                     .head()
-                    .header("User-Agent", "Harvester-Updater/2.1 (Android)")
+                    .header("User-Agent", "UH-Browser-Updater/2.1 (Android)")
                     .build()
                 apiClient.newCall(req).execute().use { resp ->
                     if (resp.isSuccessful) {

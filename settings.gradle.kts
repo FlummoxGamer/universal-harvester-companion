@@ -14,5 +14,5 @@ dependencyResolutionManagement {
         maven { url = uri("https://maven.mozilla.org/maven2/") }
     }
 }
-rootProject.name = "universal-harvester-companion"
+rootProject.name = "UH-Browser"
 include(":app")

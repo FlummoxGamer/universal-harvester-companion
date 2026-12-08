@@ -23,13 +23,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.userscript.ParsedUserscript
+import app.harvester.companion.UserscriptManager
 import app.harvester.companion.userscript.PendingUserscriptInstall
 
 @Composable
 internal fun UserscriptTechnicalAndSourcePreview(
     pending: PendingUserscriptInstall,
-    script: ParsedUserscript,
+    script: UserscriptManager.Script,
     showTechnical: Boolean,
     showSource: Boolean,
     onToggleTechnical: () -> Unit,

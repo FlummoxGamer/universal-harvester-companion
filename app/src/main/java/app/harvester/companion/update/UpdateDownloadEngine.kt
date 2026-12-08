@@ -172,7 +172,7 @@ internal class UpdateDownloadEngine(
 
             val reqBuilder = Request.Builder()
                 .url(url)
-                .header("User-Agent", "Harvester-Updater/2.1 (Android)")
+                .header("User-Agent", "UH-Browser-Updater/2.1 (Android)")
             if (canAttemptRange) {
                 reqBuilder.header("Range", "bytes=$existingBytes-")
                 if (savedMeta != null && savedMeta.etag.isNotBlank() && savedMeta.url == url) {

@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 object WallpaperCatalog {
 
     private const val REPO_CDN_BASE =
-        "https://cdn.jsdelivr.net/gh/FlummoxGamer/universal-harvester-companion@wallpaper"
+        "https://cdn.jsdelivr.net/gh/FlummoxGamer/UH-Browser@wallpaper"
 
     val categorizedWallpapers: Map<String, List<String>> = linkedMapOf(
         "Motion" to listOf(
@@ -70,7 +70,7 @@ object WallpaperCatalog {
     )
 
     private const val REPO_RAW_BASE =
-        "https://raw.githubusercontent.com/FlummoxGamer/universal-harvester-companion/wallpaper"
+        "https://raw.githubusercontent.com/FlummoxGamer/UH-Browser/wallpaper"
 
     fun canonicalSourceKey(url: String): String = url.substringBefore('?').trim()
 

@@ -28,15 +28,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
-import app.harvester.companion.userscript.ParsedUserscript
-import app.harvester.companion.userscript.UserscriptEntry
+import app.harvester.companion.UserscriptManager
 import app.harvester.companion.userscript.UserscriptRiskLevel
 import app.harvester.companion.userscript.UserscriptRiskReport
 
 @Composable
 internal fun UserscriptInstallHeader(
-    script: ParsedUserscript,
-    existing: UserscriptEntry?,
+    script: UserscriptManager.Script,
+    existing: UserscriptManager.Script?,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(

@@ -42,7 +42,9 @@ class InstallReceiver : BroadcastReceiver() {
                     parent?.listFiles()?.forEach { file ->
                         val name = file.name ?: return@forEach
                         if (file.isFile && name.endsWith(".apk") &&
-                            (name.startsWith("uh_update_") || name.startsWith("uh-companion-"))
+                            (name.startsWith("uh_update_") ||
+                                name.startsWith("uh-browser-") ||
+                                name.startsWith("uh-companion-"))
                         ) {
                             file.delete()
                         }
@@ -54,7 +56,9 @@ class InstallReceiver : BroadcastReceiver() {
                     val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                     downloadDir?.listFiles()?.forEach { file: File ->
                         if (file.isFile && file.name.endsWith(".apk") &&
-                            (file.name.startsWith("uh_update_") || file.name.startsWith("uh-companion-"))
+                            (file.name.startsWith("uh_update_") ||
+                                file.name.startsWith("uh-browser-") ||
+                                file.name.startsWith("uh-companion-"))
                         ) {
                             file.delete()
                         }

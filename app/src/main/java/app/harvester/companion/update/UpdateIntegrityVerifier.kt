@@ -182,19 +182,24 @@ internal object UpdateIntegrityVerifier {
 
     @Suppress("DEPRECATION")
     private fun extractCertDigests(info: PackageInfo): Set<String> {
-        val signatures: Array<out Signature>? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners
-                ?: info.signingInfo?.signingCertificateHistory
-                ?: info.signatures
-        } else {
-            info.signatures
+        val signatures = ArrayList<Signature>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.let { signing ->
+                signing.apkContentsSigners?.let { signatures.addAll(it) }
+                signing.signingCertificateHistory?.let { signatures.addAll(it) }
+            }
         }
-        if (signatures.isNullOrEmpty()) return emptySet()
-        return signatures.mapNotNull { sig ->
+        if (signatures.isEmpty()) {
+            info.signatures?.let { signatures.addAll(it) }
+        }
+        if (signatures.isEmpty()) return emptySet()
+        val digests = linkedSetOf<String>()
+        for (sig in signatures) {
             runCatching {
                 val md = MessageDigest.getInstance("SHA-256")
                 md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
-            }.getOrNull()
-        }.toSet()
+            }.getOrNull()?.let { digests.add(it) }
+        }
+        return digests
     }
 }

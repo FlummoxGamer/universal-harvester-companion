@@ -29,7 +29,7 @@ internal object UpdateReleaseCache {
         val reqBuilder = Request.Builder()
             .url(url)
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "Harvester-Updater/2.1 (Android)")
+            .header("User-Agent", "UH-Browser-Updater/2.1 (Android)")
         if (savedEtag.isNotBlank() && !cachedBody.isNullOrBlank()) {
             reqBuilder.header("If-None-Match", savedEtag)
         }

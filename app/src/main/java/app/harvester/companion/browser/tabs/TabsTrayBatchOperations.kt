@@ -70,7 +70,7 @@ internal object TabsTrayBatchOperations {
         handlePostCloseNavigation(act, browserViewModel, remaining, wasSelected, false)
     }
 
-    fun shareSelectedTabs(ctx: Context, tabs: List<TabSessionState>, selectedIds: Set<String>) {
+    fun shareSelectedTabs(ctx: Context, tabs: List<TabSessionState>, selectedIds: Collection<String>) {
         val selectedUrls = tabs.filter { it.id in selectedIds }
             .map { it.content.url }
             .filter { it.isNotBlank() && it != "about:blank" }
@@ -91,7 +91,7 @@ internal object TabsTrayBatchOperations {
         components: Components,
         lifecycleScope: LifecycleCoroutineScope,
         tabs: List<TabSessionState>,
-        selectedIds: Set<String>,
+        selectedIds: Collection<String>,
     ) {
         val targets = tabs.filter {
             it.id in selectedIds && !it.content.private &&
