@@ -248,6 +248,9 @@ internal object BrowserTabObserver {
 
                             if (!content.loading) {
                                 compositorHelper.clearCover(engineViewProvider())
+                                if (content.url.isNotBlank() && content.url != "about:blank") {
+                                    viewModel.clearPendingUrl()
+                                }
                             }
 
                             if (lastTabLoading && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {

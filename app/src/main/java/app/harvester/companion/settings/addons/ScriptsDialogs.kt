@@ -5,14 +5,11 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
-import app.harvester.companion.userscript.UserscriptSyntaxChecker
-import app.harvester.companion.userscript.UserscriptTemplateCatalog
+import app.harvester.companion.browser.menu.NewScriptTemplateDialog
 
 @Composable
 internal fun InstallOptionsDialog(
@@ -113,77 +109,10 @@ internal fun InstallFromTextDialog(
     onInstall: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var body by remember { mutableStateOf("") }
-    val issues = remember(body) {
-        if (body.isBlank()) emptyList() else UserscriptSyntaxChecker.analyze(body)
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Paste or write userscript", color = MaterialTheme.colorScheme.onSurface) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    UserscriptTemplateCatalog.templates.forEach { tpl ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f))
-                                .clickable { body = tpl.code }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(
-                                text = tpl.title,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = body,
-                    onValueChange = { body = it },
-                    placeholder = {
-                        Text("// ==UserScript==\n// @name ...\n// @match ...\n// ==/UserScript==\n\n(your script here)")
-                    },
-                    minLines = 8,
-                    maxLines = 14,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                val firstErr = issues.firstOrNull { it.severity == UserscriptSyntaxChecker.Severity.ERROR }
-                if (firstErr != null) {
-                    Text(
-                        text = "Line ${firstErr.line}: ${firstErr.message}",
-                        color = MaterialTheme.colorScheme.error,
-                        fontSize = 11.sp,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = { onInstall(body) }) {
-                Text("Review & Install", color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        },
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        shape = RoundedCornerShape(20.dp),
-        modifier = Modifier.border(
-            1.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.45f),
-            RoundedCornerShape(20.dp),
-        ),
+    NewScriptTemplateDialog(
+        title = "Paste or write userscript",
+        onReviewInstall = onInstall,
+        onDismiss = onDismiss,
     )
 }
 

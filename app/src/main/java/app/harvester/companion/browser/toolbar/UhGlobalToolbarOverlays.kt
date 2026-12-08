@@ -21,6 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
+import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.R
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.menu.BrowserExtensionsSheet
@@ -75,6 +76,13 @@ internal fun UhGlobalToolbarModals(
     if (showScriptsSheet) {
         ScriptsSheet(
             currentUrl = displayUrl,
+            onApplyAndReloadPage = {
+                GeckoWebExtensionBridge.reloadScriptsOnActiveTab()
+                val activeTabId = selectedTab?.id
+                if (!activeTabId.isNullOrBlank()) {
+                    components.useCases.sessionUseCases.reload(activeTabId)
+                }
+            },
             onOpenCaptureSheet = { viewModel.openCaptureQuickSheet() },
             onDismiss = { viewModel.closeScriptsSheet() }
         )

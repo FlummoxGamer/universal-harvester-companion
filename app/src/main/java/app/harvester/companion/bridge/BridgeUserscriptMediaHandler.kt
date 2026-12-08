@@ -13,9 +13,11 @@ import android.os.Handler
 import android.provider.MediaStore
 import android.util.Base64
 import android.widget.Toast
-import app.harvester.companion.DownloadHelper
 import app.harvester.companion.UHBrand
 import app.harvester.companion.UHLog
+import app.harvester.companion.browser.menu.ContextMenuActions
+import app.harvester.companion.core.downloads.UhDownloadPromptController
+import app.harvester.companion.core.network.UhHttpClient
 import app.harvester.companion.userscript.UserscriptLogLevel
 import app.harvester.companion.userscript.UserscriptLogStore
 import app.harvester.companion.userscript.UserscriptSecurityGuard
@@ -30,8 +32,20 @@ internal object BridgeUserscriptMediaHandler {
         val safeName = UserscriptSecurityGuard.sanitizeFilename(rawName)
         val allowed = UserscriptSecurityGuard.isAllowedNetworkUrl(url, pageUrl)
         if (allowed) {
-            DownloadHelper.saveFromUrlWithCookies(ctx, url, safeName, null, null)
-            mainHandler.post { Toast.makeText(ctx, "Download started", Toast.LENGTH_SHORT).show() }
+            val ext = ContextMenuActions.guessExtensionFromUrlOrMime(url, null, "bin")
+            val mime = ContextMenuActions.guessMimeType(ext, "application/octet-stream")
+            mainHandler.post {
+                UhDownloadPromptController.requestDownload(
+                    context = ctx,
+                    request = UhDownloadPromptController.PendingDownloadRequest(
+                        url = url,
+                        fileName = safeName,
+                        contentType = mime,
+                        referer = pageUrl.takeIf { it.startsWith("http") },
+                        userAgent = UhHttpClient.DEFAULT_USER_AGENT,
+                    ),
+                )
+            }
         } else {
             UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "Blocked GM_download URL: $url", pageUrl)
         }

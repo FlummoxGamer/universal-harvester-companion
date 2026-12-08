@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -28,6 +29,7 @@ import app.harvester.companion.browser.privacy.HomographWarningBanner
 import app.harvester.companion.browser.reader.ReaderControlsSheet
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
+import app.harvester.companion.core.downloads.UhDownloadPromptController
 import app.harvester.companion.privacy.UhHomographDetector
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.privacy.UhShieldEngine
@@ -70,7 +72,14 @@ fun BrowserOverlays(
     val readerState by ReaderModeManager.state.collectAsState()
     val downloadAlert by (downloadAlertFlow?.collectAsState() ?: remember { mutableStateOf(null) })
     val renamePrompt by (renamePromptFlow?.collectAsState() ?: remember { mutableStateOf(null) })
+    val controllerAlert by UhDownloadPromptController.alertState.collectAsState()
+    val controllerRename by UhDownloadPromptController.renamePrompt.collectAsState()
     val pendingUserscript by UserscriptInstallCoordinator.pendingInstall.collectAsState()
+
+    DisposableEffect(Unit) {
+        UhDownloadPromptController.acquireUiHost()
+        onDispose { UhDownloadPromptController.releaseUiHost() }
+    }
 
     val selectedTab = browserState.selectedTab
     val tabId = selectedTab?.id.orEmpty()
@@ -229,14 +238,23 @@ fun BrowserOverlays(
             )
         }
 
+        val activeRename = renamePrompt ?: controllerRename
+        val activeAlert = downloadAlert ?: controllerAlert
+
         BrowserRenameDownloadDialog(
-            state = renamePrompt,
-            onDismiss = onDismissRenamePrompt,
+            state = activeRename,
+            onDismiss = {
+                if (renamePrompt != null) onDismissRenamePrompt()
+                else UhDownloadPromptController.dismissRenamePrompt()
+            },
         )
 
         BrowserDownloadAlertDialog(
-            state = downloadAlert,
-            onDismiss = onDismissDownloadAlert,
+            state = activeAlert,
+            onDismiss = {
+                if (downloadAlert != null) onDismissDownloadAlert()
+                else UhDownloadPromptController.dismissAlert()
+            },
         )
 
         pendingUserscript?.let { pending ->

@@ -47,7 +47,6 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -55,12 +54,12 @@ import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.SearchEnginePrefs
 import app.harvester.companion.SettingsPrefs
-import coil.compose.AsyncImage
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Slim host composable for the UH address bar pill.
- * Delegates swipe-for-fullscreen gestures to [swipeForFullscreenGesture]
+ * Delegates swipe-for-fullscreen gestures to [swipeForFullscreenGesture],
+ * leading/trailing controls to [UhAddressBarLeadingIcons]/[UhAddressBarTrailingActions],
  * and the tab counter / quick-tab menu to [UhAddressBarTabBadge].
  */
 @Composable
@@ -202,71 +201,15 @@ fun UHAddressBar(
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onScriptMenuClick() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_code),
-                        contentDescription = "Userscripts",
-                        tint = if (scriptMatchCount > 0 || isCaptureActive) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { if (iconState == 0) onSearchEngineClick() else onLockClick() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    when (iconState) {
-                        1 -> Icon(
-                            painterResource(R.drawable.uh_ic_shield_checkmark_24),
-                            contentDescription = "Secure",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        2 -> Icon(
-                            painterResource(R.drawable.uh_ic_shield_slash_24),
-                            contentDescription = "Not Secure",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        else -> AsyncImage(
-                            model = searchEngine.iconUrl,
-                            contentDescription = searchEngine.name,
-                            modifier = Modifier
-                                .size(20.dp)
-                                .clip(CircleShape)
-                        )
-                    }
-                    if (iconState == 0) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_triangle_down),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier
-                                .size(9.dp)
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 2.dp, bottom = 2.dp)
-                        )
-                    }
-                }
+                UhAddressBarLeadingIcons(
+                    iconState = iconState,
+                    scriptMatchCount = scriptMatchCount,
+                    isCaptureActive = isCaptureActive,
+                    searchEngine = searchEngine,
+                    onScriptMenuClick = onScriptMenuClick,
+                    onSearchEngineClick = onSearchEngineClick,
+                    onLockClick = onLockClick,
+                )
 
                 Spacer(modifier = Modifier.width(2.dp))
 
@@ -360,79 +303,23 @@ fun UHAddressBar(
                     }
                 }
 
-                if (!isEditing && hasPageUrl) {
-                    if (isDesktopMode || zoomPercent != 100) {
-                        val badgeLabel = buildString {
-                            if (isDesktopMode) append("PC")
-                            if (zoomPercent != 100) {
-                                if (isNotEmpty()) append("·")
-                                append("$zoomPercent%")
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 4.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                                .clickable { onModeBadgeClick() }
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = badgeLabel,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    if (isReaderEligible || isReaderActive) {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 2.dp)
-                                .size(30.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isReaderActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                                    else Color.Transparent
-                                )
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    onClick = onReaderClick
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_reader_mode_24),
-                                contentDescription = if (isReaderActive) "Exit Reader Mode" else "Enter Reader Mode",
-                                tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    IconButton(
-                        onClick = onReloadStopClick,
-                        modifier = Modifier.size(30.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = if (isLoading) R.drawable.fx_ic_close_24 else R.drawable.uh_ic_reload_24),
-                            contentDescription = if (isLoading) "Stop" else "Reload",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                UhAddressBarTabBadge(
+                UhAddressBarTrailingActions(
                     tabCount = tabCount,
                     isEditing = isEditing,
                     hasPageUrl = hasPageUrl,
+                    isLoading = isLoading,
+                    isDesktopMode = isDesktopMode,
                     isPrivate = isPrivate,
                     isCurrentTabPinned = isCurrentTabPinned,
                     isCurrentTabMuted = isCurrentTabMuted,
+                    zoomPercent = zoomPercent,
+                    isReaderEligible = isReaderEligible,
+                    isReaderActive = isReaderActive,
+                    onModeBadgeClick = onModeBadgeClick,
+                    onReaderClick = onReaderClick,
+                    onReloadStopClick = onReloadStopClick,
                     onTabCountClick = onTabCountClick,
+                    onMenuClick = onMenuClick,
                     onQuickNewTab = onQuickNewTab,
                     onQuickNewPrivateTab = onQuickNewPrivateTab,
                     onQuickDuplicateTab = onQuickDuplicateTab,
@@ -441,15 +328,6 @@ fun UHAddressBar(
                     onQuickCloseCurrentTab = onQuickCloseCurrentTab,
                     onQuickCloseAllTabs = onQuickCloseAllTabs,
                 )
-
-                IconButton(onClick = onMenuClick, modifier = Modifier.size(32.dp)) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_menu),
-                        contentDescription = "Menu",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
             }
 
             if (!isEditing && isLoading && progress in 1..99) {

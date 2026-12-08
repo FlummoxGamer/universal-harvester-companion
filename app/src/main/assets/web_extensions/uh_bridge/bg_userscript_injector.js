@@ -16,6 +16,8 @@
     let currentAllowInPrivateTabs = false;
     let bootstrapRetryTimer = null;
     let hasSyncedOnce = false;
+    let syncedScriptCount = 0;
+    const recentSpaNav = new Map();
 
     function reportNativeLog(scriptName, level, message, pageUrl) {
         try {
@@ -139,6 +141,7 @@
 
         currentAllowInPrivateTabs = manifest.allowInPrivateTabs === true;
         const names = Array.isArray(manifest.scriptNames) ? manifest.scriptNames : [];
+        syncedScriptCount = names.length;
         if (names.length === 0) return;
 
         await registerSeed(manifest.gmData, manifest.resources, gen);
@@ -178,6 +181,7 @@
 
         currentAllowInPrivateTabs = registry.allowInPrivateTabs === true;
         const scripts = Array.isArray(registry.scripts) ? registry.scripts : [];
+        syncedScriptCount = scripts.length;
         if (scripts.length === 0) return;
 
         await registerSeed(registry.gmData, registry.resources, gen);
@@ -191,6 +195,7 @@
         if (!msg || !msg.action) return false;
         if (msg.action === "SYNC_USERSCRIPT_BEGIN") {
             hasSyncedOnce = true;
+            syncedScriptCount = 0;
             cancelBootstrapRetry();
             const gen = ++registryGeneration;
             activeSyncGen = Number(msg.generation) || 0;
@@ -205,6 +210,7 @@
         if (msg.action === "SYNC_USERSCRIPT_ITEM") {
             if (activeSyncGen && Number(msg.generation) !== activeSyncGen) return true;
             if (msg.packet) {
+                syncedScriptCount++;
                 const allow = typeof msg.allowInPrivateTabs === "boolean"
                     ? msg.allowInPrivateTabs
                     : currentAllowInPrivateTabs;
@@ -251,6 +257,7 @@
 
     async function manualRunUserscripts(tabId, frameId, url, isTop) {
         if (typeof tabId !== "number" || tabId < 0 || !isHttpUrl(url)) return false;
+        if (hasSyncedOnce && syncedScriptCount === 0) return true;
         if (!api.tabs || typeof api.tabs.executeScript !== "function") return false;
 
         let matchResp;
@@ -270,7 +277,14 @@
                     isTop: isTop !== false
                 });
             } catch (err) {
-                reportNativeLog("runtime", "ERROR", "Failed matching scripts: " + ((err && err.message) || err), url);
+                const msg = String((err && err.message) || err || "");
+                const isTransientDisconnect =
+                    msg.indexOf("unexpected error") >= 0 ||
+                    msg.indexOf("disconnected") >= 0 ||
+                    msg.indexOf("Could not establish connection") >= 0;
+                if (!isTransientDisconnect) {
+                    reportNativeLog("runtime", "WARN", "Skipped script match check: " + msg, url);
+                }
                 return false;
             }
         }
@@ -335,6 +349,14 @@
         try {
             if (!details || typeof details.tabId !== "number" || details.tabId < 0) return;
             if (!isHttpUrl(details.url)) return;
+
+            const spaKey = details.tabId + "|" + (details.frameId || 0) + "|" + details.url;
+            const now = Date.now();
+            const prevAt = recentSpaNav.get(spaKey) || 0;
+            if (now - prevAt < 250) return;
+            if (recentSpaNav.size > 32) recentSpaNav.clear();
+            recentSpaNav.set(spaKey, now);
+
             const isTop = details.frameId === 0;
             if (isTop) {
                 B.tabUrlMap.set(details.tabId, details.url);
@@ -346,7 +368,9 @@
                     host: host || ""
                 }).catch(() => {});
             }
-            manualRunUserscripts(details.tabId, details.frameId, details.url, isTop).catch(() => {});
+            if (!(hasSyncedOnce && syncedScriptCount === 0)) {
+                manualRunUserscripts(details.tabId, details.frameId, details.url, isTop).catch(() => {});
+            }
         } catch (_e) {}
     }
 

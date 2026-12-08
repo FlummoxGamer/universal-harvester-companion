@@ -167,6 +167,22 @@
         let lastHref = window.location.href;
         let scrollCheckTimer = 0;
         let scrollRaf = 0;
+        let lastScrolledOverlayEl = null;
+
+        const onCapturedScroll = (ev) => {
+            const t = ev && ev.target;
+            if (t && t.nodeType === 1 && t !== document.documentElement && t !== document.body) {
+                const sh = t.scrollHeight || 0;
+                const ch = t.clientHeight || 0;
+                if (ch > 120 && (sh - ch) > 24) {
+                    lastScrolledOverlayEl = t;
+                }
+            }
+            scheduleScrollRaf();
+        };
+        try {
+            window.addEventListener("scroll", onCapturedScroll, { passive: true, capture: true });
+        } catch (_e) {}
 
         const findActiveScroller = () => {
             const docEl = document.documentElement;
@@ -178,6 +194,48 @@
             );
             const rootY = window.scrollY || window.pageYOffset ||
                 (docEl ? docEl.scrollTop : 0) || (body ? body.scrollTop : 0) || 0;
+
+            if (lastScrolledOverlayEl && lastScrolledOverlayEl.isConnected) {
+                const lsh = lastScrolledOverlayEl.scrollHeight || 0;
+                const lch = lastScrolledOverlayEl.clientHeight || 0;
+                if (lch >= viewH * 0.4 && (lsh - lch) > 24) {
+                    return {
+                        scrollH: lsh,
+                        clientH: lch,
+                        scrollTop: lastScrolledOverlayEl.scrollTop || 0,
+                        isRoot: false
+                    };
+                }
+            }
+
+            // Prefer visible modal/dialog/drawer viewers stacked over the page when present
+            const modalCandidates = document.querySelectorAll(
+                "dialog[open], [role='dialog'], [aria-modal='true'], [class*='viewer' i], [class*='drawer' i], [class*='modal' i]"
+            );
+            let bestModal = null;
+            for (let i = 0; i < modalCandidates.length && i < 20; i++) {
+                const el = modalCandidates[i];
+                if (!el || el.clientHeight < viewH * 0.45) continue;
+                const sh = el.scrollHeight || 0;
+                const ch = el.clientHeight || 0;
+                if (sh - ch <= 24) continue;
+                try {
+                    const cs = getComputedStyle(el);
+                    if (cs.display === "none" || cs.visibility === "hidden") continue;
+                    const oy = cs.overflowY;
+                    if (oy === "auto" || oy === "scroll" || oy === "overlay") {
+                        if (!bestModal || (sh - ch) > (bestModal.scrollH - bestModal.clientH)) {
+                            bestModal = {
+                                scrollH: sh,
+                                clientH: ch,
+                                scrollTop: el.scrollTop || 0,
+                                isRoot: false
+                            };
+                        }
+                    }
+                } catch (_e) {}
+            }
+            if (bestModal) return bestModal;
 
             if (viewH <= 0 || (rootScrollH - viewH) > 24) {
                 return {
@@ -226,6 +284,7 @@
                 if (window.location.href !== lastHref) {
                     lastHref = window.location.href;
                     lastSentKey = "";
+                    lastScrolledOverlayEl = null;
                 }
                 const info = findActiveScroller();
                 const scrollable = info.clientH <= 0 ? true : (info.scrollH - info.clientH) > 24;

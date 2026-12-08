@@ -64,15 +64,28 @@ internal object BrowserLifecycleObservers {
                         syncDynamicToolbar()
                     }
                 }
+                var lastTopAutoHideSettledShown: Boolean? = null
                 launch {
-                    viewModel.toolbarHideProgress.collect {
-                        // Never call requestApplyInsets here: resizing SurfaceView mid-scroll causes white frames
+                    viewModel.toolbarHideProgress.collect { progress ->
                         syncDynamicToolbar()
+                        if (!viewModel.isBarBottom.value && viewModel.isAutoHideBarEnabled.value) {
+                            val settledShown = when {
+                                !viewModel.isPageScrollable.value || progress <= 0.05f -> true
+                                progress >= 0.95f -> false
+                                else -> null
+                            }
+                            if (settledShown != null && settledShown != lastTopAutoHideSettledShown) {
+                                lastTopAutoHideSettledShown = settledShown
+                                bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                            }
+                        } else {
+                            lastTopAutoHideSettledShown = null
+                        }
                     }
                 }
                 launch {
                     viewModel.measuredToolbarHeightPx.collect {
-                        if (!viewModel.isAutoHideBarEnabled.value) {
+                        if (!viewModel.isAutoHideBarEnabled.value || !viewModel.isBarBottom.value) {
                             bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         }
                         syncDynamicToolbar()
@@ -91,7 +104,11 @@ internal object BrowserLifecycleObservers {
                     }
                 }
                 launch {
-                    viewModel.isPageScrollable.collect {
+                    viewModel.isPageScrollable.collect { scrollable ->
+                        if (!viewModel.isBarBottom.value && viewModel.isAutoHideBarEnabled.value && !scrollable) {
+                            lastTopAutoHideSettledShown = true
+                            bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        }
                         syncDynamicToolbar()
                     }
                 }

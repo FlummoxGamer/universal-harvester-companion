@@ -37,29 +37,23 @@ jobs:
           gradle-version: '9.6.0'
           cache-cleanup: on-success
 
-      - name: Decode keystores
+      - name: Decode signing keystore
         working-directory: src
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           NEW_KEYSTORE_B64: ${{ secrets.NEW_KEYSTORE_BASE64 }}
-          NEW_KEY_PASS: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
-          NEW_KEY_ALIAS_VAL: ${{ secrets.NEW_KEY_ALIAS }}
+          NEW_KEYSTORE_PASSWORD: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+          NEW_KEY_ALIAS: ${{ secrets.NEW_KEY_ALIAS }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::KEYSTORE_BASE64 secret is not set. Aborting build to prevent publishing with a mismatched signing key."
-            exit 1
-          fi
-          if [ -z "$NEW_KEYSTORE_B64" ] || [ -z "$NEW_KEY_PASS" ] || [ -z "$NEW_KEY_ALIAS_VAL" ]; then
+          if [ -z "$NEW_KEYSTORE_B64" ] || [ -z "$NEW_KEYSTORE_PASSWORD" ] || [ -z "$NEW_KEY_ALIAS" ]; then
             echo "::error::NEW_KEYSTORE_BASE64, NEW_KEYSTORE_PASSWORD, or NEW_KEY_ALIAS secret is not set."
             exit 1
           fi
-          echo "$KEYSTORE_B64" | base64 -d > uh-debug.jks
-          echo "$NEW_KEYSTORE_B64" | base64 -d > uh-new.jks
-          if [ ! -s uh-debug.jks ] || [ ! -s uh-new.jks ]; then
+          echo "$NEW_KEYSTORE_B64" | base64 -d > uh-signing.jks
+          if [ ! -s uh-signing.jks ]; then
             echo "::error::Decoded keystore file is empty or invalid."
             exit 1
           fi
-          ls -lh uh-debug.jks uh-new.jks
+          ls -lh uh-signing.jks
 
       - name: Set Build Variables
         id: vars
@@ -94,6 +88,9 @@ jobs:
 
       - name: Build APK
         working-directory: src
+        env:
+          NEW_KEYSTORE_PASSWORD: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
+          NEW_KEY_ALIAS: ${{ secrets.NEW_KEY_ALIAS }}
         run: |
           set -o pipefail
           gradle assemble${{ steps.vars.outputs.FLAVOR_CAP }}${{ steps.vars.outputs.BUILD_TYPE }} \
@@ -106,7 +103,7 @@ jobs:
           echo "Tasks up-to-date: $(grep -c 'UP-TO-DATE' build.log || true)"
           echo "=========================================================="
 
-      - name: Rotate and Sign APKs with New Key
+      - name: Sign and Verify APKs
         working-directory: src
         env:
           NEW_KEYSTORE_PASSWORD: ${{ secrets.NEW_KEYSTORE_PASSWORD }}
@@ -127,38 +124,19 @@ jobs:
           fi
           echo "Using apksigner: $APKSIGNER"
 
-          "$APKSIGNER" rotate \
-            --out signing_lineage.bin \
-            --old-signer \
-            --ks uh-debug.jks \
-            --ks-key-alias uhdebug \
-            --ks-pass pass:uhdebug123 \
-            --key-pass pass:uhdebug123 \
-            --new-signer \
-            --ks uh-new.jks \
-            --ks-key-alias "$NEW_KEY_ALIAS" \
-            --ks-pass env:NEW_KEYSTORE_PASSWORD \
-            --key-pass env:NEW_KEYSTORE_PASSWORD
-
           APK_COUNT=0
           while IFS= read -r -d '' apk; do
             APK_COUNT=$((APK_COUNT + 1))
-            echo "Signing with v3 rotation lineage: $apk"
+            echo "Signing APK with release key: $apk"
             "$APKSIGNER" sign \
               --v1-signing-enabled true \
               --v2-signing-enabled true \
               --v3-signing-enabled true \
               --min-sdk-version 26 \
-              --ks uh-debug.jks \
-              --ks-key-alias uhdebug \
-              --ks-pass pass:uhdebug123 \
-              --key-pass pass:uhdebug123 \
-              --next-signer \
-              --ks uh-new.jks \
+              --ks uh-signing.jks \
               --ks-key-alias "$NEW_KEY_ALIAS" \
               --ks-pass env:NEW_KEYSTORE_PASSWORD \
               --key-pass env:NEW_KEYSTORE_PASSWORD \
-              --lineage signing_lineage.bin \
               "$apk"
             "$APKSIGNER" verify --verbose --min-sdk-version 26 --print-certs "$apk"
           done < <(find app/build/outputs/apk -name "*-${{ steps.vars.outputs.APK_SUFFIX }}.apk" -print0)
@@ -168,7 +146,7 @@ jobs:
             exit 1
           fi
 
-          rm -f uh-debug.jks uh-new.jks signing_lineage.bin
+          rm -f uh-signing.jks
 
       - name: Read version
         id: ver

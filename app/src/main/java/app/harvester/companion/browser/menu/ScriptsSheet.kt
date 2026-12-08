@@ -73,6 +73,7 @@ import java.net.URI
 @Composable
 fun ScriptsSheet(
     currentUrl: String,
+    onApplyAndReloadPage: () -> Unit = { GeckoWebExtensionBridge.reloadScriptsOnActiveTab() },
     onOpenCaptureSheet: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -243,7 +244,7 @@ fun ScriptsSheet(
                         ) {
                             Icon(
                                 painter = painterResource(id = R.drawable.fx_ic_settings_24),
-                                contentDescription = "Userscript settings",
+                                contentDescription = "Default userscript settings",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -360,8 +361,8 @@ fun ScriptsSheet(
                 ScriptsSheetFooterActions(
                     hasDomain = domain.isNotBlank(),
                     onApply = {
-                        GeckoWebExtensionBridge.reloadScriptsOnActiveTab()
-                        Toast.makeText(context, "Scripts re-injected", Toast.LENGTH_SHORT).show()
+                        onApplyAndReloadPage()
+                        Toast.makeText(context, "Reloading page to apply scripts…", Toast.LENGTH_SHORT).show()
                         onDismiss()
                     },
                     onNewScript = { showNewScriptDialog = true },

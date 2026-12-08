@@ -225,6 +225,8 @@
         return (performance.now() - lastUserScrollAt) < 280;
     }
 
+    let lastSweepAt = 0;
+
     function scanAndCollapseAdBanners(rootNode) {
         if (C.isCompatOrPaused() || isUserScrolling()) return;
         const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
@@ -233,10 +235,10 @@
         let collapsedCount = 0;
         const budgetStart = performance.now();
         try {
-            const nodes = scope.querySelectorAll("img, iframe, object, embed, video, source");
-            const nodeLimit = Math.min(nodes.length, scope === document ? 240 : 120);
+            const nodes = scope.querySelectorAll("img:not([data-uh-ad-checked]), iframe, object, embed, video, source");
+            const nodeLimit = Math.min(nodes.length, scope === document ? 160 : 90);
             for (let i = 0; i < nodeLimit; i++) {
-                if ((i & 31) === 31 && (performance.now() - budgetStart) > 2.8) break;
+                if ((i & 15) === 15 && (performance.now() - budgetStart) > 2.2) break;
                 const el = nodes[i];
                 if (el.dataset && el.dataset.uhCollapsed === "1") continue;
                 const src = el.currentSrc || el.src || el.getAttribute("src") || el.getAttribute("data-src") || el.getAttribute("data") || "";
@@ -252,10 +254,14 @@
                     if ((href && FIRST_PARTY_AD_HREF_RE.test(href)) || (src && FIRST_PARTY_AD_IMG_RE.test(src))) {
                         collapseElement(anchor || el);
                         collapsedCount++;
+                        continue;
+                    }
+                    if (el.dataset && src) {
+                        el.dataset.uhAdChecked = "1";
                     }
                 }
             }
-            if ((performance.now() - budgetStart) <= 2.8) sweepEmptyAdPlaceholders(scope, budgetStart);
+            if ((performance.now() - budgetStart) <= 2.2) sweepEmptyAdPlaceholders(scope, budgetStart);
         } catch (_e) {}
         if (collapsedCount > 0) {
             api.runtime.sendMessage({
@@ -267,6 +273,10 @@
 
     function scheduleCollapseSweep() {
         if (C.isCompatOrPaused() || collapseRaf || collapseTimer) return;
+        const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
+        if (!shieldOn && C.blockedUrls.size === 0) return;
+        const elapsed = performance.now() - lastSweepAt;
+        const waitMs = elapsed < 420 ? Math.max(180, 420 - elapsed) : 220;
         collapseTimer = setTimeout(() => {
             collapseTimer = 0;
             if (C.isCompatOrPaused()) return;
@@ -277,6 +287,7 @@
             collapseRaf = requestAnimationFrame(() => {
                 collapseRaf = 0;
                 if (C.isCompatOrPaused() || isUserScrolling()) return;
+                lastSweepAt = performance.now();
                 if (C.runRemoveSelectors) C.runRemoveSelectors();
                 scanAndCollapseAdBanners(document);
                 if (isTopFrame) {
@@ -284,7 +295,7 @@
                     if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
                 }
             });
-        }, 180);
+        }, waitMs);
     }
 
     document.addEventListener("error", (ev) => {

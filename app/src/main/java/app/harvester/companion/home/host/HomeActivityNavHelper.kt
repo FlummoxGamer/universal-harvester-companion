@@ -22,7 +22,7 @@ internal class HomeActivityNavHelper(
 
     private val navDestinationListener =
         NavController.OnDestinationChangedListener { controller, destination, _ ->
-            val visible = isBrowserFragmentAttachedAndVisible() || destination.id == R.id.browserFragment
+            val visible = destination.id == R.id.browserFragment && isBrowserFragmentAttachedAndVisible()
             onSnapshotChanged(destination.id, visible)
             if (controller !== attachedNavController) {
                 attachedNavController = controller
@@ -58,12 +58,18 @@ internal class HomeActivityNavHelper(
             ?: fm.findFragmentByTag(NAV_HOST_TAG)
             ?: return false
         return navHost.childFragmentManager.fragments.any { frag ->
-            frag is BrowserFragment && frag.isAdded && !frag.isHidden
+            frag is BrowserFragment && frag.isAdded && !frag.isHidden && !frag.isRemoving && frag.isResumed
         }
     }
 
     fun syncSnapshot(controller: NavController? = attachedNavController) {
-        onSnapshotChanged(controller?.currentDestination?.id, isBrowserFragmentAttachedAndVisible())
+        val destId = controller?.currentDestination?.id
+        val visible = if (destId != null) {
+            destId == R.id.browserFragment
+        } else {
+            isBrowserFragmentAttachedAndVisible()
+        }
+        onSnapshotChanged(destId, visible)
     }
 
     fun attachNavController(controller: NavController) {

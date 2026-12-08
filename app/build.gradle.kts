@@ -36,8 +36,8 @@ android {
     //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
     //      feature modules wired cleanly through a slim host file.
     //    - Keep new features and utilities in their own dedicated modular files.
-    versionCode = 242
-    versionName = "2.4.172"
+    versionCode = 243
+    versionName = "2.4.173"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -114,23 +114,31 @@ android {
     }
 
     signingConfigs {
-        create("shared") {
-            val ks = file("../uh-debug.jks")
-            if (ks.exists() && ks.length() > 0) {
+        create("releaseSigning") {
+            val ksPath = providers.environmentVariable("UH_KEYSTORE_PATH").orNull ?: "../uh-signing.jks"
+            val ks = file(ksPath)
+            val pass = providers.environmentVariable("NEW_KEYSTORE_PASSWORD").orNull
+            val alias = providers.environmentVariable("NEW_KEY_ALIAS").orNull
+            if (ks.exists() && ks.length() > 0 && !pass.isNullOrBlank() && !alias.isNullOrBlank()) {
                 storeFile = ks
-                storePassword = "uhdebug123"
-                keyAlias = "uhdebug"
-                keyPassword = "uhdebug123"
+                storePassword = pass
+                keyAlias = alias
+                keyPassword = pass
             }
         }
     }
 
     buildTypes {
+        val releaseSigning = signingConfigs.findByName("releaseSigning")
         debug {
-            signingConfig = signingConfigs.getByName("shared")
+            if (releaseSigning?.storeFile != null) {
+                signingConfig = releaseSigning
+            }
         }
         release {
-            signingConfig = signingConfigs.getByName("shared")
+            if (releaseSigning?.storeFile != null) {
+                signingConfig = releaseSigning
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

@@ -33,29 +33,29 @@ internal object UhDownloadOpenIntentBuilder {
         )
     }
 
-    private fun buildDirectFileIntent(
+    internal fun buildDirectFileIntent(
         context: Context,
-        download: DownloadState,
+        directoryPath: String,
         fileName: String,
-        mime: String,
+        mime: String?,
     ): Intent? {
         if (fileName.isBlank()) return null
+        val resolvedMime = resolveMimeType(fileName, mime)
 
-        val dirPath = download.directoryPath
-        if (dirPath.startsWith("content://")) {
+        if (directoryPath.startsWith("content://")) {
             val safUri = runCatching {
-                DownloadLocationResolver.findSafFileUri(context, dirPath, fileName)
+                DownloadLocationResolver.findSafFileUri(context, directoryPath, fileName)
             }.getOrNull()
             if (safUri != null) {
                 return Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(safUri, mime)
+                    setDataAndType(safUri, resolvedMime)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
             }
             return null
         }
 
-        val file = File(dirPath, fileName)
+        val file = File(directoryPath, fileName)
         if (!file.exists() || !file.isFile) return null
         return runCatching {
             val uri = FileProvider.getUriForFile(
@@ -64,11 +64,18 @@ internal object UhDownloadOpenIntentBuilder {
                 file,
             )
             Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime)
+                setDataAndType(uri, resolvedMime)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }.getOrNull()
     }
+
+    private fun buildDirectFileIntent(
+        context: Context,
+        download: DownloadState,
+        fileName: String,
+        mime: String,
+    ): Intent? = buildDirectFileIntent(context, download.directoryPath, fileName, mime)
 
     private fun resolveMimeType(fileName: String, rawContentType: String?): String {
         val cleaned = rawContentType?.substringBefore(';')?.trim().orEmpty()

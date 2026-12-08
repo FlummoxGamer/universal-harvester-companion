@@ -165,13 +165,14 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             runCatching { UHLog.init(this@UHApp) }
             runCatching { SessionRecorder.init(this@UHApp) }
             movePendingCrashFile()
-            UHLog.d("perf", "App onCreate main-thread cost: ${System.currentTimeMillis() - start}ms")
+            UHLog.d("perf", "Async startup housekeeping finished: ${System.currentTimeMillis() - start}ms")
         }
 
         visualCompletenessQueue.enqueue {
             StrictModeManager.enableStrictMode(true)
             schedulePeriodicCleanupWorker()
         }
+        UHLog.d("perf", "App onCreate main-thread cost: ${System.currentTimeMillis() - start}ms")
     }
 
     private fun schedulePeriodicCleanupWorker() {

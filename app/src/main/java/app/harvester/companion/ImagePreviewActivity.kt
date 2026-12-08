@@ -26,6 +26,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,8 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.harvester.companion.browser.BrowserDownloadAlertDialog
+import app.harvester.companion.browser.BrowserRenameDownloadDialog
 import app.harvester.companion.browser.menu.ContextMenuActions
 import app.harvester.companion.browser.menu.OcrResultDialog
+import app.harvester.companion.core.downloads.UhDownloadPromptController
 import app.harvester.companion.core.network.UhHttpClient
 import app.harvester.companion.theme.UHTheme
 import coil.compose.SubcomposeAsyncImage
@@ -88,6 +93,13 @@ class ImagePreviewActivity : AppCompatActivity() {
                 var showChrome by remember { mutableStateOf(true) }
                 var ocrText by remember { mutableStateOf<String?>(null) }
                 var isBusy by remember { mutableStateOf(false) }
+                val renamePrompt by UhDownloadPromptController.renamePrompt.collectAsState()
+                val downloadAlert by UhDownloadPromptController.alertState.collectAsState()
+
+                DisposableEffect(Unit) {
+                    UhDownloadPromptController.acquireUiHost()
+                    onDispose { UhDownloadPromptController.releaseUiHost() }
+                }
 
                 val displayName = remember(imageUrl, title) {
                     ContextMenuActions.resolveDisplayFilename(imageUrl, title, "image", "jpg")
@@ -105,6 +117,16 @@ class ImagePreviewActivity : AppCompatActivity() {
                         .crossfade(true)
                         .build()
                 }
+
+                BrowserRenameDownloadDialog(
+                    state = renamePrompt,
+                    onDismiss = { UhDownloadPromptController.dismissRenamePrompt() },
+                )
+
+                BrowserDownloadAlertDialog(
+                    state = downloadAlert,
+                    onDismiss = { UhDownloadPromptController.dismissAlert() },
+                )
 
                 if (ocrText != null) {
                     OcrResultDialog(
@@ -234,6 +256,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                             fallbackPrefix = "image",
                                             defaultMime = "image/jpeg",
                                             defaultExt = "jpg",
+                                            referer = referer,
                                         )
                                     },
                                 ) {

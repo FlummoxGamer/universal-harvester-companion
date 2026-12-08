@@ -106,13 +106,21 @@
     }
 
     function scheduleDomSweep(target) {
-        if (!enabled || darkBypassed) return;
+        if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
         if (target && target !== document.body && target.nodeType === 1) pendingSweepRoots.add(target);
         if (domSweepTimer) return;
         domSweepTimer = setTimeout(() => {
             domSweepTimer = null;
+            if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) {
+                pendingSweepRoots.clear();
+                return;
+            }
+            if (typeof C.isUserScrolling === "function" && C.isUserScrolling()) {
+                scheduleDomSweep(null);
+                return;
+            }
             const run = () => {
-                if (!enabled || darkBypassed) return;
+                if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
                 if (pendingSweepRoots.size > 0 && pendingSweepRoots.size <= 16) {
                     const roots = Array.from(pendingSweepRoots);
                     pendingSweepRoots.clear();
@@ -124,9 +132,9 @@
                     domSweeper.sweepDomLightIslands(document.body);
                 }
             };
-            if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 120 });
+            if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 140 });
             else requestAnimationFrame(run);
-        }, 48);
+        }, 140);
     }
 
     function observeDarkRoot(el) {
@@ -185,10 +193,11 @@
     function startObservers() {
         stopObservers();
         if (!enabled || darkBypassed || !document.documentElement) return;
+        if (siteMode === "native" && !enhanceDark) return;
         try {
             if (typeof IntersectionObserver === "function") {
                 darkIntersectionObserver = new IntersectionObserver((entries) => {
-                    if (!enabled || darkBypassed) return;
+                    if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
                     let found = false;
                     for (let i = 0; i < entries.length; i++) {
                         if (!entries[i].isIntersecting) continue;
@@ -201,7 +210,7 @@
             }
 
             mutationObserver = new MutationObserver((mutations) => {
-                if (!enabled || darkBypassed || domSweeper.isSelfMutating()) return;
+                if (!enabled || darkBypassed || domSweeper.isSelfMutating() || (siteMode === "native" && !enhanceDark)) return;
                 let addedStyles = false, addedDom = false;
                 for (let i = 0; i < mutations.length; i++) {
                     const added = mutations[i].addedNodes;
@@ -211,7 +220,7 @@
                         if (n.nodeType !== 1 || n.id === BASE_STYLE_ID || n.id === RULES_STYLE_ID || n.id === "uh-reader-overlay-root") continue;
                         const t = n.tagName ? n.tagName.toLowerCase() : "";
                         if (t === "style" || t === "link") addedStyles = true;
-                        else if (t !== "script" && t !== "meta" && t !== "noscript") {
+                        else if (t !== "script" && t !== "meta" && t !== "noscript" && t !== "img" && t !== "source") {
                             if (darkIntersectionObserver) observeDarkRoot(n);
                             else { addedDom = true; pendingSweepRoots.add(n); }
                         }
@@ -256,7 +265,7 @@
             const rulesEl = document.getElementById(RULES_STYLE_ID);
             if (rulesEl) rulesEl.textContent = "";
             revealDarkShellNow();
-            domSweeper.sweepVisibleOnly();
+            stopObservers();
             return;
         }
 

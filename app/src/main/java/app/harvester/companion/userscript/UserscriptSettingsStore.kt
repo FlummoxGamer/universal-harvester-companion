@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Persistent storage for Universal Userscript Settings and Per-Script Settings overrides.
+ * Persistent storage for Default Userscript Settings and Per-Script Settings overrides.
  * Also provides storage inspection/cleanup helpers for script GM key-value data.
  */
 object UserscriptSettingsStore {

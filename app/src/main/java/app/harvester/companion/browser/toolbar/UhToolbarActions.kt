@@ -112,7 +112,9 @@ internal fun buildUhToolbarActions(
             }
             try {
                 viewModel.exitEditMode()
-                if (isBrowser) {
+                val liveDestId = navController.currentDestination?.id
+                val onBrowserNow = isBrowser && liveDestId == R.id.browserFragment
+                if (onBrowserNow) {
                     viewModel.setPendingUrl(target)
                     components.useCases.sessionUseCases.loadUrl(target)
                 } else {
@@ -146,6 +148,7 @@ internal fun buildUhToolbarActions(
     }
 
     val navigateToHomeSafe: () -> Unit = {
+        viewModel.clearPendingUrl()
         if (navController.currentDestination?.id != R.id.homeFragment) {
             try {
                 navController.popBackStack(R.id.homeFragment, false)
@@ -163,6 +166,7 @@ internal fun buildUhToolbarActions(
 
     val openNewModeTab: (Boolean) -> Unit = { priv ->
         viewModel.setToolbarAutoHidden(false)
+        viewModel.clearPendingUrl()
         viewModel.exitEditMode()
         val runOpen = {
             val anchorId = if (SettingsPrefs.getBool(context, SettingsPrefs.K_TAB_OPEN_NEXT_TO_CURRENT, true)) {

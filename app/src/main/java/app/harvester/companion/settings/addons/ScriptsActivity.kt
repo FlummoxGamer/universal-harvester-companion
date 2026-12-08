@@ -63,7 +63,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 
 /**
- * Slim host Activity for managing installed userscripts, universal & per-script settings,
+ * Slim host Activity for managing installed userscripts, default & per-script settings,
  * permission/security-gated installs & updates, and live runtime logs.
  */
 class ScriptsActivity : AppCompatActivity() {
@@ -299,7 +299,7 @@ class ScriptsActivity : AppCompatActivity() {
                         }) {
                             Icon(
                                 painter = painterResource(id = R.drawable.fx_ic_settings_24),
-                                contentDescription = "Userscript settings",
+                                contentDescription = "Default userscript settings",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }

@@ -111,19 +111,20 @@ fun UhGlobalToolbar(
         listenerDestId = navController.currentDestination?.id
         onDispose { navController.removeOnDestinationChangedListener(listener) }
     }
+    val currentDestinationId = backStackEntry?.destination?.id ?: listenerDestId
     val hasVisibleBrowserFragment = remember(backStackEntry, listenerDestId, isHostResumed) {
         val activity = context as? AppCompatActivity
         val navHost = activity?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment)
             ?: activity?.supportFragmentManager?.findFragmentByTag("uh_nav_host")
         navHost?.childFragmentManager?.fragments?.any { frag ->
-            frag is app.harvester.companion.browser.BrowserFragment && frag.isAdded && !frag.isHidden
+            frag is app.harvester.companion.browser.BrowserFragment &&
+                frag.isAdded && !frag.isHidden && !frag.isRemoving && frag.isResumed
         } == true
     }
-    val currentDestinationId = backStackEntry?.destination?.id
-        ?: listenerDestId
+    val effectiveDestinationId = currentDestinationId
         ?: if (hasVisibleBrowserFragment) R.id.browserFragment else R.id.homeFragment
-    val isBrowser = currentDestinationId == R.id.browserFragment || hasVisibleBrowserFragment
-    val isHome = !isBrowser && currentDestinationId == R.id.homeFragment
+    val isBrowser = effectiveDestinationId == R.id.browserFragment
+    val isHome = !isBrowser && effectiveDestinationId == R.id.homeFragment
 
     LaunchedEffect(selectedTab?.id, selectedTab?.content?.url, selectedTab?.translationsState) {
         UhTranslationManager.syncFromGeckoTabState(
@@ -212,11 +213,23 @@ fun UhGlobalToolbar(
         else -> 0f
     }
     val isTabSecure = selectedTab?.content?.securityInfo?.isSecure == true
+    val securityHostPresent = !selectedTab?.content?.securityInfo?.host.isNullOrBlank()
+    val hasLiveEngineSession = selectedTab?.engineState?.engineSession != null
+    val hasCommittedPageUrl = isBrowser &&
+        rawTabUrl.isNotBlank() &&
+        !rawTabUrl.equals("about:blank", ignoreCase = true) &&
+        (rawTabUrl.startsWith("http://", ignoreCase = true) ||
+            rawTabUrl.startsWith("https://", ignoreCase = true))
+    val hasPendingSwitch = liveNavTarget != null ||
+        (pendingUrl.isNotBlank() && !rawTabUrl.equals(pendingUrl, ignoreCase = true))
 
     LaunchedEffect(isBrowser, isEditing, showFindInPage, showZoomBar, isAutoHideEnabled) {
         if (!isBrowser || isEditing || showFindInPage || showZoomBar || !isAutoHideEnabled) {
             viewModel.snapToolbarProgress(hide = false, animate = false)
-            if (!isBrowser) viewModel.setImmersiveFullscreen(false)
+            if (!isBrowser) {
+                viewModel.setImmersiveFullscreen(false)
+                viewModel.clearPendingUrl()
+            }
         }
     }
     LaunchedEffect(isSwipeFullscreenEnabled) {
@@ -230,14 +243,17 @@ fun UhGlobalToolbar(
         }
     }
 
-    val iconState = if (isBrowser) {
-        when {
-            displayUrl.startsWith("http://", ignoreCase = true) -> 2
-            displayUrl.startsWith("https://", ignoreCase = true) && !isPageLoading && !isTabSecure -> 2
-            displayUrl.startsWith("https://", ignoreCase = true) -> 1
-            else -> 0
-        }
-    } else 0
+    // Show the search engine icon on Home, empty tabs, while typing/loading/pending,
+    // or before a restored tab has resolved live security status.
+    val iconState = if (!isBrowser || isEditing || isPageLoading || !hasCommittedPageUrl || hasPendingSwitch) {
+        0
+    } else when {
+        rawTabUrl.startsWith("http://", ignoreCase = true) -> 2
+        rawTabUrl.startsWith("https://", ignoreCase = true) && isTabSecure -> 1
+        rawTabUrl.startsWith("https://", ignoreCase = true) &&
+            (hasLiveEngineSession || securityHostPresent) -> 2
+        else -> 0
+    }
 
     val actions = buildUhToolbarActions(
         context = context,
@@ -263,7 +279,7 @@ fun UhGlobalToolbar(
                         url = displayUrl,
                         isEditing = true,
                         tabCount = modeTabCount,
-                        iconState = iconState,
+                        iconState = 0,
                         isWallpaperActive = false,
                         editText = editText,
                         isPrivate = isPrivateMode,

@@ -49,6 +49,121 @@ object UserscriptTemplateCatalog {
             """.trimIndent(),
         ),
         UserscriptTemplate(
+            id = "element_hider",
+            title = "Element Hider",
+            subtitle = "Hide banners, overlays & clutter by selector",
+            code = """
+                // ==UserScript==
+                // @name         Element Hider
+                // @namespace    uh-userscript
+                // @version      1.0.0
+                // @description  Hide unwanted page banners, sticky overlays, or clutter selectors.
+                // @match        https://example.com/*
+                // @run-at       document-start
+                // @grant        GM_addStyle
+                // @noframes
+                // ==/UserScript==
+
+                (function () {
+                    'use strict';
+
+                    const SELECTORS = [
+                        '.promo-banner',
+                        '.sticky-popup',
+                    ];
+
+                    GM_addStyle(SELECTORS.join(',\n') + ' { display: none !important; }');
+
+                    const cleanNodes = () => {
+                        for (const sel of SELECTORS) {
+                            document.querySelectorAll(sel).forEach((el) => el.remove());
+                        }
+                    };
+
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', cleanNodes, { once: true });
+                    } else {
+                        cleanNodes();
+                    }
+                })();
+            """.trimIndent(),
+        ),
+        UserscriptTemplate(
+            id = "auto_skip",
+            title = "Auto-Click / Skip",
+            subtitle = "Wait for a matching button selector and click once",
+            code = """
+                // ==UserScript==
+                // @name         Auto-Click Helper
+                // @namespace    uh-userscript
+                // @version      1.0.0
+                // @description  Automatically click a matching Skip or Continue button when it appears.
+                // @match        https://example.com/*
+                // @run-at       document-idle
+                // @noframes
+                // ==/UserScript==
+
+                (function () {
+                    'use strict';
+
+                    const TARGET_SELECTOR = 'button.skip-intro, [data-action="continue"]';
+                    const clicked = new WeakSet();
+
+                    function tryClick() {
+                        const btn = document.querySelector(TARGET_SELECTOR);
+                        if (btn && !clicked.has(btn) && btn.offsetParent !== null) {
+                            clicked.add(btn);
+                            btn.click();
+                        }
+                    }
+
+                    tryClick();
+                    const obs = new MutationObserver(() => tryClick());
+                    if (document.body) {
+                        obs.observe(document.body, { childList: true, subtree: true });
+                    }
+                })();
+            """.trimIndent(),
+        ),
+        UserscriptTemplate(
+            id = "video_speed",
+            title = "Video Speed Controls",
+            subtitle = "Add remembered playback speed menu for page videos",
+            code = """
+                // ==UserScript==
+                // @name         Video Speed Controls
+                // @namespace    uh-userscript
+                // @version      1.0.0
+                // @description  Remember custom HTML5 video playback speed per site.
+                // @match        *://*/*
+                // @run-at       document-idle
+                // @grant        GM_getValue
+                // @grant        GM_setValue
+                // @grant        GM_registerMenuCommand
+                // ==/UserScript==
+
+                (function () {
+                    'use strict';
+
+                    const applySpeed = (rate) => {
+                        document.querySelectorAll('video').forEach((v) => {
+                            v.playbackRate = rate;
+                        });
+                    };
+
+                    const saved = Number(GM_getValue('rate', 1.25)) || 1.25;
+                    applySpeed(saved);
+
+                    [1.0, 1.25, 1.5, 2.0].forEach((rate) => {
+                        GM_registerMenuCommand('Set Speed ' + rate + 'x', () => {
+                            GM_setValue('rate', rate);
+                            applySpeed(rate);
+                        });
+                    });
+                })();
+            """.trimIndent(),
+        ),
+        UserscriptTemplate(
             id = "spa_route_watcher",
             title = "SPA Route Watcher",
             subtitle = "React automatically to search & SPA navigation",

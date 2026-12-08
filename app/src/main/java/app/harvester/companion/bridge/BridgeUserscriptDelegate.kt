@@ -95,6 +95,23 @@ internal class BridgeUserscriptDelegate(
         }
     }
 
+    private inline fun runSafeAsyncResult(
+        fallbackFactory: () -> Any,
+        crossinline block: () -> Any,
+    ): GeckoResult<Any> {
+        val result = GeckoResult<Any>()
+        scope.launch {
+            val payload = try {
+                block()
+            } catch (t: Throwable) {
+                UHLog.w("userscript", "Userscript bridge query failed safely: ${t.message}")
+                fallbackFactory()
+            }
+            mainHandler.post { result.complete(payload) }
+        }
+        return result
+    }
+
     fun handleMessage(
         ctx: Context,
         type: String,
@@ -102,63 +119,33 @@ internal class BridgeUserscriptDelegate(
         componentsProvider: () -> Components?,
         onDevToolsState: (Boolean) -> Unit,
     ): GeckoResult<Any>? = when (type) {
-        "GET_USERSCRIPT_MANIFEST" -> {
-            val result = GeckoResult<Any>()
-            scope.launch {
-                val manifest = UserscriptManager.buildRegistryManifest(ctx)
-                mainHandler.post { result.complete(manifest) }
-            }
-            result
+        "GET_USERSCRIPT_MANIFEST" -> runSafeAsyncResult({ JSONObject() }) {
+            UserscriptManager.buildRegistryManifest(ctx)
         }
 
-        "GET_USERSCRIPT_ITEM" -> {
-            val result = GeckoResult<Any>()
-            scope.launch {
-                val name = json.optString("name")
-                val bundle = UserscriptManager.buildSingleScriptBundle(ctx, name) ?: JSONObject()
-                mainHandler.post { result.complete(bundle) }
-            }
-            result
+        "GET_USERSCRIPT_ITEM" -> runSafeAsyncResult({ JSONObject() }) {
+            val name = json.optString("name")
+            UserscriptManager.buildSingleScriptBundle(ctx, name) ?: JSONObject()
         }
 
-        "GET_MATCHING_SCRIPT_NAMES" -> {
-            val result = GeckoResult<Any>()
-            scope.launch {
-                val url = json.optString("url")
-                val isTop = json.optBoolean("isTop", true)
-                val payload = UserscriptManager.buildMatchingScriptNames(ctx, url, isTop)
-                mainHandler.post { result.complete(payload) }
-            }
-            result
+        "GET_MATCHING_SCRIPT_NAMES" -> runSafeAsyncResult({ JSONObject().put("names", org.json.JSONArray()) }) {
+            val url = json.optString("url")
+            val isTop = json.optBoolean("isTop", true)
+            UserscriptManager.buildMatchingScriptNames(ctx, url, isTop)
         }
 
-        "GET_BOOT_HOOKS" -> {
-            val result = GeckoResult<Any>()
-            scope.launch {
-                val payload = UserscriptManager.buildBootHooksPayload(ctx)
-                mainHandler.post { result.complete(payload) }
-            }
-            result
+        "GET_BOOT_HOOKS" -> runSafeAsyncResult({ JSONObject().put("bootPayload", "") }) {
+            UserscriptManager.buildBootHooksPayload(ctx)
         }
 
-        "GET_USERSCRIPT_REGISTRY" -> {
-            val result = GeckoResult<Any>()
-            scope.launch {
-                val payload = UserscriptManager.buildFullRegistryPayload(ctx)
-                mainHandler.post { result.complete(payload) }
-            }
-            result
+        "GET_USERSCRIPT_REGISTRY" -> runSafeAsyncResult({ JSONObject() }) {
+            UserscriptManager.buildFullRegistryPayload(ctx)
         }
 
-        "GET_SCRIPTS" -> {
-            val result = GeckoResult<Any>()
-            scope.launch {
-                val url = json.optString("url")
-                val isTop = json.optBoolean("isTop", true)
-                val payload = UserscriptManager.buildGeckoScriptPayload(ctx, url, isTop)
-                mainHandler.post { result.complete(payload) }
-            }
-            result
+        "GET_SCRIPTS" -> runSafeAsyncResult({ JSONObject() }) {
+            val url = json.optString("url")
+            val isTop = json.optBoolean("isTop", true)
+            UserscriptManager.buildGeckoScriptPayload(ctx, url, isTop)
         }
 
         "DEVTOOLS_STATE" -> {

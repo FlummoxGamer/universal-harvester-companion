@@ -7,9 +7,9 @@ import mozilla.components.concept.engine.EngineView
 import kotlin.math.roundToInt
 
 /**
- * Synchronizes [EngineView] dynamic toolbar metrics, positive bottom clipping,
- * and GPU-only top translation with the continuous [BrowserViewModel.toolbarHideProgress]
- * and exact measured Compose dock height.
+ * Synchronizes [EngineView] dynamic toolbar metrics cleanly for both top and bottom bar modes.
+ * Bottom clipping is applied exclusively when the toolbar is docked at the bottom so top-bar
+ * auto-hide never pushes fixed-bottom website navbars upward or clips bottom sheet content.
  */
 internal object BrowserDynamicToolbarHelper {
 
@@ -23,6 +23,22 @@ internal object BrowserDynamicToolbarHelper {
         val isBottom = viewModel.isBarBottom.value
         val extraSideDp = if (isBottom) extra.bottomDp else extra.topDp
         return basePx + (extraSideDp * density).roundToInt()
+    }
+
+    /**
+     * Resolves settled top inset height when the toolbar is anchored at the top with Auto-Hide ON.
+     * Avoids resizing the surface during active mid-scroll drags while ensuring settled states
+     * never overlap site headers or push viewport content below the bottom screen edge.
+     */
+    fun resolveTopAutoHideSettledPadPx(view: View, viewModel: BrowserViewModel): Int {
+        if (viewModel.isBarBottom.value || !viewModel.isAutoHideBarEnabled.value) return 0
+        if (!viewModel.isPageScrollable.value) return resolvePersistentToolbarHeightPx(view, viewModel)
+        val progress = viewModel.toolbarHideProgress.value.coerceIn(0f, 1f)
+        return when {
+            progress <= 0.1f -> resolvePersistentToolbarHeightPx(view, viewModel)
+            progress >= 0.9f -> 0
+            else -> resolvePersistentToolbarHeightPx(view, viewModel)
+        }
     }
 
     fun applyDynamicToolbarMetrics(
@@ -44,19 +60,21 @@ internal object BrowserDynamicToolbarHelper {
         val isBottom = viewModel.isBarBottom.value
         val totalBarPx = resolvePersistentToolbarHeightPx(sr, viewModel)
 
-        if (inFullscreen || !isAutoHide) {
+        if (sr.translationY != 0f) {
+            sr.animate().cancel()
+            sr.translationY = 0f
+        }
+
+        // GeckoView treats positive verticalClipping strictly as bottom overhang clipping.
+        // Only apply bottom dynamic clipping when the address bar itself is at the bottom.
+        if (inFullscreen || !isAutoHide || !isBottom) {
             runCatching {
                 ev.setDynamicToolbarMaxHeight(0)
                 ev.setVerticalClipping(0)
             }
-            sr.animate().cancel()
-            if (sr.translationY != 0f) {
-                sr.translationY = 0f
-            }
             return
         }
 
-        // Keep short pages locked visible, otherwise track continuous 0f..1f hide progress 1:1
         val rawHideProgress = if (viewModel.isPageScrollable.value) {
             viewModel.toolbarHideProgress.value.coerceIn(0f, 1f)
         } else {
@@ -74,18 +92,9 @@ internal object BrowserDynamicToolbarHelper {
             (totalBarPx * visibleFraction).roundToInt().coerceIn(0, totalBarPx)
         }
 
-        // GeckoView expects non-negative visible bottom clipping in both top and bottom modes:
-        // - Bottom mode: bottom bar covers `visiblePx` at bottom of EngineView.
-        // - Top mode: swipeRefresh shifts EngineView down by `+visiblePx`, clipping `visiblePx` at bottom.
         runCatching {
             ev.setDynamicToolbarMaxHeight(totalBarPx)
             ev.setVerticalClipping(visiblePx)
-        }
-
-        val targetY = if (!isBottom) totalBarPx * visibleFraction else 0f
-        sr.animate().cancel()
-        if (sr.translationY != targetY) {
-            sr.translationY = targetY
         }
     }
 }

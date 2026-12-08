@@ -212,6 +212,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setPendingUrl(url: String) { _pendingUrl.value = url }
+    fun clearPendingUrl() { _pendingUrl.value = "" }
     fun setPipMode(inPip: Boolean) { _isInPipMode.value = inPip }
 
     fun enterEditMode(currentUrl: String) {

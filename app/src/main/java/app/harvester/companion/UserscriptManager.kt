@@ -93,7 +93,9 @@ object UserscriptManager {
 
     fun matchingScripts(ctx: Context, url: String): List<Script> {
         if (UserscriptRegistryBuilder.isBadUrl(url)) return emptyList()
-        return loadScripts(ctx).filter { UserscriptMatcher.matchesScript(ctx, it, url) }
+        return loadScripts(ctx).filter { script ->
+            runCatching { UserscriptMatcher.matchesScript(ctx, script, url) }.getOrDefault(false)
+        }
     }
 
     fun matchingEnabledCount(ctx: Context, url: String): Int {

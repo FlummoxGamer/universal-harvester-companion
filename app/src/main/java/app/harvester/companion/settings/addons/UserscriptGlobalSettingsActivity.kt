@@ -42,7 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Full-screen Activity for Universal Userscript Settings (updates, default execution
+ * Full-screen Activity for Default Userscript Settings (updates, default execution
  * environment, Private tab policy, security scanner, and backup/restore).
  */
 class UserscriptGlobalSettingsActivity : AppCompatActivity() {
@@ -145,8 +145,8 @@ class UserscriptGlobalSettingsActivity : AppCompatActivity() {
                 }
 
                 UhSettingsScaffold(
-                    title = "Userscript Settings",
-                    subtitle = "Universal defaults and security guardrails",
+                    title = "Default Settings",
+                    subtitle = "Default userscript behavior and security guardrails",
                     scrollable = true,
                     onBack = { finish() },
                 ) {

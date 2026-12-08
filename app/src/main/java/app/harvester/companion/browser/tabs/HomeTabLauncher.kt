@@ -70,8 +70,13 @@ object HomeTabLauncher {
         }, 1_500L)
 
         try {
-            if (navController.currentDestination?.id == R.id.homeFragment) {
-                navController.navigate(R.id.action_homeFragment_to_browserFragment)
+            val currentDest = navController.currentDestination?.id
+            if (currentDest != R.id.browserFragment) {
+                if (currentDest == R.id.homeFragment) {
+                    navController.navigate(R.id.action_homeFragment_to_browserFragment)
+                } else {
+                    navController.navigate(R.id.browserFragment)
+                }
             }
         } catch (e: Exception) {
             UHLog.throwable("ui_error", "Failed to navigate from Home to Browser for $url", e)

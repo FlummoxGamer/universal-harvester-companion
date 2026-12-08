@@ -47,11 +47,16 @@ internal object BrowserWindowController {
             val isAutoHide = viewModel.isAutoHideBarEnabled.value
             val isBottom = viewModel.isBarBottom.value
             val extra = viewModel.chromeExtraDp.value
-            // Keep SurfaceView dimensions constant when auto-hide is enabled (EngineView handles clipping)
-            val dockedPx = if (isAutoHide) 0 else BrowserDynamicToolbarHelper.resolvePersistentToolbarHeightPx(v, viewModel)
+            val persistentPx = BrowserDynamicToolbarHelper.resolvePersistentToolbarHeightPx(v, viewModel)
+            val dockedTopPx = when {
+                isBottom -> 0
+                !isAutoHide -> persistentPx
+                else -> BrowserDynamicToolbarHelper.resolveTopAutoHideSettledPadPx(v, viewModel)
+            }
+            val dockedBottomPx = if (isBottom && !isAutoHide) persistentPx else 0
             val extraTopStripPx = if (isBottom) kotlin.math.round(extra.topDp * density).toInt() else 0
-            val topPadding = bars.top + extraTopStripPx + (if (!isBottom) dockedPx else 0)
-            val bottomPadding = bars.bottom + (if (isBottom) dockedPx else 0)
+            val topPadding = bars.top + extraTopStripPx + dockedTopPx
+            val bottomPadding = bars.bottom + dockedBottomPx
             if (v.paddingLeft != bars.left || v.paddingTop != topPadding ||
                 v.paddingRight != bars.right || v.paddingBottom != bottomPadding
             ) {
