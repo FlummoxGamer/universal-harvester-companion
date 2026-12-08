@@ -49,6 +49,14 @@ internal fun ScriptSheetCard(
     onLogs: () -> Unit,
     onEdit: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val cfg = app.harvester.companion.userscript.UserscriptSettingsStore.getScript(context, script.name)
+    val isTopOnly = when (cfg.frameMode) {
+        "top" -> true
+        "all" -> false
+        else -> script.noFrames
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -100,13 +108,6 @@ internal fun ScriptSheetCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val cfg = app.harvester.companion.userscript.UserscriptSettingsStore.getScript(context, script.name)
-                val isTopOnly = when (cfg.frameMode) {
-                    "top" -> true
-                    "all" -> false
-                    else -> script.noFrames
-                }
                 val sub = buildString {
                     if (script.version.isNotBlank()) append("v${script.version} · ")
                     append(if (enabled) "Active" else "Disabled")
