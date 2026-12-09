@@ -81,7 +81,7 @@ fun ProtectionStatsPanel(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_shield_lock_24),
+                    painter = painterResource(id = R.drawable.uh_ic_shield_lock_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),

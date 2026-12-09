@@ -95,7 +95,7 @@ internal fun MenuQuickStripRow(
         )
         MenuQuickActionItem(
             label = "Downloads",
-            iconRes = R.drawable.fx_ic_downloads_24,
+            iconRes = R.drawable.uh_ic_downloads_24,
             modifier = Modifier.weight(1f),
             onClick = onDownloads
         )
@@ -279,7 +279,7 @@ internal fun MenuSettingsPillFooter(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
                     contentDescription = "Settings",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)

@@ -110,7 +110,7 @@ internal fun ProtectionPanel(
             MenuItem(
                 label = "UH Shield for This Site",
                 description = shieldDesc,
-                beforeIconPainter = painterResource(id = R.drawable.fx_ic_shield_lock_24),
+                beforeIconPainter = painterResource(id = R.drawable.uh_ic_shield_lock_24),
                 onClick = onToggleShieldForSite,
                 afterContent = {
                     if (isGloballyOff) {
@@ -167,7 +167,7 @@ internal fun ProtectionPanel(
                 MenuItem(
                     label = "Block Element",
                     description = "Tap any ad, banner, or overlay on this page to hide it",
-                    beforeIconPainter = painterResource(id = R.drawable.fx_ic_edit_24),
+                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_edit_24),
                     onClick = onBlockElementClick,
                 )
                 MenuItem(
@@ -177,13 +177,13 @@ internal fun ProtectionPanel(
                     } else {
                         "Inspect live network requests & create 1-tap rules"
                     },
-                    beforeIconPainter = painterResource(id = R.drawable.fx_ic_logs_24),
+                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_logs_24),
                     onClick = onRequestInspectorClick,
                 )
                 MenuItem(
                     label = "Forget This Site",
                     description = "Instantly shred cookies, cache & storage for $siteHost",
-                    beforeIconPainter = painterResource(id = R.drawable.fx_ic_delete_24),
+                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_delete_24),
                     onClick = onForgetSiteClick,
                 )
             }
@@ -195,7 +195,7 @@ internal fun ProtectionPanel(
                 MenuItem(
                     label = "Dark Mode on This Site",
                     description = if (isWebDarkEnabledForSite) "Smart dark styling active" else "Bypassed — using site's original theme",
-                    beforeIconPainter = painterResource(id = R.drawable.fx_ic_appearance_24),
+                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_appearance_24),
                     onClick = onToggleWebDarkForSite,
                     afterContent = {
                         Switch(
@@ -228,7 +228,7 @@ internal fun ProtectionPanel(
             MenuItem(
                 label = "Clear cookies & site data",
                 description = "Sign out and clear local storage for this site",
-                beforeIconPainter = painterResource(id = R.drawable.fx_ic_delete_24),
+                beforeIconPainter = painterResource(id = R.drawable.uh_ic_delete_24),
                 onClick = onClearSiteDataMenuClick,
             )
         }

@@ -160,7 +160,7 @@ internal fun GroupDetailHeader(
             }
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                    painter = painterResource(id = R.drawable.uh_ic_close_24),
                     contentDescription = "Close group sheet",
                     tint = sheetPalette.onSurfaceSubtle,
                     modifier = Modifier.size(20.dp)
@@ -177,7 +177,7 @@ internal fun GroupDetailHeader(
     ) {
         GroupActionChip(
             label = "Edit",
-            iconRes = R.drawable.fx_ic_edit_24,
+            iconRes = R.drawable.uh_ic_edit_24,
             tint = sheetPalette.onSurface,
             bgColor = chipBg,
             onClick = onEditGroup,
@@ -193,7 +193,7 @@ internal fun GroupDetailHeader(
         )
         GroupActionChip(
             label = "Close All",
-            iconRes = R.drawable.fx_ic_delete_24,
+            iconRes = R.drawable.uh_ic_delete_24,
             tint = Color(0xFFF87171),
             bgColor = chipBg,
             onClick = onCloseAll,
@@ -484,7 +484,7 @@ internal fun GroupDetailBottomDragDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                    painter = painterResource(id = R.drawable.uh_ic_close_24),
                     contentDescription = null,
                     tint = ungroupTint,
                     modifier = Modifier.size(16.dp)

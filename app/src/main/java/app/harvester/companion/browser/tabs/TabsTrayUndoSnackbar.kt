@@ -159,7 +159,7 @@ internal fun TabsUndoSnackbar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                painter = painterResource(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Dismiss",
                                 tint = Color.White.copy(alpha = 0.62f),
                                 modifier = Modifier.size(14.dp),

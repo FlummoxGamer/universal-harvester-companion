@@ -92,7 +92,7 @@ fun JsBlockedBanner(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_scripts_24),
+                        painter = painterResource(id = R.drawable.uh_ic_scripts_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(16.dp),
@@ -132,7 +132,7 @@ fun JsBlockedBanner(
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_info_24),
+                        painter = painterResource(id = R.drawable.uh_ic_info_24),
                         contentDescription = "More info",
                         tint = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -143,7 +143,7 @@ fun JsBlockedBanner(
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Dismiss",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),

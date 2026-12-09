@@ -202,7 +202,7 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
                                     contentDescription = "Delete engine",
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(16.dp)
@@ -210,7 +210,7 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                             }
                         } else if (isSelected) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_check_24),
+                                painter = painterResource(id = R.drawable.uh_ic_check_24),
                                 contentDescription = "Selected",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)

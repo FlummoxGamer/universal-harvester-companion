@@ -8,7 +8,10 @@ sealed class UhSearchAction : Action {
     data class UpdateResults(
         val items: List<UhSearchListItem>,
         val clipboardUrl: String?,
-        val currentTab: UhSearchListItem.CurrentTab?
+        val currentTab: UhSearchListItem.CurrentTab?,
     ) : UhSearchAction()
+    data class HideItem(val stableKey: String) : UhSearchAction()
+    data class RestoreItem(val stableKey: String) : UhSearchAction()
+    data object ClearHidden : UhSearchAction()
     data object ClearQuery : UhSearchAction()
 }

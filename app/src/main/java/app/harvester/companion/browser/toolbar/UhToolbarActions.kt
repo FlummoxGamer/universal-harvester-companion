@@ -32,6 +32,7 @@ internal class UhToolbarActions(
     val openMainMenu: () -> Unit,
     val openTabsTray: () -> Unit,
     val onSearchSubmit: (String) -> Unit,
+    val onOpenSearchTargetInNewTab: (String, Boolean) -> Unit,
     val onFillUrl: (String) -> Unit,
     val onReloadStop: () -> Unit,
     val navigateToHomeSafe: () -> Unit,
@@ -128,6 +129,30 @@ internal fun buildUhToolbarActions(
                 }
             } catch (e: Exception) {
                 UHLog.throwable("ui_error", "Failed to submit address bar query", e)
+            }
+        }
+    }
+
+    val onOpenSearchTargetInNewTab: (String, Boolean) -> Unit = { query, openPrivate ->
+        val target = viewModel.normalize(query)
+        if (target.isNotBlank()) {
+            if (openPrivate) {
+                PrivateSearchHistoryStore.record(query)
+            }
+            try {
+                viewModel.exitEditMode()
+                viewModel.setPendingUrl(target)
+                val newId = components.useCases.tabsUseCases.addTab(
+                    url = target,
+                    selectTab = true,
+                    private = openPrivate,
+                )
+                if (!openPrivate) TabHistoryStore.recordTabAccess(newId)
+                if (navController.currentDestination?.id != R.id.browserFragment) {
+                    runCatching { navController.navigate(R.id.action_homeFragment_to_browserFragment) }
+                }
+            } catch (e: Exception) {
+                UHLog.throwable("ui_error", "Failed to open search item in new tab", e)
             }
         }
     }
@@ -293,6 +318,7 @@ internal fun buildUhToolbarActions(
         openMainMenu = openMainMenu,
         openTabsTray = openTabsTray,
         onSearchSubmit = onSearchSubmit,
+        onOpenSearchTargetInNewTab = onOpenSearchTargetInNewTab,
         onFillUrl = onFillUrl,
         onReloadStop = onReloadStop,
         navigateToHomeSafe = navigateToHomeSafe,

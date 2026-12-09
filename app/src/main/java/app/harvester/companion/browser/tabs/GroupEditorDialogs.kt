@@ -112,7 +112,7 @@ internal fun CreateOrEditGroupDialog(
                             ) {
                                 if (isSelected) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.fx_ic_check_24),
+                                        painter = painterResource(id = R.drawable.uh_ic_check_24),
                                         contentDescription = "Selected",
                                         tint = Color.White,
                                         modifier = Modifier.size(16.dp)
@@ -327,7 +327,7 @@ internal fun TabSortSheet(
                             )
                             if (selected) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_check_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_check_24),
                                     contentDescription = "Selected",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)

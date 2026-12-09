@@ -154,7 +154,7 @@ fun RenameAndChangeLocationDialogContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_folder_24),
+                    painter = painterResource(id = R.drawable.uh_ic_folder_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)

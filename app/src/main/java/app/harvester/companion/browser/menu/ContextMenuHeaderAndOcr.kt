@@ -109,8 +109,8 @@ internal fun ContextMenuHeader(
             )
         } else {
             val badgeIcon = when {
-                !videoUrl.isNullOrBlank() -> R.drawable.fx_ic_file_video_24
-                !audioUrl.isNullOrBlank() -> R.drawable.fx_ic_file_audio_24
+                !videoUrl.isNullOrBlank() -> R.drawable.uh_ic_file_video_24
+                !audioUrl.isNullOrBlank() -> R.drawable.uh_ic_file_audio_24
                 !geoValue.isNullOrBlank() -> R.drawable.uh_ic_location_24
                 else -> R.drawable.uh_ic_globe_24
             }

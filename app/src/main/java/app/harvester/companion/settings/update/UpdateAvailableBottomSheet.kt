@@ -198,7 +198,7 @@ internal fun UpdateAvailableBottomSheet(
                                         .testTag("update_sheet_pause_btn"),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.fx_ic_pause_24),
+                                        painter = painterResource(R.drawable.uh_ic_pause_24),
                                         contentDescription = "Pause update download",
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -210,7 +210,7 @@ internal fun UpdateAvailableBottomSheet(
                                         .testTag("update_sheet_cancel_btn"),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.fx_ic_close_24),
+                                        painter = painterResource(R.drawable.uh_ic_close_24),
                                         contentDescription = "Cancel update download",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

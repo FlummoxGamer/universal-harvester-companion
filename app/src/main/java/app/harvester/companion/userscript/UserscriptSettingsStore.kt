@@ -30,6 +30,12 @@ object UserscriptSettingsStore {
                 allowInPrivateTabs = o.optBoolean("allowInPrivateTabs", false),
                 securityScanEnabled = o.optBoolean("securityScanEnabled", true),
                 warnOnUpdateEscalation = o.optBoolean("warnOnUpdateEscalation", true),
+                sensitiveSiteProtectionEnabled = o.optBoolean("sensitiveSiteProtectionEnabled", true),
+                disabledSensitiveCategories = jsonArrayToList(o.optJSONArray("disabledSensitiveCategories")).toSet(),
+                customSensitiveSites = jsonArrayToList(o.optJSONArray("customSensitiveSites")),
+                allowedSensitiveSites = jsonArrayToList(o.optJSONArray("allowedSensitiveSites")),
+                strictConnectEnforcement = o.optBoolean("strictConnectEnforcement", true),
+                sensitiveInputGuardEnabled = o.optBoolean("sensitiveInputGuardEnabled", true),
             )
         } catch (_: Exception) {
             UserscriptGlobalSettings()
@@ -45,6 +51,12 @@ object UserscriptSettingsStore {
             put("allowInPrivateTabs", settings.allowInPrivateTabs)
             put("securityScanEnabled", settings.securityScanEnabled)
             put("warnOnUpdateEscalation", settings.warnOnUpdateEscalation)
+            put("sensitiveSiteProtectionEnabled", settings.sensitiveSiteProtectionEnabled)
+            put("disabledSensitiveCategories", JSONArray(settings.disabledSensitiveCategories.toList()))
+            put("customSensitiveSites", JSONArray(settings.customSensitiveSites))
+            put("allowedSensitiveSites", JSONArray(settings.allowedSensitiveSites))
+            put("strictConnectEnforcement", settings.strictConnectEnforcement)
+            put("sensitiveInputGuardEnabled", settings.sensitiveInputGuardEnabled)
         }
         prefs(ctx).edit().putString(KEY_GLOBAL, o.toString()).apply()
         UserscriptStore.markDirty(ctx)

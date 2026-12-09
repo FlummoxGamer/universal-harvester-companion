@@ -94,7 +94,7 @@ fun DiscoverExtensionsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_search_24),
+                    painter = painterResource(id = R.drawable.uh_ic_search_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -140,7 +140,7 @@ fun DiscoverExtensionsTab(
                         modifier = Modifier.size(28.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_close_24),
+                            painter = painterResource(id = R.drawable.uh_ic_close_24),
                             contentDescription = "Clear search",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -301,7 +301,7 @@ fun DiscoverExtensionsTab(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_retry_24),
+                                painter = painterResource(id = R.drawable.uh_ic_retry_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(28.dp)
@@ -338,7 +338,7 @@ fun DiscoverExtensionsTab(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(32.dp)

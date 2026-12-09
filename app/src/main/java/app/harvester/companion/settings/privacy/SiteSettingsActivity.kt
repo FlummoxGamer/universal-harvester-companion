@@ -104,9 +104,9 @@ class SiteSettingsActivity : AppCompatActivity() {
                         DefaultPermItem(PhoneFeature.CAMERA, "Camera", R.drawable.uh_ic_camera_24),
                         DefaultPermItem(PhoneFeature.MICROPHONE, "Microphone", R.drawable.ic_mic),
                         DefaultPermItem(PhoneFeature.LOCATION, "Location", R.drawable.ic_globe),
-                        DefaultPermItem(PhoneFeature.NOTIFICATION, "Notifications", R.drawable.fx_ic_info_24),
-                        DefaultPermItem(PhoneFeature.PERSISTENT_STORAGE, "Persistent Storage", R.drawable.fx_ic_storage_24),
-                        DefaultPermItem(PhoneFeature.MEDIA_KEY_SYSTEM_ACCESS, "Protected Media (DRM)", R.drawable.fx_ic_video_24),
+                        DefaultPermItem(PhoneFeature.NOTIFICATION, "Notifications", R.drawable.uh_ic_info_24),
+                        DefaultPermItem(PhoneFeature.PERSISTENT_STORAGE, "Persistent Storage", R.drawable.uh_ic_storage_24),
+                        DefaultPermItem(PhoneFeature.MEDIA_KEY_SYSTEM_ACCESS, "Protected Media (DRM)", R.drawable.uh_ic_video_24),
                     )
                 }
 
@@ -285,7 +285,7 @@ class SiteSettingsActivity : AppCompatActivity() {
                             SettingsRow(
                                 title = "Clear All Saved Permissions",
                                 titleColor = MaterialTheme.colorScheme.error,
-                                iconRes = R.drawable.fx_ic_delete_24,
+                                iconRes = R.drawable.uh_ic_delete_24,
                                 iconTint = MaterialTheme.colorScheme.error,
                                 insideCard = true,
                                 onClick = { showClearAllDialog = true },
@@ -362,7 +362,7 @@ private fun HostExceptionRow(
         Spacer(modifier = Modifier.width(6.dp))
         IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                painter = painterResource(id = R.drawable.uh_ic_delete_24),
                 contentDescription = "Remove",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),

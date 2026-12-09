@@ -103,6 +103,8 @@ fun UHAddressBar(
     onQuickToggleMuteTab: () -> Unit = {},
     onQuickCloseCurrentTab: () -> Unit = {},
     onQuickCloseAllTabs: () -> Unit = {},
+    onVoiceSearchClick: (() -> Unit)? = null,
+    onQrScanClick: (() -> Unit)? = null,
     searchEngine: SearchEnginePrefs.Entry,
     modifier: Modifier = Modifier
 ) {
@@ -221,6 +223,16 @@ fun UHAddressBar(
                 ) {
                     if (isEditing) {
                         val cursorAccent = MaterialTheme.colorScheme.primary
+                        val showVoiceShortcut = textState.text.isEmpty() &&
+                            onVoiceSearchClick != null &&
+                            SettingsPrefs.getBool(context, SettingsPrefs.K_SEARCH_VOICE, true)
+                        val showQrShortcut = textState.text.isEmpty() && onQrScanClick != null
+                        val trailingReserveDp = when {
+                            textState.text.isNotEmpty() -> 30.dp
+                            showVoiceShortcut && showQrShortcut -> 62.dp
+                            showVoiceShortcut || showQrShortcut -> 32.dp
+                            else -> 4.dp
+                        }
                         CompositionLocalProvider(
                             LocalTextSelectionColors provides TextSelectionColors(
                                 handleColor = cursorAccent,
@@ -231,7 +243,7 @@ fun UHAddressBar(
                                 state = textState,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(end = 28.dp)
+                                    .padding(end = trailingReserveDp)
                                     .focusRequester(focusRequester)
                                     .background(Color.Transparent),
                                 textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
@@ -252,7 +264,9 @@ fun UHAddressBar(
                                             Text(
                                                 "Search or type URL",
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 14.sp
+                                                fontSize = 14.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
                                         }
                                         innerTextField()
@@ -279,6 +293,38 @@ fun UHAddressBar(
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
                                 )
+                            }
+                        } else if (showVoiceShortcut || showQrShortcut) {
+                            Row(
+                                modifier = Modifier.align(Alignment.CenterEnd),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (showVoiceShortcut) {
+                                    IconButton(
+                                        onClick = { onVoiceSearchClick?.invoke() },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.uh_ic_microphone_24),
+                                            contentDescription = "Voice search",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                                if (showQrShortcut) {
+                                    IconButton(
+                                        onClick = { onQrScanClick?.invoke() },
+                                        modifier = Modifier.size(30.dp),
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.uh_ic_qr_code_24),
+                                            contentDescription = "Scan QR code",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else {

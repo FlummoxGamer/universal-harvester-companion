@@ -85,7 +85,7 @@ internal fun LiveRequestInspectorPanel(
         ) {
             IconButton(onClick = onBackButtonClick) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_back_24),
+                    painter = painterResource(id = R.drawable.uh_ic_back_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                 )

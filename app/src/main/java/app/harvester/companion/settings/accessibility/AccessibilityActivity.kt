@@ -104,7 +104,7 @@ class AccessibilityActivity : AppCompatActivity() {
                             title = "Automatic font sizing",
                             subtitle = "Follow your device display size",
                             checked = isAuto,
-                            iconRes = R.drawable.fx_ic_accessibility_24,
+                            iconRes = R.drawable.uh_ic_accessibility_24,
                             insideCard = true,
                             onCheckedChange = { checked ->
                                 isAuto = checked

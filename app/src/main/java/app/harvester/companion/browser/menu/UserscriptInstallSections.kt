@@ -46,7 +46,7 @@ internal fun UserscriptInstallHeader(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_scripts_24),
+                painter = painterResource(id = R.drawable.uh_ic_scripts_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp),

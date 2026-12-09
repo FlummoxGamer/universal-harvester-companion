@@ -7,12 +7,12 @@
 (function (B) {
     if (!B) return;
 
-    function buildSeedBundle(gmData, resources) {
+    function buildSeedBundle(gmData, resources, securityPolicy) {
         return [
             "(function(){",
             "var b = globalThis.__uhUsBridge;",
             "if (b && typeof b.mergeStores === 'function') {",
-            "  b.mergeStores(" + JSON.stringify(gmData || {}) + ", " + JSON.stringify(resources || {}) + ");",
+            "  b.mergeStores(" + JSON.stringify(gmData || {}) + ", " + JSON.stringify(resources || {}) + ", " + JSON.stringify(securityPolicy || null) + ");",
             "}",
             "})();"
         ].join("\n");

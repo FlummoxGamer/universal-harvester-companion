@@ -51,14 +51,14 @@
         }
     }
 
-    async function registerSeed(gmData, resources, gen) {
+    async function registerSeed(gmData, resources, gen, securityPolicy) {
         if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
         try {
             const handle = await api.contentScripts.register({
                 matches: ["http://*/*", "https://*/*"],
                 allFrames: true,
                 runAt: "document_start",
-                js: [{ code: B.buildSeedBundle(gmData, resources) }]
+                js: [{ code: B.buildSeedBundle(gmData, resources, securityPolicy) }]
             });
             if (gen === registryGeneration) {
                 seedHandle = handle;
@@ -144,7 +144,7 @@
         syncedScriptCount = names.length;
         if (names.length === 0) return;
 
-        await registerSeed(manifest.gmData, manifest.resources, gen);
+        await registerSeed(manifest.gmData, manifest.resources, gen, manifest.securityPolicy);
 
         for (let i = 0; i < names.length; i++) {
             if (gen !== registryGeneration) break;
@@ -157,8 +157,8 @@
                 });
                 if (gen !== registryGeneration) break;
                 if (bundle && bundle.packet) {
-                    if (bundle.resources || bundle.gmData) {
-                        await registerSeed(bundle.gmData || {}, bundle.resources || {}, gen);
+                    if (bundle.resources || bundle.gmData || bundle.securityPolicy) {
+                        await registerSeed(bundle.gmData || {}, bundle.resources || {}, gen, bundle.securityPolicy || manifest.securityPolicy);
                     }
                     await registerSingleScript(bundle.packet, currentAllowInPrivateTabs, gen);
                 }
@@ -184,7 +184,7 @@
         syncedScriptCount = scripts.length;
         if (scripts.length === 0) return;
 
-        await registerSeed(registry.gmData, registry.resources, gen);
+        await registerSeed(registry.gmData, registry.resources, gen, registry.securityPolicy);
         for (let i = 0; i < scripts.length; i++) {
             if (gen !== registryGeneration) break;
             await registerSingleScript(scripts[i], currentAllowInPrivateTabs, gen);
@@ -202,7 +202,7 @@
             currentAllowInPrivateTabs = msg.allowInPrivateTabs === true;
             clearRegisteredScripts().then(() => {
                 if (gen === registryGeneration) {
-                    return registerSeed(msg.gmData || {}, msg.resources || {}, gen);
+                    return registerSeed(msg.gmData || {}, msg.resources || {}, gen, msg.securityPolicy || null);
                 }
             });
             return true;
@@ -290,6 +290,10 @@
         }
         if (!matchResp) return false;
 
+        if (matchResp.pausedBySensitiveShield === true) {
+            return true;
+        }
+
         const allowInPrivate = matchResp.allowInPrivateTabs === true;
         if (!allowInPrivate && await isTabPrivate(tabId)) {
             return true;
@@ -313,7 +317,7 @@
 
                 await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
                     runAt: "document_start",
-                    code: B.buildSeedBundle(bundle.gmData, bundle.resources)
+                    code: B.buildSeedBundle(bundle.gmData, bundle.resources, bundle.securityPolicy || matchResp.securityPolicy)
                 }));
                 await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
                     runAt: "document_start",

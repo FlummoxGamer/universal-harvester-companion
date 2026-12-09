@@ -76,6 +76,12 @@ data class UserscriptGlobalSettings(
     val allowInPrivateTabs: Boolean = false,
     val securityScanEnabled: Boolean = true,
     val warnOnUpdateEscalation: Boolean = true,
+    val sensitiveSiteProtectionEnabled: Boolean = true,
+    val disabledSensitiveCategories: Set<String> = emptySet(),
+    val customSensitiveSites: List<String> = emptyList(),
+    val allowedSensitiveSites: List<String> = emptyList(),
+    val strictConnectEnforcement: Boolean = true,
+    val sensitiveInputGuardEnabled: Boolean = true,
 )
 
 data class UserscriptScriptSettings(

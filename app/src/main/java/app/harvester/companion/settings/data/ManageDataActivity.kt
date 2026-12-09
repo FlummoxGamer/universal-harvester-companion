@@ -255,7 +255,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear cache & site storage",
                             subtitle = "Clear GeckoView disk/memory caches, IndexedDB & localStorage",
-                            iconRes = R.drawable.fx_ic_storage_24,
+                            iconRes = R.drawable.uh_ic_storage_24,
                             insideCard = true,
                             onClick = {
                                 clearGeckoData(
@@ -281,7 +281,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear all browsing data",
                             subtitle = "Wipe cookies, caches, site data & history at once",
-                            iconRes = R.drawable.fx_ic_delete_24,
+                            iconRes = R.drawable.uh_ic_delete_24,
                             iconTint = MaterialTheme.colorScheme.error,
                             titleColor = MaterialTheme.colorScheme.error,
                             insideCard = true,
@@ -294,7 +294,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear userscript storage",
                             subtitle = "Reset saved script GM values",
-                            iconRes = R.drawable.fx_ic_scripts_24,
+                            iconRes = R.drawable.uh_ic_scripts_24,
                             insideCard = true,
                             onClick = {
                                 try {
@@ -309,7 +309,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear all captured session files",
                             subtitle = "Delete saved capture session folders",
-                            iconRes = R.drawable.fx_ic_delete_24,
+                            iconRes = R.drawable.uh_ic_delete_24,
                             iconTint = MaterialTheme.colorScheme.error,
                             titleColor = MaterialTheme.colorScheme.error,
                             insideCard = true,

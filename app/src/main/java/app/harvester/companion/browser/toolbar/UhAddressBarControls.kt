@@ -195,7 +195,7 @@ internal fun UhAddressBarTrailingActions(
                 modifier = Modifier.size(30.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = if (isLoading) R.drawable.fx_ic_close_24 else R.drawable.uh_ic_reload_24),
+                    painter = painterResource(id = if (isLoading) R.drawable.uh_ic_close_24 else R.drawable.uh_ic_reload_24),
                     contentDescription = if (isLoading) "Stop" else "Reload",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp),

@@ -126,14 +126,14 @@ internal fun ScriptCard(
                     AsyncImage(
                         model = row.iconUrl,
                         contentDescription = null,
-                        error = painterResource(id = R.drawable.fx_ic_scripts_24),
+                        error = painterResource(id = R.drawable.uh_ic_scripts_24),
                         modifier = Modifier
                             .size(28.dp)
                             .clip(RoundedCornerShape(7.dp)),
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_scripts_24),
+                        painter = painterResource(id = R.drawable.uh_ic_scripts_24),
                         contentDescription = null,
                         tint = if (row.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
@@ -239,7 +239,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onSettings, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                        painter = painterResource(id = R.drawable.uh_ic_settings_24),
                         contentDescription = "Script settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -247,7 +247,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onInfo, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_info_24),
+                        painter = painterResource(id = R.drawable.uh_ic_info_24),
                         contentDescription = "Script info",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -255,7 +255,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_edit_24),
+                        painter = painterResource(id = R.drawable.uh_ic_edit_24),
                         contentDescription = "Edit script",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -263,7 +263,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                        painter = painterResource(id = R.drawable.uh_ic_delete_24),
                         contentDescription = "Delete script",
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(18.dp),

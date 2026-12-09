@@ -71,7 +71,7 @@ fun InstallSourceSheet(
             Spacer(modifier = Modifier.height(2.dp))
 
             InstallSourceRow(
-                iconRes = R.drawable.fx_ic_folder_24,
+                iconRes = R.drawable.uh_ic_folder_24,
                 title = "Install from File (.xpi)",
                 subtitle = "Choose a local .xpi extension package from your device",
                 onClick = {
@@ -81,7 +81,7 @@ fun InstallSourceSheet(
             )
 
             InstallSourceRow(
-                iconRes = R.drawable.fx_ic_link_24,
+                iconRes = R.drawable.uh_ic_link_24,
                 title = "Install from URL",
                 subtitle = "Download and install directly from an .xpi web link",
                 onClick = {
@@ -135,7 +135,7 @@ private fun InstallSourceRow(
                 )
             }
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+                painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)

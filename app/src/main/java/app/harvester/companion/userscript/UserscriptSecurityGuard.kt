@@ -65,12 +65,18 @@ object UserscriptSecurityGuard {
     }
 
     /**
-     * Enforces @connect declarations when a script explicitly declares them.
-     * If a script declares no @connect directives, allows public HTTP(S) destinations.
+     * Enforces @connect declarations.
+     * - When explicit @connect rules are declared, strictly enforces them.
+     * - When no @connect rules are declared and [strictMode] is true, allows only
+     *   same-site destinations (same host or shared registrable domain).
      */
-    fun isAllowedByConnect(targetUrl: String, pageUrl: String?, connects: List<String>): Boolean {
+    fun isAllowedByConnect(
+        targetUrl: String,
+        pageUrl: String?,
+        connects: List<String>,
+        strictMode: Boolean = false,
+    ): Boolean {
         if (!isAllowedNetworkUrl(targetUrl, pageUrl)) return false
-        if (connects.isEmpty()) return true
 
         val targetHost = try {
             URI(targetUrl.trim()).host?.lowercase().orEmpty()
@@ -83,6 +89,12 @@ object UserscriptSecurityGuard {
             ""
         }
 
+        if (connects.isEmpty()) {
+            if (!strictMode) return true
+            if (pageHost.isBlank()) return false
+            return isSameSite(targetHost, pageHost)
+        }
+
         for (raw in connects) {
             val rule = raw.trim().lowercase()
             if (rule == "*") return true
@@ -92,6 +104,26 @@ object UserscriptSecurityGuard {
             if (rule.isNotEmpty() && !rule.contains('*') && targetHost.endsWith(".$rule")) return true
         }
         return false
+    }
+
+    private fun isSameSite(a: String, b: String): Boolean {
+        if (a == b) return true
+        val regA = baseRegistrableDomain(a)
+        val regB = baseRegistrableDomain(b)
+        return regA.isNotEmpty() && regA == regB
+    }
+
+    private fun baseRegistrableDomain(host: String): String {
+        val parts = host.trim('.').split('.').filter { it.isNotEmpty() }
+        if (parts.size <= 2) return parts.joinToString(".")
+        val last = parts.last()
+        val secondLast = parts[parts.size - 2]
+        val isMultiPartTld = last.length == 2 && secondLast in setOf("co", "com", "org", "net", "gov", "ac", "edu")
+        return if (isMultiPartTld && parts.size >= 3) {
+            parts.takeLast(3).joinToString(".")
+        } else {
+            parts.takeLast(2).joinToString(".")
+        }
     }
 
     fun sanitizeFilename(rawName: String?): String {

@@ -48,11 +48,7 @@ internal object BrowserWindowController {
             val isBottom = viewModel.isBarBottom.value
             val extra = viewModel.chromeExtraDp.value
             val persistentPx = BrowserDynamicToolbarHelper.resolvePersistentToolbarHeightPx(v, viewModel)
-            val dockedTopPx = when {
-                isBottom -> 0
-                !isAutoHide -> persistentPx
-                else -> BrowserDynamicToolbarHelper.resolveTopAutoHideSettledPadPx(v, viewModel)
-            }
+            val dockedTopPx = if (!isBottom && !isAutoHide) persistentPx else 0
             val dockedBottomPx = if (isBottom && !isAutoHide) persistentPx else 0
             val extraTopStripPx = if (isBottom) kotlin.math.round(extra.topDp * density).toInt() else 0
             val topPadding = bars.top + extraTopStripPx + dockedTopPx

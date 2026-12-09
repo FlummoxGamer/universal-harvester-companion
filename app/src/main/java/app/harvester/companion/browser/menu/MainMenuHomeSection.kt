@@ -50,19 +50,19 @@ internal fun MainMenuHomeContent(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 MenuCompactGridTile(
-                    iconRes = R.drawable.fx_ic_appearance_24,
+                    iconRes = R.drawable.uh_ic_appearance_24,
                     label = "Wallpaper",
                     modifier = Modifier.weight(1f),
                     onClick = onWallpaper
                 )
                 MenuCompactGridTile(
-                    iconRes = R.drawable.fx_ic_extensions_24,
+                    iconRes = R.drawable.uh_ic_extensions_24,
                     label = "Extensions",
                     modifier = Modifier.weight(1f),
                     onClick = onExtensions
                 )
                 MenuCompactGridTile(
-                    iconRes = R.drawable.fx_ic_scripts_24,
+                    iconRes = R.drawable.uh_ic_scripts_24,
                     label = "Scripts",
                     modifier = Modifier.weight(1f),
                     onClick = onScripts

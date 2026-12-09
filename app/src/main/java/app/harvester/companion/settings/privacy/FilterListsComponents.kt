@@ -103,7 +103,7 @@ internal fun FilterListsHeroCard(
                     Text("Updating")
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_update_24),
+                        painter = painterResource(id = R.drawable.uh_ic_update_24),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -276,7 +276,7 @@ internal fun CustomFilterListRow(
 
         IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                painter = painterResource(id = R.drawable.uh_ic_delete_24),
                 contentDescription = "Remove list",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),

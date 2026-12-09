@@ -63,7 +63,17 @@
         }
     }
 
-    function mergeStores(gmData, resources) {
+    const securityPolicy = {
+        enabled: true,
+        sensitiveInputGuard: true,
+        allowedHosts: [],
+        domains: [],
+        hostPrefixes: [],
+        tldSuffixes: [],
+        pathHints: []
+    };
+
+    function mergeStores(gmData, resources, policy) {
         if (gmData && typeof gmData === "object") {
             for (const sn in gmData) {
                 if (!Object.prototype.hasOwnProperty.call(gmData, sn)) continue;
@@ -90,6 +100,15 @@
                 }
             }
         }
+        if (policy && typeof policy === "object") {
+            if (typeof policy.enabled === "boolean") securityPolicy.enabled = policy.enabled;
+            if (typeof policy.sensitiveInputGuard === "boolean") securityPolicy.sensitiveInputGuard = policy.sensitiveInputGuard;
+            if (Array.isArray(policy.allowedHosts)) securityPolicy.allowedHosts = policy.allowedHosts;
+            if (Array.isArray(policy.domains)) securityPolicy.domains = policy.domains;
+            if (Array.isArray(policy.hostPrefixes)) securityPolicy.hostPrefixes = policy.hostPrefixes;
+            if (Array.isArray(policy.tldSuffixes)) securityPolicy.tldSuffixes = policy.tldSuffixes;
+            if (Array.isArray(policy.pathHints)) securityPolicy.pathHints = policy.pathHints;
+        }
     }
 
     root.__uhUsCore = {
@@ -98,6 +117,7 @@
         resDataStore,
         valueListeners,
         menuHandlers,
+        securityPolicy,
         get pageUrl() { return window.location.href || ""; },
         formatError,
         sendNative,

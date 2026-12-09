@@ -124,7 +124,7 @@ fun CatalogIconThumb(iconUrl: String, sizeDp: Int) {
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size((sizeDp * 0.52f).dp)
@@ -163,7 +163,7 @@ fun InstalledExtensionIcon(extension: WebExtension, sizeDp: Int) {
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size((sizeDp * 0.52f).dp)
@@ -193,7 +193,7 @@ fun InstallStatusButton(
                     modifier = Modifier.size(32.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Cancel install",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -209,7 +209,7 @@ fun InstallStatusButton(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_check_24),
+                    painter = painterResource(id = R.drawable.uh_ic_check_24),
                     contentDescription = null,
                     modifier = Modifier.size(14.dp)
                 )

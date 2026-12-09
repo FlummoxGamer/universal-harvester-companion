@@ -194,7 +194,7 @@ fun UhTranslateStatusPill(
                     modifier = Modifier.size(26.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = if (isWorking) "Cancel" else "Dismiss",
                         tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)

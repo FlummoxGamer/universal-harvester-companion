@@ -42,6 +42,7 @@ internal object UserscriptRegistryBuilder {
             put("gmData", JSONObject())
             put("resources", JSONObject())
             put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+            put("securityPolicy", UserscriptSensitiveSiteEngine.buildBridgePolicyJson(globalCfg))
         }
     }
 
@@ -63,14 +64,16 @@ internal object UserscriptRegistryBuilder {
             put("gmData", gmDataRoot)
             put("resources", resourcesRoot)
             put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+            put("securityPolicy", UserscriptSensitiveSiteEngine.buildBridgePolicyJson(globalCfg))
         }
     }
 
     fun buildMatchingScriptNames(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {
         val appCtx = ctx.applicationContext
         val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
+        val sensitiveDecision = UserscriptSensitiveSiteEngine.evaluate(url, globalCfg)
         val namesArray = JSONArray()
-        if (!isBadUrl(url)) {
+        if (!isBadUrl(url) && !sensitiveDecision.isPaused) {
             UserscriptManager.matchingScripts(appCtx, url)
                 .filter { script ->
                     if (!UserscriptStore.isEnabled(appCtx, script.name)) return@filter false
@@ -83,6 +86,8 @@ internal object UserscriptRegistryBuilder {
         return JSONObject().apply {
             put("names", namesArray)
             put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+            put("pausedBySensitiveShield", sensitiveDecision.isPaused)
+            put("securityPolicy", UserscriptSensitiveSiteEngine.buildBridgePolicyJson(globalCfg))
             if (isTopFrame && SessionRecorder.isActive()) {
                 val boot = buildCaptureBootPayload(appCtx)
                 if (boot.isNotBlank()) put("bootPayload", boot)
@@ -122,17 +127,19 @@ internal object UserscriptRegistryBuilder {
             put("gmData", gmDataRoot)
             put("resources", resourcesRoot)
             put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+            put("securityPolicy", UserscriptSensitiveSiteEngine.buildBridgePolicyJson(globalCfg))
         }
     }
 
     fun buildPerUrlPayload(ctx: Context, url: String, isTopFrame: Boolean): JSONObject {
         val appCtx = ctx.applicationContext
         val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
+        val sensitiveDecision = UserscriptSensitiveSiteEngine.evaluate(url, globalCfg)
         val packetsArray = JSONArray()
         val resourcesRoot = JSONObject()
         val matchedNames = mutableSetOf<String>()
 
-        if (!isBadUrl(url)) {
+        if (!isBadUrl(url) && !sensitiveDecision.isPaused) {
             val matched = UserscriptManager.matchingScripts(appCtx, url).filter { script ->
                 if (!UserscriptStore.isEnabled(appCtx, script.name)) return@filter false
                 val cfg = UserscriptSettingsStore.getScript(appCtx, script.name)
@@ -155,6 +162,8 @@ internal object UserscriptRegistryBuilder {
             put("gmData", gmDataRoot)
             put("resources", resourcesRoot)
             put("allowInPrivateTabs", globalCfg.allowInPrivateTabs)
+            put("pausedBySensitiveShield", sensitiveDecision.isPaused)
+            put("securityPolicy", UserscriptSensitiveSiteEngine.buildBridgePolicyJson(globalCfg))
         }
 
         if (isTopFrame && SessionRecorder.isActive()) {

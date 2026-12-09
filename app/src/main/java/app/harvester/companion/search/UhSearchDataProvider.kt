@@ -9,6 +9,7 @@ import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.search.SearchSuggestionClient
 import app.harvester.companion.core.network.UhHttpClient
+import app.harvester.companion.search.model.SearchHeaderClearKind
 import app.harvester.companion.search.model.SuggestionType
 import app.harvester.companion.search.model.UhSearchListItem
 import app.harvester.companion.utils.SearchHistoryUtils
@@ -84,22 +85,41 @@ object UhSearchDataProvider {
 
             val items = mutableListOf<UhSearchListItem>()
 
+            if (query.isNotBlank()) {
+                UhInstantAnswerEngine.evaluate(query)?.let { answer ->
+                    items.add(
+                        UhSearchListItem.InstantAnswer(
+                            expression = answer.expression,
+                            result = answer.result,
+                            category = answer.category,
+                        )
+                    )
+                }
+            }
+
             if (isPrivate) {
                 if (query.isBlank()) {
                     val tempPrivate = PrivateSearchHistoryStore.recent(6)
                     if (tempPrivate.isNotEmpty()) {
-                        items.add(UhSearchListItem.Header("Private Session"))
+                        items.add(UhSearchListItem.Header("Private Session", SearchHeaderClearKind.PRIVATE_SESSION))
                         tempPrivate.forEach { term ->
-                            items.add(UhSearchListItem.Suggestion(term, SuggestionType.HISTORY))
+                            items.add(UhSearchListItem.Suggestion(term, SuggestionType.HISTORY, isPrivate = true))
                         }
                     }
                     val normalRecent = fetchRecentSearchTerms(appCtx, components)
-                        .filter { norm -> tempPrivate.none { it.equals(norm, ignoreCase = true) } }
+                        .filter { norm -> tempPrivate.none { it.equals(norm.term, ignoreCase = true) } }
                         .take(5)
                     if (normalRecent.isNotEmpty()) {
-                        items.add(UhSearchListItem.Header("Recent Searches"))
-                        normalRecent.forEach { term ->
-                            items.add(UhSearchListItem.Suggestion(term, SuggestionType.HISTORY))
+                        items.add(UhSearchListItem.Header("Recent Searches", SearchHeaderClearKind.RECENT_SEARCHES))
+                        normalRecent.forEach { entry ->
+                            items.add(
+                                UhSearchListItem.Suggestion(
+                                    title = entry.term,
+                                    type = SuggestionType.HISTORY,
+                                    isPrivate = false,
+                                    sourceUrls = entry.urls,
+                                )
+                            )
                         }
                     }
                 } else {
@@ -150,9 +170,9 @@ object UhSearchDataProvider {
 
                     val privateMatches = PrivateSearchHistoryStore.matching(query, limit = 3)
                     if (privateMatches.isNotEmpty()) {
-                        items.add(UhSearchListItem.Header("Private Session"))
+                        items.add(UhSearchListItem.Header("Private Session", SearchHeaderClearKind.PRIVATE_SESSION))
                         privateMatches.forEach { term ->
-                            items.add(UhSearchListItem.Suggestion(term, SuggestionType.HISTORY))
+                            items.add(UhSearchListItem.Suggestion(term, SuggestionType.HISTORY, isPrivate = true))
                         }
                     }
 
@@ -167,7 +187,7 @@ object UhSearchDataProvider {
 
                     val historyMatches = historyDeferred.await()
                     if (historyMatches.isNotEmpty()) {
-                        items.add(UhSearchListItem.Header("History"))
+                        items.add(UhSearchListItem.Header("History", SearchHeaderClearKind.HISTORY))
                         items.addAll(historyMatches)
                     }
                 }
@@ -180,9 +200,16 @@ object UhSearchDataProvider {
 
                 val topRecent = recentDeferred.await()
                 if (topRecent.isNotEmpty()) {
-                    items.add(UhSearchListItem.Header("Recent Searches"))
-                    topRecent.forEach { term ->
-                        items.add(UhSearchListItem.Suggestion(term, SuggestionType.HISTORY))
+                    items.add(UhSearchListItem.Header("Recent Searches", SearchHeaderClearKind.RECENT_SEARCHES))
+                    topRecent.forEach { entry ->
+                        items.add(
+                            UhSearchListItem.Suggestion(
+                                title = entry.term,
+                                type = SuggestionType.HISTORY,
+                                isPrivate = false,
+                                sourceUrls = entry.urls,
+                            )
+                        )
                     }
                 }
 
@@ -250,7 +277,7 @@ object UhSearchDataProvider {
 
                 val historyMatches = historyDeferred.await()
                 if (historyMatches.isNotEmpty()) {
-                    items.add(UhSearchListItem.Header("History"))
+                    items.add(UhSearchListItem.Header("History", SearchHeaderClearKind.HISTORY))
                     items.addAll(historyMatches)
                 }
             }
@@ -263,11 +290,17 @@ object UhSearchDataProvider {
         }
     }
 
+    private data class RecentSearchEntry(
+        val term: String,
+        val timestamp: Long,
+        val urls: List<String>,
+    )
+
     private suspend fun fetchRecentSearchTerms(
         context: Context,
         components: app.harvester.companion.components.Components
-    ): List<String> {
-        val recentTerms = linkedMapOf<String, Pair<Long, String>>()
+    ): List<RecentSearchEntry> {
+        val recentTerms = linkedMapOf<String, Triple<Long, String, MutableSet<String>>>()
         try {
             val since = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
             val metadata = components.placesHistoryStorage.getHistoryMetadataSince(since)
@@ -278,8 +311,13 @@ object UhSearchDataProvider {
                     if (cleaned.isNotBlank()) {
                         val key = cleaned.lowercase()
                         val existing = recentTerms[key]
-                        if (existing == null || item.createdAt > existing.first) {
-                            recentTerms[key] = item.createdAt to cleaned
+                        if (existing == null) {
+                            recentTerms[key] = Triple(item.createdAt, cleaned, linkedSetOf(item.key.url))
+                        } else {
+                            existing.third.add(item.key.url)
+                            if (item.createdAt > existing.first) {
+                                recentTerms[key] = Triple(item.createdAt, cleaned, existing.third)
+                            }
                         }
                     }
                 }
@@ -292,8 +330,13 @@ object UhSearchDataProvider {
                     if (!parsed.isNullOrBlank()) {
                         val key = parsed.lowercase()
                         val existing = recentTerms[key]
-                        if (existing == null || visit.visitTime > existing.first) {
-                            recentTerms[key] = visit.visitTime to parsed
+                        if (existing == null) {
+                            recentTerms[key] = Triple(visit.visitTime, parsed, linkedSetOf(visit.url))
+                        } else {
+                            existing.third.add(visit.url)
+                            if (visit.visitTime > existing.first) {
+                                recentTerms[key] = Triple(visit.visitTime, parsed, existing.third)
+                            }
                         }
                     }
                 }
@@ -302,8 +345,8 @@ object UhSearchDataProvider {
         }
         return recentTerms.values
             .sortedByDescending { it.first }
-            .map { it.second }
             .take(5)
+            .map { (ts, term, urls) -> RecentSearchEntry(term = term, timestamp = ts, urls = urls.toList()) }
     }
 
     private fun fetchRegionalGoogleTrends(): List<String> {

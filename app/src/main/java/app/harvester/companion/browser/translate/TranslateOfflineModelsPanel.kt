@@ -84,7 +84,7 @@ internal fun OfflineModelsPanel(
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_back_24),
+                    painter = painterResource(id = R.drawable.uh_ic_back_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -116,7 +116,7 @@ internal fun OfflineModelsPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_search_24),
+                painter = painterResource(id = R.drawable.uh_ic_search_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
@@ -285,7 +285,7 @@ private fun OfflineModelRow(model: LanguageModel) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                            painter = painterResource(id = R.drawable.uh_ic_delete_24),
                             contentDescription = "Delete language pack",
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp),
@@ -298,7 +298,7 @@ private fun OfflineModelRow(model: LanguageModel) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_downloads_24),
+                            painter = painterResource(id = R.drawable.uh_ic_downloads_24),
                             contentDescription = "Download language pack",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),

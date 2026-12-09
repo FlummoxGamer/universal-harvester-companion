@@ -84,14 +84,14 @@ internal fun ScriptSheetCard(
                     AsyncImage(
                         model = script.iconUrl,
                         contentDescription = null,
-                        error = painterResource(id = R.drawable.fx_ic_scripts_24),
+                        error = painterResource(id = R.drawable.uh_ic_scripts_24),
                         modifier = Modifier
                             .size(24.dp)
                             .clip(RoundedCornerShape(6.dp)),
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_scripts_24),
+                        painter = painterResource(id = R.drawable.uh_ic_scripts_24),
                         contentDescription = null,
                         tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -200,7 +200,7 @@ internal fun ScriptSheetCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                        painter = painterResource(id = R.drawable.uh_ic_settings_24),
                         contentDescription = "Script settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
@@ -216,7 +216,7 @@ internal fun ScriptSheetCard(
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_edit_24),
+                        painter = painterResource(id = R.drawable.uh_ic_edit_24),
                         contentDescription = "Edit script",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),

@@ -243,6 +243,41 @@ class UserscriptGlobalSettingsActivity : AppCompatActivity() {
                     SettingsSectionLabel("Privacy & Security")
                     SettingsCardContainer {
                         SettingsToggleRow(
+                            title = "Auto-pause on sensitive sites",
+                            subtitle = "Pause user-added scripts on banking, crypto, auth, gov & checkout pages",
+                            checked = settings.sensitiveSiteProtectionEnabled,
+                            onCheckedChange = {
+                                update(settings.copy(sensitiveSiteProtectionEnabled = it))
+                                GeckoWebExtensionBridge.syncUserscriptsRegistry()
+                            },
+                        )
+                        UhSettingsDivider()
+                        SettingsActionRow(
+                            title = "Manage sensitive sites & categories",
+                            subtitle = "${5 - settings.disabledSensitiveCategories.size}/5 categories · ${settings.customSensitiveSites.size} custom · ${settings.allowedSensitiveSites.size} allowed",
+                            onClick = {
+                                context.startActivity(UserscriptSensitiveSitesActivity.createIntent(context))
+                            },
+                        )
+                        UhSettingsDivider()
+                        SettingsToggleRow(
+                            title = "Strict @connect domain enforcement",
+                            subtitle = "Block undeclared cross-site requests when a script omits @connect rules",
+                            checked = settings.strictConnectEnforcement,
+                            onCheckedChange = { update(settings.copy(strictConnectEnforcement = it)) },
+                        )
+                        UhSettingsDivider()
+                        SettingsToggleRow(
+                            title = "Password & card input guard",
+                            subtitle = "Shield password, OTP, and payment card fields from userscript access",
+                            checked = settings.sensitiveInputGuardEnabled,
+                            onCheckedChange = {
+                                update(settings.copy(sensitiveInputGuardEnabled = it))
+                                GeckoWebExtensionBridge.syncUserscriptsRegistry()
+                            },
+                        )
+                        UhSettingsDivider()
+                        SettingsToggleRow(
                             title = "Allow scripts in Private tabs",
                             subtitle = "Default is off so Private tabs stay clean and script-free",
                             checked = settings.allowInPrivateTabs,

@@ -214,7 +214,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     .background(Color.White.copy(alpha = 0.14f)),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Close",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp),
@@ -261,7 +261,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     },
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.fx_ic_downloads_24),
+                                        painter = painterResource(id = R.drawable.uh_ic_downloads_24),
                                         contentDescription = "Download image",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp),

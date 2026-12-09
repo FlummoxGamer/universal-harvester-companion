@@ -114,7 +114,7 @@ class AppearanceActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Home & Wallpaper",
                             subtitle = "Wallpapers, motion backgrounds, stats & recents",
-                            iconRes = R.drawable.fx_ic_appearance_24,
+                            iconRes = R.drawable.uh_ic_appearance_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {
@@ -125,7 +125,7 @@ class AppearanceActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Customize Address Bar",
                             subtitle = "Position, auto-hide & URL formatting",
-                            iconRes = R.drawable.fx_ic_settings_24,
+                            iconRes = R.drawable.uh_ic_settings_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {

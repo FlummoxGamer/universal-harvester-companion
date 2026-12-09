@@ -86,7 +86,7 @@ fun InstalledExtensionsTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_update_24),
+                            painter = painterResource(id = R.drawable.uh_ic_update_24),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -148,7 +148,7 @@ fun InstalledExtensionsTab(
                             Text("Checking…", fontSize = 12.sp)
                         } else {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_update_24),
+                                painter = painterResource(id = R.drawable.uh_ic_update_24),
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )
@@ -229,7 +229,7 @@ fun InstalledExtensionsTab(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                            painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(34.dp)
@@ -397,7 +397,7 @@ private fun InstalledExtensionCard(
                         modifier = Modifier.size(36.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                            painter = painterResource(id = R.drawable.uh_ic_settings_24),
                             contentDescription = "Extension settings",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp)

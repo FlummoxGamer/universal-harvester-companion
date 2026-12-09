@@ -298,7 +298,7 @@ class ScriptsActivity : AppCompatActivity() {
                             context.startActivity(UserscriptGlobalSettingsActivity.createIntent(context))
                         }) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                                painter = painterResource(id = R.drawable.uh_ic_settings_24),
                                 contentDescription = "Default userscript settings",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
@@ -317,7 +317,7 @@ class ScriptsActivity : AppCompatActivity() {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_scripts_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_scripts_24),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier.size(44.dp),

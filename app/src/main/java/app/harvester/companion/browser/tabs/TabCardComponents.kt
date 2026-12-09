@@ -200,7 +200,7 @@ internal fun TabGridCard(
                                 modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Close tab",
                                     tint = palette.onSurfaceSubtle,
                                     modifier = Modifier.size(13.dp),

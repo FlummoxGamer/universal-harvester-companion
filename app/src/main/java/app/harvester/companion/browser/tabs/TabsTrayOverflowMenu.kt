@@ -68,7 +68,7 @@ internal fun TabsTrayOverflowDropdown(
                 text = { Text("Select tabs", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_check_24),
+                        painter = painterResource(id = R.drawable.uh_ic_check_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -289,7 +289,7 @@ internal fun TabsTrayOverflowDropdown(
             text = { Text("Tab settings", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
                     contentDescription = null,
                     tint = menuText,
                     modifier = Modifier.size(18.dp),
@@ -314,7 +314,7 @@ internal fun TabsTrayOverflowDropdown(
                 },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                        painter = painterResource(id = R.drawable.uh_ic_delete_24),
                         contentDescription = null,
                         tint = Color(0xFFF87171),
                         modifier = Modifier.size(18.dp),

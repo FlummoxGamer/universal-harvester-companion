@@ -158,12 +158,12 @@ fun UhDownloadScreen(
                         UhWindowHeader(
                             title = stringResource(R.string.download_multi_select_title, uiState.mode.selectedItems.size),
                             onBack = { downloadsStore.dispatch(UhDownloadUIAction.ExitEditMode) },
-                            backIconRes = R.drawable.fx_ic_close_24,
+                            backIconRes = R.drawable.uh_ic_close_24,
                             backContentDescription = "Exit selection",
                             actions = {
                                 IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.AddAllItemsForRemoval) }) {
                                     Icon(
-                                        painter = painterResource(R.drawable.fx_ic_check_24),
+                                        painter = painterResource(R.drawable.uh_ic_check_24),
                                         contentDescription = stringResource(R.string.download_select_all_description),
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
@@ -172,7 +172,7 @@ fun UhDownloadScreen(
                                     downloadsStore.dispatch(UhDownloadUIAction.RequestDeleteMultiple(uiState.mode.selectedItems))
                                 }) {
                                     Icon(
-                                        painter = painterResource(R.drawable.fx_ic_delete_24),
+                                        painter = painterResource(R.drawable.uh_ic_delete_24),
                                         contentDescription = stringResource(R.string.download_delete_selected_description),
                                         tint = MaterialTheme.colorScheme.error
                                     )
@@ -189,7 +189,7 @@ fun UhDownloadScreen(
                                 if (uiState.isSearchIconVisible) {
                                     IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.SearchBarVisibilityRequest) }) {
                                         Icon(
-                                            painter = painterResource(R.drawable.fx_ic_search_24),
+                                            painter = painterResource(R.drawable.uh_ic_search_24),
                                             contentDescription = stringResource(R.string.download_search_placeholder),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
@@ -200,7 +200,7 @@ fun UhDownloadScreen(
                                         downloadsStore.dispatch(UhDownloadUIAction.RequestDeleteMultiple(uiState.items.toSet()))
                                     }) {
                                         Icon(
-                                            painter = painterResource(R.drawable.fx_ic_delete_24),
+                                            painter = painterResource(R.drawable.uh_ic_delete_24),
                                             contentDescription = "Clear All",
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
@@ -208,7 +208,7 @@ fun UhDownloadScreen(
                                 }
                                 IconButton(onClick = onSettingsClick) {
                                     Icon(
-                                        painter = painterResource(R.drawable.fx_ic_settings_24),
+                                        painter = painterResource(R.drawable.uh_ic_settings_24),
                                         contentDescription = stringResource(R.string.download_navigate_settings_description),
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
@@ -236,14 +236,14 @@ fun UhDownloadScreen(
                 when (val state = uiState.itemsState) {
                     is UhDownloadUIState.ItemsState.NoItems -> {
                         EmptyDownloadsView(
-                            iconRes = R.drawable.fx_ic_downloads_24,
+                            iconRes = R.drawable.uh_ic_downloads_24,
                             title = stringResource(R.string.download_empty_message_2),
                             subtitle = "Files you download from websites appear here"
                         )
                     }
                     is UhDownloadUIState.ItemsState.NoSearchResults -> {
                         EmptyDownloadsView(
-                            iconRes = R.drawable.fx_ic_search_24,
+                            iconRes = R.drawable.uh_ic_search_24,
                             title = stringResource(R.string.download_search_no_results_found),
                             subtitle = "Try searching with a different filename"
                         )

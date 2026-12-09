@@ -187,7 +187,7 @@ internal fun UhAddressBarTabBadge(
                     text = { Text("Close current tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_close_24),
+                            painter = painterResource(id = R.drawable.uh_ic_close_24),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -208,7 +208,7 @@ internal fun UhAddressBarTabBadge(
                     },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                            painter = painterResource(id = R.drawable.uh_ic_delete_24),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)

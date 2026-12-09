@@ -43,6 +43,7 @@ internal class BridgeUserscriptDelegate(
                         put("scriptNames", manifest.optJSONArray("scriptNames"))
                         put("gmData", manifest.optJSONObject("gmData") ?: JSONObject())
                         put("resources", manifest.optJSONObject("resources") ?: JSONObject())
+                        put("securityPolicy", manifest.optJSONObject("securityPolicy") ?: JSONObject())
                     },
                 )
 

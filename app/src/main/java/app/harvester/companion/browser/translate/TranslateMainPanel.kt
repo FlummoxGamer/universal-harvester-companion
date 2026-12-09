@@ -114,7 +114,7 @@ internal fun TranslateMainPanel(
 
             IconButton(onClick = onOpenSettings) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
                     contentDescription = "Translation settings",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),

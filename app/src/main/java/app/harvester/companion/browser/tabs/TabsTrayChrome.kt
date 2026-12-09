@@ -86,7 +86,7 @@ internal fun TabsTrayBottomDock(
                         .clip(CircleShape),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_search_24),
+                        painter = painterResource(id = R.drawable.uh_ic_search_24),
                         contentDescription = "Search tabs",
                         tint = palette.onSurface,
                         modifier = Modifier.size(20.dp),
@@ -124,7 +124,7 @@ internal fun TabsTrayBottomDock(
                             .clip(CircleShape),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_more_24),
+                            painter = painterResource(id = R.drawable.uh_ic_more_24),
                             contentDescription = "Tab options",
                             tint = palette.onSurface,
                             modifier = Modifier.size(20.dp),

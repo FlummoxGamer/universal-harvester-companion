@@ -215,7 +215,7 @@ fun GalleryPickerSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_folder_24),
+                                painter = painterResource(id = R.drawable.uh_ic_folder_24),
                                 contentDescription = "Browse Files",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp),
@@ -234,7 +234,7 @@ fun GalleryPickerSheet(
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_close_24),
+                            painter = painterResource(id = R.drawable.uh_ic_close_24),
                             contentDescription = "Close",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -263,7 +263,7 @@ fun GalleryPickerSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_file_image_24),
+                                painter = painterResource(id = R.drawable.uh_ic_file_image_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(28.dp),
@@ -298,7 +298,7 @@ fun GalleryPickerSheet(
                             shape = RoundedCornerShape(16.dp),
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_folder_24),
+                                painter = painterResource(id = R.drawable.uh_ic_folder_24),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -519,7 +519,7 @@ private fun GalleryMediaCell(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_play_24),
+                    painter = painterResource(id = R.drawable.uh_ic_play_24),
                     contentDescription = "Video",
                     tint = Color.White,
                     modifier = Modifier.size(10.dp),

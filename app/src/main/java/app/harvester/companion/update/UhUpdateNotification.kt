@@ -169,7 +169,7 @@ internal object UhUpdateNotification {
         val body = "Preparing verified package for installation…"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
-            .setSmallIcon(R.drawable.fx_ic_update_24)
+            .setSmallIcon(R.drawable.uh_ic_update_24)
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -199,7 +199,7 @@ internal object UhUpdateNotification {
             .setAutoCancel(true)
             .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .addAction(R.drawable.fx_ic_update_24, "Install Now", openSystemUpdateIntent(context, triggerInstall = true))
+            .addAction(R.drawable.uh_ic_update_24, "Install Now", openSystemUpdateIntent(context, triggerInstall = true))
             .build()
     }
 

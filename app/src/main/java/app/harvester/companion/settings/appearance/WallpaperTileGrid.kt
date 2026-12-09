@@ -216,7 +216,7 @@ fun WallpaperGridTile(
                     model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    error = painterResource(id = R.drawable.fx_ic_video_24),
+                    error = painterResource(id = R.drawable.uh_ic_video_24),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -250,7 +250,7 @@ fun WallpaperGridTile(
                             model = req,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            error = painterResource(id = R.drawable.fx_ic_video_24),
+                            error = painterResource(id = R.drawable.uh_ic_video_24),
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -261,7 +261,7 @@ fun WallpaperGridTile(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_video_24),
+                                painter = painterResource(id = R.drawable.uh_ic_video_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                                 modifier = Modifier.size(22.dp),
@@ -291,7 +291,7 @@ fun WallpaperGridTile(
                                 useFallbackMirror = true
                             }
                         },
-                        error = painterResource(id = R.drawable.fx_ic_appearance_24),
+                        error = painterResource(id = R.drawable.uh_ic_appearance_24),
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -310,7 +310,7 @@ fun WallpaperGridTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_play_24),
+                    painter = painterResource(id = R.drawable.uh_ic_play_24),
                     contentDescription = "Motion wallpaper",
                     tint = Color.White,
                     modifier = Modifier.size(11.dp),
@@ -329,7 +329,7 @@ fun WallpaperGridTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_check_24),
+                    painter = painterResource(id = R.drawable.uh_ic_check_24),
                     contentDescription = "Active wallpaper",
                     tint = Color.White,
                     modifier = Modifier.size(13.dp),

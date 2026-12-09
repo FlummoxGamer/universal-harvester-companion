@@ -64,7 +64,7 @@ internal fun TabsTrayFloatingJumpPill(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+                    painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
                     contentDescription = if (direction == JumpDirection.UP) {
                         "Scroll up to active tab"
                     } else {

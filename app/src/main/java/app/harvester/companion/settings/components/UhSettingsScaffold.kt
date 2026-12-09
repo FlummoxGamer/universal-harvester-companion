@@ -42,7 +42,7 @@ fun UhWindowHeader(
     onBack: () -> Unit,
     subtitle: String? = null,
     backContentDescription: String = "Back",
-    backIconRes: Int = R.drawable.fx_ic_back_24,
+    backIconRes: Int = R.drawable.uh_ic_back_24,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(

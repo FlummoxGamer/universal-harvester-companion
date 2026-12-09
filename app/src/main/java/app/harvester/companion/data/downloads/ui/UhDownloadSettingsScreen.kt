@@ -92,7 +92,7 @@ fun UhDownloadSettingsScreen(onBack: () -> Unit) {
                 subtitle = "Choose filename and folder before saving",
                 key = SettingsPrefs.K_ASK_DL,
                 default = true,
-                iconRes = R.drawable.fx_ic_downloads_24,
+                iconRes = R.drawable.uh_ic_downloads_24,
                 insideCard = true
             )
         }
@@ -102,7 +102,7 @@ fun UhDownloadSettingsScreen(onBack: () -> Unit) {
             SettingsRow(
                 title = "Download Location",
                 subtitle = displayPath,
-                iconRes = R.drawable.fx_ic_folder_24,
+                iconRes = R.drawable.uh_ic_folder_24,
                 showChevron = true,
                 insideCard = true,
                 onClick = {

@@ -43,9 +43,9 @@ internal fun InstallOptionsDialog(
         title = { Text("Install userscript", color = MaterialTheme.colorScheme.onSurface) },
         text = {
             Column {
-                InstallOptionItem("From URL", R.drawable.fx_ic_link_24, onFromUrl)
-                InstallOptionItem("From File", R.drawable.fx_ic_folder_24, onFromFile)
-                InstallOptionItem("Write / Template", R.drawable.fx_ic_edit_24, onFromText)
+                InstallOptionItem("From URL", R.drawable.uh_ic_link_24, onFromUrl)
+                InstallOptionItem("From File", R.drawable.uh_ic_folder_24, onFromFile)
+                InstallOptionItem("Write / Template", R.drawable.uh_ic_edit_24, onFromText)
             }
         },
         confirmButton = {

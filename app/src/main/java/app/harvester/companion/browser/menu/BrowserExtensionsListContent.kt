@@ -143,7 +143,7 @@ internal fun ExtensionsListPage(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                        painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(30.dp)
@@ -323,7 +323,7 @@ private fun BrowserExtensionUnifiedRow(
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+                    painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
                     contentDescription = "Extension details",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -369,7 +369,7 @@ internal fun ExtensionSheetIcon(
             )
         } else {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                 contentDescription = name,
                 tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)

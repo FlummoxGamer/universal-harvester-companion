@@ -43,14 +43,19 @@ prefs:
   device.sensors.enabled: false
   media.webspeech.synth.enabled: false
   privacy.reduceTimerPrecision: true
-  privacy.resistFingerprinting.reduceTimerPrecision.microseconds: 2000
+  privacy.resistFingerprinting.reduceTimerPrecision.microseconds: 1000
   network.http.sendRefererHeader: 2
   network.http.referer.XOriginPolicy: 2
   network.http.referer.XOriginTrimmingPolicy: 2
   gfx.webrender.all: true
+  gfx.webrender.precache-shaders: true
   image.decode-immediately.enabled: false
+  image.mem.discardable: true
   image.mem.decode_bytes_at_a_time: 262144
   image.mem.surfacecache.max_size_kb: 262144
   layout.css.content-visibility.enabled: true
+  dom.event.coalesce_mouse_move: true
   general.smoothScroll: true
+  layers.async-pan-zoom.enabled: true
+  apz.overscroll.enabled: true
   apz.allow_zooming: true

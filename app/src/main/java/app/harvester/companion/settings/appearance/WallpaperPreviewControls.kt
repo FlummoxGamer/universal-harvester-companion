@@ -83,7 +83,7 @@ internal fun PreviewTopControlsBar(
                         .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close preview",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),
@@ -142,7 +142,7 @@ internal fun PreviewTopControlsBar(
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_check_24),
+                        painter = painterResource(id = R.drawable.uh_ic_check_24),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -406,7 +406,7 @@ internal fun PanNudgeButton(
         modifier = Modifier.size(32.dp),
     ) {
         Icon(
-            painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
             contentDescription = contentDescription,
             tint = Color.White.copy(alpha = if (enabled) 0.95f else 0.28f),
             modifier = Modifier

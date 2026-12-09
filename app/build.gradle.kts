@@ -36,8 +36,8 @@ android {
     //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
     //      feature modules wired cleanly through a slim host file.
     //    - Keep new features and utilities in their own dedicated modular files.
-    versionCode = 243
-    versionName = "2.4.173"
+    versionCode = 244
+    versionName = "2.4.174"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
@@ -259,6 +259,11 @@ dependencies {
     implementation("io.coil-kt:coil-video:2.6.0")
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9")
     implementation("sh.calvin.reorderable:reorderable:3.1.0")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("com.google.zxing:core:3.5.3")
 }
 
 // Serialize KSP variant tasks so parallel builds cannot race on shared Room schema JSON files.

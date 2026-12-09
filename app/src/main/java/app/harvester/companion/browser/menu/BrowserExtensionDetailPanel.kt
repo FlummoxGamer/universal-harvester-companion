@@ -183,7 +183,7 @@ internal fun ExtensionDetailPage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                    painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                     contentDescription = null,
                     modifier = Modifier.size(17.dp)
                 )
@@ -311,7 +311,7 @@ internal fun ExtensionDetailPage(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
                     )
                     DetailNavRow(
-                        iconRes = R.drawable.fx_ic_settings_24,
+                        iconRes = R.drawable.uh_ic_settings_24,
                         title = "Extension Settings",
                         subtitle = "Configure extension options",
                         onClick = { onOpenSettings(optionsUrl) }
@@ -394,7 +394,7 @@ internal fun ExtensionDetailPage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -442,7 +442,7 @@ private fun DetailNavRow(
             )
         }
         Icon(
-            painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)

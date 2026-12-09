@@ -37,7 +37,7 @@ object SearchEnginePrefs {
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
 
     fun getEngine(ctx: Context): String =
-        prefs(ctx).getString(KEY_ENGINE, ENGINE_BRAVE) ?: ENGINE_BRAVE
+        prefs(ctx).getString(KEY_ENGINE, ENGINE_GOOGLE) ?: ENGINE_GOOGLE
 
     fun setEngine(ctx: Context, id: String) {
         prefs(ctx).edit().putString(KEY_ENGINE, id).apply()
@@ -58,17 +58,17 @@ object SearchEnginePrefs {
         val out = mutableListOf<Entry>()
         val geo = Locale.getDefault().country.ifBlank { "US" }
 
-        out.add(Entry(ENGINE_BRAVE, "Brave", "search.brave.com",
-            "https://search.brave.com/search?q=%s",
-            "https://search.brave.com/api/suggest?q=%s",
-            null,
-            ddgIcon("search.brave.com"), false))
-
         out.add(Entry(ENGINE_GOOGLE, "Google", "google.com",
             "https://www.google.com/search?q=%s",
             "https://suggestqueries.google.com/complete/search?client=firefox&q=%s",
             "https://trends.google.com/trending/rss?geo=$geo",
             ddgIcon("google.com"), false))
+
+        out.add(Entry(ENGINE_BRAVE, "Brave", "search.brave.com",
+            "https://search.brave.com/search?q=%s",
+            "https://search.brave.com/api/suggest?q=%s",
+            null,
+            ddgIcon("search.brave.com"), false))
 
         out.add(Entry(ENGINE_BING, "Bing", "bing.com",
             "https://www.bing.com/search?q=%s",
@@ -194,7 +194,7 @@ object SearchEnginePrefs {
         val remaining = listCustom(ctx).filter { it.id != id }
         saveCustom(ctx, remaining)
         if (getEngine(ctx) == id) {
-            setEngine(ctx, ENGINE_BRAVE)
+            setEngine(ctx, ENGINE_GOOGLE)
         } else {
             _activeEngineFlow.value = currentEntry(ctx)
         }

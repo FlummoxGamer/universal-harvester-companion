@@ -32,6 +32,7 @@ internal object BrowserLifecycleObservers {
         bindingProvider: () -> FragmentBrowserBinding?,
         engineViewProvider: () -> EngineView?,
         compositor: BrowserGeckoCompositorHelper,
+        snapshotController: BrowserSnapshotTransitionController,
         surfaceHelper: BrowserSurfaceLifecycleHelper,
         scrollCoordinator: BrowserScrollCoordinator,
         syncRootBackground: () -> Unit,
@@ -64,28 +65,14 @@ internal object BrowserLifecycleObservers {
                         syncDynamicToolbar()
                     }
                 }
-                var lastTopAutoHideSettledShown: Boolean? = null
                 launch {
-                    viewModel.toolbarHideProgress.collect { progress ->
+                    viewModel.toolbarHideProgress.collect {
                         syncDynamicToolbar()
-                        if (!viewModel.isBarBottom.value && viewModel.isAutoHideBarEnabled.value) {
-                            val settledShown = when {
-                                !viewModel.isPageScrollable.value || progress <= 0.05f -> true
-                                progress >= 0.95f -> false
-                                else -> null
-                            }
-                            if (settledShown != null && settledShown != lastTopAutoHideSettledShown) {
-                                lastTopAutoHideSettledShown = settledShown
-                                bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                            }
-                        } else {
-                            lastTopAutoHideSettledShown = null
-                        }
                     }
                 }
                 launch {
                     viewModel.measuredToolbarHeightPx.collect {
-                        if (!viewModel.isAutoHideBarEnabled.value || !viewModel.isBarBottom.value) {
+                        if (!viewModel.isAutoHideBarEnabled.value) {
                             bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         }
                         syncDynamicToolbar()
@@ -104,18 +91,28 @@ internal object BrowserLifecycleObservers {
                     }
                 }
                 launch {
-                    viewModel.isPageScrollable.collect { scrollable ->
-                        if (!viewModel.isBarBottom.value && viewModel.isAutoHideBarEnabled.value && !scrollable) {
-                            lastTopAutoHideSettledShown = true
-                            bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        }
+                    viewModel.isPageScrollable.collect {
                         syncDynamicToolbar()
                     }
                 }
                 launch {
+                    var wasEditing = viewModel.isEditing.value
                     viewModel.isEditing.collect { editing ->
                         val tab = components.store.state.selectedTab
                         val ev = engineViewProvider()
+                        val overlay = bindingProvider()?.tabPreviewOverlay
+                        if (editing) {
+                            snapshotController.clearImmediately(overlay)
+                        } else if (wasEditing && !fragment.isHidden && tab != null) {
+                            snapshotController.holdSnapshot(
+                                overlay = overlay,
+                                tabId = tab.id,
+                                isPrivate = tab.content.private,
+                                fallbackToLastActive = true,
+                            )
+                        }
+                        wasEditing = editing
+
                         surfaceHelper.setEngineViewportVisible(
                             visible = !editing && !fragment.isHidden,
                             compositor = compositor,
@@ -129,6 +126,13 @@ internal object BrowserLifecycleObservers {
                                 surfaceHelper = surfaceHelper,
                                 scrollCoordinator = scrollCoordinator,
                                 forceRender = true,
+                                onFrameRendered = { session ->
+                                    snapshotController.releaseAfterFirstPaint(
+                                        overlay = bindingProvider()?.tabPreviewOverlay,
+                                        engineView = engineViewProvider(),
+                                        engineSession = session,
+                                    )
+                                },
                             )
                         }
                     }

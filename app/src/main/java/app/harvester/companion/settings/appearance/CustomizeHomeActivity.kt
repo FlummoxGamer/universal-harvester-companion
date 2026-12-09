@@ -197,7 +197,7 @@ class CustomizeHomeActivity : AppCompatActivity() {
                             subtitle = "Replaces the UH title on Home with live ads, trackers & time saved stats",
                             key = SettingsPrefs.K_HOME_SHOW_STATS,
                             default = true,
-                            iconRes = R.drawable.fx_ic_shield_lock_24,
+                            iconRes = R.drawable.uh_ic_shield_lock_24,
                             insideCard = true,
                         )
                         HorizontalDivider(

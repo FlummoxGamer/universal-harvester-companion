@@ -156,7 +156,7 @@ fun BlockedRedirectToast(
                                 modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Dismiss",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp),

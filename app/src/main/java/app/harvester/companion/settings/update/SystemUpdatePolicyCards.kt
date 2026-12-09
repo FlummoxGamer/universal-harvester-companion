@@ -75,7 +75,7 @@ internal fun ChannelAndAutomationCard(
             title = "Auto-download & stage updates",
             subtitle = "Automatically downloads & stages verified updates in background",
             checked = autoDownload,
-            iconRes = R.drawable.fx_ic_downloads_24,
+            iconRes = R.drawable.uh_ic_downloads_24,
             insideCard = true,
             onCheckedChange = onToggleAutoDownload,
         )
@@ -260,7 +260,7 @@ internal fun ReleaseHistorySection(
                         }
                     }
                     Icon(
-                        painter = painterResource(R.drawable.fx_ic_chevron_right_24),
+                        painter = painterResource(R.drawable.uh_ic_chevron_right_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),

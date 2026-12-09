@@ -79,6 +79,34 @@
         }
     }
 
+    function detectSensitiveInputExfiltration(targetUrl, bodyText) {
+        try {
+            const haystack = String(targetUrl || "") + "\n" + String(bodyText || "");
+            if (haystack.length < 6) return false;
+            const inputs = document.querySelectorAll("input");
+            if (!inputs || inputs.length === 0) return false;
+            const nameRe = /pass(word|wd)|card.?num|cc.?num|cvv|cvc|csc|iban|routing|ssn|otp/i;
+            const acRe = /current-password|new-password|cc-number|cc-csc|cc-exp|one-time-code/i;
+            for (let i = 0; i < inputs.length && i < 80; i++) {
+                const el = inputs[i];
+                if (!el) continue;
+                const val = typeof el.value === "string" ? el.value.trim() : "";
+                if (val.length < 6) continue;
+                const type = String(el.type || "").toLowerCase();
+                const ac = String(el.autocomplete || el.getAttribute("autocomplete") || "").toLowerCase();
+                const ident = String(el.name || "") + " " + String(el.id || "");
+                const isSens = type === "password" || (ac && acRe.test(ac)) || nameRe.test(ident);
+                if (!isSens) continue;
+                if (haystack.indexOf(val) !== -1) return true;
+                try {
+                    const enc = encodeURIComponent(val);
+                    if (enc !== val && haystack.indexOf(enc) !== -1) return true;
+                } catch (_e) {}
+            }
+        } catch (_e) {}
+        return false;
+    }
+
     function createGmNetApis(sn, meta, connects, hasGrant) {
         function gmXmlhttpRequest(details) {
             const d = details && typeof details === "object" ? details : {};
@@ -99,6 +127,14 @@
 
             encodeRequestBody(d.data, d.binary === true).then((encoded) => {
                 if (aborted) return null;
+                if (Core.securityPolicy && Core.securityPolicy.sensitiveInputGuard !== false) {
+                    const leaked = detectSensitiveInputExfiltration(String(d.url || ""), encoded.data || "");
+                    if (leaked) {
+                        const msg = "Blocked GM_xmlhttpRequest containing sensitive password/card input value";
+                        Core.reportLog(sn, "WARN", msg);
+                        return { error: msg, status: 0 };
+                    }
+                }
                 return Core.sendNative({
                     type: "GM_xmlhttpRequest",
                     script: sn,

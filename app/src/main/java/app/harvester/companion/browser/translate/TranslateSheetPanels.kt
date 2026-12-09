@@ -59,7 +59,7 @@ internal fun TranslateSettingsPanel(
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_back_24),
+                    painter = painterResource(id = R.drawable.uh_ic_back_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -187,7 +187,7 @@ internal fun TranslateSettingsPanel(
                         }
                         if (selected) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_check_24),
+                                painter = painterResource(id = R.drawable.uh_ic_check_24),
                                 contentDescription = "Selected",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
@@ -211,7 +211,7 @@ internal fun TranslateSettingsPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_downloads_24),
+                    painter = painterResource(id = R.drawable.uh_ic_downloads_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -232,7 +232,7 @@ internal fun TranslateSettingsPanel(
                     )
                 }
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+                    painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

@@ -59,10 +59,12 @@ import app.harvester.companion.settings.addons.ScriptErrorViewerDialog
 import app.harvester.companion.settings.addons.ScriptsActivity
 import app.harvester.companion.settings.addons.UserscriptGlobalSettingsActivity
 import app.harvester.companion.settings.addons.UserscriptPerScriptSettingsActivity
+import app.harvester.companion.settings.addons.UserscriptSensitiveSitesActivity
 import app.harvester.companion.userscript.PendingUserscriptInstall
 import app.harvester.companion.userscript.UserscriptInstallCoordinator
 import app.harvester.companion.userscript.UserscriptLogLevel
 import app.harvester.companion.userscript.UserscriptLogStore
+import app.harvester.companion.userscript.UserscriptSensitiveSiteEngine
 import java.net.URI
 
 /**
@@ -114,6 +116,9 @@ fun ScriptsSheet(
         else UserscriptManager.matchingScripts(context, currentUrl)
     }
     val isCaptureActive = remember(refreshTick) { SessionRecorder.isActive() }
+    val sensitiveDecision = remember(currentUrl, refreshTick, spaTick) {
+        UserscriptSensitiveSiteEngine.evaluate(context, currentUrl)
+    }
 
     commandsTarget?.let { target ->
         ScriptCommandsModal(
@@ -243,7 +248,7 @@ fun ScriptsSheet(
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                                painter = painterResource(id = R.drawable.uh_ic_settings_24),
                                 contentDescription = "Default userscript settings",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp),
@@ -253,6 +258,28 @@ fun ScriptsSheet(
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
+
+                ScriptsSheetSensitiveBanner(
+                    decision = sensitiveDecision,
+                    onAllowThisSite = {
+                        UserscriptSensitiveSiteEngine.allowHost(context, sensitiveDecision.host)
+                        GeckoWebExtensionBridge.syncUserscriptsRegistry()
+                        onApplyAndReloadPage()
+                        refreshTick++
+                        Toast.makeText(context, "Userscripts allowed on ${sensitiveDecision.host}", Toast.LENGTH_SHORT).show()
+                    },
+                    onPauseAgain = {
+                        UserscriptSensitiveSiteEngine.revokeAllowedHost(context, sensitiveDecision.host)
+                        GeckoWebExtensionBridge.syncUserscriptsRegistry()
+                        onApplyAndReloadPage()
+                        refreshTick++
+                        Toast.makeText(context, "Sensitive-Site Shield active on ${sensitiveDecision.host}", Toast.LENGTH_SHORT).show()
+                    },
+                    onManageRules = {
+                        onDismiss()
+                        context.startActivity(UserscriptSensitiveSitesActivity.createIntent(context))
+                    },
+                )
 
                 Text(
                     text = if (domain.isNotBlank()) "Matching This Site (${matchedScripts.size})" else "Installed Scripts (${allScripts.size})",

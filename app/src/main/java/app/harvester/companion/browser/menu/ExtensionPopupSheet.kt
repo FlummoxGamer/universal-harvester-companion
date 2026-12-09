@@ -148,7 +148,7 @@ fun ExtensionPopupSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_extensions_24),
+                                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(19.dp)
@@ -168,7 +168,7 @@ fun ExtensionPopupSheet(
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                painter = painterResource(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Close extension popup",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)

@@ -78,7 +78,7 @@ internal fun ContextMenuLinkSection(
     )
     if (!hasImage) {
         ContextMenuActionRow(
-            iconRes = R.drawable.fx_ic_downloads_24,
+            iconRes = R.drawable.uh_ic_downloads_24,
             label = "Download link",
             onClick = {
                 onDismiss()
@@ -130,7 +130,7 @@ internal fun ContextMenuImageSection(
         },
     )
     ContextMenuActionRow(
-        iconRes = R.drawable.fx_ic_downloads_24,
+        iconRes = R.drawable.uh_ic_downloads_24,
         label = "Download image",
         onClick = {
             onDismiss()
@@ -259,7 +259,7 @@ internal fun ContextMenuMediaAndSchemesSection(
         val isVideo = videoUrl != null
         val mediaWord = if (isVideo) "video" else "audio"
         ContextMenuActionRow(
-            iconRes = R.drawable.fx_ic_downloads_24,
+            iconRes = R.drawable.uh_ic_downloads_24,
             label = "Download $mediaWord",
             onClick = {
                 onDismiss()

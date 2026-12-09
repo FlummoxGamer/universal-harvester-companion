@@ -213,7 +213,7 @@ internal fun TabsSearchTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_search_24),
+                painter = painterResource(id = R.drawable.uh_ic_search_24),
                 contentDescription = null,
                 tint = palette.accent,
                 modifier = Modifier.size(18.dp)
@@ -256,7 +256,7 @@ internal fun TabsSearchTopBar(
                     modifier = Modifier.size(28.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Clear search",
                         tint = palette.onSurfaceSubtle,
                         modifier = Modifier.size(16.dp)
@@ -436,7 +436,7 @@ internal fun MultiSelectBottomDock(
                     modifier = Modifier.weight(1f)
                 )
                 MultiSelectActionButton(
-                    iconRes = R.drawable.fx_ic_delete_24,
+                    iconRes = R.drawable.uh_ic_delete_24,
                     label = "Close",
                     tint = MaterialTheme.colorScheme.error,
                     enabled = enabled,

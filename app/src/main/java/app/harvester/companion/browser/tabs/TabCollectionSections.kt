@@ -249,7 +249,7 @@ internal fun PinnedTabsStrip(
                             )
                         }
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_close_24),
+                            painter = painterResource(id = R.drawable.uh_ic_close_24),
                             contentDescription = "Close pinned tab",
                             tint = palette.onSurfaceSubtle,
                             modifier = Modifier
@@ -355,7 +355,7 @@ internal fun InactiveTabsAccordion(
                                 }
                             }
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                painter = painterResource(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Close inactive tab",
                                 tint = palette.onSurfaceSubtle,
                                 modifier = Modifier

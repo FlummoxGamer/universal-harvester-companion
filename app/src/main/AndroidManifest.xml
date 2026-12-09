@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.DOWNLOAD_WITHOUT_NOTIFICATION" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     
     <application
         android:name=".UHApp"
@@ -101,10 +103,12 @@
         <activity android:name=".settings.addons.ExtensionsActivity" android:exported="false" android:label="Extensions" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.addons.ScriptsActivity" android:exported="false" android:label="Scripts" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.addons.UserscriptGlobalSettingsActivity" android:exported="false" android:label="Userscript Settings" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
+        <activity android:name=".settings.addons.UserscriptSensitiveSitesActivity" android:exported="false" android:label="Sensitive-Site Shield" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.addons.UserscriptPerScriptSettingsActivity" android:exported="false" android:label="Script Settings" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.addons.ScriptEditorActivity" android:exported="false" android:label="Edit script" android:windowSoftInputMode="adjustResize" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.tools.ToolsActivity" android:exported="false" android:label="Capture Tools" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".settings.tools.LogsActivity" android:exported="false" android:label="Logs" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
+        <activity android:name=".search.qr.QrScannerActivity" android:exported="false" android:label="Scan QR" android:configChanges="orientation|screenSize|keyboardHidden|uiMode" android:theme="@style/Theme.UHCompanion" />
         <activity android:name=".ImagePreviewActivity" android:exported="false" android:theme="@style/Theme.UHCompanion" />
 
         <service android:name=".SessionService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync" />

@@ -42,6 +42,7 @@ class BrowserFragment : Fragment() {
     private var engineViewRef: EngineView? = null
     private var loadCaptureJob: Job? = null
     private var compositorHelper: BrowserGeckoCompositorHelper? = null
+    private var snapshotController: BrowserSnapshotTransitionController? = null
     private var scrollCoordinator: BrowserScrollCoordinator? = null
     private var surfaceHelper: BrowserSurfaceLifecycleHelper? = null
 
@@ -70,6 +71,10 @@ class BrowserFragment : Fragment() {
             scope = viewLifecycleOwner.lifecycleScope,
             engineViewProvider = { engineViewRef },
         ).also { compositorHelper = it }
+        val snapshots = BrowserSnapshotTransitionController(
+            scope = viewLifecycleOwner.lifecycleScope,
+            compositorHelper = compositor,
+        ).also { snapshotController = it }
 
         downloadCoordinator.attach(view = view, components = components)
 
@@ -159,8 +164,10 @@ class BrowserFragment : Fragment() {
             viewModel = viewModel,
             initialUrl = initialUrl,
             browserLayoutProvider = { _binding?.browserLayout },
+            previewOverlayProvider = { _binding?.tabPreviewOverlay },
             engineViewProvider = { engineViewRef },
             compositorHelper = compositor,
+            snapshotController = snapshots,
             scrollCoordinator = scroller,
             surfaceHelper = surface,
             schedulePreviewCapture = ::schedulePreviewCapture,
@@ -187,6 +194,7 @@ class BrowserFragment : Fragment() {
             bindingProvider = { _binding },
             engineViewProvider = { engineViewRef },
             compositor = compositor,
+            snapshotController = snapshots,
             surfaceHelper = surface,
             scrollCoordinator = scroller,
             syncRootBackground = ::syncRootBackground,
@@ -259,7 +267,18 @@ class BrowserFragment : Fragment() {
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
         val components = (context?.applicationContext as? UHApp)?.components
-        val session = components?.store?.state?.selectedTab?.engineState?.engineSession
+        val selectedTab = components?.store?.state?.selectedTab
+        val session = selectedTab?.engineState?.engineSession
+        if (hidden) {
+            snapshotController?.clearImmediately(_binding?.tabPreviewOverlay)
+        } else if (isResumed && !viewModel.isEditing.value && selectedTab != null) {
+            snapshotController?.holdSnapshot(
+                overlay = _binding?.tabPreviewOverlay,
+                tabId = selectedTab.id,
+                isPrivate = selectedTab.content.private,
+                fallbackToLastActive = true,
+            )
+        }
         surfaceHelper?.setEngineViewportVisible(
             visible = !hidden && !viewModel.isEditing.value,
             compositor = compositorHelper,
@@ -274,21 +293,25 @@ class BrowserFragment : Fragment() {
         super.onResume()
         app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
+        val components = (context?.applicationContext as? UHApp)?.components
+        val selectedTab = components?.store?.state?.selectedTab
         if (!viewModel.isEditing.value && !isHidden) {
+            if (selectedTab != null) {
+                snapshotController?.holdSnapshot(
+                    overlay = _binding?.tabPreviewOverlay,
+                    tabId = selectedTab.id,
+                    isPrivate = selectedTab.content.private,
+                    fallbackToLastActive = true,
+                )
+            }
             recoverCompositorSurface(forceRender = true)
         } else {
-            val components = (context?.applicationContext as? UHApp)?.components
+            snapshotController?.clearImmediately(_binding?.tabPreviewOverlay)
             surfaceHelper?.setEngineViewportVisible(
                 visible = false,
                 compositor = compositorHelper,
-                engineSession = components?.store?.state?.selectedTab?.engineState?.engineSession,
+                engineSession = selectedTab?.engineState?.engineSession,
             )
-        }
-        _binding?.let { b ->
-            b.tabPreviewOverlay.animate().cancel()
-            b.tabPreviewOverlay.setImageDrawable(null)
-            b.tabPreviewOverlay.visibility = View.GONE
-            b.tabPreviewOverlay.alpha = 1f
         }
     }
 
@@ -322,10 +345,20 @@ class BrowserFragment : Fragment() {
             surfaceHelper = surfaceHelper,
             scrollCoordinator = scrollCoordinator,
             forceRender = forceRender,
+            onFrameRendered = { session ->
+                snapshotController?.releaseAfterFirstPaint(
+                    overlay = _binding?.tabPreviewOverlay,
+                    engineView = engineViewRef,
+                    engineSession = session,
+                )
+            },
         )
     }
 
     override fun onDestroyView() {
+        snapshotController?.cancel()
+        snapshotController = null
+        BrowserDynamicToolbarHelper.resetCache()
         surfaceHelper?.detach()
         surfaceHelper = null
         scrollCoordinator?.attachToSession(null)

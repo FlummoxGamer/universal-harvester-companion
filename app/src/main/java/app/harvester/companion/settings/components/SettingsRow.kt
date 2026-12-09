@@ -108,7 +108,7 @@ fun SettingsRow(
         if (showChevron) {
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+                painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)

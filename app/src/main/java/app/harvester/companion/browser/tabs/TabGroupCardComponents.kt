@@ -148,7 +148,7 @@ internal fun TabGroupGridCard(
                             modifier = Modifier.size(24.dp),
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_more_24),
+                                painter = painterResource(id = R.drawable.uh_ic_more_24),
                                 contentDescription = "Group options",
                                 tint = palette.onSurfaceSubtle,
                                 modifier = Modifier.size(14.dp),

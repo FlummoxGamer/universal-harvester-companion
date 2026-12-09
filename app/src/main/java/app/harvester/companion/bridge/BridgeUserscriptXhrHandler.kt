@@ -52,8 +52,13 @@ internal object BridgeUserscriptXhrHandler {
             out.put("error", "Blank URL")
             return out
         }
-        if (!UserscriptSecurityGuard.isAllowedByConnect(url, pageUrl, connects)) {
-            val reason = "Blocked by @connect / security guard: $url"
+        val strictConnect = UserscriptSettingsStore.getGlobal(ctx).strictConnectEnforcement
+        if (!UserscriptSecurityGuard.isAllowedByConnect(url, pageUrl, connects, strictMode = strictConnect)) {
+            val reason = if (strictConnect && connects.isEmpty()) {
+                "Blocked undeclared cross-site request (Strict @connect): $url"
+            } else {
+                "Blocked by @connect / security guard: $url"
+            }
             UserscriptLogStore.record(script, UserscriptLogLevel.WARN, reason, pageUrl)
             out.put("error", reason)
             return out

@@ -316,7 +316,7 @@ class ReaderTtsMediaService : Service() {
             serviceActionIntent(ACTION_CYCLE_SPEED, 204),
         )
         val stopAction = NotificationCompat.Action(
-            R.drawable.fx_ic_close_24,
+            R.drawable.uh_ic_close_24,
             "Stop Read Aloud",
             serviceActionIntent(ACTION_STOP, 205),
         )

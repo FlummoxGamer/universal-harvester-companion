@@ -1,10 +1,12 @@
 package app.harvester.companion.search.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,18 +23,29 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.harvester.companion.R
 import app.harvester.companion.search.UhSearchViewModel
+import app.harvester.companion.search.model.SearchHeaderClearKind
 import app.harvester.companion.search.model.UhSearchListItem as SearchItemModel
 import app.harvester.companion.theme.UHTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun UhSearchScreen(
@@ -41,9 +54,48 @@ fun UhSearchScreen(
     addressBarContent: @Composable () -> Unit,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
-    onFillUrl: (String) -> Unit
+    onFillUrl: (String) -> Unit,
+    onOpenInNewTab: (target: String, isPrivate: Boolean) -> Unit = { target, _ -> onSubmit(target) },
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val visibleItems = remember(state.items, state.hiddenKeys) { state.visibleItems }
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    var actionSheetItem by remember { mutableStateOf<SearchItemModel?>(null) }
+    var pendingClearKind by remember { mutableStateOf<SearchHeaderClearKind?>(null) }
+
+    val requestDeleteWithUndo: (SearchItemModel) -> Unit = { targetItem ->
+        viewModel.optimisticallyHide(targetItem)
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = "Removed from history",
+                actionLabel = "Undo",
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreHidden(targetItem)
+            } else {
+                viewModel.commitDelete(targetItem)
+            }
+        }
+    }
+
+    val handleClearHeader: (SearchHeaderClearKind) -> Unit = { kind ->
+        if (kind == SearchHeaderClearKind.PRIVATE_SESSION) {
+            viewModel.clearSection(kind)
+            scope.launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                snackbarHostState.showSnackbar(
+                    message = "Private session searches cleared",
+                    duration = SnackbarDuration.Short,
+                )
+            }
+        } else {
+            pendingClearKind = kind
+        }
+    }
 
     // Guarantee single-back dismissal of search overlay regardless of background tab history
     BackHandler(enabled = true) {
@@ -66,92 +118,146 @@ fun UhSearchScreen(
                     UhSearchListItem(
                         item = currentTab,
                         onSubmit = onSubmit,
-                        onEditUrl = onFillUrl
+                        onEditUrl = onFillUrl,
                     )
                 }
 
-                SearchResultsColumn(
-                    items = state.items,
+                SearchResultsArea(
+                    items = visibleItems,
                     clipboardUrl = state.clipboardUrl,
+                    snackbarHostState = snackbarHostState,
                     modifier = Modifier.weight(1f),
                     onSubmit = onSubmit,
-                    onFillUrl = onFillUrl
+                    onFillUrl = onFillUrl,
+                    onDeleteItem = requestDeleteWithUndo,
+                    onLongPressItem = { actionSheetItem = it },
+                    onClearHeader = handleClearHeader,
                 )
             } else {
-                SearchResultsColumn(
-                    items = state.items,
+                SearchResultsArea(
+                    items = visibleItems,
                     clipboardUrl = state.clipboardUrl,
+                    snackbarHostState = snackbarHostState,
                     modifier = Modifier.weight(1f),
                     onSubmit = onSubmit,
-                    onFillUrl = onFillUrl
+                    onFillUrl = onFillUrl,
+                    onDeleteItem = requestDeleteWithUndo,
+                    onLongPressItem = { actionSheetItem = it },
+                    onClearHeader = handleClearHeader,
                 )
 
                 state.currentTab?.let { currentTab ->
                     UhSearchListItem(
                         item = currentTab,
                         onSubmit = onSubmit,
-                        onEditUrl = onFillUrl
+                        onEditUrl = onFillUrl,
                     )
                 }
 
                 addressBarContent()
             }
         }
+
+        actionSheetItem?.let { target ->
+            SearchItemActionSheet(
+                item = target,
+                onDismiss = { actionSheetItem = null },
+                onOpenNewTab = onOpenInNewTab,
+                onEditQuery = onFillUrl,
+                onDelete = requestDeleteWithUndo,
+            )
+        }
+
+        pendingClearKind?.let { kind ->
+            ClearHistorySectionDialog(
+                clearKind = kind,
+                onDismiss = { pendingClearKind = null },
+                onConfirm = {
+                    val chosen = kind
+                    pendingClearKind = null
+                    viewModel.clearSection(chosen)
+                },
+            )
+        }
     }
 }
 
 @Composable
-private fun SearchResultsColumn(
+private fun SearchResultsArea(
     items: List<SearchItemModel>,
     clipboardUrl: String?,
+    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
     onSubmit: (String) -> Unit,
-    onFillUrl: (String) -> Unit
+    onFillUrl: (String) -> Unit,
+    onDeleteItem: (SearchItemModel) -> Unit,
+    onLongPressItem: (SearchItemModel) -> Unit,
+    onClearHeader: (SearchHeaderClearKind) -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        LazyColumn(modifier = Modifier.weight(1f)) {
+    Box(modifier = modifier.fillMaxWidth()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = if (clipboardUrl != null) 66.dp else 10.dp),
+        ) {
             items(
                 items = items,
-                key = { item ->
-                    when (item) {
-                        is SearchItemModel.Header -> "header_${item.title}"
-                        is SearchItemModel.CurrentTab -> "current_tab"
-                        is SearchItemModel.Suggestion -> "sug_${item.title}_${item.type}"
-                        is SearchItemModel.History -> "hist_${item.url}"
-                    }
-                }
+                key = { item -> item.stableKey() },
             ) { item ->
-                UhSearchListItem(
-                    item = item,
-                    onSubmit = { result -> onSubmit(result) },
-                    onEditUrl = onFillUrl
-                )
+                if (item.isDeletableHistory) {
+                    SwipeToDeleteSearchRow(
+                        onDelete = { onDeleteItem(item) },
+                    ) {
+                        UhSearchListItem(
+                            item = item,
+                            onSubmit = onSubmit,
+                            onEditUrl = onFillUrl,
+                            onLongPressHistory = onLongPressItem,
+                            onClearHeader = onClearHeader,
+                        )
+                    }
+                } else {
+                    UhSearchListItem(
+                        item = item,
+                        onSubmit = onSubmit,
+                        onEditUrl = onFillUrl,
+                        onLongPressHistory = null,
+                        onClearHeader = onClearHeader,
+                    )
+                }
             }
         }
 
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+
+        // Floating rounded-square paste button (zero solid background bar; keeps exact adaptive slot)
         clipboardUrl?.let { url ->
-            Box(
+            val tileShape = RoundedCornerShape(12.dp)
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.94f),
+                shape = tileShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                shadowElevation = 3.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                contentAlignment = Alignment.CenterEnd
+                    .align(Alignment.BottomEnd)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .clip(tileShape)
+                    .clickable { onFillUrl(url) },
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.clickable { onFillUrl(url) }
+                Box(
+                    modifier = Modifier.size(44.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        modifier = Modifier.size(44.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.ic_link),
-                            contentDescription = "Paste URL",
-                            modifier = Modifier.size(20.dp),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.uh_ic_link_24),
+                        contentDescription = "Paste URL",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
             }
         }

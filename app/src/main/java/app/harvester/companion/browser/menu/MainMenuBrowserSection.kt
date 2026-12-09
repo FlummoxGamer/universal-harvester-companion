@@ -95,7 +95,7 @@ internal fun MainMenuBrowserContent(
                 modifier = Modifier.weight(1f)
             )
             MenuNavIconBtn(
-                iconRes = if (isLoading) R.drawable.fx_ic_close_24 else R.drawable.uh_ic_reload_24,
+                iconRes = if (isLoading) R.drawable.uh_ic_close_24 else R.drawable.uh_ic_reload_24,
                 contentDesc = if (isLoading) "Stop" else "Reload",
                 enabled = true,
                 onClick = onReloadOrStop,
@@ -180,7 +180,7 @@ internal fun MainMenuBrowserContent(
                         onClick = onTranslate
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.fx_ic_search_24,
+                        iconRes = R.drawable.uh_ic_search_24,
                         label = "Find",
                         modifier = Modifier.weight(1f),
                         onClick = onFindInPage
@@ -211,13 +211,13 @@ internal fun MainMenuBrowserContent(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     MenuCompactGridTile(
-                        iconRes = R.drawable.fx_ic_extensions_24,
+                        iconRes = R.drawable.uh_ic_extensions_24,
                         label = "Extensions",
                         modifier = Modifier.weight(1f),
                         onClick = onExtensions
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.fx_ic_scripts_24,
+                        iconRes = R.drawable.uh_ic_scripts_24,
                         label = "Scripts",
                         modifier = Modifier.weight(1f),
                         onClick = onScripts

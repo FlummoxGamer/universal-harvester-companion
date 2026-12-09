@@ -64,7 +64,7 @@ fun UhDownloadSearchBar(
     ) {
         IconButton(onClick = onDismiss) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_back_24),
+                painter = painterResource(id = R.drawable.uh_ic_back_24),
                 contentDescription = stringResource(R.string.download_navigate_back_description),
                 tint = MaterialTheme.colorScheme.onSurface
             )
@@ -101,7 +101,7 @@ fun UhDownloadSearchBar(
                 onQueryChanged("")
             }) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_close_24),
+                    painter = painterResource(id = R.drawable.uh_ic_close_24),
                     contentDescription = "Clear Search",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)

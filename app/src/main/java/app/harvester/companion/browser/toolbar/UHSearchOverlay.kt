@@ -9,6 +9,7 @@ import app.harvester.companion.UHApp
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.ui.UhSearchScreen
+import app.harvester.companion.search.ui.rememberSearchShortcutLaunchers
 import mozilla.components.browser.state.selector.selectedTab
 
 @Composable
@@ -27,8 +28,22 @@ fun UHSearchOverlay(
     val searchEngine by viewModel.searchEngine.collectAsState()
     val browserState by components.store.stateFlow.collectAsState()
     val selectedTab = browserState.selectedTab
-    
+
     val searchViewModel: UhSearchViewModel = viewModel(fragment)
+
+    val submitQuery: (String) -> Unit = { query ->
+        val target = viewModel.normalize(query)
+        if (target.isNotBlank()) {
+            viewModel.setPendingUrl(target)
+            components.useCases.sessionUseCases.loadUrl(target)
+            viewModel.exitEditMode()
+        }
+    }
+
+    val searchShortcuts = rememberSearchShortcutLaunchers(
+        onVoiceResult = submitQuery,
+        onQrResult = submitQuery,
+    )
 
     androidx.activity.compose.BackHandler(enabled = true) {
         onDismissRequest()
@@ -51,14 +66,7 @@ fun UHSearchOverlay(
                     viewModel.onTextChanged(it)
                     searchViewModel.onQueryChanged(it, isBarBottom)
                 },
-                onSubmit = {
-                    val target = viewModel.normalize(it)
-                    if (target.isNotBlank()) {
-                        viewModel.setPendingUrl(target)
-                        components.useCases.sessionUseCases.loadUrl(target)
-                        viewModel.exitEditMode()
-                    }
-                },
+                onSubmit = submitQuery,
                 onEditStart = { },
                 onClear = {
                     viewModel.onTextChanged("")
@@ -69,21 +77,28 @@ fun UHSearchOverlay(
                 onScriptMenuClick = {},
                 onMenuClick = onMenuClick,
                 onTabCountClick = onTabCountClick,
+                onVoiceSearchClick = searchShortcuts.launchVoiceSearch,
+                onQrScanClick = searchShortcuts.launchQrScanner,
                 searchEngine = searchEngine
             )
         },
         onDismiss = { onDismissRequest() },
-        onSubmit = { query ->
-            val target = viewModel.normalize(query)
-            if (target.isNotBlank()) {
-                viewModel.setPendingUrl(target)
-                components.useCases.sessionUseCases.loadUrl(target)
-                viewModel.exitEditMode()
-            }
-        },
+        onSubmit = submitQuery,
         onFillUrl = { url ->
             viewModel.onTextChanged(url)
             searchViewModel.onQueryChanged(url, isBarBottom)
-        }
+        },
+        onOpenInNewTab = { query, isPrivate ->
+            val target = viewModel.normalize(query)
+            if (target.isNotBlank()) {
+                viewModel.setPendingUrl(target)
+                components.useCases.tabsUseCases.addTab(
+                    url = target,
+                    selectTab = true,
+                    private = isPrivate,
+                )
+                viewModel.exitEditMode()
+            }
+        },
     )
 }

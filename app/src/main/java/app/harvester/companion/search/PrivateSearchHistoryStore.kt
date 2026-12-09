@@ -43,6 +43,21 @@ object PrivateSearchHistoryStore {
     }
 
     @Synchronized
+    fun remove(query: String) {
+        val clean = query.trim()
+        if (clean.isBlank()) return
+        _queries.value = _queries.value.filterNot { it.equals(clean, ignoreCase = true) }
+    }
+
+    @Synchronized
+    fun snapshot(): List<String> = _queries.value.toList()
+
+    @Synchronized
+    fun restoreAll(items: List<String>) {
+        _queries.value = items.take(MAX_ITEMS)
+    }
+
+    @Synchronized
     fun clear() {
         _queries.value = emptyList()
     }

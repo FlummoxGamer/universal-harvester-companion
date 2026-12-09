@@ -598,7 +598,7 @@ private fun PlayPauseBadge(isPlaying: Boolean, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_play_24),
+                painter = painterResource(id = R.drawable.uh_ic_play_24),
                 contentDescription = "Play",
                 tint = Color.White,
                 modifier = Modifier.size(28.dp),
@@ -629,7 +629,7 @@ private fun TopBarControls(
                 .background(Color.Black.copy(alpha = 0.52f)),
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_close_24),
+                painter = painterResource(id = R.drawable.uh_ic_close_24),
                 contentDescription = "Close",
                 tint = Color.White,
                 modifier = Modifier.size(18.dp),
@@ -660,7 +660,7 @@ private fun TopBarControls(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.fx_ic_check_24),
+                painter = painterResource(id = R.drawable.uh_ic_check_24),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
@@ -723,7 +723,7 @@ private fun TrimControlsPanel(
                     ) {
                         Icon(
                             painter = painterResource(
-                                id = if (isPlaying) R.drawable.fx_ic_pause_24 else R.drawable.fx_ic_play_24,
+                                id = if (isPlaying) R.drawable.uh_ic_pause_24 else R.drawable.uh_ic_play_24,
                             ),
                             contentDescription = null,
                             tint = Color.White,

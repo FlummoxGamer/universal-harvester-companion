@@ -46,7 +46,7 @@ class VideoOptionsActivity : AppCompatActivity() {
                             subtitle = "Keep video and audio playing when minimized or screen is off, with notification & lock-screen player",
                             key = SettingsPrefs.K_BACKGROUND_PLAY,
                             default = true,
-                            iconRes = R.drawable.fx_ic_play_24,
+                            iconRes = R.drawable.uh_ic_play_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -56,7 +56,7 @@ class VideoOptionsActivity : AppCompatActivity() {
                             subtitle = "Float playing fullscreen videos in a mini window when switching apps",
                             key = SettingsPrefs.K_PIP_ENABLED,
                             default = true,
-                            iconRes = R.drawable.fx_ic_video_24,
+                            iconRes = R.drawable.uh_ic_video_24,
                             insideCard = true,
                         )
                         UhSettingsDivider()

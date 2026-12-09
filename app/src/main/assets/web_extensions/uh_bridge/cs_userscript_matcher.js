@@ -112,13 +112,61 @@
         return true;
     }
 
+    function hostMatchesList(host, list) {
+        if (!host || !Array.isArray(list)) return false;
+        for (let i = 0; i < list.length; i++) {
+            const rule = String(list[i] || "").toLowerCase();
+            if (rule && (host === rule || host.endsWith("." + rule))) return true;
+        }
+        return false;
+    }
+
+    function isSensitiveSitePaused(href) {
+        const pol = Core.securityPolicy;
+        if (!pol || pol.enabled !== true) return false;
+        let parsed;
+        try {
+            parsed = new URL(href || window.location.href || "");
+        } catch (_e) {
+            return false;
+        }
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+        const fullHost = (parsed.hostname || "").toLowerCase();
+        const host = fullHost.replace(/^www\./, "");
+        if (!host) return false;
+        if (hostMatchesList(host, pol.allowedHosts)) return false;
+        if (hostMatchesList(host, pol.domains)) return true;
+
+        const prefixes = Array.isArray(pol.hostPrefixes) ? pol.hostPrefixes : [];
+        for (let i = 0; i < prefixes.length; i++) {
+            const p = String(prefixes[i] || "").toLowerCase();
+            if (p && fullHost.startsWith(p)) return true;
+        }
+
+        const suffixes = Array.isArray(pol.tldSuffixes) ? pol.tldSuffixes : [];
+        for (let i = 0; i < suffixes.length; i++) {
+            const s = String(suffixes[i] || "").toLowerCase();
+            if (s && host.endsWith(s)) return true;
+        }
+
+        const path = (parsed.pathname || "/").toLowerCase();
+        const hints = Array.isArray(pol.pathHints) ? pol.pathHints : [];
+        for (let i = 0; i < hints.length; i++) {
+            const h = String(hints[i] || "").toLowerCase();
+            if (h && (path === h || path.indexOf(h) !== -1)) return true;
+        }
+        return false;
+    }
+
     function canRunInCurrentContext(allowInPrivateTabs) {
         const inPrivate = Boolean(api && api.extension && api.extension.inIncognitoContext);
         if (inPrivate && allowInPrivateTabs !== true) return false;
+        if (isSensitiveSitePaused(window.location.href || "")) return false;
         return true;
     }
 
     Core.normalizeHost = normalizeHost;
     Core.matchesUrl = matchesUrl;
+    Core.isSensitiveSitePaused = isSensitiveSitePaused;
     Core.canRunInCurrentContext = canRunInCurrentContext;
 })(globalThis);

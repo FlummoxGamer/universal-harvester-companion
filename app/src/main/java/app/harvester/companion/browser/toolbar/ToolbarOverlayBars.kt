@@ -90,7 +90,7 @@ internal fun SavePdfPrintSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_downloads_24),
+                            painter = painterResource(id = R.drawable.uh_ic_downloads_24),
                             contentDescription = "Save as PDF",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(21.dp)
@@ -202,7 +202,7 @@ internal fun FindInPageBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_search_24),
+                        painter = painterResource(id = R.drawable.uh_ic_search_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -233,7 +233,7 @@ internal fun FindInPageBar(
                     if (query.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_close_24),
+                            painter = painterResource(id = R.drawable.uh_ic_close_24),
                             contentDescription = "Clear",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
@@ -281,7 +281,7 @@ internal fun FindInPageBar(
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close Find",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(17.dp)

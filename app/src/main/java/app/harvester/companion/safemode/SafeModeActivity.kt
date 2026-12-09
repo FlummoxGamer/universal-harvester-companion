@@ -292,7 +292,7 @@ private fun SafeModeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SafeModeActionCard(
-                    iconRes = R.drawable.fx_ic_delete_24,
+                    iconRes = R.drawable.uh_ic_delete_24,
                     title = "Reset Data",
                     subtitle = "Clean fresh state",
                     isPrimary = false,

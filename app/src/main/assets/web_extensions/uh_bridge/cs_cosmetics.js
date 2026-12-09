@@ -345,13 +345,18 @@
         const trigger = (significantOverlay) => {
             if (significantOverlay) pendingSignificantOverlay = true;
             if (proceduralRaf) return;
-            proceduralRaf = setTimeout(() => {
+            const runDeferred = () => {
+                if (C.lastScrollTs && (Date.now() - C.lastScrollTs) < 220) {
+                    proceduralRaf = setTimeout(runDeferred, 220);
+                    return;
+                }
                 if (typeof requestIdleCallback === "function") {
                     requestIdleCallback(() => requestAnimationFrame(runSweep), { timeout: 350 });
                 } else {
                     requestAnimationFrame(runSweep);
                 }
-            }, 240);
+            };
+            proceduralRaf = setTimeout(runDeferred, 240);
         };
 
         if (document.body) trigger(true);

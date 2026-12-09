@@ -87,7 +87,7 @@ fun SearchSettingsScreen(onBack: () -> Unit = {}) {
             SettingsRow(
                 title = "Default Search Engine",
                 subtitle = activeEngine.name,
-                iconRes = R.drawable.fx_ic_search_24,
+                iconRes = R.drawable.uh_ic_search_24,
                 showChevron = true,
                 insideCard = true,
                 onClick = { showEnginePicker = true }
@@ -96,7 +96,7 @@ fun SearchSettingsScreen(onBack: () -> Unit = {}) {
             SettingsRow(
                 title = "Add Custom Engine",
                 subtitle = "Create your own search engine",
-                iconRes = R.drawable.fx_ic_link_24,
+                iconRes = R.drawable.uh_ic_link_24,
                 showChevron = true,
                 insideCard = true,
                 onClick = { showAddDialog = true }

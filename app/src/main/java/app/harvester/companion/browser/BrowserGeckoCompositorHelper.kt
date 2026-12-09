@@ -139,6 +139,7 @@ internal class BrowserGeckoCompositorHelper(
         surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
         scrollCoordinator: BrowserScrollCoordinator? = null,
         forceRender: Boolean = false,
+        onFrameRendered: ((EngineSession?) -> Unit)? = null,
     ) {
         val ev = engineView ?: engineViewProvider() ?: return
         app.harvester.companion.GeckoWebExtensionBridge.ensureExtensionsHealthy(components.runtime)
@@ -149,7 +150,10 @@ internal class BrowserGeckoCompositorHelper(
         }
         androidView.setBackgroundColor(Color.TRANSPARENT)
 
-        val tab = components.store.state.selectedTab ?: return
+        val tab = components.store.state.selectedTab ?: run {
+            onFrameRendered?.invoke(null)
+            return
+        }
         if (context != null) {
             applyClearColor(tab, resolveEffectiveBgColor(context))
         }
@@ -168,6 +172,7 @@ internal class BrowserGeckoCompositorHelper(
                 forceReload = hasRealUrl,
                 surfaceHelper = surfaceHelper,
                 scrollCoordinator = scrollCoordinator,
+                onFrameRendered = onFrameRendered,
             )
             return
         }
@@ -181,7 +186,10 @@ internal class BrowserGeckoCompositorHelper(
                     tabId = tab.id,
                     surfaceHelper = surfaceHelper,
                     scrollCoordinator = scrollCoordinator,
+                    onFrameRendered = onFrameRendered,
                 )
+            } else {
+                onFrameRendered?.invoke(null)
             }
             return
         }
@@ -194,6 +202,7 @@ internal class BrowserGeckoCompositorHelper(
             (now - lastEnsureAtMs) < RENDER_COALESCE_MS &&
             surfaceHelper?.isSurfaceReady() == true
         ) {
+            onFrameRendered?.invoke(engineSession)
             return
         }
         lastRenderedTabId = tab.id
@@ -205,8 +214,11 @@ internal class BrowserGeckoCompositorHelper(
             clearCover(ev)
             setSessionActive(engineSession, true)
             runCatching { ev.render(engineSession) }
-            androidView.requestLayout()
+            if (androidView.width <= 0 || androidView.height <= 0) {
+                androidView.requestLayout()
+            }
             androidView.invalidate()
+            onFrameRendered?.invoke(engineSession)
         }
         if (surfaceHelper != null) {
             surfaceHelper.runWhenSurfaceReady(renderTask)
@@ -221,6 +233,7 @@ internal class BrowserGeckoCompositorHelper(
         tabId: String,
         surfaceHelper: BrowserSurfaceLifecycleHelper?,
         scrollCoordinator: BrowserScrollCoordinator?,
+        onFrameRendered: ((EngineSession?) -> Unit)? = null,
     ) {
         if (pendingSessionWaitJob?.isActive == true) return
         pendingSessionWaitJob = scope.launch(Dispatchers.Main) {
@@ -243,9 +256,12 @@ internal class BrowserGeckoCompositorHelper(
                         androidView.setBackgroundColor(Color.TRANSPARENT)
                         setSessionActive(attachedSession, true)
                         runCatching { ev.render(attachedSession) }
-                        androidView.requestLayout()
+                        if (androidView.width <= 0 || androidView.height <= 0) {
+                            androidView.requestLayout()
+                        }
                         androidView.invalidate()
                     }
+                    onFrameRendered?.invoke(attachedSession)
                     Unit
                 }
                 if (surfaceHelper != null) {
@@ -265,6 +281,7 @@ internal class BrowserGeckoCompositorHelper(
                     forceReload = true,
                     surfaceHelper = surfaceHelper,
                     scrollCoordinator = scrollCoordinator,
+                    onFrameRendered = onFrameRendered,
                 )
             }
         }
@@ -278,6 +295,7 @@ internal class BrowserGeckoCompositorHelper(
         forceReload: Boolean = true,
         surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
         scrollCoordinator: BrowserScrollCoordinator? = null,
+        onFrameRendered: ((EngineSession?) -> Unit)? = null,
     ) {
         val now = SystemClock.elapsedRealtime()
         val tabId = tab.id
@@ -344,7 +362,9 @@ internal class BrowserGeckoCompositorHelper(
                     androidView.setBackgroundColor(Color.TRANSPARENT)
                     setSessionActive(resolvedSession, true)
                     runCatching { ev.render(resolvedSession) }
-                    androidView.requestLayout()
+                    if (androidView.width <= 0 || androidView.height <= 0) {
+                        androidView.requestLayout()
+                    }
                     androidView.invalidate()
                 }
                 lastRenderedTabId = tabId
@@ -359,6 +379,7 @@ internal class BrowserGeckoCompositorHelper(
                 if (canSilentlyReload) {
                     components.useCases.sessionUseCases.reload(tabId)
                 }
+                onFrameRendered?.invoke(resolvedSession)
             }
 
             if (surfaceHelper != null) {
@@ -382,7 +403,7 @@ internal class BrowserGeckoCompositorHelper(
         recoveryJob = null
     }
 
-    private fun unwrapGeckoSession(engineSession: EngineSession?): GeckoSession? {
+    internal fun unwrapGeckoSession(engineSession: EngineSession?): GeckoSession? {
         val wrapper = engineSession as? GeckoEngineSession ?: return null
         return runCatching { geckoSessionField?.get(wrapper) as? GeckoSession }.getOrNull()
     }

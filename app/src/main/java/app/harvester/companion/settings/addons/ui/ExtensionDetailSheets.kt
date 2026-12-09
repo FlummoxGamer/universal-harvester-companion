@@ -151,7 +151,7 @@ fun CatalogAddonDetailSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                                painter = painterResource(id = R.drawable.uh_ic_settings_24),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -176,7 +176,7 @@ fun CatalogAddonDetailSheet(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_link_24),
+                            painter = painterResource(id = R.drawable.uh_ic_link_24),
                             contentDescription = "Open homepage",
                             modifier = Modifier.size(16.dp)
                         )
@@ -415,7 +415,7 @@ fun InstalledExtensionDetailSheet(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     DetailSwitchRow(
-                        iconRes = R.drawable.fx_ic_extensions_24,
+                        iconRes = R.drawable.uh_ic_extensions_24,
                         title = "Enabled",
                         subtitle = if (item.enabled) "Active while browsing" else "Currently turned off",
                         checked = item.enabled,
@@ -439,7 +439,7 @@ fun InstalledExtensionDetailSheet(
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         )
                         DetailActionRow(
-                            iconRes = R.drawable.fx_ic_settings_24,
+                            iconRes = R.drawable.uh_ic_settings_24,
                             title = "Extension Settings",
                             subtitle = "Open this extension's options page",
                             onClick = {
@@ -454,7 +454,7 @@ fun InstalledExtensionDetailSheet(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                     )
                     DetailActionRow(
-                        iconRes = R.drawable.fx_ic_update_24,
+                        iconRes = R.drawable.uh_ic_update_24,
                         title = if (isCheckingUpdates) "Checking for Updates…" else "Check for Updates",
                         subtitle = "Verify whether a newer package version is available",
                         onClick = onCheckUpdates
@@ -466,7 +466,7 @@ fun InstalledExtensionDetailSheet(
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         )
                         DetailActionRow(
-                            iconRes = R.drawable.fx_ic_link_24,
+                            iconRes = R.drawable.uh_ic_link_24,
                             title = "Developer Homepage",
                             subtitle = item.homepageUrl,
                             onClick = {
@@ -518,7 +518,7 @@ fun InstalledExtensionDetailSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
@@ -633,7 +633,7 @@ private fun DetailActionRow(
             )
         }
         Icon(
-            painter = painterResource(id = R.drawable.fx_ic_chevron_right_24),
+            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)

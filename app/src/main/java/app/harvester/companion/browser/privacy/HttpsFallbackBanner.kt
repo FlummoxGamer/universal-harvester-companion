@@ -74,7 +74,7 @@ fun HttpsFallbackBanner(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_lock_24),
+                        painter = painterResource(id = R.drawable.uh_ic_lock_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(18.dp),
@@ -104,7 +104,7 @@ fun HttpsFallbackBanner(
                     modifier = Modifier.size(30.dp),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Dismiss",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),

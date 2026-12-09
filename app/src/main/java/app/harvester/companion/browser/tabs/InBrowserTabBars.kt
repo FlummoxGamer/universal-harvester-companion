@@ -181,7 +181,7 @@ fun InBrowserGroupTabStrip(
                                         modifier = Modifier.size(19.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                            painter = painterResource(id = R.drawable.uh_ic_close_24),
                                             contentDescription = "Close tab",
                                             tint = subBarColor,
                                             modifier = Modifier.size(10.dp)
@@ -353,7 +353,7 @@ fun LandscapeTopTabStrip(
                                     modifier = Modifier.size(20.dp)
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                        painter = painterResource(id = R.drawable.uh_ic_close_24),
                                         contentDescription = "Close tab",
                                         tint = subBarColor,
                                         modifier = Modifier.size(10.dp)

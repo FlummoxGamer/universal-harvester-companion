@@ -41,6 +41,7 @@ import app.harvester.companion.browser.translate.UhTranslationManager
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.ui.UhSearchScreen
+import app.harvester.companion.search.ui.rememberSearchShortcutLaunchers
 import mozilla.components.browser.state.selector.selectedTab
 import java.net.URI
 
@@ -269,6 +270,11 @@ fun UhGlobalToolbar(
         isPageLoading = isPageLoading,
     )
 
+    val searchShortcuts = rememberSearchShortcutLaunchers(
+        onVoiceResult = { spoken -> actions.onSearchSubmit(spoken) },
+        onQrResult = { scanned -> actions.onSearchSubmit(scanned) },
+    )
+
     Box(modifier = modifier) {
         if (isEditing) {
             UhSearchScreen(
@@ -302,12 +308,15 @@ fun UhGlobalToolbar(
                         onScriptMenuClick = { viewModel.openScriptsSheet() },
                         onMenuClick = actions.openMainMenu,
                         onTabCountClick = actions.openTabsTray,
+                        onVoiceSearchClick = searchShortcuts.launchVoiceSearch,
+                        onQrScanClick = searchShortcuts.launchQrScanner,
                         searchEngine = searchEngine
                     )
                 },
                 onDismiss = onDismiss,
                 onSubmit = actions.onSearchSubmit,
-                onFillUrl = actions.onFillUrl
+                onFillUrl = actions.onFillUrl,
+                onOpenInNewTab = actions.onOpenSearchTargetInNewTab,
             )
         } else {
             val isTabTranslateBusy = selectedTab?.translationsState?.isTranslateProcessing == true ||

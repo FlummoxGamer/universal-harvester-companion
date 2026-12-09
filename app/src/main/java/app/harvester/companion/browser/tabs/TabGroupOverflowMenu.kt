@@ -59,7 +59,7 @@ internal fun GroupCardOverflowMenu(
         )
         DropdownMenuItem(
             text = { Text("Edit name & color", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            leadingIcon = { Icon(painterResource(id = R.drawable.fx_ic_edit_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(painterResource(id = R.drawable.uh_ic_edit_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onEditGroup()
@@ -103,7 +103,7 @@ internal fun GroupCardOverflowMenu(
             },
             leadingIcon = {
                 Icon(
-                    painterResource(id = R.drawable.fx_ic_delete_24),
+                    painterResource(id = R.drawable.uh_ic_delete_24),
                     null,
                     tint = dangerColor,
                     modifier = Modifier.size(18.dp),

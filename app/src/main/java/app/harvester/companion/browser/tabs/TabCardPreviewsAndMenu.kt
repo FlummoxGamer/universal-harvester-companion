@@ -505,7 +505,7 @@ internal fun TabCardContextMenu(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
                     contentDescription = null,
                     tint = dangerColor,
                     modifier = Modifier.size(18.dp)

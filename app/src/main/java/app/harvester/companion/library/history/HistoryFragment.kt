@@ -163,7 +163,7 @@ fun HistoryScreen(
             if (historyItems.isNotEmpty()) {
                 IconButton(onClick = { showClearDialog = true }) {
                     Icon(
-                        painter = painterResource(R.drawable.fx_ic_delete_24),
+                        painter = painterResource(R.drawable.uh_ic_delete_24),
                         contentDescription = "Clear History",
                         tint = MaterialTheme.colorScheme.onSurface
                     )

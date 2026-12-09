@@ -41,8 +41,10 @@ internal object BrowserTabObserver {
         viewModel: BrowserViewModel,
         initialUrl: String?,
         browserLayoutProvider: () -> View?,
+        previewOverlayProvider: () -> android.widget.ImageView? = { null },
         engineViewProvider: () -> EngineView?,
         compositorHelper: BrowserGeckoCompositorHelper,
+        snapshotController: BrowserSnapshotTransitionController? = null,
         scrollCoordinator: BrowserScrollCoordinator? = null,
         surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
         schedulePreviewCapture: (Long) -> Unit,
@@ -194,8 +196,17 @@ internal object BrowserTabObserver {
                             }
 
                             val tabChanged = tab.id != lastTabId
-                            if (tabChanged && lastTabId != null) {
+                            val isSwitchBetweenTabs = tabChanged && lastTabId != null
+                            if (isSwitchBetweenTabs) {
                                 UhNavigationCompatState.clearLiveNavigationTarget()
+                                if (!viewModel.isEditing.value && !fragment.isHidden) {
+                                    snapshotController?.holdSnapshot(
+                                        overlay = previewOverlayProvider(),
+                                        tabId = tab.id,
+                                        isPrivate = tab.content.private,
+                                        fallbackToLastActive = false,
+                                    )
+                                }
                             }
                             val committedHost = UhShieldEngine.normalizeHost(content.url)
                             if (liveTarget != null && !content.loading) {
@@ -240,6 +251,13 @@ internal object BrowserTabObserver {
                                 }
                                 if (tabChanged) {
                                     compositorHelper.setSessionActive(currentSession, true)
+                                    if (isSwitchBetweenTabs) {
+                                        snapshotController?.releaseAfterFirstPaint(
+                                            overlay = previewOverlayProvider(),
+                                            engineView = engineViewProvider(),
+                                            engineSession = currentSession,
+                                        )
+                                    }
                                 }
                                 if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
                                     schedulePreviewCapture(350L)

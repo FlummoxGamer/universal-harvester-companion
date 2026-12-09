@@ -183,7 +183,7 @@ fun BookmarksScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.fx_ic_search_24),
+                        painter = painterResource(id = R.drawable.uh_ic_search_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -212,7 +212,7 @@ fun BookmarksScreen(
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(26.dp)) {
                             Icon(
-                                painter = painterResource(id = R.drawable.fx_ic_close_24),
+                                painter = painterResource(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Clear",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
@@ -363,7 +363,7 @@ fun BookmarksScreen(
                                         modifier = Modifier.size(32.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.fx_ic_settings_24),
+                                            painter = painterResource(id = R.drawable.uh_ic_settings_24),
                                             contentDescription = "Edit bookmark",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)
@@ -383,7 +383,7 @@ fun BookmarksScreen(
                                         modifier = Modifier.size(32.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.fx_ic_delete_24),
+                                            painter = painterResource(id = R.drawable.uh_ic_delete_24),
                                             contentDescription = "Delete bookmark",
                                             tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(16.dp)

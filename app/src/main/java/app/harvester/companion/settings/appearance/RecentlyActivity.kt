@@ -117,7 +117,7 @@ class RecentlyActivity : AppCompatActivity() {
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.fx_ic_appearance_24),
+                                    painter = painterResource(id = R.drawable.uh_ic_appearance_24),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier.size(44.dp),

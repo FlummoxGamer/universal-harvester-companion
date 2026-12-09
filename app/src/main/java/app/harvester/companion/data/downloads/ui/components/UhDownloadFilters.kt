@@ -37,7 +37,7 @@ fun UhDownloadFilters(
                 leadingIcon = if (selected) {
                     {
                         Icon(
-                            painter = painterResource(id = R.drawable.fx_ic_check_24),
+                            painter = painterResource(id = R.drawable.uh_ic_check_24),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
