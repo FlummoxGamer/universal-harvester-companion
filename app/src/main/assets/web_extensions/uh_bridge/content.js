@@ -37,32 +37,19 @@
     }
 
     window.addEventListener("message", (event) => {
-        if (!event.data) return;
+        if (!event || event.source !== window || !event.data) return;
         if (event.data.type === "UH_INJECT_READY") {
             // Userscripts execute natively via bg_userscript_injector.js + cs_userscript_gm.js (tabs.executeScript).
             // inject.js remains lightweight for DevTools and optional capture hooks.
         } else if (event.data.type === "UH_NATIVE_CALL") {
+            // Only allow DevTools panel state sync from page world when DevTools is loaded.
+            const p = event.data.payload;
+            if (!devToolsScriptsLoaded || !p || p.type !== "DEVTOOLS_STATE") return;
             api.runtime.sendMessage({
                 type: "UH_NATIVE_CALL",
                 pageUrl: window.location.href,
-                payload: event.data.payload
-            }).then((response) => {
-                if (event.data.payload && event.data.payload.id) {
-                    window.postMessage({
-                        type: "UH_NATIVE_RESPONSE",
-                        id: event.data.payload.id,
-                        response: response
-                    }, "*");
-                }
-            }).catch(() => {
-                if (event.data.payload && event.data.payload.id) {
-                    window.postMessage({
-                        type: "UH_NATIVE_RESPONSE",
-                        id: event.data.payload.id,
-                        response: null
-                    }, "*");
-                }
-            });
+                payload: { type: "DEVTOOLS_STATE", visible: Boolean(p.visible) }
+            }).catch(() => {});
         }
     });
 

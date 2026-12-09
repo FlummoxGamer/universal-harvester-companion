@@ -193,12 +193,17 @@ internal class BridgeUserscriptDelegate(
             val script = json.optString("script")
             val url = json.optString("url")
             val pageUrl = json.optString("pageUrl")
+            val isPrivate = json.optBoolean("isPrivate", false)
             val active = json.optBoolean("active", true)
             if (UserscriptSecurityGuard.isAllowedNetworkUrl(url, pageUrl)) {
                 mainHandler.post {
-                    componentsProvider()?.useCases?.tabsUseCases?.addTab(url, selectTab = active)
+                    componentsProvider()?.useCases?.tabsUseCases?.addTab(
+                        url = url,
+                        selectTab = active,
+                        private = isPrivate,
+                    )
                 }
-            } else {
+            } else if (!isPrivate) {
                 UserscriptLogStore.record(script, UserscriptLogLevel.WARN, "Blocked GM_openInTab URL: $url", pageUrl)
             }
             GeckoResult.fromValue(true)
@@ -252,13 +257,17 @@ internal class BridgeUserscriptDelegate(
         "GM_log" -> {
             val msg = json.optString("message")
             val script = json.optString("script", "userscript")
-            UHLog.d("userscript", msg)
-            UserscriptLogStore.record(script, UserscriptLogLevel.INFO, msg, json.optString("pageUrl"))
+            val isPrivate = json.optBoolean("isPrivate", false)
+            if (!isPrivate) {
+                UHLog.d("userscript", msg)
+                UserscriptLogStore.record(script, UserscriptLogLevel.INFO, msg, json.optString("pageUrl"))
+            }
             GeckoResult.fromValue(true)
         }
 
         "USERSCRIPT_LOG" -> {
             val script = json.optString("script", "userscript")
+            val isPrivate = json.optBoolean("isPrivate", false)
             val level = when (json.optString("level").uppercase()) {
                 "ERROR" -> UserscriptLogLevel.ERROR
                 "WARN" -> UserscriptLogLevel.WARN
@@ -266,11 +275,13 @@ internal class BridgeUserscriptDelegate(
             }
             val msg = json.optString("message")
             val pageUrl = json.optString("url", json.optString("pageUrl"))
-            UserscriptLogStore.record(script, level, msg, pageUrl)
-            if (level == UserscriptLogLevel.ERROR) {
-                UHLog.w("userscript", "[$script] $msg")
-            } else {
-                UHLog.d("userscript", "[$script] $msg")
+            if (!isPrivate) {
+                UserscriptLogStore.record(script, level, msg, pageUrl)
+                if (level == UserscriptLogLevel.ERROR) {
+                    UHLog.w("userscript", "[$script] $msg")
+                } else {
+                    UHLog.d("userscript", "[$script] $msg")
+                }
             }
             GeckoResult.fromValue(true)
         }
@@ -286,9 +297,12 @@ internal class BridgeUserscriptDelegate(
             val kind = json.optString("kind")
             val url = json.optString("url")
             val detail = json.optString("detail")
-            UHLog.d("capture", "$kind $url — $detail")
-            if (kind == "userscript_err") {
-                UserscriptLogStore.record("userscript", UserscriptLogLevel.ERROR, detail, url)
+            val isPrivate = json.optBoolean("isPrivate", false)
+            if (!isPrivate) {
+                UHLog.d("capture", "$kind $url — $detail")
+                if (kind == "userscript_err") {
+                    UserscriptLogStore.record("userscript", UserscriptLogLevel.ERROR, detail, url)
+                }
             }
             GeckoResult.fromValue(true)
         }

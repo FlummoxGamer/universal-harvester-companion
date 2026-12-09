@@ -18,6 +18,7 @@
     let hasSyncedOnce = false;
     let syncedScriptCount = 0;
     const recentSpaNav = new Map();
+    const scriptPolicyMap = new Map();
 
     function reportNativeLog(scriptName, level, message, pageUrl) {
         try {
@@ -43,6 +44,7 @@
         const prevSeed = seedHandle;
         registeredHandles = [];
         seedHandle = null;
+        scriptPolicyMap.clear();
         if (prevSeed) {
             try { await prevSeed.unregister(); } catch (_e) {}
         }
@@ -72,6 +74,10 @@
 
     async function registerSingleScript(packet, allowInPrivateTabs, gen) {
         if (!packet || !packet.name || !packet.code) return;
+        scriptPolicyMap.set(String(packet.name), {
+            connects: Array.isArray(packet.connects) ? packet.connects.slice() : [],
+            grants: Array.isArray(packet.grants) ? packet.grants.slice() : []
+        });
         if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
         const compiled = B.buildCompiledUserscript(packet, false, allowInPrivateTabs);
         const regOpts = {
@@ -314,6 +320,10 @@
                     name: name
                 });
                 if (!bundle || !bundle.packet || !bundle.packet.code) continue;
+                scriptPolicyMap.set(String(bundle.packet.name || name), {
+                    connects: Array.isArray(bundle.packet.connects) ? bundle.packet.connects.slice() : [],
+                    grants: Array.isArray(bundle.packet.grants) ? bundle.packet.grants.slice() : []
+                });
 
                 await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
                     runAt: "document_start",
@@ -387,6 +397,7 @@
         }
     }
 
+    B.scriptPolicyMap = scriptPolicyMap;
     B.bootstrapUserscriptRegistry = bootstrapUserscriptRegistry;
     B.syncUserscriptRegistry = syncUserscriptRegistry;
     B.handleChunkedUserscriptSyncMessage = handleChunkedUserscriptSyncMessage;

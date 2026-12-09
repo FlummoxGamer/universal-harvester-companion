@@ -22,7 +22,9 @@ import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import app.harvester.companion.HomeActivity
 import app.harvester.companion.R
+import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
+import mozilla.components.browser.state.selector.selectedTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -241,19 +243,26 @@ class ReaderTtsMediaService : Service() {
         stopSelf()
     }
 
+    private fun isActiveTabPrivate(): Boolean =
+        runCatching {
+            (application as? UHApp)?.components?.store?.state?.selectedTab?.content?.private == true
+        }.getOrDefault(false)
+
     private fun updateMediaSession(state: ReaderUiState) {
         val total = state.sentences.size.coerceAtLeast(1)
         val currentIdx = state.ttsIndex.coerceIn(0, total - 1)
         val speedLabel = formatSpeed(state.prefs.ttsSpeed)
-        val subtitle = buildSubtitle(state, currentIdx + 1, total, speedLabel)
+        val isPrivate = isActiveTabPrivate()
+        val displayTitle = if (isPrivate) "Private Read Aloud" else state.title.ifBlank { "Read Aloud" }
+        val subtitle = buildSubtitle(state, currentIdx + 1, total, speedLabel, isPrivate)
 
         val durationMs = total.toLong() * 1000L
         val positionMs = (currentIdx + 1).toLong() * 1000L
 
         val metadata = MediaMetadataCompat.Builder()
-            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, state.title.ifBlank { "Read Aloud" })
+            .putString(MediaMetadataCompat.METADATA_KEY_TITLE, displayTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, subtitle)
-            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, state.title.ifBlank { "Read Aloud" })
+            .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_TITLE, displayTitle)
             .putString(MediaMetadataCompat.METADATA_KEY_DISPLAY_SUBTITLE, subtitle)
             .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, durationMs)
             .build()
@@ -282,8 +291,9 @@ class ReaderTtsMediaService : Service() {
         val total = state.sentences.size.coerceAtLeast(1)
         val currentIdx = state.ttsIndex.coerceIn(0, total - 1)
         val speedLabel = formatSpeed(state.prefs.ttsSpeed)
-        val title = state.title.ifBlank { "Read Aloud" }
-        val subtitle = buildSubtitle(state, currentIdx + 1, total, speedLabel)
+        val isPrivate = isActiveTabPrivate()
+        val title = if (isPrivate) "Private Read Aloud" else state.title.ifBlank { "Read Aloud" }
+        val subtitle = buildSubtitle(state, currentIdx + 1, total, speedLabel, isPrivate)
 
         val openIntent = Intent(this, HomeActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -329,7 +339,9 @@ class ReaderTtsMediaService : Service() {
             .setProgress(total, currentIdx + 1, false)
             .setContentIntent(contentPendingIntent)
             .setDeleteIntent(serviceActionIntent(ACTION_STOP, 206))
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(
+                if (isPrivate) NotificationCompat.VISIBILITY_PRIVATE else NotificationCompat.VISIBILITY_PUBLIC,
+            )
             .setOngoing(state.ttsPlaying)
             .setSilent(true)
             .setShowWhen(false)
@@ -347,8 +359,14 @@ class ReaderTtsMediaService : Service() {
             .build()
     }
 
-    private fun buildSubtitle(state: ReaderUiState, step: Int, total: Int, speedLabel: String): String {
-        val hostPart = state.currentHost.ifBlank { "Reader" }
+    private fun buildSubtitle(
+        state: ReaderUiState,
+        step: Int,
+        total: Int,
+        speedLabel: String,
+        isPrivate: Boolean,
+    ): String {
+        val hostPart = if (isPrivate) "Private tab" else state.currentHost.ifBlank { "Reader" }
         return "$hostPart · $step/$total · $speedLabel"
     }
 

@@ -11,42 +11,133 @@
         return typeof u === "string" && /^https?:\/\//i.test(u.trim());
     }
 
-    function handleGmCookie(op, details, pageUrl) {
+    function extractHostLower(u) {
+        if (!isHttpUrl(u)) return "";
+        try {
+            return new URL(u.trim()).hostname.toLowerCase().replace(/^\.+|\.+$/g, "");
+        } catch (_e) {
+            return "";
+        }
+    }
+
+    function normalizeDomainArg(raw) {
+        return String(raw || "").trim().toLowerCase().replace(/^\.+|\.+$/g, "");
+    }
+
+    function isSameSiteOrSubdomain(targetHost, baseHost) {
+        if (!targetHost || !baseHost) return false;
+        if (targetHost === baseHost || targetHost.endsWith("." + baseHost)) return true;
+        if (typeof B.getRegistrableBase === "function") {
+            const b1 = B.getRegistrableBase(targetHost);
+            const b2 = B.getRegistrableBase(baseHost);
+            if (b1 && b2 && b1 === b2) return true;
+        }
+        return false;
+    }
+
+    function isCookieHostAllowed(targetHost, pageHost, connects) {
+        if (!targetHost || !pageHost) return false;
+        if (isSameSiteOrSubdomain(targetHost, pageHost)) return true;
+        if (!Array.isArray(connects) || connects.length === 0) return false;
+        for (let i = 0; i < connects.length; i++) {
+            const rule = String(connects[i] || "").trim().toLowerCase();
+            if (!rule || rule === "*") continue;
+            if (rule === "self" && isSameSiteOrSubdomain(targetHost, pageHost)) return true;
+            if (rule === targetHost || targetHost.endsWith("." + rule)) return true;
+        }
+        return false;
+    }
+
+    function scriptHasCookieGrant(policy) {
+        if (!policy || !Array.isArray(policy.grants)) return false;
+        return policy.grants.some((g) => {
+            const low = String(g || "").trim().toLowerCase();
+            return low === "gm_cookie" || low === "gm.cookie";
+        });
+    }
+
+    function handleGmCookie(op, details, pageUrl, sender, scriptName) {
         if (!api.cookies) return Promise.resolve({ error: "Cookies API unavailable" });
-        const targetUrl = isHttpUrl(details.url) ? details.url : pageUrl;
+        const d = (details && typeof details === "object") ? details : {};
+        const tab = sender && sender.tab ? sender.tab : null;
+        const isPrivate = Boolean(tab && tab.incognito === true);
+        const storeId = tab && typeof tab.cookieStoreId === "string" && tab.cookieStoreId
+            ? tab.cookieStoreId
+            : null;
+        if (isPrivate && !storeId) {
+            return Promise.resolve({ error: "Private cookie container unavailable" });
+        }
+
+        const sn = String(scriptName || "").trim();
+        const policy = (B.scriptPolicyMap && sn) ? B.scriptPolicyMap.get(sn) : null;
+        if (!policy || !scriptHasCookieGrant(policy)) {
+            return Promise.resolve({ error: "Permission denied: GM_cookie not granted" });
+        }
+
+        const verifiedPageUrl = (sender && isHttpUrl(sender.url) ? sender.url : "") ||
+            (tab && isHttpUrl(tab.url) ? tab.url : "") ||
+            (isHttpUrl(pageUrl) ? pageUrl : "");
+        const pageHost = extractHostLower(verifiedPageUrl);
+        if (!pageHost) return Promise.resolve({ error: "Invalid active page URL" });
+
+        const targetUrl = isHttpUrl(d.url) ? d.url : verifiedPageUrl;
         if (!isHttpUrl(targetUrl)) return Promise.resolve({ error: "Invalid cookie URL" });
+        const targetUrlHost = extractHostLower(targetUrl);
+        const requestedDomain = d.domain ? normalizeDomainArg(d.domain) : "";
+        const effectiveHost = requestedDomain || targetUrlHost;
+
+        if (!isCookieHostAllowed(targetUrlHost, pageHost, policy.connects)) {
+            return Promise.resolve({ error: "Cookie host blocked by origin/@connect policy" });
+        }
+        if (requestedDomain && !isCookieHostAllowed(requestedDomain, pageHost, policy.connects)) {
+            return Promise.resolve({ error: "Cookie domain blocked by origin/@connect policy" });
+        }
+        if (requestedDomain && targetUrlHost !== requestedDomain && !targetUrlHost.endsWith("." + requestedDomain)) {
+            return Promise.resolve({ error: "Cookie domain does not match target URL" });
+        }
+
         try {
             if (op === "list") {
                 const query = {};
-                if (details.url && isHttpUrl(details.url)) query.url = details.url;
-                else if (details.domain) query.domain = String(details.domain);
+                if (d.url && isHttpUrl(d.url)) query.url = d.url;
+                else if (requestedDomain) query.domain = requestedDomain;
                 else query.url = targetUrl;
-                if (details.name) query.name = String(details.name);
-                if (details.path) query.path = String(details.path);
+                if (d.name) query.name = String(d.name);
+                if (d.path) query.path = String(d.path);
+                if (storeId) query.storeId = storeId;
                 return api.cookies.getAll(query)
-                    .then((cookies) => ({ cookies: cookies || [] }))
+                    .then((cookies) => {
+                        const filtered = (cookies || []).filter((c) => {
+                            const cHost = normalizeDomainArg(c && c.domain);
+                            return !cHost || isCookieHostAllowed(cHost, pageHost, policy.connects);
+                        });
+                        return { cookies: filtered };
+                    })
                     .catch((e) => ({ cookies: [], error: String((e && e.message) || e) }));
             }
             if (op === "set") {
-                if (!details.name) return Promise.resolve({ error: "Missing cookie name" });
+                if (!d.name) return Promise.resolve({ error: "Missing cookie name" });
                 const payload = {
                     url: targetUrl,
-                    name: String(details.name),
-                    value: details.value != null ? String(details.value) : ""
+                    name: String(d.name),
+                    value: d.value != null ? String(d.value) : ""
                 };
-                if (details.domain) payload.domain = String(details.domain);
-                if (details.path) payload.path = String(details.path);
-                if (typeof details.secure === "boolean") payload.secure = details.secure;
-                if (typeof details.httpOnly === "boolean") payload.httpOnly = details.httpOnly;
-                if (typeof details.expirationDate === "number") payload.expirationDate = details.expirationDate;
-                if (details.sameSite) payload.sameSite = String(details.sameSite);
+                if (requestedDomain) payload.domain = requestedDomain;
+                if (d.path) payload.path = String(d.path);
+                if (typeof d.secure === "boolean") payload.secure = d.secure;
+                if (typeof d.httpOnly === "boolean") payload.httpOnly = d.httpOnly;
+                if (typeof d.expirationDate === "number") payload.expirationDate = d.expirationDate;
+                if (d.sameSite) payload.sameSite = String(d.sameSite);
+                if (storeId) payload.storeId = storeId;
                 return api.cookies.set(payload)
                     .then(() => ({ ok: true }))
                     .catch((e) => ({ error: String((e && e.message) || e) }));
             }
             if (op === "delete") {
-                if (!details.name) return Promise.resolve({ error: "Missing cookie name" });
-                return api.cookies.remove({ url: targetUrl, name: String(details.name) })
+                if (!d.name) return Promise.resolve({ error: "Missing cookie name" });
+                const removePayload = { url: targetUrl, name: String(d.name) };
+                if (storeId) removePayload.storeId = storeId;
+                return api.cookies.remove(removePayload)
                     .then(() => ({ ok: true }))
                     .catch((e) => ({ error: String((e && e.message) || e) }));
             }
@@ -56,25 +147,28 @@
         }
     }
 
-    function handleGmTab(op, tabId, scriptName, tabObj) {
+    function handleGmTab(op, tabId, scriptName, tabObj, isPrivate) {
         const sn = String(scriptName || "userscript");
+        const priv = isPrivate === true;
         if (op === "get") {
-            const perTab = gmTabDataMap.get(tabId);
-            return Promise.resolve((perTab && perTab[sn]) ? perTab[sn] : {});
+            const entry = gmTabDataMap.get(tabId);
+            return Promise.resolve((entry && entry.incognito === priv && entry.data[sn]) ? entry.data[sn] : {});
         }
         if (op === "save") {
-            let perTab = gmTabDataMap.get(tabId);
-            if (!perTab) {
-                perTab = Object.create(null);
-                gmTabDataMap.set(tabId, perTab);
+            let entry = gmTabDataMap.get(tabId);
+            if (!entry || entry.incognito !== priv) {
+                entry = { incognito: priv, data: Object.create(null) };
+                gmTabDataMap.set(tabId, entry);
             }
-            perTab[sn] = (tabObj && typeof tabObj === "object") ? tabObj : {};
+            entry.data[sn] = (tabObj && typeof tabObj === "object") ? tabObj : {};
             return Promise.resolve(true);
         }
         if (op === "getAll") {
             const all = Object.create(null);
-            gmTabDataMap.forEach((perTab, tid) => {
-                if (perTab && perTab[sn]) all[String(tid)] = perTab[sn];
+            gmTabDataMap.forEach((entry, tid) => {
+                if (entry && entry.incognito === priv && entry.data[sn]) {
+                    all[String(tid)] = entry.data[sn];
+                }
             });
             return Promise.resolve(all);
         }

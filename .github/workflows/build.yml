@@ -411,12 +411,20 @@ jobs:
 
           VN="${{ steps.ver.outputs.name }}"
           ARM64_FILE="${{ github.workspace }}/out/uh-browser-$VN-arm64-v8a.apk"
+          ARM32_FILE="${{ github.workspace }}/out/uh-browser-$VN-armeabi-v7a.apk"
           if [ -f "$ARM64_FILE" ]; then
             echo "sha256_arm64=$(sha256sum "$ARM64_FILE" | awk '{print $1}')" >> $GITHUB_OUTPUT
             echo "size_arm64=$(stat -c%s "$ARM64_FILE")" >> $GITHUB_OUTPUT
           else
             echo "sha256_arm64=" >> $GITHUB_OUTPUT
             echo "size_arm64=0" >> $GITHUB_OUTPUT
+          fi
+          if [ -f "$ARM32_FILE" ]; then
+            echo "sha256_arm32=$(sha256sum "$ARM32_FILE" | awk '{print $1}')" >> $GITHUB_OUTPUT
+            echo "size_arm32=$(stat -c%s "$ARM32_FILE")" >> $GITHUB_OUTPUT
+          else
+            echo "sha256_arm32=" >> $GITHUB_OUTPUT
+            echo "size_arm32=0" >> $GITHUB_OUTPUT
           fi
 
       - name: Publish APKs to GitHub Release
@@ -458,6 +466,8 @@ jobs:
           VERSION_FILE="${{ steps.vars.outputs.VERSION_FILE }}"
           SHA256_ARM64="${{ steps.changelog.outputs.sha256_arm64 }}"
           SIZE_ARM64="${{ steps.changelog.outputs.size_arm64 }}"
+          SHA256_ARM32="${{ steps.changelog.outputs.sha256_arm32 }}"
+          SIZE_ARM32="${{ steps.changelog.outputs.size_arm32 }}"
           CHANGELOG_TEXT=$(cat /tmp/changelog_bullets.txt)
 
           ARM64="uh-browser-$VN-arm64-v8a.apk"
@@ -475,7 +485,9 @@ jobs:
             --arg arm64Url "$ARM64_URL" \
             --arg arm32Url "$ARM32_URL" \
             --arg sha256 "$SHA256_ARM64" \
+            --arg sha256Arm32 "$SHA256_ARM32" \
             --argjson apkSizeBytes "${SIZE_ARM64:-0}" \
+            --argjson apkSizeBytesArm32 "${SIZE_ARM32:-0}" \
             --arg changelog "$CHANGELOG_TEXT" \
             --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             '{
@@ -487,7 +499,7 @@ jobs:
               apkSizeBytes: $apkSizeBytes,
               changelog: $changelog,
               builtAt: $builtAt
-            } + (if $arm32Url != "" then { apkUrlArm32: $arm32Url } else {} end)' > /tmp/publish/$VERSION_FILE
+            } + (if $arm32Url != "" then { apkUrlArm32: $arm32Url, sha256Arm32: $sha256Arm32, apkSizeBytesArm32: $apkSizeBytesArm32 } else {} end)' > /tmp/publish/$VERSION_FILE
           
           cd /tmp/publish
           git init -q -b $TARGET_BRANCH

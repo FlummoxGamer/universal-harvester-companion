@@ -41,6 +41,17 @@ internal object UpdateManifestClient {
                     val arm32 = o.optString("apkUrlArm32", "")
                     val fallback = o.optString("apkUrl", "")
                     val selected = UpdateMirrorResolver.selectAbiApkUrl(arm64, arm32, fallback)
+                    val isArm32Selected = arm32.isNotBlank() && selected == arm32
+                    val selectedSha256 = if (isArm32Selected) {
+                        o.optString("sha256Arm32", "")
+                    } else {
+                        o.optString("sha256", "")
+                    }
+                    val selectedSize = if (isArm32Selected) {
+                        o.optLong("apkSizeBytesArm32", 0L).takeIf { it > 0L } ?: o.optLong("apkSizeBytes", 0L)
+                    } else {
+                        o.optLong("apkSizeBytes", 0L)
+                    }
                     if (vc > 0 && selected.isNotBlank()) {
                         return UpdateManifestInfo(
                             versionCode = vc,
@@ -49,10 +60,10 @@ internal object UpdateManifestClient {
                             apkUrlArm32 = arm32,
                             apkUrl = fallback,
                             selectedApkUrl = selected,
-                            sha256 = o.optString("sha256", ""),
+                            sha256 = selectedSha256,
                             changelog = o.optString("changelog", ""),
                             builtAt = o.optString("builtAt", ""),
-                            apkSizeBytes = o.optLong("apkSizeBytes", 0L),
+                            apkSizeBytes = selectedSize,
                             channel = channel,
                         )
                     }

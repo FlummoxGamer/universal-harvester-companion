@@ -65,6 +65,36 @@ object UserscriptSecurityGuard {
     }
 
     /**
+     * IO-thread network URL validator that resolves DNS hostnames and rejects
+     * private, loopback, link-local, ULA, and CGNAT IP targets from remote pages.
+     */
+    fun isAllowedNetworkUrlWithDns(targetUrl: String?, pageUrl: String? = null): Boolean {
+        if (!isAllowedNetworkUrl(targetUrl, pageUrl)) return false
+        val cleanTarget = targetUrl?.trim() ?: return false
+        val targetHost = try {
+            URI(cleanTarget).host?.lowercase()?.trim('[', ']').orEmpty()
+        } catch (_: Exception) {
+            return false
+        }
+        if (targetHost.isBlank()) return false
+
+        val pageHost = try {
+            pageUrl?.let { URI(it.trim()).host?.lowercase()?.trim('[', ']') }.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        if (pageHost.isNotBlank() && pageHost == targetHost) return true
+
+        val resolved = try {
+            InetAddress.getAllByName(targetHost)
+        } catch (_: Exception) {
+            return false
+        }
+        if (resolved.isEmpty()) return false
+        return resolved.none { isPrivateOrLoopbackAddress(it) }
+    }
+
+    /**
      * Enforces @connect declarations.
      * - When explicit @connect rules are declared, strictly enforces them.
      * - When no @connect rules are declared and [strictMode] is true, allows only
@@ -77,7 +107,28 @@ object UserscriptSecurityGuard {
         strictMode: Boolean = false,
     ): Boolean {
         if (!isAllowedNetworkUrl(targetUrl, pageUrl)) return false
+        return matchesConnectPolicy(targetUrl, pageUrl, connects, strictMode)
+    }
 
+    /**
+     * IO-thread @connect validator that combines connect policy with DNS IP validation.
+     */
+    fun isAllowedByConnectWithDns(
+        targetUrl: String,
+        pageUrl: String?,
+        connects: List<String>,
+        strictMode: Boolean = false,
+    ): Boolean {
+        if (!isAllowedNetworkUrlWithDns(targetUrl, pageUrl)) return false
+        return matchesConnectPolicy(targetUrl, pageUrl, connects, strictMode)
+    }
+
+    private fun matchesConnectPolicy(
+        targetUrl: String,
+        pageUrl: String?,
+        connects: List<String>,
+        strictMode: Boolean,
+    ): Boolean {
         val targetHost = try {
             URI(targetUrl.trim()).host?.lowercase().orEmpty()
         } catch (_: Exception) {
@@ -99,7 +150,7 @@ object UserscriptSecurityGuard {
             val rule = raw.trim().lowercase()
             if (rule == "*") return true
             if (rule == "self" && pageHost.isNotBlank() && targetHost == pageHost) return true
-            if (rule == "localhost" && (targetHost == "localhost" || targetHost == "127.0.0.1")) return true
+            if (rule == "localhost" && (targetHost == "localhost" || targetHost == "127.0.0.1" || targetHost == "[::1]" || targetHost == "::1")) return true
             if (rule == targetHost) return true
             if (rule.isNotEmpty() && !rule.contains('*') && targetHost.endsWith(".$rule")) return true
         }
@@ -143,21 +194,50 @@ object UserscriptSecurityGuard {
 
     private fun isPrivateOrLoopbackHost(host: String): Boolean {
         val clean = host.trim('[', ']')
-        if (clean == "localhost" || clean.endsWith(".localhost") || clean.endsWith(".local")) {
+        if (clean == "localhost" || clean.endsWith(".localhost") || clean.endsWith(".local") || clean.endsWith(".internal")) {
             return true
         }
-        // Fast literal IP check without triggering DNS lookup on public hostnames
+        // Fast literal IP check without triggering DNS lookup on main-thread callers
         val looksLikeIp = clean.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' }
         if (!looksLikeIp) return false
         return try {
-            val addr = InetAddress.getByName(clean)
-            addr.isLoopbackAddress ||
-                addr.isAnyLocalAddress ||
-                addr.isLinkLocalAddress ||
-                addr.isSiteLocalAddress ||
-                addr.isMulticastAddress
+            isPrivateOrLoopbackAddress(InetAddress.getByName(clean))
         } catch (_: Exception) {
-            false
+            true
         }
+    }
+
+    private fun isPrivateOrLoopbackAddress(addr: InetAddress): Boolean {
+        if (addr.isLoopbackAddress ||
+            addr.isAnyLocalAddress ||
+            addr.isLinkLocalAddress ||
+            addr.isSiteLocalAddress ||
+            addr.isMulticastAddress
+        ) {
+            return true
+        }
+        val bytes = addr.address ?: return true
+        if (bytes.size == 4) {
+            val b0 = bytes[0].toInt() and 0xFF
+            val b1 = bytes[1].toInt() and 0xFF
+            // 100.64.0.0/10 carrier-grade NAT & 0.0.0.0/8 & 192.0.0.0/24
+            if (b0 == 0) return true
+            if (b0 == 100 && (b1 and 0xC0) == 64) return true
+            if (b0 == 169 && b1 == 254) return true
+            if (b0 == 127) return true
+        } else if (bytes.size == 16) {
+            val b0 = bytes[0].toInt() and 0xFF
+            // IPv6 Unique Local Address (fc00::/7)
+            if ((b0 and 0xFE) == 0xFC) return true
+            // IPv4-mapped IPv6 (::ffff:0:0/96)
+            val isV4Mapped = (0 until 10).all { bytes[it].toInt() == 0 } &&
+                (bytes[10].toInt() and 0xFF) == 0xFF &&
+                (bytes[11].toInt() and 0xFF) == 0xFF
+            if (isV4Mapped) {
+                val v4 = byteArrayOf(bytes[12], bytes[13], bytes[14], bytes[15])
+                return runCatching { isPrivateOrLoopbackAddress(InetAddress.getByAddress(v4)) }.getOrDefault(true)
+            }
+        }
+        return false
     }
 }

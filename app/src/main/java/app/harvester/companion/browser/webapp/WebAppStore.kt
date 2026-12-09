@@ -48,7 +48,8 @@ object WebAppStore {
 
     fun isPwaInstallable(manifest: WebAppManifest?): Boolean {
         if (manifest == null) return false
-        if (manifest.startUrl.isBlank()) return false
+        val startUrl = manifest.startUrl.trim()
+        if (!startUrl.startsWith("https://", ignoreCase = true)) return false
         return manifest.display == WebAppManifest.DisplayMode.STANDALONE ||
             manifest.display == WebAppManifest.DisplayMode.FULLSCREEN ||
             manifest.display == WebAppManifest.DisplayMode.MINIMAL_UI

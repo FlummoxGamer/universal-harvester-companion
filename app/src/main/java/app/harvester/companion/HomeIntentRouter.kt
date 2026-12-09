@@ -45,10 +45,9 @@ object HomeIntentRouter {
             return
         }
 
-        val url = intent.data?.toString() ?: return
-        val isSupportedScheme = url.startsWith("http://") ||
-            url.startsWith("https://") ||
-            url.startsWith("moz-extension://")
+        val url = intent.data?.toString()?.trim() ?: return
+        val isSupportedScheme = url.startsWith("http://", ignoreCase = true) ||
+            url.startsWith("https://", ignoreCase = true)
         if (!isSupportedScheme) {
             UHLog.w("ui_warn", "Ignored unsupported intent URL: $url")
             return

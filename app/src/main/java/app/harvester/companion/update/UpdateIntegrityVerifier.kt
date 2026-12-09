@@ -25,6 +25,10 @@ internal data class ApkVerificationResult(
 internal object UpdateIntegrityVerifier {
 
     private const val MIN_VALID_APK_BYTES = 128 * 1024L
+    private val ALLOWED_PACKAGE_IDS = setOf(
+        "app.harvester.companion",
+        "app.harvester.companion.dev",
+    )
 
     fun isValidZipHeader(file: File): Boolean {
         if (!file.exists() || file.length() < MIN_VALID_APK_BYTES) return false
@@ -83,8 +87,19 @@ internal object UpdateIntegrityVerifier {
 
         val actualSha = runCatching { computeSha256(apkFile) }.getOrDefault("")
         val cleanExpected = expectedSha256.trim().lowercase()
-        val shaChecked = cleanExpected.length == 64
-        if (shaChecked && actualSha != cleanExpected) {
+        val hasValidExpectedSha = cleanExpected.length == 64 &&
+            cleanExpected.all { it in '0'..'9' || it in 'a'..'f' }
+        if (!hasValidExpectedSha) {
+            return ApkVerificationResult(
+                isValid = false,
+                sha256Hex = actualSha,
+                sha256Checked = false,
+                signatureVerified = false,
+                archivePackageName = "",
+                errorReason = "Missing SHA-256 checksum in update metadata",
+            )
+        }
+        if (actualSha.isBlank() || actualSha != cleanExpected) {
             return ApkVerificationResult(
                 isValid = false,
                 sha256Hex = actualSha,
@@ -100,18 +115,18 @@ internal object UpdateIntegrityVerifier {
             ?: return ApkVerificationResult(
                 isValid = false,
                 sha256Hex = actualSha,
-                sha256Checked = shaChecked,
+                sha256Checked = true,
                 signatureVerified = false,
                 archivePackageName = "",
                 errorReason = "Could not parse APK package manifest",
             )
 
         val archivePkg = archiveInfo.packageName.orEmpty()
-        if (!archivePkg.startsWith("app.harvester.companion")) {
+        if (archivePkg != context.packageName && archivePkg !in ALLOWED_PACKAGE_IDS) {
             return ApkVerificationResult(
                 isValid = false,
                 sha256Hex = actualSha,
-                sha256Checked = shaChecked,
+                sha256Checked = true,
                 signatureVerified = false,
                 archivePackageName = archivePkg,
                 errorReason = "Unexpected package identifier: $archivePkg",
@@ -124,21 +139,26 @@ internal object UpdateIntegrityVerifier {
             archiveCerts.isNotEmpty() &&
             archiveCerts.any { it in installedCerts }
 
-        if (installedCerts.isNotEmpty() && archiveCerts.isNotEmpty() && !certMatched && !BuildConfig.DEBUG) {
+        if (!certMatched && !BuildConfig.DEBUG) {
+            val reason = when {
+                archiveCerts.isEmpty() -> "Could not read APK signing certificate"
+                installedCerts.isEmpty() -> "Could not verify installed app signing certificate"
+                else -> "Signing certificate does not match installed app"
+            }
             return ApkVerificationResult(
                 isValid = false,
                 sha256Hex = actualSha,
-                sha256Checked = shaChecked,
+                sha256Checked = true,
                 signatureVerified = false,
                 archivePackageName = archivePkg,
-                errorReason = "Signing certificate does not match installed app",
+                errorReason = reason,
             )
         }
 
         return ApkVerificationResult(
             isValid = true,
             sha256Hex = actualSha,
-            sha256Checked = shaChecked,
+            sha256Checked = true,
             signatureVerified = certMatched,
             archivePackageName = archivePkg,
             errorReason = null,

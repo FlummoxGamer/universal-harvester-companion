@@ -10,9 +10,33 @@
     if (!Core || Core.buildPageBridgeClientSource) return;
 
     function buildPageBridgeClientSource(session) {
+        const transportInit = session.useDirectBridge
+            ? [
+                "var __bootKey = " + JSON.stringify(session.bootKey) + ";",
+                "var __directSend = null;",
+                "function __handleBridgeReply(raw){",
+                "  var msg; try{ msg = typeof raw === 'string' ? JSON.parse(raw) : raw; }catch(_e){ return; }",
+                "  __dispatchBridgeReply(msg);",
+                "}",
+                "try {",
+                "  var __claim = window[__bootKey];",
+                "  if (typeof __claim === 'function') { __directSend = __claim(__handleBridgeReply); }",
+                "  delete window[__bootKey];",
+                "} catch(_e) {}",
+                "function __send(obj){ try{ if (typeof __directSend === 'function') __directSend(JSON.stringify(obj)); }catch(_e){} }"
+            ]
+            : [
+                "var __reqEv = " + JSON.stringify(session.reqEvent) + ";",
+                "var __resEv = " + JSON.stringify(session.resEvent) + ";",
+                "var __tok = " + JSON.stringify(session.sessionToken) + ";",
+                "function __send(obj){ try{ var w = Object.assign({}, obj, { _tok: __tok }); document.dispatchEvent(new CustomEvent(__reqEv, { detail: JSON.stringify(w) })); }catch(_e){} }",
+                "document.addEventListener(__resEv, function(ev){",
+                "  var msg; try{ msg = typeof ev.detail === 'string' ? JSON.parse(ev.detail) : ev.detail; }catch(_e){ return; }",
+                "  __dispatchBridgeReply(msg);",
+                "});"
+            ];
+
         return [
-            "var __reqEv = " + JSON.stringify(session.reqEvent) + ";",
-            "var __resEv = " + JSON.stringify(session.resEvent) + ";",
             "var __gmData = " + JSON.stringify(session.gmDataBucket) + ";",
             "var __resData = " + JSON.stringify(session.resBucket) + ";",
             "var GM_info = " + JSON.stringify(session.gmInfo) + ";",
@@ -36,11 +60,9 @@
             "function __hookUrlEvents(){ if(__urlHooked)return; __urlHooked=true; try{ window.addEventListener('popstate',__fireUrlChange); window.addEventListener('hashchange',__fireUrlChange); var h=window.history; if(h&&h.pushState){var op=h.pushState; h.pushState=function(){var r=op.apply(this,arguments);__fireUrlChange();return r;};} if(h&&h.replaceState){var orp=h.replaceState; h.replaceState=function(){var r=orp.apply(this,arguments);__fireUrlChange();return r;};} }catch(_e){} }",
             "var __onUrlFn = null;",
             "try{ Object.defineProperty(window, 'onurlchange', { configurable: true, get: function(){ return __onUrlFn; }, set: function(fn){ if(__onUrlFn) __urlListeners.delete(__onUrlFn); __onUrlFn = typeof fn==='function'?fn:null; if(__onUrlFn){ __hookUrlEvents(); __urlListeners.add(__onUrlFn); } } }); }catch(_e){}",
-            "function __send(obj){ try{ document.dispatchEvent(new CustomEvent(__reqEv, { detail: JSON.stringify(obj) })); }catch(_e){} }",
             "function __b64ToBytes(b64){ var bin=atob(b64||''), out=new Uint8Array(bin.length); for(var i=0;i<bin.length;i++) out[i]=bin.charCodeAt(i); return out; }",
             "function __notifyVal(k, oldVal, newVal){ __valListeners.forEach(function(e){ if(e.k===k){ try{e.cb(k, oldVal, newVal, false);}catch(_e){} } }); }",
-            "document.addEventListener(__resEv, function(ev){",
-            "  var msg; try{ msg = typeof ev.detail === 'string' ? JSON.parse(ev.detail) : ev.detail; }catch(_e){ return; }",
+            "function __dispatchBridgeReply(msg){",
             "  if(!msg) return;",
             "  if(msg.kind === 'menu'){ var fn = __menuFns.get(msg.id); if(typeof fn === 'function'){ try{fn();}catch(e){__emit('ERROR', e && (e.stack||e.message) || e);} } return; }",
             "  if(msg.kind === 'xhr'){",
@@ -63,7 +85,8 @@
             "    else if(msg.kind === 'cookie'){ __pending.delete(msg.callId); p(msg.arg1, msg.arg2); }",
             "    else if(msg.kind === 'cb'){ var fn = p[msg.event]; if(typeof fn === 'function'){ try{fn(msg.arg);}catch(_e){} } if(msg.event === 'onload' || msg.event === 'onerror'){ __pending.delete(msg.callId); } }",
             "  }",
-            "});",
+            "}"
+        ].concat(transportInit).concat([
             "function GM_getValue(k, defVal){ if(!__hasGrant('GM_getValue','GM.getValue','GM_getValues','GM.getValues')) return defVal; if(!Object.prototype.hasOwnProperty.call(__gmData, String(k))) return defVal; try{ var r = __gmData[String(k)]; return (r === undefined || r === null || r === '') ? defVal : JSON.parse(r); }catch(_e){ return defVal; } }",
             "function GM_setValue(k, v){ if(!__hasGrant('GM_setValue','GM.setValue','GM_setValues','GM.setValues')) return; var sk=String(k), oldV=GM_getValue(sk, undefined), enc; try{enc=JSON.stringify(v);}catch(_e){enc=JSON.stringify(String(v));} if(enc===undefined)enc='null'; __gmData[sk]=enc; __send({op:'setValue', key:sk, value:v}); __notifyVal(sk, oldV, v); }",
             "function GM_deleteValue(k){ if(!__hasGrant('GM_deleteValue','GM.deleteValue','GM_deleteValues','GM.deleteValues')) return; var sk=String(k), oldV=GM_getValue(sk, undefined); delete __gmData[sk]; __send({op:'deleteValue', key:sk}); __notifyVal(sk, oldV, undefined); }",
@@ -91,7 +114,7 @@
             "function GM_getTabs(cb){ var cid=__seq++; return new Promise(function(resolve){ __pending.set(cid, function(ts){ if(typeof cb==='function')try{cb(ts||{});}catch(_e){} resolve(ts||{}); }); __send({op:'getTabs', callId:cid}); }); }",
             "function GM_log(){ var parts=[]; for(var i=0;i<arguments.length;i++){ try{parts.push(typeof arguments[i]==='object'?JSON.stringify(arguments[i]):String(arguments[i]));}catch(_e){parts.push(String(arguments[i]));} } __send({op:'log', level:'INFO', message:parts.join(' ')}); }",
             "var GM = { info:GM_info, getValue:function(k,d){return Promise.resolve(GM_getValue(k,d));}, setValue:function(k,v){GM_setValue(k,v);return Promise.resolve();}, deleteValue:function(k){GM_deleteValue(k);return Promise.resolve();}, listValues:function(){return Promise.resolve(GM_listValues());}, getValues:function(k){return Promise.resolve(GM_getValues(k));}, setValues:function(e){GM_setValues(e);return Promise.resolve();}, deleteValues:function(k){GM_deleteValues(k);return Promise.resolve();}, addValueChangeListener:function(k,cb){return Promise.resolve(GM_addValueChangeListener(k,cb));}, removeValueChangeListener:function(i){GM_removeValueChangeListener(i);return Promise.resolve();}, addStyle:function(c){return Promise.resolve(GM_addStyle(c));}, addElement:function(a,b,c){return Promise.resolve(GM_addElement(a,b,c));}, xmlHttpRequest:function(d){return new Promise(function(resolve,reject){var cp=Object.assign({},d||{});var ul=cp.onload,ue=cp.onerror;cp.onload=function(r){if(typeof ul==='function')try{ul(r);}catch(_e){}resolve(r);};cp.onerror=function(e){if(typeof ue==='function')try{ue(e);}catch(_e){}reject(e);};GM_xmlhttpRequest(cp);});}, download:function(a,b){GM_download(a,b);return Promise.resolve();}, openInTab:function(u,o){return Promise.resolve(GM_openInTab(u,o));}, setClipboard:function(t){GM_setClipboard(t);return Promise.resolve();}, notification:function(a,b){GM_notification(a,b);return Promise.resolve();}, registerMenuCommand:function(n,f,o){return Promise.resolve(GM_registerMenuCommand(n,f,o));}, unregisterMenuCommand:function(i){GM_unregisterMenuCommand(i);return Promise.resolve();}, cookie:GM_cookie, getResourceText:function(n){return Promise.resolve(GM_getResourceText(n));}, getResourceURL:function(n){return Promise.resolve(GM_getResourceURL(n));}, getTab:GM_getTab, saveTab:GM_saveTab, getTabs:GM_getTabs };"
-        ].join("\n");
+        ]).join("\n");
     }
 
     Core.buildPageBridgeClientSource = buildPageBridgeClientSource;

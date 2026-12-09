@@ -36,8 +36,8 @@ android {
     //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
     //      feature modules wired cleanly through a slim host file.
     //    - Keep new features and utilities in their own dedicated modular files.
-    versionCode = 244
-    versionName = "2.4.174"
+    versionCode = 245
+    versionName = "2.4.175"
 
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")

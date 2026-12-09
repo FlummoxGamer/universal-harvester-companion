@@ -28,8 +28,28 @@
         }
     }
 
+    function randomHex(byteCount) {
+        try {
+            if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+                const buf = new Uint8Array(byteCount);
+                crypto.getRandomValues(buf);
+                let hex = "";
+                for (let i = 0; i < buf.length; i++) {
+                    hex += (buf[i] < 16 ? "0" : "") + buf[i].toString(16);
+                }
+                return hex;
+            }
+        } catch (_e) {}
+        return Math.random().toString(36).slice(2) + Date.now().toString(36);
+    }
+
     function registerPageBridgeSession(packetMeta, env) {
-        const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        const canDirectBridge = typeof exportFunction === "function" &&
+            typeof window !== "undefined" &&
+            Boolean(window.wrappedJSObject);
+        const bootKey = "__uh_us_boot_" + randomHex(16);
+        const nonce = randomHex(16);
+        const sessionToken = randomHex(16);
         const reqEvent = "__uh_us_req_" + nonce;
         const resEvent = "__uh_us_res_" + nonce;
         const sn = (packetMeta && packetMeta.name) || "userscript";
@@ -38,10 +58,17 @@
         const resBucket = clonePlain(Core.resDataStore[sn] || {}) || {};
         const activeXhrs = new Map();
         const registeredMenuCbs = new Set();
+        let pageSink = null;
+        let directClaimed = false;
 
         function sendToPage(payload) {
             try {
-                document.dispatchEvent(new CustomEvent(resEvent, { detail: JSON.stringify(payload) }));
+                const raw = JSON.stringify(payload);
+                if (canDirectBridge) {
+                    if (typeof pageSink === "function") pageSink(raw);
+                    return;
+                }
+                document.dispatchEvent(new CustomEvent(resEvent, { detail: raw }));
             } catch (_e) {}
         }
 
@@ -204,18 +231,65 @@
         }
 
         const listener = function (ev) {
-            handleRequest(ev && ev.detail);
+            const raw = ev && ev.detail;
+            let parsed;
+            try {
+                parsed = typeof raw === "string" ? JSON.parse(raw) : raw;
+            } catch (_e) {
+                return;
+            }
+            if (!parsed || parsed._tok !== sessionToken) return;
+            handleRequest(parsed);
         };
-        document.addEventListener(reqEvent, listener);
+
+        let directAttached = false;
+        if (canDirectBridge) {
+            try {
+                const claimFn = exportFunction(function (onPageMsg) {
+                    if (directClaimed) return null;
+                    directClaimed = true;
+                    try { delete window.wrappedJSObject[bootKey]; } catch (_e) {}
+                    if (typeof onPageMsg === "function") {
+                        pageSink = onPageMsg;
+                    }
+                    return exportFunction(function (rawJson) {
+                        handleRequest(rawJson);
+                    }, window.wrappedJSObject);
+                }, window.wrappedJSObject);
+                Object.defineProperty(window.wrappedJSObject, bootKey, {
+                    value: claimFn,
+                    configurable: true,
+                    enumerable: false,
+                    writable: false
+                });
+                directAttached = true;
+            } catch (_e) {
+                directAttached = false;
+            }
+        }
+        if (!directAttached) {
+            document.addEventListener(reqEvent, listener);
+        }
 
         return {
+            useDirectBridge: directAttached,
+            bootKey,
+            sessionToken,
             reqEvent,
             resEvent,
             gmInfo: clonePlain(gm.GM_info || {}),
             gmDataBucket,
             resBucket,
             grants: Array.isArray(packetMeta && packetMeta.grants) ? packetMeta.grants : [],
-            cleanup: function () { document.removeEventListener(reqEvent, listener); }
+            cleanup: function () {
+                if (directAttached) {
+                    directClaimed = true;
+                    pageSink = null;
+                    try { delete window.wrappedJSObject[bootKey]; } catch (_e) {}
+                } else {
+                    document.removeEventListener(reqEvent, listener);
+                }
+            }
         };
     }
 
@@ -225,9 +299,8 @@
             const parent = document.head || document.documentElement;
             if (!parent) return false;
             const scriptName = String((packetMeta && packetMeta.name) || "userscript");
-            const markerAttr = "data-uh-us-ran-" + Math.random().toString(36).slice(2, 10);
+            const markerAttr = "data-uh-us-ran-" + randomHex(8);
             session = registerPageBridgeSession(packetMeta, env);
-            const reqEv = session.reqEvent;
             const clientSrc = typeof Core.buildPageBridgeClientSource === "function"
                 ? Core.buildPageBridgeClientSource(session)
                 : "";
@@ -246,6 +319,20 @@
                 "    return __sensRe.test(nm);",
                 "  };",
                 "  var __wrapNode = function(el){",
+                "    if (!el || el.nodeType !== 1) return el;",
+                "    if (el.tagName === 'FORM') {",
+                "      try {",
+                "        return new Proxy(el, {",
+                "          get: function(target, prop){",
+                "            if (prop === 'elements') {",
+                "              try { return Array.prototype.map.call(target.elements, __wrapNode); } catch(_e) { return target.elements; }",
+                "            }",
+                "            var v = Reflect.get(target, prop, target);",
+                "            return typeof v === 'function' ? v.bind(target) : v;",
+                "          }",
+                "        });",
+                "      } catch(_e) { return el; }",
+                "    }",
                 "    if (!__isSensEl(el)) return el;",
                 "    try {",
                 "      return new Proxy(el, {",
@@ -254,10 +341,10 @@
                 "            __emit('WARN', 'Blocked userscript read of sensitive password/card input');",
                 "            return '';",
                 "          }",
-                "          if (prop === 'getAttribute') {",
+                "          if (prop === 'getAttribute' || prop === 'getAttributeNode') {",
                 "            return function(attr){",
-                "              if (String(attr || '').toLowerCase() === 'value') return '';",
-                "              return target.getAttribute(attr);",
+                "              if (String(attr || '').toLowerCase() === 'value') return prop === 'getAttribute' ? '' : null;",
+                "              return target[prop](attr);",
                 "            };",
                 "          }",
                 "          var v = Reflect.get(target, prop, target);",
@@ -269,10 +356,13 @@
                 "  var __guardedDoc = new Proxy(document, {",
                 "    get: function(target, prop){",
                 "      if (prop === 'activeElement') return __wrapNode(target.activeElement);",
-                "      if (prop === 'querySelector' || prop === 'getElementById') {",
+                "      if (prop === 'forms') {",
+                "        try { return Array.prototype.map.call(target.forms, __wrapNode); } catch(_e) { return target.forms; }",
+                "      }",
+                "      if (prop === 'querySelector' || prop === 'getElementById' || prop === 'elementFromPoint') {",
                 "        return function(){ return __wrapNode(target[prop].apply(target, arguments)); };",
                 "      }",
-                "      if (prop === 'querySelectorAll' || prop === 'getElementsByTagName' || prop === 'getElementsByName') {",
+                "      if (prop === 'querySelectorAll' || prop === 'getElementsByTagName' || prop === 'getElementsByName' || prop === 'getElementsByClassName' || prop === 'elementsFromPoint') {",
                 "        return function(){",
                 "          var list = target[prop].apply(target, arguments);",
                 "          try { return Array.prototype.map.call(list, __wrapNode); } catch(_e) { return list; }",
@@ -281,8 +371,20 @@
                 "      var v = Reflect.get(target, prop, target);",
                 "      return typeof v === 'function' ? v.bind(target) : v;",
                 "    }",
+                "  });",
+                "  var __guardedWin = new Proxy(window, {",
+                "    get: function(target, prop){",
+                "      if (prop === 'document') return __guardedDoc;",
+                "      if (prop === 'window' || prop === 'self' || prop === 'globalThis' || prop === 'frames') return __guardedWin;",
+                "      if ((prop === 'top' || prop === 'parent') && target[prop] === target) return __guardedWin;",
+                "      var v = Reflect.get(target, prop, target);",
+                "      return typeof v === 'function' ? v.bind(target) : v;",
+                "    },",
+                "    set: function(target, prop, val){",
+                "      return Reflect.set(target, prop, val, target);",
+                "    }",
                 "  });"
-            ].join("\n") : "  var __guardedDoc = document;";
+            ].join("\n") : "  var __guardedDoc = document;\n  var __guardedWin = window;";
 
             const wrapped = unwrap
                 ? [
@@ -295,7 +397,7 @@
                     "  var __root = document.documentElement;",
                     "  if (__root) __root.setAttribute(" + JSON.stringify(markerAttr) + ", '1');",
                     "  var __emit = function(lvl, msg){",
-                    "    try { document.dispatchEvent(new CustomEvent(" + JSON.stringify(reqEv) + ", { detail: JSON.stringify({ op: 'log', level: lvl, message: String(msg || '') }) })); } catch(_e) {}",
+                    "    try { __send({ op: 'log', level: lvl, message: String(msg || '') }); } catch(_e) {}",
                     "  };",
                     "  var __fmt = function(args){",
                     "    var out = [];",
@@ -332,7 +434,7 @@
                     "    ){",
                     String(combinedBody || ""),
                     "\n    }).call(",
-                    "      window, window, window, window, window, __guardedDoc, __con,",
+                    "      __guardedWin, __guardedWin, __guardedWin, __guardedWin, __guardedWin, __guardedDoc, __con,",
                     "      GM, GM_info,",
                     "      GM_getValue, GM_setValue, GM_deleteValue, GM_listValues,",
                     "      GM_getValues, GM_setValues, GM_deleteValues,",
@@ -356,8 +458,14 @@
                 scriptEl.setAttribute("nonce", pageNonce);
             }
             scriptEl.textContent = wrapped;
-            parent.appendChild(scriptEl);
-            scriptEl.remove();
+            try {
+                parent.appendChild(scriptEl);
+            } finally {
+                scriptEl.remove();
+                if (session && session.useDirectBridge && window.wrappedJSObject) {
+                    try { delete window.wrappedJSObject[session.bootKey]; } catch (_e) {}
+                }
+            }
 
             const rootEl = document.documentElement;
             const didRun = Boolean(rootEl && rootEl.getAttribute(markerAttr) === "1");

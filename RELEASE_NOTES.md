@@ -1,11 +1,6 @@
-## v2.4.174 (Build 244)
+## v2.4.175 (Build 245)
 
-### Features & Improvements
-- **Unified Sci-Fi Userscript IDE**: Rebuilt both the quick popup composer and full-screen script editor into a single obsidian-and-cyan coding workspace that expands seamlessly into full screen, complete with live JavaScript and metadata syntax highlighting, a quick coding symbol bar above the keyboard, Find & Replace with Jump-to-Line, Undo/Redo with smart bracket auto-indent, word wrap, font zoom controls, and a collapsible live script console drawer.
-- **Sensitive-Site Userscript Shield & Privacy Guardrails**: Automatically pauses user-added scripts on sensitive sites by default (Banking & Payments, Crypto, Password Managers & SSO, Government/Tax/Healthcare, and Checkout) with full category toggles, a custom protected sites manager, one-tap per-site Allow/Re-enable from the Scripts menu, strict `@connect` domain enforcement, and a password/payment input access guard—while keeping all built-in browser features active.
-- **Upgraded Search Window, Instant Answers & QR/Voice Shortcuts**: Added swipe-left-to-delete with Undo snackbar, long-press actions (Open in New Tab, Open in Private Tab, Copy Clean Link, Share, Delete), quick section Clear controls, an offline instant calculator and unit converter, built-in QR/barcode scanner (with flash and gallery scan) plus voice search shortcuts in the search bar, and a sleek floating rounded-square clipboard paste button without a solid background bar.
-- **Google Default Search Engine**: Updated the default search engine to Google for new setups while keeping all other search engines and custom engines selectable anytime.
-
-### Bug Fixes & Smoothness
-- **True Dynamic Auto-Hide Toolbar & Smoother Browsing**: Fixed website bottom bars and search image viewer bottom sheets from floating or clipping when auto-hide is enabled, throttled background page sweeps during scrolling, and tuned hardware rendering and pan-zoom responsiveness for noticeably smoother scrolling across media-heavy sites.
-- **Zero-Flash Tab Switches & App Resume**: Added frozen tab snapshot crossfades until the live page paints its first frame, eliminating brief screen flashes when switching tabs, closing the search overlay, or returning to the browser from the background.
+### Security & Privacy
+- **Hardened Userscript Isolation & Network Protections**: Restricted script cookie access to the active site and explicitly allowed `@connect` domains with full Private-tab cookie isolation, strengthened password and payment input protections, enforced redirect and local-network DNS checks with a 50 MB response limit on cross-origin script requests, and tightened the bridge between web pages and browser actions.
+- **Stronger Private Tab Privacy**: Hidden Private tab article titles and site names from the lock screen and media notification during Read Aloud, kept tabs opened by scripts inside Private browsing when triggered from a Private tab, and stopped recording Private tab URLs or script console logs.
+- **Stricter App & Update Verification**: Locked standalone Web App launches to installed HTTPS web apps only, blocked external apps from opening internal browser extension URLs, and enforced strict SHA-256 checksum, package identity, and signing certificate checks on all in-app browser updates across both 64-bit and 32-bit builds.

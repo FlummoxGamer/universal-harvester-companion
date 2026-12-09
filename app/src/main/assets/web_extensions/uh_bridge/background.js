@@ -8,6 +8,22 @@
 
     const api = B.api;
 
+    const ALLOWED_NATIVE_CALL_TYPES = new Set([
+        "GM_setValue", "GM_deleteValue", "GM_setValues", "GM_deleteValues",
+        "GM_xmlhttpRequest", "GM_download", "SAVE_BLOB", "GM_openInTab",
+        "GM_setClipboard", "GM_notification", "GM_registerMenuCommand",
+        "GM_unregisterMenuCommand", "GM_log", "USERSCRIPT_LOG",
+        "USERSCRIPT_INSTALL_PROMPT", "DEVTOOLS_STATE",
+        "READER_ELIGIBILITY", "READER_ENTERED", "READER_CONTENT_REFRESHED",
+        "READER_EXITED", "READER_UNAVAILABLE", "READER_OPEN_CONTROLS",
+        "READER_OPEN_TRANSLATE", "READER_TOGGLE_FULLSCREEN",
+        "READER_SET_FULLSCREEN", "READER_TOGGLE_PAGE_MODE",
+        "READER_TTS_TOGGLE", "READER_TTS_FROM_INDEX", "READER_PROGRESS_UPDATE",
+        "ONLINE_TRANSLATE_BATCH", "ONLINE_TRANSLATE_ACK",
+        "ONLINE_TRANSLATE_PROGRESS", "ONLINE_TRANSLATE_DONE",
+        "JS_BLOCKED_REPORT", "REPORT", "CAPTURE_EVENT"
+    ]);
+
     B.ensureNativePort();
 
     api.runtime.sendNativeMessage("uhApp", { type: "GET_PRIVACY_RUNTIME" })
@@ -73,13 +89,14 @@
         }
         if (message.type === "UH_GM_COOKIE") {
             return typeof B.handleGmCookie === "function"
-                ? B.handleGmCookie(message.op, message.details || {}, message.pageUrl || "")
+                ? B.handleGmCookie(message.op, message.details || {}, message.pageUrl || "", sender, message.script || "")
                 : Promise.resolve({ error: "Cookie handler unavailable" });
         }
         if (message.type === "UH_GM_TAB") {
             const tabId = sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : -1;
+            const isPrivate = Boolean(sender && sender.tab && sender.tab.incognito === true);
             return typeof B.handleGmTab === "function"
-                ? B.handleGmTab(message.op, tabId, message.script || "", message.tabObj)
+                ? B.handleGmTab(message.op, tabId, message.script || "", message.tabObj, isPrivate)
                 : Promise.resolve({});
         }
         if (message.type === "UH_USERSCRIPT_INSTALL_URL" && message.url) {
@@ -198,8 +215,18 @@
             return Promise.resolve(true);
         }
         if (message.type === "UH_NATIVE_CALL") {
-            const payload = Object.assign({}, message.payload || {}, {
-                pageUrl: message.pageUrl || ""
+            const rawPayload = (message.payload && typeof message.payload === "object") ? message.payload : null;
+            const nativeType = rawPayload && typeof rawPayload.type === "string" ? rawPayload.type : "";
+            if (!ALLOWED_NATIVE_CALL_TYPES.has(nativeType)) {
+                return Promise.resolve(null);
+            }
+            const verifiedUrl = (sender && typeof sender.url === "string" && sender.url) ||
+                (sender && sender.tab && typeof sender.tab.url === "string" && sender.tab.url) ||
+                message.pageUrl || "";
+            const isPrivate = Boolean(sender && sender.tab && sender.tab.incognito === true);
+            const payload = Object.assign({}, rawPayload, {
+                pageUrl: verifiedUrl,
+                isPrivate: isPrivate
             });
             return api.runtime.sendNativeMessage("uhApp", payload).catch(() => null);
         }

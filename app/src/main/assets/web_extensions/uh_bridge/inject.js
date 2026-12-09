@@ -225,14 +225,10 @@
     // 3. Message Router
     // -------------------------------------------------------------------------
     window.addEventListener("message", (event) => {
-        if (!event.data) return;
+        if (!event || event.source !== window || !event.data) return;
         const d = event.data;
         if (d.type === "UH_BOOT_DATA" && d.bootPayload) {
             execCodeSafe(d.bootPayload);
-        } else if (d.type === "UH_RUN_PACKET" && d.packet) {
-            execCodeSafe(d.packet.code);
-        } else if (d.type === "UH_RUN_SCRIPTS" && d.scripts) {
-            execCodeSafe(d.scripts);
         } else if (d.type === "UH_RUN_MENU_COMMAND" && d.commandId) {
             if (typeof window.__uh_runMenuCommand === "function") {
                 try { window.__uh_runMenuCommand(d.commandId); } catch (_e) {}

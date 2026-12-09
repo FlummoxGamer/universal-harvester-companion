@@ -78,35 +78,22 @@ class WebAppActivity : AppCompatActivity() {
     private var progressState by mutableIntStateOf(0)
     private var isLoadingState by mutableStateOf(true)
 
+    private var currentWebAppId: String? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val components = (application as UHApp).components
-        val webAppId = intent.getStringExtra(EXTRA_WEBAPP_ID)
-        val stored = webAppId?.let { WebAppStore.findById(this, it) }
-
-        val startUrl = intent.getStringExtra(EXTRA_START_URL)?.ifBlank { null }
-            ?: intent.dataString?.ifBlank { null }
-            ?: stored?.startUrl
-            ?: run {
-                finish()
-                return
-            }
-
-        val appTitle = intent.getStringExtra(EXTRA_TITLE)?.ifBlank { null }
-            ?: stored?.name?.ifBlank { null }
-            ?: "Web App"
-
-        val displayMode = intent.getStringExtra(EXTRA_DISPLAY_MODE)?.ifBlank { null }
-            ?: stored?.displayMode
-            ?: "STANDALONE"
-
-        val themeColorInt: Int? = when {
-            intent.hasExtra(EXTRA_THEME_COLOR) -> intent.getIntExtra(EXTRA_THEME_COLOR, Color.BLACK)
-            stored?.themeColor != null -> stored.themeColor
-            else -> null
+        val stored = resolveVerifiedWebApp(intent) ?: run {
+            finish()
+            return
         }
+        currentWebAppId = stored.id
 
+        val components = (application as UHApp).components
+        val startUrl = stored.startUrl.trim()
+        val appTitle = stored.name.ifBlank { "Web App" }
+        val displayMode = stored.displayMode.ifBlank { "STANDALONE" }
+        val themeColorInt: Int? = stored.themeColor
         val isMinimalUi = displayMode.equals("MINIMAL_UI", ignoreCase = true)
 
         currentUrlState = startUrl
@@ -115,7 +102,7 @@ class WebAppActivity : AppCompatActivity() {
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
-        configureTaskDescription(appTitle, stored?.iconPath, themeColorInt)
+        configureTaskDescription(appTitle, stored.iconPath, themeColorInt)
 
         val session = components.engine.createSession(private = false)
         val view = components.engine.createView(this, null)
@@ -263,12 +250,44 @@ class WebAppActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val stored = resolveVerifiedWebApp(intent) ?: return
+        setIntent(intent)
+        if (stored.id != currentWebAppId) {
+            currentWebAppId = stored.id
+            val startUrl = stored.startUrl.trim()
+            val title = stored.name.ifBlank { "Web App" }
+            currentUrlState = startUrl
+            currentTitleState = title
+            configureTaskDescription(title, stored.iconPath, stored.themeColor)
+            engineSession?.loadUrl(startUrl)
+        }
+    }
+
+    private fun resolveVerifiedWebApp(launchIntent: Intent?): InstalledWebApp? {
+        val webAppId = launchIntent?.getStringExtra(EXTRA_WEBAPP_ID)?.trim().orEmpty()
+        if (webAppId.isEmpty()) return null
+        val stored = WebAppStore.findById(this, webAppId) ?: return null
+        return if (isValidHttpsWebAppUrl(stored.startUrl)) stored else null
+    }
+
+    private fun isValidHttpsWebAppUrl(rawUrl: String?): Boolean {
+        val trimmed = rawUrl?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return false
+        return parsed.scheme.equals("https", ignoreCase = true) && !parsed.host.isNullOrBlank()
+    }
+
     private fun openInMainBrowser() {
-        val target = currentUrlState.ifBlank { return }
+        val target = currentUrlState.trim()
+        val parsed = runCatching { Uri.parse(target) }.getOrNull() ?: return
+        val scheme = parsed.scheme?.lowercase().orEmpty()
+        if (scheme != "https" && scheme != "http") return
         startActivity(
             Intent(this, HomeActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                data = Uri.parse(target)
+                data = parsed
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         )

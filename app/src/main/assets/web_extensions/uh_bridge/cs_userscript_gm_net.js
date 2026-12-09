@@ -318,6 +318,7 @@
             }
             return api.runtime.sendMessage({
                 type: "UH_GM_COOKIE",
+                script: sn,
                 op: op,
                 details: details && typeof details === "object" ? details : {},
                 pageUrl: window.location.href || Core.pageUrl

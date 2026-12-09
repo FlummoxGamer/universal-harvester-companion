@@ -36,8 +36,9 @@ internal object HomeStartupController {
     fun hasDirectActionIntent(intent: Intent?): Boolean {
         if (intent == null) return false
         if (!intent.getStringExtra(HomeActivity.EXTRA_SELECT_TAB_ID).isNullOrBlank()) return true
-        val url = intent.data?.toString() ?: return false
-        return url.startsWith("http://") || url.startsWith("https://") || url.startsWith("moz-extension://")
+        val url = intent.data?.toString()?.trim() ?: return false
+        return url.startsWith("http://", ignoreCase = true) ||
+            url.startsWith("https://", ignoreCase = true)
     }
 
     fun shouldShowColdSplash(app: UHApp?, intent: Intent?): Boolean {
