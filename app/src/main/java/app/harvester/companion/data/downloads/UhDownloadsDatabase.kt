@@ -24,7 +24,7 @@ internal abstract class UhDownloadsDatabase : RoomDatabase() {
             instance?.let { return it }
 
             return Room.databaseBuilder(
-                context,
+                context.applicationContext,
                 UhDownloadsDatabase::class.java,
                 "uh_downloads_database",
             )
@@ -35,7 +35,6 @@ internal abstract class UhDownloadsDatabase : RoomDatabase() {
                 UhMigrations.migration_4_5,
                 UhMigrations.migration_5_6,
             )
-            .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
             .also { instance = it }
         }
@@ -75,7 +74,10 @@ internal object UhMigrations {
         override fun migrate(db: SupportSQLiteDatabase) {
             val publicDownloadsPath = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path
             db.execSQL("CREATE TABLE downloads_new ( `id` TEXT NOT NULL, `url` TEXT NOT NULL, `file_name` TEXT, `content_type` TEXT, `content_length` INTEGER, `status` INTEGER NOT NULL, `directory_path` TEXT NOT NULL, `created_at` INTEGER NOT NULL, `etag` TEXT, PRIMARY KEY(`id`))")
-            db.execSQL("INSERT INTO downloads_new (id, url, file_name, content_type, content_length, status, directory_path, created_at, etag) SELECT id, url, file_name, content_type, content_length, status, '$publicDownloadsPath', created_at, etag FROM downloads")
+            db.execSQL(
+                "INSERT INTO downloads_new (id, url, file_name, content_type, content_length, status, directory_path, created_at, etag) SELECT id, url, file_name, content_type, content_length, status, ?, created_at, etag FROM downloads",
+                arrayOf<Any>(publicDownloadsPath),
+            )
             db.execSQL("DROP TABLE downloads")
             db.execSQL("ALTER TABLE downloads_new RENAME TO downloads")
         }

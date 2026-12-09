@@ -1,7 +1,6 @@
-## v2.4.176 (Build 246)
+## v2.4.177 (Build 247)
 
-### Stability & Performance
-- **Lower Memory Usage with Many Open Tabs**: Added strict memory caps and automatic low-memory trimming for both Normal and Private tab previews so heavy multi-tab sessions stay smooth without running out of memory.
-- **Smoother Browsing & Faster UI Response**: Eliminated redundant background preference and window updates during page loads, moved update verification work off the main thread to prevent freezes, and improved background retry responsiveness.
-- **Android 15 & 16 Background Service Reliability**: Hardened download, Private session, in-app update, media playback, and Read Aloud background services to handle system time limits and rapid start/stop transitions cleanly without crashes.
-- **Reliable Site Trust Panel & Tab Lifecycle Cleanup**: Fixed screen rotation and dismissal crashes in the site Trust Panel and improved cleanup when closing or recreating browser views.
+### Security, Privacy & Compatibility
+- **Hardware-Backed Private Tab Lock (Android 8–16)**: Upgraded Private Tab Lock to AndroidX Biometric with hardware-backed Android Keystore cryptographic verification for strong biometric unlock and smooth device PIN, pattern, or password fallback across Android 8 through Android 16.
+- **Protected Download History Across Updates**: Enforced explicit database migrations without destructive table resets so your saved download history is preserved safely across future browser updates.
+- **Tighter File Sharing & Cleaner Production Logs**: Scoped app file sharing strictly to dedicated media, download, log, and update subdirectories, disabled verbose system debug logging in production builds, and captured early startup diagnostics reliably without adding launch delay.

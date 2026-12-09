@@ -36,13 +36,8 @@ android {
     //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
     //      feature modules wired cleanly through a slim host file.
     //    - Keep new features and utilities in their own dedicated modular files.
-    versionCode = 246
-    versionName = "2.4.176"
-
-    ksp {
-        arg("room.schemaLocation", "$projectDir/schemas")
-        arg("room.generateKotlin", "true")
-    }
+    versionCode = 247
+    versionName = "2.4.177"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")
@@ -163,6 +158,11 @@ kotlin {
     }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+    arg("room.generateKotlin", "true")
+}
+
 dependencies {
     "devImplementation"("com.squareup.leakcanary:leakcanary-android:2.14")
     
@@ -222,6 +222,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     implementation("androidx.webkit:webkit:1.12.1")
+    implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.fragment:fragment-ktx:1.8.2")
     implementation("androidx.navigation:navigation-compose:2.7.7")
@@ -286,6 +287,6 @@ tasks.configureEach {
         mustRunAfter(tasks.matching { it.name in predecessors })
     }
 }
-configurations.all {
+configurations.configureEach {
     exclude(group = "org.mozilla.telemetry", module = "glean-native")
 }

@@ -2,9 +2,6 @@ package app.harvester.companion.data.downloads.middleware
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import androidx.core.content.FileProvider
-import java.io.File
 import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.Store
 import mozilla.components.support.utils.DefaultDownloadFileUtils

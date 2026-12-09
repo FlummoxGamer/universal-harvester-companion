@@ -142,6 +142,7 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             return
         }
 
+        UHLog.attachContext(this)
         PackageInstallerStager.registerLifecycle(this)
         MlKitLazyInit.registerAppContext(this)
 

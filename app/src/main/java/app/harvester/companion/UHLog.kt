@@ -26,12 +26,16 @@ object UHLog {
     private const val KEY_ACTIVE = "session_active"
     private const val KEY_LAST_PAUSE = "last_pause_ts"
     private const val KEY_CRASHED = "was_crashed"
+    private const val MAX_EARLY_BUFFER_LINES = 128
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fileMutex = Mutex()
     private val fileWriter = UhLogFileWriter()
+    private val earlyBufferLock = Any()
+    private val earlyBuffer = ArrayDeque<Pair<String, String>>()
 
     @Volatile private var appContext: Context? = null
+    @Volatile private var initialized = false
     @Volatile var sessionId: String = ""
         private set
     @Volatile private var verbose = false
@@ -39,6 +43,13 @@ object UHLog {
 
     private val listeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    /** Fast, zero-I/O context attachment called early in Application.onCreate(). */
+    fun attachContext(ctx: Context) {
+        if (appContext == null) {
+            appContext = ctx.applicationContext
+        }
+    }
 
     fun init(ctx: Context) {
         val appCtx = ctx.applicationContext
@@ -65,7 +76,22 @@ object UHLog {
             .putLong(KEY_LAST_PAUSE, now)
             .apply()
 
-        fileWriter.setupFiles(appCtx, sessionId)
+        val currentSession = sessionId
+        val buffered: List<Pair<String, String>> = synchronized(earlyBufferLock) {
+            initialized = true
+            val drained = earlyBuffer.toList()
+            earlyBuffer.clear()
+            drained
+        }
+
+        scope.launch {
+            fileMutex.withLock {
+                fileWriter.setupFiles(appCtx, currentSession)
+                buffered.forEach { (tag, line) ->
+                    fileWriter.appendLine(appCtx, currentSession, tag, line)
+                }
+            }
+        }
 
         d("boot", "UH ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})")
         d("boot", "Android ${android.os.Build.VERSION.RELEASE} · SDK ${android.os.Build.VERSION.SDK_INT}")
@@ -74,21 +100,22 @@ object UHLog {
     }
 
     fun endSession(ctx: Context) {
+        val appCtx = ctx.applicationContext
         scope.launch {
             fileMutex.withLock {
                 fileWriter.renameSessionFiles()
             }
-            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putBoolean(KEY_ACTIVE, false)
                 .putBoolean(KEY_CRASHED, false)
                 .apply()
-            fileWriter.pruneOldSessions(ctx)
+            fileWriter.pruneOldSessions(appCtx)
         }
     }
 
     fun onActivityPause(ctx: Context) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putLong(KEY_LAST_PAUSE, System.currentTimeMillis())
             .putBoolean(KEY_CRASHED, true)
@@ -96,7 +123,7 @@ object UHLog {
     }
 
     fun markCleanExit(ctx: Context) {
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_CRASHED, false)
             .apply()
@@ -137,7 +164,23 @@ object UHLog {
         for (l in listeners) {
             try { l(line) } catch (_: Exception) {}
         }
-        try { Log.d(TAG, line) } catch (_: Exception) {}
+        if (BuildConfig.ENABLE_DEV_DIAGNOSTICS || BuildConfig.DEBUG) {
+            try { Log.d(TAG, line) } catch (_: Exception) {}
+        }
+
+        if (!initialized) {
+            var bufferedEarly = false
+            synchronized(earlyBufferLock) {
+                if (!initialized) {
+                    if (earlyBuffer.size >= MAX_EARLY_BUFFER_LINES) {
+                        earlyBuffer.removeFirst()
+                    }
+                    earlyBuffer.addLast(tag to line)
+                    bufferedEarly = true
+                }
+            }
+            if (bufferedEarly) return
+        }
 
         val currentSession = sessionId
         val ctx = appContext

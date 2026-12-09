@@ -95,6 +95,7 @@ jobs:
           set -o pipefail
           gradle assemble${{ steps.vars.outputs.FLAVOR_CAP }}${{ steps.vars.outputs.BUILD_TYPE }} \
             --build-cache \
+            --warning-mode=all \
             -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1024m -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8 -Djava.net.preferIPv4Stack=true" \
             -Pkotlin.daemon.jvm.options=-Xmx3072m | tee build.log
           echo "=========================================================="

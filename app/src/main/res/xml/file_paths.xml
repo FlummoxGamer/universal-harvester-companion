@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <files-path name="scripts" path="scripts/" />
-    <cache-path name="cache" path="." />
+    <cache-path name="shared_media" path="shared_media/" />
     <cache-path name="updates" path="updates/" />
-    <external-files-path name="ext" path="." />
-    <external-path name="external_files" path="." />
+    <external-files-path name="app_downloads" path="Download/" />
+    <external-files-path name="logs" path="Documents/UH_Logs/" />
+    <external-path name="public_downloads" path="Download/" />
+    <external-path name="public_downloads_alt" path="Downloads/" />
 </paths>
