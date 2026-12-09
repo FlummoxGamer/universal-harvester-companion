@@ -210,7 +210,7 @@ internal class BrowserGeckoCompositorHelper(
         lastEnsureAtMs = now
 
         scrollCoordinator?.attachToSession(engineSession)
-        val renderTask = {
+        val renderTask: () -> Unit = {
             clearCover(ev)
             setSessionActive(engineSession, true)
             runCatching { ev.render(engineSession) }
@@ -354,7 +354,7 @@ internal class BrowserGeckoCompositorHelper(
             scrollCoordinator?.attachToSession(resolvedSession)
             scrollCoordinator?.resetBaseline()
 
-            val attachAndReload = {
+            val attachAndReload: () -> Unit = {
                 engineViewProvider()?.let { ev ->
                     clearCover(ev)
                     val androidView = ev.asView()
