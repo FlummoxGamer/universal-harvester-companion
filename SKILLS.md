@@ -31,12 +31,18 @@ All skills below are sourced directly from maintained open-source GitHub reposit
 | **Jetpack Compose Performance** | `.agents/skills/jetpack-compose-performance/SKILL.md` | `android/skills` (Official) | Optimizing Compose recompositions, `LazyColumn`/`LazyGrid` smoothness, stability, and frame jank. |
 | **ANR Audit & Fix** | `.agents/skills/anr-audit-and-fix/SKILL.md` | `android/skills` (Official) | Diagnosing main-thread blocks, low-RAM jank, background tab wakeups, or ANR risks. |
 | **XML to Compose Migration** | `.agents/skills/migrate-xml-views-to-jetpack-compose/SKILL.md` | `android/skills` (Official) | Safely migrating remaining legacy XML views/fragments to Jetpack Compose without breaking interop. |
+| **Mobile Security Coder** | `.agents/skills/mobile-security-coder/SKILL.md` | `sickn33/antigravity-awesome-skills` | Writing secure mobile code: input validation, safe WebView/bridge handling, secrets, and auth hardening. |
+| **R8 Analyzer** | `.agents/skills/r8-analyzer/SKILL.md` | `android/skills` (Official) | Reviewing `proguard-rules.pro`, reflection/serialization keep rules, and release-mode R8 minification safety. |
+| **Android Profiler** | `.agents/skills/android-profiler/SKILL.md` | `android/skills` (Official) | Investigating CPU hotspots, memory allocations, leaks, startup latency, and jank traces. |
+| **Android Working Discipline** | `.agents/skills/android-working-discipline/SKILL.md` | `revanthkumarJ/android-skills` | Enforcing clean, surgical Android refactors without breaking existing screens or architecture boundaries. |
+| **Android Coroutines & Flow** | `.agents/skills/android-coroutines-flow/SKILL.md` | `revanthkumarJ/android-skills` | Writing lifecycle-safe `StateFlow`/`SharedFlow` collectors, structured concurrency, and cancellation-safe background work. |
+| **Android Gotchas** | `.agents/skills/android-gotchas/SKILL.md` | `revanthkumarJ/android-skills` | Avoiding subtle Android/Compose/Fragment lifecycle, configuration-change, and state-restoration pitfalls. |
 
 ---
 
 ## Quick Task Routing Examples
-- **Bug fix / build error**: `systematic-debugging` + `verification-before-completion`
+- **Bug fix / build error**: `systematic-debugging` + `verification-before-completion` + `android-gotchas`
 - **New Compose screen or toolbar UI**: `compose-state-and-effects` + `edge-to-edge` + `android-accessibility`
-- **Smoothness / lag / low-RAM fix**: `jetpack-compose-performance` + `anr-audit-and-fix`
-- **Security / privacy / intents / userscript guard**: `android-intent-security` + `android-security-audit`
-- **Database / bookmarks / history / prefs schema change**: `android-room-offline-cache` + `verification-before-completion`
+- **Smoothness / lag / low-RAM / R8 release fix**: `jetpack-compose-performance` + `anr-audit-and-fix` + `android-profiler` / `r8-analyzer`
+- **Security / privacy / intents / userscript guard**: `mobile-security-coder` + `android-intent-security` + `android-security-audit`
+- **Async state / observers / downloads / storage**: `android-coroutines-flow` + `android-room-offline-cache` + `android-working-discipline`
