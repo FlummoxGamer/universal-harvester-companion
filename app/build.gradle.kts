@@ -36,8 +36,8 @@ android {
     //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
     //      feature modules wired cleanly through a slim host file.
     //    - Keep new features and utilities in their own dedicated modular files.
-    versionCode = 249
-    versionName = "2.4.179"
+    versionCode = 250
+    versionName = "2.4.180"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")

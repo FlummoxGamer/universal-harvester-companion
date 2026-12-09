@@ -4,8 +4,6 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
-import android.provider.Settings
-import android.widget.Toast
 import app.harvester.companion.GeckoWebExtensionBridge
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,9 +19,6 @@ import org.json.JSONArray
  * page lifecycle, translation syncing, and delegated TTS control.
  */
 object ReaderModeManager {
-
-    private const val EXTRA_DIM_THRESHOLD = 0.20f
-    private const val MAX_DIMMER_ALPHA = 0.78f
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val _state = MutableStateFlow(ReaderUiState())
@@ -66,66 +61,19 @@ object ReaderModeManager {
         }
     }
 
-    fun computeWindowBrightness(sliderValue: Float): Float {
-        if (sliderValue < 0f) return -1f
-        if (sliderValue <= EXTRA_DIM_THRESHOLD) return 0.01f
-        val hwFrac = (sliderValue - EXTRA_DIM_THRESHOLD) / (1.0f - EXTRA_DIM_THRESHOLD)
-        return hwFrac.coerceIn(0.01f, 1.0f)
-    }
+    fun computeWindowBrightness(sliderValue: Float): Float =
+        ReaderBrightnessAndPageHelper.computeWindowBrightness(sliderValue)
 
-    fun computeDimmerAlpha(sliderValue: Float): Float {
-        if (sliderValue < 0f || sliderValue >= EXTRA_DIM_THRESHOLD) return 0f
-        val dimFrac = (EXTRA_DIM_THRESHOLD - sliderValue) / EXTRA_DIM_THRESHOLD
-        return (dimFrac * MAX_DIMMER_ALPHA).coerceIn(0f, MAX_DIMMER_ALPHA)
-    }
+    fun computeDimmerAlpha(sliderValue: Float): Float =
+        ReaderBrightnessAndPageHelper.computeDimmerAlpha(sliderValue)
 
-    fun readSystemSliderBrightness(ctx: Context): Float {
-        return try {
-            val raw = Settings.System.getInt(ctx.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128)
-            val maxVal = when {
-                raw > 4095 -> 65535f
-                raw > 1023 -> 4095f
-                raw > 255 -> 1023f
-                else -> 255f
-            }
-            val sysFrac = (raw.toFloat() / maxVal).coerceIn(0.02f, 1.0f)
-            (EXTRA_DIM_THRESHOLD + sysFrac * (1.0f - EXTRA_DIM_THRESHOLD)).coerceIn(EXTRA_DIM_THRESHOLD, 1.0f)
-        } catch (_: Exception) {
-            0.55f
-        }
-    }
-
-    private fun normalizeUrlWithoutFragment(url: String): String =
-        url.trim().substringBefore('#').trimEnd('/')
+    fun readSystemSliderBrightness(ctx: Context): Float =
+        ReaderBrightnessAndPageHelper.readSystemSliderBrightness(ctx)
 
     fun onActiveTabChanged(url: String) {
-        val cur = _state.value
-        if (cur.isActive && url.isNotBlank() &&
-            normalizeUrlWithoutFragment(url).equals(normalizeUrlWithoutFragment(cur.currentUrl), ignoreCase = true)
-        ) {
-            return
-        }
-        pendingPlayAfterRefresh = false
-        pendingPlayIndex = -1
-        ttsController.pause(keepHighlight = false)
-        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
-        val host = ReaderTextSanitizer.extractCleanHost(url)
-        val isHttp = url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)
-        _state.update {
-            it.copy(
-                currentUrl = url,
-                currentHost = host,
-                isEligible = false,
-                isActive = false,
-                controlsSheetVisible = false,
-                sentences = emptyList(),
-                ttsIndex = ttsController.savedSentenceByUrl[url] ?: -1,
-                ttsPlaying = false
-            )
-        }
-        if (isHttp) {
-            GeckoWebExtensionBridge.sendReaderCommand("READER_CHECK")
-        }
+        if (ReaderBrightnessAndPageHelper.isSameActiveReaderPage(_state.value, url)) return
+        clearPendingPlayFlags()
+        ReaderBrightnessAndPageHelper.handleActiveTabChanged(url, appContext, _state, ttsController)
     }
 
     fun onEligibilityFromPage(url: String, host: String, eligible: Boolean, active: Boolean) {
@@ -153,59 +101,19 @@ object ReaderModeManager {
         lang: String,
         sentencesArray: JSONArray?
     ) {
-        val sentences = ReaderTextSanitizer.parseSentences(sentencesArray)
-        val initialLang = NeuralTtsClient.normalizeBaseLang(lang.trim().ifBlank { "en" })
-        val resolvedUrl = url.ifBlank { _state.value.currentUrl }
-        val cleanHost = host.lowercase().removePrefix("www.").ifBlank { _state.value.currentHost }
-        val restoredIdx = ttsController.savedSentenceByUrl[resolvedUrl]?.takeIf { it in sentences.indices } ?: -1
-
-        _state.update {
-            it.copy(
-                currentUrl = resolvedUrl,
-                currentHost = cleanHost,
-                isEligible = true,
-                isActive = true,
-                title = title,
-                readMins = readMins,
-                wordCount = wordCount,
-                detectedLang = initialLang,
-                sentences = sentences,
-                ttsIndex = restoredIdx,
-                ttsPlaying = false
-            )
-        }
-        val activeOfflineLang = app.harvester.companion.browser.translate.UhTranslationManager.activeOfflineTargetLanguage()
-        if (!activeOfflineLang.isNullOrBlank()) {
-            GeckoWebExtensionBridge.sendReaderOfflineTranslateSweep(activeOfflineLang)
-        }
-        appContext?.let { ctx ->
-            ttsController.ensureReadyAndCatalogVoices(ctx, initialLang)
-            ReaderLanguageHelper.identifyArticleLanguageAsync(
-                ctx = ctx,
-                expectedUrl = _state.value.currentUrl,
-                title = title,
-                sentences = sentences,
-                currentUrlProvider = { _state.value.currentUrl },
-                currentLangProvider = { _state.value.detectedLang },
-                onLanguageIdentified = { context, normalized ->
-                    _state.update { it.copy(detectedLang = normalized) }
-                    ttsController.ensureReadyAndCatalogVoices(context, normalized)
-                }
-            )
-            val cur = _state.value
-            val shouldAutoSpeak = cur.prefs.ttsEnabled &&
-                sentences.isNotEmpty() &&
-                (cur.prefs.autoReadAloudAll || (cleanHost.isNotBlank() && cleanHost in cur.autoReadAloudHosts))
-            if (shouldAutoSpeak) {
-                val startIdx = restoredIdx.coerceAtLeast(0)
-                mainHandler.post {
-                    val latest = _state.value
-                    if (latest.isActive && !latest.ttsPlaying && latest.prefs.ttsEnabled) {
-                        ttsController.speakFromIndex(ctx, startIdx)
-                    }
-                }
-            }
-        }
+        ReaderBrightnessAndPageHelper.handleReaderEnteredFromPage(
+            url = url,
+            host = host,
+            title = title,
+            readMins = readMins,
+            wordCount = wordCount,
+            lang = lang,
+            sentencesArray = sentencesArray,
+            appContext = appContext,
+            mainHandler = mainHandler,
+            state = _state,
+            ttsController = ttsController,
+        )
     }
 
     fun onReaderContentRefreshed(
@@ -217,55 +125,23 @@ object ReaderModeManager {
         lang: String,
         sentencesArray: JSONArray?
     ) {
-        val sentences = ReaderTextSanitizer.parseSentences(sentencesArray)
-        val initialLang = NeuralTtsClient.normalizeBaseLang(lang.trim().ifBlank { _state.value.detectedLang })
-        val wasPlaying = _state.value.ttsPlaying
         val startAfterRefresh = pendingPlayAfterRefresh
         val requestedStartIdx = pendingPlayIndex
-        pendingPlayAfterRefresh = false
-        pendingPlayIndex = -1
-
-        val prevIdx = when {
-            requestedStartIdx >= 0 && sentences.isNotEmpty() -> requestedStartIdx.coerceIn(0, sentences.lastIndex)
-            _state.value.ttsIndex >= 0 && sentences.isNotEmpty() -> _state.value.ttsIndex.coerceIn(0, sentences.lastIndex)
-            else -> 0
-        }
-        if (wasPlaying) {
-            ttsController.stopAllEnginesInternal()
-        }
-        _state.update {
-            it.copy(
-                currentUrl = url.ifBlank { it.currentUrl },
-                currentHost = host.lowercase().removePrefix("www.").ifBlank { it.currentHost },
-                isEligible = true,
-                isActive = true,
-                title = title.ifBlank { it.title },
-                readMins = readMins,
-                wordCount = wordCount,
-                detectedLang = initialLang,
-                sentences = sentences,
-                ttsIndex = if (sentences.isNotEmpty() && it.ttsIndex >= 0) prevIdx else -1,
-                ttsPlaying = false
-            )
-        }
-        appContext?.let { ctx ->
-            ttsController.ensureReadyAndCatalogVoices(ctx, initialLang)
-            ReaderLanguageHelper.identifyArticleLanguageAsync(
-                ctx = ctx,
-                expectedUrl = _state.value.currentUrl,
-                title = title,
-                sentences = sentences,
-                currentUrlProvider = { _state.value.currentUrl },
-                currentLangProvider = { _state.value.detectedLang },
-                onLanguageIdentified = { context, normalized ->
-                    _state.update { it.copy(detectedLang = normalized) }
-                    ttsController.ensureReadyAndCatalogVoices(context, normalized)
-                }
-            )
-            if ((wasPlaying || startAfterRefresh) && sentences.isNotEmpty() && _state.value.prefs.ttsEnabled) {
-                ttsController.speakFromIndex(ctx, prevIdx)
-            }
-        }
+        clearPendingPlayFlags()
+        ReaderBrightnessAndPageHelper.handleReaderContentRefreshed(
+            url = url,
+            host = host,
+            title = title,
+            readMins = readMins,
+            wordCount = wordCount,
+            lang = lang,
+            sentencesArray = sentencesArray,
+            startAfterRefresh = startAfterRefresh,
+            requestedStartIdx = requestedStartIdx,
+            appContext = appContext,
+            state = _state,
+            ttsController = ttsController,
+        )
     }
 
     fun onReaderProgressUpdate(url: String, scrollRatio: Float, pageIndex: Int) {
@@ -293,42 +169,24 @@ object ReaderModeManager {
     }
 
     fun onReaderExitedFromPage() {
-        pendingPlayAfterRefresh = false
-        pendingPlayIndex = -1
+        clearPendingPlayFlags()
         ttsController.pause(keepHighlight = false)
         appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
         _state.update {
-            it.copy(
-                isActive = false,
-                controlsSheetVisible = false,
-                ttsPlaying = false
-            )
+            it.copy(isActive = false, controlsSheetVisible = false, ttsPlaying = false)
         }
     }
 
     fun onReaderUnavailableFromPage(url: String, reason: String) {
-        pendingPlayAfterRefresh = false
-        pendingPlayIndex = -1
-        ttsController.pause(keepHighlight = false)
-        appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
-        _state.update {
-            it.copy(
-                currentUrl = url.ifBlank { it.currentUrl },
-                isEligible = false,
-                isActive = false,
-                controlsSheetVisible = false,
-                ttsPlaying = false
-            )
-        }
-        val ctx = appContext ?: return
-        val msg = if (reason == "error_page") {
-            "Page could not be loaded for Reader Mode"
-        } else {
-            "Reader Mode unavailable on this page"
-        }
-        mainHandler.post {
-            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
-        }
+        clearPendingPlayFlags()
+        ReaderBrightnessAndPageHelper.handleReaderUnavailable(
+            url = url,
+            reason = reason,
+            appContext = appContext,
+            mainHandler = mainHandler,
+            state = _state,
+            ttsController = ttsController,
+        )
     }
 
     fun requestOpenTranslateSheet() {
@@ -361,21 +219,16 @@ object ReaderModeManager {
     }
 
     fun exitReader() {
-        pendingPlayAfterRefresh = false
-        pendingPlayIndex = -1
+        clearPendingPlayFlags()
         ttsController.pause(keepHighlight = false)
         appContext?.let { ReaderTtsMediaService.sync(it, shouldRun = false, isPlaying = false) }
         GeckoWebExtensionBridge.sendReaderCommand("READER_EXIT")
         _state.update { it.copy(isActive = false, controlsSheetVisible = false) }
     }
 
-    fun togglePageMode() {
-        updatePrefs { it.copy(pageMode = !it.pageMode) }
-    }
+    fun togglePageMode() = updatePrefs { it.copy(pageMode = !it.pageMode) }
 
-    fun toggleFullscreen() {
-        setFullscreen(!_state.value.prefs.isFullscreen)
-    }
+    fun toggleFullscreen() = setFullscreen(!_state.value.prefs.isFullscreen)
 
     fun setFullscreen(enabled: Boolean) {
         if (_state.value.prefs.isFullscreen == enabled) return
@@ -406,23 +259,18 @@ object ReaderModeManager {
         val next = if (enabled) _state.value.autoReadAloudHosts + host else _state.value.autoReadAloudHosts - host
         _state.update { it.copy(autoReadAloudHosts = next) }
         ReaderPrefsStore.saveAutoHosts(sharedPrefs, next)
-        if (enabled && _state.value.isActive && _state.value.prefs.ttsEnabled && !_state.value.ttsPlaying) {
-            appContext?.let { ctx ->
-                if (_state.value.sentences.isNotEmpty()) {
-                    ttsController.speakFromIndex(ctx, _state.value.ttsIndex.coerceAtLeast(0))
-                }
-            }
-        }
+        speakFromCurrentIfReady(enabled)
     }
 
     fun setAutoReadAloudAll(enabled: Boolean) {
         updatePrefs { it.copy(autoReadAloudAll = enabled) }
-        if (enabled && _state.value.isActive && _state.value.prefs.ttsEnabled && !_state.value.ttsPlaying) {
-            appContext?.let { ctx ->
-                if (_state.value.sentences.isNotEmpty()) {
-                    ttsController.speakFromIndex(ctx, _state.value.ttsIndex.coerceAtLeast(0))
-                }
-            }
+        speakFromCurrentIfReady(enabled)
+    }
+
+    private fun speakFromCurrentIfReady(enabled: Boolean) {
+        val cur = _state.value
+        if (enabled && cur.isActive && cur.prefs.ttsEnabled && !cur.ttsPlaying && cur.sentences.isNotEmpty()) {
+            appContext?.let { ctx -> ttsController.speakFromIndex(ctx, cur.ttsIndex.coerceAtLeast(0)) }
         }
     }
 
@@ -437,16 +285,10 @@ object ReaderModeManager {
         if (_state.value.ttsPlaying) {
             ttsController.speakFromIndex(ctx, _state.value.ttsIndex.coerceAtLeast(0))
         } else {
-            val defaultSpec = NeuralTtsClient.resolveVoiceSpec(_state.value.detectedLang, _state.value.prefs)
-            val option = ReaderVoiceOption(
-                name = "neural:${defaultSpec.shortName}",
-                label = defaultSpec.displayName,
-                gender = defaultSpec.gender,
-                langTag = defaultSpec.langTag,
-                quality = 500,
-                isNeural = true
+            previewVoice(
+                ctx,
+                ReaderBrightnessAndPageHelper.buildGenderPreviewOption(_state.value.detectedLang, _state.value.prefs)
             )
-            previewVoice(ctx, option)
         }
     }
 
@@ -469,8 +311,7 @@ object ReaderModeManager {
         val cur = _state.value
         if (!cur.prefs.ttsEnabled) return
         if (cur.ttsPlaying) {
-            pendingPlayAfterRefresh = false
-            pendingPlayIndex = -1
+            clearPendingPlayFlags()
             ttsController.pause(keepHighlight = true)
             return
         }
@@ -512,25 +353,24 @@ object ReaderModeManager {
         }
     }
 
-    fun cycleTtsSpeed() {
-        val steps = floatArrayOf(0.8f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
-        val cur = _state.value.prefs.ttsSpeed
-        val next = steps.firstOrNull { it > cur + 0.04f } ?: steps.first()
-        setTtsSpeed(next)
-    }
+    fun cycleTtsSpeed() =
+        setTtsSpeed(ReaderBrightnessAndPageHelper.nextTtsSpeedStep(_state.value.prefs.ttsSpeed))
 
     fun seekToSentenceFromMedia(positionMs: Long) =
         ttsController.seekToSentenceFromMedia(positionMs)
 
     fun pauseTts(keepHighlight: Boolean = true) {
-        pendingPlayAfterRefresh = false
-        pendingPlayIndex = -1
+        clearPendingPlayFlags()
         ttsController.pause(keepHighlight)
     }
 
     fun stopTts() {
+        clearPendingPlayFlags()
+        ttsController.stop()
+    }
+
+    private fun clearPendingPlayFlags() {
         pendingPlayAfterRefresh = false
         pendingPlayIndex = -1
-        ttsController.stop()
     }
 }
