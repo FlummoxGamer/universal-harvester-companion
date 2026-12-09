@@ -81,7 +81,7 @@ internal object BridgeUserscriptXhrHandler {
             return out
         }
 
-        return try {
+        try {
             val clientBuilder = UhHttpClient.client.newBuilder()
                 .followRedirects(false)
                 .followSslRedirects(false)
@@ -190,11 +190,10 @@ internal object BridgeUserscriptXhrHandler {
         } catch (_: SocketTimeoutException) {
             out.put("error", "Request timed out")
             out.put("timedOut", true)
-            out
         } catch (e: Exception) {
             out.put("error", e.message ?: "Request failed")
-            out
         }
+        return out
     }
 
     private fun resolveInstalledScript(ctx: Context, scriptId: String): UserscriptManager.Script? {

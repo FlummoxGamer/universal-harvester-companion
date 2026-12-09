@@ -8,7 +8,15 @@
    - **Build Environment**: NEVER run local `./gradlew` or APK builds inside the editor sandbox; leave all compilation/packaging to GitHub Actions (`.github/workflows/build.yml`) and rely on static, syntax (`node --check`), XML, and import/signature verification instead.
    - **Modular Architecture**: Keep files focused (`<= 350` lines target); never create god files—wire features cleanly through slim host files.
    - **Brand Neutrality**: Never mention third-party browser or product brand names in UI copy, code comments, scripts, or release notes.
-   - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
+    - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
+
+## Mandatory Pre-Finish Kotlin Static Compile-Safety Gate
+Before finishing ANY batch (since local `./gradlew` builds are disabled in this sandbox), inspect EVERY modified file against these checks (load `kotlin-control-flow` + `android-review-checklist` + `verification-before-completion`):
+1. **Expression-form `return try` / `return if` / `return when` LUB trap**: NEVER wrap a `while`/`for` loop inside expression-form `return try { ... } catch { ... }` — in Kotlin, loops ALWAYS have type `Unit` (even `while (true)`), causing `LUB(Unit, T) = Any` return-type mismatches. Use statement-form `try { ... } catch { ... }` followed by an explicit `return`.
+2. **Branch & lambda return-type audit**: Confirm every branch of every value-returning `try`, `if/else`, `when`, and inline lambda (`.use {}`, `.run {}`, `.let {}`) produces the exact declared return type (or `Nothing` via explicit `return`/`throw`).
+3. **Caller, override & library signature verification**: Grep existing usages in `app/src/main/java/` to verify exact method signatures, named parameter names, nullability (`String` vs `String?`), visibility (`internal`/`private`), and `override` signatures (e.g., `onNewIntent(intent: Intent)`).
+4. **Imports & unused/unreachable code check**: Verify every referenced class, extension function (e.g., `selectedTab`, `toRequestBody`, `toMediaTypeOrNull`), and `R.*` resource is imported and exists in the project; remove unused imports and unreachable code.
+5. **Non-Kotlin syntax check**: Run `node --check` on every modified `.js` file and verify XML well-formedness on every modified `.xml` file.
 
 ---
 
@@ -20,10 +28,19 @@ All skills below are sourced directly from maintained open-source GitHub reposit
 | :--- | :--- | :--- | :--- |
 | **Systematic Debugging** | `.agents/skills/systematic-debugging/SKILL.md` | `obra/superpowers` | Investigating any bug, crash, regression, or unexpected runtime behavior (root-cause first, no guessing). |
 | **Verification Before Completion** | `.agents/skills/verification-before-completion/SKILL.md` | `obra/superpowers` | Before claiming any fix, feature, or refactor is complete (evidence-first verification gate). |
+| **Requesting Code Review** | `.agents/skills/requesting-code-review/SKILL.md` | `obra/superpowers` | Running a structured post-batch code review gate before handing off a release batch. |
 | **Writing Plans** | `.agents/skills/writing-plans/SKILL.md` | `obra/superpowers` | Designing multi-step features or architectural changes before writing implementation code. |
+| **Kotlin Control Flow** | `.agents/skills/kotlin-control-flow/SKILL.md` | `chrisbanes/skills` | Writing or auditing Kotlin branching, `when`, smart casts, early returns, and expression-type safety. |
+| **Kotlin API Design** | `.agents/skills/kotlin-api-design/SKILL.md` | `chrisbanes/skills` | Designing modular Kotlin APIs, return-type contracts, value classes, and platform boundaries. |
+| **Java to Kotlin Conversion** | `.agents/skills/kotlin-tooling-java-to-kotlin/SKILL.md` | `Kotlin/kotlin-agent-skills` (Official) | Safely converting legacy `.java` files into idiomatic `.kt` files without breaking API or nullability contracts. |
+| **Android Branch Review Checklist** | `.agents/skills/android-review-checklist/SKILL.md` | `revanthkumarJ/android-skills` | Final pre-finish review of changed Kotlin/Compose files, tracing every flow and self-attacking changed symbols. |
 | **Compose State & Effects** | `.agents/skills/compose-state-and-effects/SKILL.md` | `chrisbanes/skills` | Building/refactoring Compose UI, state hoisting, `LaunchedEffect`/`DisposableEffect`, and preventing memory leaks. |
+| **Compose Adaptive Layouts** | `.agents/skills/adaptive/SKILL.md` | `android/skills` (Official) | Handling split-screen, window sizes, configuration-change state preservation, and adaptive Compose UI. |
 | **Edge-to-Edge & Viewport** | `.agents/skills/edge-to-edge/SKILL.md` | `android/skills` (Official) | Working on status/navigation bars, `WindowInsets`, IME/soft-keyboard ergonomics, toolbars, or fullscreen layouts. |
+| **NavigationEvent & Predictive Back** | `.agents/skills/navigation-event/SKILL.md` | `android/skills` (Official) | Handling predictive back gestures, `BackHandler` migration, dialogs, and SDK 36+ back navigation. |
+| **CameraX** | `.agents/skills/camerax/SKILL.md` | `android/skills` (Official) | Working on the built-in QR/barcode camera scanner, `PreviewView`, camera lifecycle, or ML Kit integration. |
 | **Android Platform Compliance** | `.agents/skills/android-platform-compliance/SKILL.md` | `revanthkumarJ/android-skills` | Handling back navigation, Android permissions, lifecycle, foreground services, downloads, or OS version compliance. |
+| **Android Permissions Security** | `.agents/skills/android-permissions-security/SKILL.md` | `android/skills` (Official) | Auditing `AndroidManifest.xml`, Services, Receivers, Providers, `FileProvider`, PendingIntents, and runtime permissions. |
 | **Android Intent Security** | `.agents/skills/android-intent-security/SKILL.md` | `android/skills` (Official) | Handling deep links, external intents, URI parsing, `FileProvider`, or blocking `javascript:`/`file://` injection. |
 | **Android Security & Privacy Audit** | `.agents/skills/android-security-audit/SKILL.md` | `liuyi0808/android-review` | Auditing OWASP MASVS security, Private/Incognito isolation, network/TLS safety, storage encryption, or WebView/bridge guards. |
 | **Room Offline Cache & Migrations** | `.agents/skills/android-room-offline-cache/SKILL.md` | `revanthkumarJ/android-skills` | Editing Room entities, DAOs, database versions, or offline stores so updates never wipe bookmarks, history, or user data. |
@@ -41,8 +58,11 @@ All skills below are sourced directly from maintained open-source GitHub reposit
 ---
 
 ## Quick Task Routing Examples
-- **Bug fix / build error**: `systematic-debugging` + `verification-before-completion` + `android-gotchas`
-- **New Compose screen or toolbar UI**: `compose-state-and-effects` + `edge-to-edge` + `android-accessibility`
+- **Pre-finish batch review / Kotlin safety**: `kotlin-control-flow` + `android-review-checklist` + `verification-before-completion`
+- **Bug fix / build error**: `systematic-debugging` + `kotlin-control-flow` + `android-gotchas`
+- **New Compose screen, adaptive layout, or toolbar UI**: `compose-state-and-effects` + `adaptive` + `edge-to-edge` / `android-accessibility`
+- **QR scanner / camera / back navigation**: `camerax` + `navigation-event` + `edge-to-edge`
 - **Smoothness / lag / low-RAM / R8 release fix**: `jetpack-compose-performance` + `anr-audit-and-fix` + `android-profiler` / `r8-analyzer`
-- **Security / privacy / intents / userscript guard**: `mobile-security-coder` + `android-intent-security` + `android-security-audit`
+- **Security / privacy / permissions / intents / userscript guard**: `android-permissions-security` + `android-intent-security` + `android-security-audit`
 - **Async state / observers / downloads / storage**: `android-coroutines-flow` + `android-room-offline-cache` + `android-working-discipline`
+- **Modularization / Java-to-Kotlin migration**: `kotlin-api-design` + `kotlin-tooling-java-to-kotlin` + `android-working-discipline`
