@@ -210,7 +210,7 @@ fun BookmarksScreen(
                         )
                     }
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(26.dp)) {
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(width = 40.dp, height = 44.dp)) {
                             Icon(
                                 painter = painterResource(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Clear",
@@ -348,7 +348,7 @@ fun BookmarksScreen(
                                             val msg = if (cleanUrl != url) "Clean link copied" else "Link copied"
                                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(width = 40.dp, height = 48.dp)
                                     ) {
                                         Icon(
                                             painter = painterResource(id = R.drawable.uh_ic_copy_24),
@@ -360,7 +360,7 @@ fun BookmarksScreen(
 
                                     IconButton(
                                         onClick = { editingNode = node },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(width = 40.dp, height = 48.dp)
                                     ) {
                                         Icon(
                                             painter = painterResource(id = R.drawable.uh_ic_settings_24),
@@ -380,7 +380,7 @@ fun BookmarksScreen(
                                                 Toast.makeText(context, "Bookmark deleted", Toast.LENGTH_SHORT).show()
                                             }
                                         },
-                                        modifier = Modifier.size(32.dp)
+                                        modifier = Modifier.size(width = 40.dp, height = 48.dp)
                                     ) {
                                         Icon(
                                             painter = painterResource(id = R.drawable.uh_ic_delete_24),

@@ -127,7 +127,8 @@ class HomeFragment : Fragment() {
 
             UHTheme(
                 lightStatusBarOverride = lightStatusOverride,
-                lightNavigationBarOverride = lightNavOverride
+                lightNavigationBarOverride = lightNavOverride,
+                applySystemBars = isHomeDestination,
             ) {
                 if (isPrivateHome) {
                     PrivateHomeScreen(

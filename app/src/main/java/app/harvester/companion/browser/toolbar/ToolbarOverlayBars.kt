@@ -232,14 +232,17 @@ internal fun FindInPageBar(
                     )
                     if (query.isNotEmpty()) {
                         Spacer(modifier = Modifier.width(4.dp))
-                        Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_close_24),
-                            contentDescription = "Clear",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { onQueryChange("") }
-                        )
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.size(width = 36.dp, height = 44.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                contentDescription = "Clear",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
                     }
                 }
 
@@ -263,7 +266,7 @@ internal fun FindInPageBar(
                     )
                 }
 
-                IconButton(onClick = onPrev, enabled = total > 0, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onPrev, enabled = total > 0, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_back_24),
                         contentDescription = "Previous",
@@ -271,7 +274,7 @@ internal fun FindInPageBar(
                         modifier = Modifier.size(17.dp)
                     )
                 }
-                IconButton(onClick = onNext, enabled = total > 0, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onNext, enabled = total > 0, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_forward_24),
                         contentDescription = "Next",
@@ -279,7 +282,7 @@ internal fun FindInPageBar(
                         modifier = Modifier.size(17.dp)
                     )
                 }
-                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onClose, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close Find",

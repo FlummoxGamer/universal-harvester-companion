@@ -10,8 +10,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -59,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.harvester.companion.R
 import app.harvester.companion.theme.UHTheme
@@ -82,10 +83,16 @@ class QrScannerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+        )
 
         setContent {
-            UHTheme {
+            UHTheme(
+                lightStatusBarOverride = false,
+                lightNavigationBarOverride = false,
+            ) {
                 QrScannerScreen(
                     onDecoded = ::deliverResult,
                     onClose = { finish() },
@@ -209,7 +216,7 @@ private fun QrScannerScreen(
                 shape = RoundedCornerShape(12.dp),
                 color = Color(0xAA0C1322),
             ) {
-                IconButton(onClick = onClose, modifier = Modifier.size(42.dp)) {
+                IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close scanner",

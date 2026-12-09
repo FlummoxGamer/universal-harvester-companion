@@ -62,7 +62,7 @@ class TrustPanelFragment : BottomSheetDialogFragment() {
         val url = args.getString("url") ?: ""
         val title = args.getString("title") ?: ""
 
-        UHTheme {
+        UHTheme(applySystemBars = false) {
             TrustPanelSheetContent(
                 store = store,
                 components = components,

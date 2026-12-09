@@ -190,7 +190,7 @@ fun InstallStatusButton(
                 )
                 IconButton(
                     onClick = onCancel,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_close_24),

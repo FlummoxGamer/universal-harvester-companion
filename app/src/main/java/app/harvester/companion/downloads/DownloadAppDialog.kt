@@ -39,7 +39,7 @@ internal fun createDownloadAppDialog(
 
     val composeView = ComposeView(context).apply {
         setContent {
-            UHTheme {
+            UHTheme(applySystemBars = false) {
                 DownloaderAppList(
                     apps = downloaderApps,
                     onAppSelected = { selectedApp ->

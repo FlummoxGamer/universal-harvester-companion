@@ -106,7 +106,7 @@ class BrowserFragment : Fragment() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
             setContent {
-                UHTheme {
+                UHTheme(applySystemBars = false) {
                     BrowserOverlays(
                         components = components,
                         isBarBottomFlow = viewModel.isBarBottom,

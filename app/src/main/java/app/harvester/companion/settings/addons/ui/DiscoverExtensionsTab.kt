@@ -137,7 +137,7 @@ fun DiscoverExtensionsTab(
                 if (searchQuery.isNotEmpty()) {
                     IconButton(
                         onClick = { onSearchQueryChange("") },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(width = 40.dp, height = 44.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.uh_ic_close_24),

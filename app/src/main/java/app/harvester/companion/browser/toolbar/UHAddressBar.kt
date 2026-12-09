@@ -228,9 +228,9 @@ fun UHAddressBar(
                             SettingsPrefs.getBool(context, SettingsPrefs.K_SEARCH_VOICE, true)
                         val showQrShortcut = textState.text.isEmpty() && onQrScanClick != null
                         val trailingReserveDp = when {
-                            textState.text.isNotEmpty() -> 30.dp
-                            showVoiceShortcut && showQrShortcut -> 62.dp
-                            showVoiceShortcut || showQrShortcut -> 32.dp
+                            textState.text.isNotEmpty() -> 40.dp
+                            showVoiceShortcut && showQrShortcut -> 74.dp
+                            showVoiceShortcut || showQrShortcut -> 38.dp
                             else -> 4.dp
                         }
                         CompositionLocalProvider(
@@ -285,7 +285,8 @@ fun UHAddressBar(
                                 },
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
-                                    .size(28.dp)
+                                    .width(38.dp)
+                                    .height(pillHeight)
                             ) {
                                 Icon(
                                     painter = painterResource(id = R.drawable.ic_close),
@@ -302,7 +303,9 @@ fun UHAddressBar(
                                 if (showVoiceShortcut) {
                                     IconButton(
                                         onClick = { onVoiceSearchClick() },
-                                        modifier = Modifier.size(30.dp),
+                                        modifier = Modifier
+                                            .width(36.dp)
+                                            .height(pillHeight),
                                     ) {
                                         Icon(
                                             painter = painterResource(id = R.drawable.uh_ic_microphone_24),
@@ -315,7 +318,9 @@ fun UHAddressBar(
                                 if (showQrShortcut) {
                                     IconButton(
                                         onClick = { onQrScanClick() },
-                                        modifier = Modifier.size(30.dp),
+                                        modifier = Modifier
+                                            .width(36.dp)
+                                            .height(pillHeight),
                                     ) {
                                         Icon(
                                             painter = painterResource(id = R.drawable.uh_ic_qr_code_24),

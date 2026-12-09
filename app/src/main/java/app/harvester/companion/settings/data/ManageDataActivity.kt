@@ -194,7 +194,7 @@ class ManageDataActivity : AppCompatActivity() {
                         title = { Text("Clear all browsing data?", color = MaterialTheme.colorScheme.onSurface) },
                         text = {
                             Text(
-                                "Clears all GeckoView cookies, site storage, network caches, auth sessions, and browsing history.",
+                                "Clears all browser cookies, site storage, network caches, auth sessions, and browsing history.",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
@@ -237,7 +237,7 @@ class ManageDataActivity : AppCompatActivity() {
                     UhSettingsCardGroup {
                         SettingsRow(
                             title = "Clear cookies & logins",
-                            subtitle = "Remove GeckoView cookies, site sessions & auth tokens",
+                            subtitle = "Remove browser cookies, site sessions & auth tokens",
                             iconRes = R.drawable.uh_ic_cookies_24,
                             insideCard = true,
                             onClick = {
@@ -254,7 +254,7 @@ class ManageDataActivity : AppCompatActivity() {
                         UhSettingsDivider()
                         SettingsRow(
                             title = "Clear cache & site storage",
-                            subtitle = "Clear GeckoView disk/memory caches, IndexedDB & localStorage",
+                            subtitle = "Clear browser disk/memory caches, IndexedDB & localStorage",
                             iconRes = R.drawable.uh_ic_storage_24,
                             insideCard = true,
                             onClick = {

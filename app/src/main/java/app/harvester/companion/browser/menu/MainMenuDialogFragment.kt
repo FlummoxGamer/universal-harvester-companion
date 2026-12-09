@@ -103,7 +103,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
 
         return ComposeView(requireContext()).apply {
             setContent {
-                UHTheme {
+                UHTheme(applySystemBars = false) {
                     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     val browserState by components.store.stateFlow.collectAsState()

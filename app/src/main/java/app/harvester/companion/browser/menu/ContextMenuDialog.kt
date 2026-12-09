@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +75,10 @@ fun ContextMenuDialog(
 
     Dialog(
         onDismissRequest = { if (busyLabel == null) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -82,6 +86,7 @@ fun ContextMenuDialog(
             tonalElevation = 6.dp,
             shadowElevation = 16.dp,
             modifier = Modifier
+                .systemBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 28.dp)
                 .fillMaxWidth()
                 .widthIn(max = 380.dp)

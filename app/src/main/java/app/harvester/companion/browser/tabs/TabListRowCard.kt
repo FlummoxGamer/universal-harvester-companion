@@ -165,7 +165,7 @@ internal fun TabListRow(
                     if (hasMedia && !isMultiSelect) {
                         IconButton(
                             onClick = onToggleMute,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
                                 painter = painterResource(
@@ -188,7 +188,7 @@ internal fun TabListRow(
                             ),
                         )
                     } else {
-                        IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 painter = painterResource(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Close tab",

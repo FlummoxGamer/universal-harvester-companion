@@ -360,7 +360,7 @@ private fun HostExceptionRow(
             )
         }
         Spacer(modifier = Modifier.width(6.dp))
-        IconButton(onClick = onRemove, modifier = Modifier.size(34.dp)) {
+        IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
             Icon(
                 painter = painterResource(id = R.drawable.uh_ic_delete_24),
                 contentDescription = "Remove",

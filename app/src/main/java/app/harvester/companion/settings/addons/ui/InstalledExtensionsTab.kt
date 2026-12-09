@@ -394,7 +394,7 @@ private fun InstalledExtensionCard(
                 if (onOpenOptions != null && item.enabled) {
                     IconButton(
                         onClick = onOpenOptions,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.uh_ic_settings_24),

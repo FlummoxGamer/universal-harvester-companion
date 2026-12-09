@@ -129,7 +129,7 @@ class TabsTrayDialogFragment : DialogFragment() {
                     )
                 }
 
-                UHTheme {
+                UHTheme(applySystemBars = false) {
                     val browserState by components.store.stateFlow.collectAsState()
                     val groups by TabGroupStore.groupsFlow.collectAsState()
                     val tabs = browserState.tabs

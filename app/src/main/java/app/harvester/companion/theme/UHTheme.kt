@@ -7,9 +7,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -17,6 +19,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
+
+private val LocalUhThemeApplied = staticCompositionLocalOf { false }
 
 private val DarkColorScheme = darkColorScheme(
     primary = UH_Accent,
@@ -127,6 +131,7 @@ private val LightColorScheme = lightColorScheme(
 fun UHTheme(
     lightStatusBarOverride: Boolean? = null,
     lightNavigationBarOverride: Boolean? = null,
+    applySystemBars: Boolean = !LocalUhThemeApplied.current,
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
@@ -145,7 +150,7 @@ fun UHTheme(
         else -> LightColorScheme
     }
     val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (applySystemBars && !view.isInEditMode) {
         val useLightStatus = lightStatusBarOverride ?: !isDark
         val useLightNav = lightNavigationBarOverride ?: !isDark
         val bgArgb = colorScheme.background.toArgb()
@@ -170,5 +175,7 @@ fun UHTheme(
             }
         }
     }
-    MaterialTheme(colorScheme = colorScheme, content = content)
+    CompositionLocalProvider(LocalUhThemeApplied provides true) {
+        MaterialTheme(colorScheme = colorScheme, content = content)
+    }
 }

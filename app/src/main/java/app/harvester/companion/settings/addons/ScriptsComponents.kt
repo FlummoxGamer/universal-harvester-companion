@@ -228,7 +228,7 @@ internal fun ScriptCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (row.canUpdate) {
-                    IconButton(onClick = onUpdate, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onUpdate, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                         Icon(
                             painter = painterResource(id = R.drawable.uh_ic_script_update_24),
                             contentDescription = "Check for update",
@@ -237,7 +237,7 @@ internal fun ScriptCard(
                         )
                     }
                 }
-                IconButton(onClick = onSettings, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onSettings, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_settings_24),
                         contentDescription = "Script settings",
@@ -245,7 +245,7 @@ internal fun ScriptCard(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(onClick = onInfo, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onInfo, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_info_24),
                         contentDescription = "Script info",
@@ -253,7 +253,7 @@ internal fun ScriptCard(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(onClick = onEdit, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onEdit, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_edit_24),
                         contentDescription = "Edit script",
@@ -261,7 +261,7 @@ internal fun ScriptCard(
                         modifier = Modifier.size(18.dp),
                     )
                 }
-                IconButton(onClick = onDelete, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = onDelete, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_delete_24),
                         contentDescription = "Delete script",

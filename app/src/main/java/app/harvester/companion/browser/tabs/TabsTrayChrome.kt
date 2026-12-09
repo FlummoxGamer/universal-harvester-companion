@@ -75,14 +75,14 @@ internal fun TabsTrayBottomDock(
                 ),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 IconButton(
                     onClick = onOpenSearch,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .clip(CircleShape),
                 ) {
                     Icon(
@@ -120,7 +120,7 @@ internal fun TabsTrayBottomDock(
                     IconButton(
                         onClick = { onToggleOverflowMenu(true) },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(CircleShape),
                     ) {
                         Icon(

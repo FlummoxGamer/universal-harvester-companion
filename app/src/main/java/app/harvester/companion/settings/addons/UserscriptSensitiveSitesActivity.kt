@@ -256,7 +256,7 @@ private fun SiteRuleRow(
         }
         IconButton(
             onClick = onRemove,
-            modifier = Modifier.size(30.dp),
+            modifier = Modifier.size(48.dp),
         ) {
             Icon(
                 painter = painterResource(R.drawable.uh_ic_delete_24),

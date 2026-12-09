@@ -163,7 +163,7 @@ internal fun TabGroupListCard(
                 )
             }
             Box {
-                IconButton(onClick = { showLocalOverflow = true }, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = { showLocalOverflow = true }, modifier = Modifier.size(48.dp)) {
                     Icon(
                         painter = painterResource(id = R.drawable.uh_ic_more_24),
                         contentDescription = "Group options",

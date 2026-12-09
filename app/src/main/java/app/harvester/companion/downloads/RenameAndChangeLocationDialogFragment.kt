@@ -125,7 +125,7 @@ class RenameAndChangeLocationDialogFragment : DialogFragment(), OnEnterAnimation
         return ComposeView(ctx).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
-                UHTheme {
+                UHTheme(applySystemBars = false) {
                     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val friendlyPath = try {
                         downloadLocationFormatter.getFriendlyPath(dialogState.directoryPath)

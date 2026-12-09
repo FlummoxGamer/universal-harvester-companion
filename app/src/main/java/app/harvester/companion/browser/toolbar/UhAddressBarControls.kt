@@ -167,13 +167,7 @@ internal fun UhAddressBarTrailingActions(
             if (isReaderEligible || isReaderActive) {
                 Box(
                     modifier = Modifier
-                        .padding(end = 2.dp)
-                        .size(30.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isReaderActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
-                            else Color.Transparent,
-                        )
+                        .size(width = 36.dp, height = 44.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -181,18 +175,29 @@ internal fun UhAddressBarTrailingActions(
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_reader_mode_24),
-                        contentDescription = if (isReaderActive) "Exit Reader Mode" else "Enter Reader Mode",
-                        tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(30.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isReaderActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                else Color.Transparent,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.uh_ic_reader_mode_24),
+                            contentDescription = if (isReaderActive) "Exit Reader Mode" else "Enter Reader Mode",
+                            tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
             IconButton(
                 onClick = onReloadStopClick,
-                modifier = Modifier.size(30.dp),
+                modifier = Modifier.size(width = 36.dp, height = 48.dp),
             ) {
                 Icon(
                     painter = painterResource(id = if (isLoading) R.drawable.uh_ic_close_24 else R.drawable.uh_ic_reload_24),
@@ -220,7 +225,7 @@ internal fun UhAddressBarTrailingActions(
             onQuickCloseAllTabs = onQuickCloseAllTabs,
         )
 
-        IconButton(onClick = onMenuClick, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = onMenuClick, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
             Icon(
                 painter = painterResource(id = R.drawable.ic_menu),
                 contentDescription = "Menu",
