@@ -192,10 +192,12 @@ object UhMediaController {
         _state.value = snapshot
         val ctx = appContext ?: return
         try {
+            val useForegroundStart = snapshot.isPlaying && !prev.isPlaying
             val intent = Intent(ctx, UhMediaSessionService::class.java).apply {
                 action = UhMediaSessionService.ACTION_SYNC_STATE
+                putExtra(UhMediaSessionService.EXTRA_STARTED_IN_FOREGROUND, useForegroundStart)
             }
-            if (snapshot.isPlaying && !prev.isPlaying) {
+            if (useForegroundStart) {
                 ContextCompat.startForegroundService(ctx, intent)
             } else {
                 ctx.startService(intent)

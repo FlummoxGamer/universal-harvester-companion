@@ -217,7 +217,7 @@ internal class TabSleepController(
                 }
                 runCatching {
                     Coil.imageLoader(app).memoryCache?.clear()
-                    TabPreviewCache.trimMemory()
+                    TabPreviewCache.trimMemory(level)
                 }
                 if (startedActivities == 0) {
                     sleepJob?.cancel()
@@ -235,6 +235,7 @@ internal class TabSleepController(
                 }
             }
             isUiHidden -> {
+                runCatching { TabPreviewCache.trimMemory(level) }
                 if (startedActivities == 0) {
                     scope.launch(Dispatchers.IO) {
                         snapshotManager.saveNormalSnapshot(flushEngine = true)

@@ -54,6 +54,7 @@ class ReaderTtsMediaService : Service() {
         const val ACTION_NEXT = "app.harvester.companion.reader.TTS_NEXT"
         const val ACTION_CYCLE_SPEED = "app.harvester.companion.reader.TTS_CYCLE_SPEED"
         const val ACTION_STOP = "app.harvester.companion.reader.TTS_STOP"
+        const val EXTRA_STARTED_IN_FOREGROUND = "extra_started_in_foreground"
 
         fun sync(ctx: Context, shouldRun: Boolean, isPlaying: Boolean) {
             val app = ctx.applicationContext
@@ -62,10 +63,12 @@ class ReaderTtsMediaService : Service() {
                     app.stopService(Intent(app, ReaderTtsMediaService::class.java))
                     return
                 }
+                val useForegroundStart = isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 val intent = Intent(app, ReaderTtsMediaService::class.java).apply {
                     action = ACTION_SYNC
+                    putExtra(EXTRA_STARTED_IN_FOREGROUND, useForegroundStart)
                 }
-                if (isPlaying && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (useForegroundStart) {
                     ContextCompat.startForegroundService(app, intent)
                 } else {
                     app.startService(intent)
@@ -154,6 +157,11 @@ class ReaderTtsMediaService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Satisfy Android's foreground service contract before any early exit if started via startForegroundService.
+        if (intent?.getBooleanExtra(EXTRA_STARTED_IN_FOREGROUND, false) == true && !isForeground) {
+            promoteToForegroundSafely(buildNotification(ReaderModeManager.state.value))
+        }
+
         when (intent?.action) {
             ACTION_PREV -> ReaderModeManager.skipTts(applicationContext, -1)
             ACTION_PLAY_PAUSE -> ReaderModeManager.togglePlayPauseTts(applicationContext)
@@ -206,16 +214,7 @@ class ReaderTtsMediaService : Service() {
         try {
             if (state.ttsPlaying) {
                 if (!isForeground) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                        )
-                    } else {
-                        startForeground(NOTIFICATION_ID, notification)
-                    }
-                    isForeground = true
+                    promoteToForegroundSafely(notification)
                 } else {
                     nm.notify(NOTIFICATION_ID, notification)
                 }
@@ -228,6 +227,23 @@ class ReaderTtsMediaService : Service() {
             }
         } catch (e: Exception) {
             UHLog.w("reader", "Failed posting Read Aloud notification: ${e.message}")
+        }
+    }
+
+    private fun promoteToForegroundSafely(notification: Notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForeground = true
+        } catch (e: Exception) {
+            UHLog.w("reader", "Failed promoting Read Aloud service to foreground: ${e.message}")
         }
     }
 

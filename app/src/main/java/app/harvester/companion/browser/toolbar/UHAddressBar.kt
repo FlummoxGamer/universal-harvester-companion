@@ -301,7 +301,7 @@ fun UHAddressBar(
                             ) {
                                 if (showVoiceShortcut) {
                                     IconButton(
-                                        onClick = { onVoiceSearchClick?.invoke() },
+                                        onClick = { onVoiceSearchClick() },
                                         modifier = Modifier.size(30.dp),
                                     ) {
                                         Icon(
@@ -314,7 +314,7 @@ fun UHAddressBar(
                                 }
                                 if (showQrShortcut) {
                                     IconButton(
-                                        onClick = { onQrScanClick?.invoke() },
+                                        onClick = { onQrScanClick() },
                                         modifier = Modifier.size(30.dp),
                                     ) {
                                         Icon(

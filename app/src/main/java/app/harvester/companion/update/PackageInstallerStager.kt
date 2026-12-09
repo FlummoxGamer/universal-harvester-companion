@@ -16,6 +16,7 @@ import app.harvester.companion.DebugPrefs
 import app.harvester.companion.UHLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.ref.WeakReference
@@ -38,6 +39,8 @@ internal object PackageInstallerStager {
 
     @Volatile
     private var pendingApkFile: File? = null
+
+    private val stagingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var pendingVersionName: String = ""
@@ -110,7 +113,7 @@ internal object PackageInstallerStager {
             UhUpdateNotification.createInstallingNotification(appCtx, versionName),
         )
 
-        CoroutineScope(Dispatchers.IO).launch {
+        stagingScope.launch {
             var session: PackageInstaller.Session? = null
             try {
                 val installer = appCtx.packageManager.packageInstaller
@@ -270,7 +273,7 @@ internal object PackageInstallerStager {
             launchFileProviderInstaller(activity, apk)
         } else {
             val appCtx = activity.applicationContext
-            CoroutineScope(Dispatchers.IO).launch {
+            stagingScope.launch {
                 val verified = UpdateIntegrityVerifier.verifyApk(appCtx, apk, expectedSha)
                 if (!verified.isValid) {
                     runCatching { apk.delete() }

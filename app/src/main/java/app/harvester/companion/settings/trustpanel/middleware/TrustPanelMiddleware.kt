@@ -1,6 +1,5 @@
 package app.harvester.companion.settings.trustpanel.middleware
 
-import androidx.activity.result.ActivityResultLauncher
 import androidx.core.net.toUri
 import app.harvester.companion.components.PermissionStorage
 import app.harvester.companion.settings.toggle
@@ -15,6 +14,7 @@ import app.harvester.companion.utils.SitePermissionRules
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import mozilla.components.concept.engine.Engine
 import mozilla.components.concept.engine.content.blocking.TrackerLog
@@ -33,10 +33,10 @@ class TrustPanelMiddleware(
     private val trackingProtectionUseCases: TrackingProtectionUseCases,
     private val rules: SitePermissionRules,
     private val permissionStorage: PermissionStorage,
-    private val requestPermissionsLauncher: ActivityResultLauncher<Array<String>>,
+    private val onRequestPermissions: (Array<String>) -> Unit,
     private val onDismiss: suspend () -> Unit,
-    private val scope: CoroutineScope = CoroutineScope(Dispatchers.Main),
-    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) : Middleware<TrustPanelState, TrustPanelAction> {
 
     override fun invoke(
@@ -108,7 +108,7 @@ class TrustPanelMiddleware(
 
     private fun togglePermission(currentState: TrustPanelState, permission: WebsitePermission.Toggleable, store: Store<TrustPanelState, TrustPanelAction>) = scope.launch {
         if (permission.isBlockedByAndroid) {
-            requestPermissionsLauncher.launch(permission.deviceFeature.androidPermissionsList)
+            onRequestPermissions(permission.deviceFeature.androidPermissionsList)
             return@launch
         }
         currentState.sessionState?.let { session ->

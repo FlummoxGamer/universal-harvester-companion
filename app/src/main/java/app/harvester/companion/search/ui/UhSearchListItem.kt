@@ -209,7 +209,7 @@ fun UhSearchListItem(
                         onLongClick = if (canLongPress) {
                             {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressHistory?.invoke(item)
+                                onLongPressHistory(item)
                             }
                         } else null,
                     )

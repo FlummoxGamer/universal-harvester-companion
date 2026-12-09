@@ -163,7 +163,7 @@ class UhUpdateService : Service() {
         }
     }
 
-    private fun runDownloadAndStage(
+    private suspend fun runDownloadAndStage(
         versionName: String,
         versionCode: Int,
         apkUrl: String,
@@ -358,6 +358,39 @@ class UhUpdateService : Service() {
         runCatching {
             stopForeground(if (removeNotification) STOP_FOREGROUND_REMOVE else STOP_FOREGROUND_DETACH)
         }
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        pauseRequested.set(true)
+        downloadJob?.cancel()
+        val vName = UpdatePrefs.activeVersionName(this)
+        val vCode = UpdatePrefs.activeVersionCode(this)
+        val copied = if (vName.isNotBlank()) UpdateCacheManager.partialBytesForVersion(this, vName) else 0L
+        if (vName.isNotBlank()) {
+            UpdateRepository.onProgressUpdate(
+                UpdateDownloadState.Paused(
+                    versionName = vName,
+                    versionCode = vCode,
+                    bytesDownloaded = copied,
+                    totalBytes = -1L,
+                    reason = "Paused due to system background time limit",
+                )
+            )
+            runCatching {
+                UhUpdateNotification.ensureChannels(this).notify(
+                    UhUpdateNotification.NOTIFICATION_ID,
+                    UhUpdateNotification.createPausedNotification(
+                        this,
+                        vName,
+                        copied,
+                        -1L,
+                        "Tap to resume update",
+                    ),
+                )
+            }
+        }
+        stopForegroundSafely(removeNotification = false)
+        stopSelf(startId)
     }
 
     override fun onDestroy() {

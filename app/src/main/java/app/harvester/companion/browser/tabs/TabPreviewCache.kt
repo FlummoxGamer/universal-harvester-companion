@@ -1,9 +1,11 @@
 package app.harvester.companion.browser.tabs
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
+import android.util.LruCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,16 +16,41 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * Persistent reactive Tab & Home preview store:
- * - Normal tab previews and the real Home screen snapshot live in permanent internal filesDir
- *   so Android OS cache sweeps and app restarts NEVER wipe open tab previews.
- * - Private tab previews live strictly in volatile RAM (zero disk writes) and are wiped on close.
+ * Memory-bounded reactive Tab & Home preview store:
+ * - Normal tab previews and the Home snapshot use a KB-budgeted RAM LruCache backed by permanent
+ *   internal filesDir so evicted previews reload seamlessly from disk on demand.
+ * - Private tab previews live strictly in a separate bounded volatile RAM LruCache (zero disk
+ *   writes) and are trimmed under OS memory pressure or wiped on close.
  */
 object TabPreviewCache {
     private const val HOME_SNAPSHOT_KEY = "_uh_home_snapshot"
     private const val MAX_PREVIEW_WIDTH = 540
+    private const val MIN_NORMAL_CACHE_KB = 8 * 1024
+    private const val MAX_NORMAL_CACHE_KB = 24 * 1024
+    private const val MIN_PRIVATE_CACHE_KB = 4 * 1024
+    private const val MAX_PRIVATE_CACHE_KB = 8 * 1024
 
-    private val cache = ConcurrentHashMap<String, Bitmap>()
+    private fun createBitmapLru(maxSizeKb: Int): LruCache<String, Bitmap> {
+        return object : LruCache<String, Bitmap>(maxSizeKb.coerceAtLeast(1024)) {
+            override fun sizeOf(key: String, value: Bitmap): Int {
+                if (value.isRecycled) return 1
+                return (value.allocationByteCount / 1024).coerceAtLeast(1)
+            }
+        }
+    }
+
+    private val normalCache: LruCache<String, Bitmap> = run {
+        val maxHeapKb = (Runtime.getRuntime().maxMemory() / 1024L).coerceAtLeast(32_768L)
+        val budgetKb = (maxHeapKb / 12L).toInt().coerceIn(MIN_NORMAL_CACHE_KB, MAX_NORMAL_CACHE_KB)
+        createBitmapLru(budgetKb)
+    }
+
+    private val privateCache: LruCache<String, Bitmap> = run {
+        val maxHeapKb = (Runtime.getRuntime().maxMemory() / 1024L).coerceAtLeast(32_768L)
+        val budgetKb = (maxHeapKb / 32L).toInt().coerceIn(MIN_PRIVATE_CACHE_KB, MAX_PRIVATE_CACHE_KB)
+        createBitmapLru(budgetKb)
+    }
+
     private val loadingFromDisk = ConcurrentHashMap.newKeySet<String>()
     private val missingOnDisk = ConcurrentHashMap.newKeySet<String>()
     private val privateTabIds = ConcurrentHashMap.newKeySet<String>()
@@ -73,13 +100,13 @@ object TabPreviewCache {
     }
 
     /**
-     * Stores a real live screenshot of the Normal Home screen (wallpaper + shortcuts + stats)
-     * permanently on disk so blank Normal tabs display the authentic Home screen in the Tabs Tray.
+     * Stores a live screenshot of the Normal Home screen permanently on disk so blank Normal tabs
+     * display the real Home screen in the Tabs Tray.
      */
     fun putHomeSnapshot(bitmap: Bitmap) {
         if (bitmap.isRecycled) return
         val stored = scaleForPreview(bitmap)
-        cache[HOME_SNAPSHOT_KEY] = stored
+        normalCache.put(HOME_SNAPSHOT_KEY, stored)
         missingOnDisk.remove(HOME_SNAPSHOT_KEY)
         bumpVersion()
         writeBitmapToDisk(HOME_SNAPSHOT_KEY, stored)
@@ -91,22 +118,24 @@ object TabPreviewCache {
 
     /**
      * Stores a tab preview bitmap.
-     * Private tab previews live strictly in RAM (zero disk writes, never exposed as lastActiveTabBitmap).
+     * Private tab previews live strictly in bounded RAM (zero disk writes, never exposed as lastActiveTabBitmap).
      */
     fun put(tabId: String, bitmap: Bitmap, isPrivate: Boolean = false) {
         if (tabId.isBlank() || bitmap.isRecycled) return
         val stored = scaleForPreview(bitmap)
-
-        cache[tabId] = stored
         missingOnDisk.remove(tabId)
 
         if (isPrivate) {
+            normalCache.remove(tabId)
             privateTabIds.add(tabId)
+            privateCache.put(tabId, stored)
             bumpVersion()
             return
         }
 
         privateTabIds.remove(tabId)
+        privateCache.remove(tabId)
+        normalCache.put(tabId, stored)
         setLastActiveBitmap(stored)
         bumpVersion()
         writeBitmapToDisk(tabId, stored)
@@ -150,10 +179,15 @@ object TabPreviewCache {
      * otherwise schedules a background permanent-disk decode that bumps [versionFlow] when ready.
      */
     fun getOrLoadAsync(tabId: String, isPrivate: Boolean = false): Bitmap? {
-        val mem = cache[tabId]
+        if (isPrivate || tabId in privateTabIds) {
+            val privateMem = privateCache.get(tabId)
+            return if (privateMem != null && !privateMem.isRecycled) privateMem else null
+        }
+
+        val mem = normalCache.get(tabId)
         if (mem != null && !mem.isRecycled) return mem
 
-        if (isPrivate || tabId in privateTabIds || tabId in missingOnDisk) return null
+        if (tabId in missingOnDisk) return null
 
         val dir = previewDir ?: return null
         if (!loadingFromDisk.add(tabId)) return null
@@ -162,7 +196,6 @@ object TabPreviewCache {
             try {
                 var file = File(dir, "$tabId.webp")
                 if (!file.isFile || file.length() == 0L) {
-                    // Seamless one-time fallback check in legacy cacheDir
                     val legacy = legacyCacheDir?.let { File(it, "$tabId.webp") }
                     if (legacy != null && legacy.isFile && legacy.length() > 0L) {
                         try {
@@ -178,8 +211,10 @@ object TabPreviewCache {
                 } else {
                     val decoded = BitmapFactory.decodeFile(file.absolutePath)
                     if (decoded != null) {
-                        cache[tabId] = decoded
-                        bumpVersion()
+                        if (tabId !in privateTabIds) {
+                            normalCache.put(tabId, decoded)
+                            bumpVersion()
+                        }
                     } else {
                         missingOnDisk.add(tabId)
                     }
@@ -194,9 +229,10 @@ object TabPreviewCache {
     }
 
     fun get(tabId: String): Bitmap? {
-        val mem = cache[tabId]
+        val isPriv = tabId in privateTabIds
+        val mem = if (isPriv) privateCache.get(tabId) else normalCache.get(tabId)
         if (mem != null && !mem.isRecycled) return mem
-        return getOrLoadAsync(tabId, isPrivate = tabId in privateTabIds)
+        return getOrLoadAsync(tabId, isPrivate = isPriv)
     }
 
     fun setLastActiveBitmap(bitmap: Bitmap?) {
@@ -213,8 +249,10 @@ object TabPreviewCache {
         privateTabIds.remove(tabId)
         missingOnDisk.remove(tabId)
         loadingFromDisk.remove(tabId)
-        val old = cache.remove(tabId)
-        if (old != null && old === lastActiveTabBitmap) {
+        val oldNormal = normalCache.remove(tabId)
+        val oldPrivate = privateCache.remove(tabId)
+        val currentLast = lastActiveTabBitmap
+        if (currentLast != null && (oldNormal === currentLast || oldPrivate === currentLast)) {
             lastActiveTabBitmap = null
         }
         bumpVersion()
@@ -225,17 +263,19 @@ object TabPreviewCache {
     }
 
     fun clearPrivate(ids: Collection<String> = emptyList()) {
+        val hadCachedPrivate = privateCache.size() > 0
         val targets = (privateTabIds + ids).toSet()
+        privateCache.evictAll()
         targets.forEach { id ->
             privateTabIds.remove(id)
             missingOnDisk.remove(id)
             loadingFromDisk.remove(id)
-            val old = cache.remove(id)
-            if (old != null && old === lastActiveTabBitmap) {
+            val oldNormal = normalCache.remove(id)
+            if (oldNormal != null && oldNormal === lastActiveTabBitmap) {
                 lastActiveTabBitmap = null
             }
         }
-        if (targets.isNotEmpty()) {
+        if (targets.isNotEmpty() || hadCachedPrivate) {
             bumpVersion()
         }
     }
@@ -254,20 +294,47 @@ object TabPreviewCache {
         }
     }
 
-    fun trimMemory() {
-        // Safely drop RAM references without force-recycling bitmaps currently held by Compose frames;
-        // permanent disk files reload seamlessly on next tray open.
-        val privateSnapshots = privateTabIds.mapNotNull { id -> cache[id]?.let { id to it } }.toMap()
-        cache.clear()
-        cache.putAll(privateSnapshots)
-        loadingFromDisk.clear()
-        missingOnDisk.clear()
-        lastActiveTabBitmap = null
-        bumpVersion()
+    /**
+     * Releases RAM references proportionally to Android trim pressure without force-recycling
+     * bitmaps still referenced by active Compose frames. Normal previews reload from disk on demand.
+     */
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+        val isCritical = level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
+        val isBackgroundOrLow = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW
+        val isUiHidden = level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+
+        when {
+            isCritical -> {
+                normalCache.evictAll()
+                privateCache.evictAll()
+                loadingFromDisk.clear()
+                missingOnDisk.clear()
+                lastActiveTabBitmap = null
+                bumpVersion()
+            }
+            isBackgroundOrLow -> {
+                normalCache.evictAll()
+                privateCache.trimToSize((privateCache.maxSize() / 4).coerceAtLeast(1))
+                loadingFromDisk.clear()
+                missingOnDisk.clear()
+                lastActiveTabBitmap = null
+                bumpVersion()
+            }
+            isUiHidden -> {
+                normalCache.trimToSize((normalCache.maxSize() / 2).coerceAtLeast(1))
+                privateCache.trimToSize((privateCache.maxSize() / 2).coerceAtLeast(1))
+                lastActiveTabBitmap = null
+                bumpVersion()
+            }
+        }
     }
 
     fun clear() {
-        cache.clear()
+        normalCache.evictAll()
+        privateCache.evictAll()
         privateTabIds.clear()
         loadingFromDisk.clear()
         missingOnDisk.clear()

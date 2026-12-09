@@ -4,6 +4,7 @@ import android.content.Context
 import app.harvester.companion.UHLog
 import app.harvester.companion.core.downloads.UhDownloadEstimator
 import app.harvester.companion.core.network.UhHttpClient
+import kotlinx.coroutines.delay
 import mozilla.components.support.utils.DefaultDateTimeProvider
 import okhttp3.Request
 import java.io.File
@@ -58,7 +59,7 @@ internal class UpdateDownloadEngine(
             .build()
     }
 
-    fun execute(
+    suspend fun execute(
         versionName: String,
         versionCode: Int,
         apkUrl: String,
@@ -123,7 +124,7 @@ internal class UpdateDownloadEngine(
                         break
                     }
                     if (attempt < MAX_RETRIES_PER_MIRROR) {
-                        runCatching { Thread.sleep(1000L * attempt) }
+                        delay(1000L * attempt)
                     }
                 }
             }

@@ -12,6 +12,8 @@ import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.tabs.TabHistoryStore
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
 
@@ -28,12 +30,14 @@ internal class HomeWindowController(
         scope.launch {
             combine(
                 browserViewModel.isImmersiveFullscreen,
-                ReaderModeManager.state
+                ReaderModeManager.state,
             ) { swipeFs, readerSt ->
                 swipeFs || (readerSt.isActive && readerSt.prefs.isFullscreen)
-            }.collect { immersive ->
-                applySystemBarsImmersive(immersive)
             }
+                .distinctUntilChanged()
+                .collect { immersive ->
+                    applySystemBarsImmersive(immersive)
+                }
         }
     }
 
@@ -42,7 +46,7 @@ internal class HomeWindowController(
         val blockScreenshots = SettingsPrefs.getBool(
             activity,
             SettingsPrefs.K_TAB_PRIVATE_SECURE_SCREEN,
-            true
+            true,
         )
         runCatching {
             if (isPrivateTab && blockScreenshots) {
@@ -58,13 +62,18 @@ internal class HomeWindowController(
         val store = (activity.application as? UHApp)?.components?.store ?: return
         privacyObserverStarted = true
         scope.launch {
-            store.stateFlow.collect { state ->
-                val tab = state.selectedTab
-                applyActiveTabSecureFlag(tab?.content?.private == true)
-                if (tab != null && !tab.content.private) {
-                    TabHistoryStore.recordTabAccess(tab.id)
+            store.stateFlow
+                .map { state ->
+                    val tab = state.selectedTab
+                    tab?.id to (tab?.content?.private == true)
                 }
-            }
+                .distinctUntilChanged()
+                .collect { (tabId, isPrivate) ->
+                    applyActiveTabSecureFlag(isPrivate)
+                    if (tabId != null && !isPrivate) {
+                        TabHistoryStore.recordTabAccess(tabId)
+                    }
+                }
         }
     }
 

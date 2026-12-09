@@ -53,6 +53,7 @@ class UhMediaSessionService : Service() {
         const val ACTION_FORWARD_10 = "app.harvester.companion.media.FORWARD_10"
         const val ACTION_NEXT = "app.harvester.companion.media.NEXT"
         const val ACTION_STOP = "app.harvester.companion.media.STOP"
+        const val EXTRA_STARTED_IN_FOREGROUND = "extra_started_in_foreground"
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -113,6 +114,11 @@ class UhMediaSessionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Satisfy Android's foreground service contract before any early exit if started via startForegroundService.
+        if (intent?.getBooleanExtra(EXTRA_STARTED_IN_FOREGROUND, false) == true && !isForeground) {
+            promoteToForegroundSafely(buildNotification(UhMediaController.state.value))
+        }
+
         when (intent?.action) {
             ACTION_PREV -> UhMediaController.previousTrack()
             ACTION_REPLAY_10 -> UhMediaController.seekRelative(-10L)
@@ -165,16 +171,7 @@ class UhMediaSessionService : Service() {
         try {
             if (snapshot.isPlaying) {
                 if (!isForeground) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                        )
-                    } else {
-                        startForeground(NOTIFICATION_ID, notification)
-                    }
-                    isForeground = true
+                    promoteToForegroundSafely(notification)
                 } else {
                     nm.notify(NOTIFICATION_ID, notification)
                 }
@@ -187,6 +184,23 @@ class UhMediaSessionService : Service() {
             }
         } catch (e: Exception) {
             UHLog.w("media", "Failed updating media notification: ${e.message}")
+        }
+    }
+
+    private fun promoteToForegroundSafely(notification: Notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            isForeground = true
+        } catch (e: Exception) {
+            UHLog.w("media", "Failed promoting media service to foreground: ${e.message}")
         }
     }
 

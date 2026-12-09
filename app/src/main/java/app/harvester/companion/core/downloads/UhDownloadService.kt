@@ -130,6 +130,23 @@ class UhDownloadService : AbstractFetchDownloadService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        val activeIds = store.state.downloads.values
+            .filter { it.status == DownloadState.Status.DOWNLOADING || it.status == DownloadState.Status.INITIATED }
+            .map { it.id }
+        activeIds.forEach { id ->
+            byteRangeWorker.cancelActiveTransfer(id, clearMetadata = false)
+            val dl = store.state.downloads[id]
+            if (dl != null) {
+                val paused = dl.copy(status = DownloadState.Status.PAUSED)
+                store.dispatch(DownloadAction.UpdateDownloadAction(paused))
+                postNotification(paused, isForeground = false)
+            }
+        }
+        detachForegroundSafely()
+        stopSelf(startId)
+    }
+
     override fun onDestroy() {
         byteRangeWorker.shutdown()
         super.onDestroy()

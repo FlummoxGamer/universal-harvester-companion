@@ -367,6 +367,8 @@ class BrowserFragment : Fragment() {
         compositorHelper = null
         loadCaptureJob?.cancel()
         loadCaptureJob = null
+        runCatching { engineViewRef?.release() }
+        runCatching { engineViewRef?.onDestroy() }
         engineViewRef = null
         _binding = null
         super.onDestroyView()

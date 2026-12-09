@@ -1,6 +1,7 @@
-## v2.4.175 (Build 245)
+## v2.4.176 (Build 246)
 
-### Security & Privacy
-- **Hardened Userscript Isolation & Network Protections**: Restricted script cookie access to the active site and explicitly allowed `@connect` domains with full Private-tab cookie isolation, strengthened password and payment input protections, enforced redirect and local-network DNS checks with a 50 MB response limit on cross-origin script requests, and tightened the bridge between web pages and browser actions.
-- **Stronger Private Tab Privacy**: Hidden Private tab article titles and site names from the lock screen and media notification during Read Aloud, kept tabs opened by scripts inside Private browsing when triggered from a Private tab, and stopped recording Private tab URLs or script console logs.
-- **Stricter App & Update Verification**: Locked standalone Web App launches to installed HTTPS web apps only, blocked external apps from opening internal browser extension URLs, and enforced strict SHA-256 checksum, package identity, and signing certificate checks on all in-app browser updates across both 64-bit and 32-bit builds.
+### Stability & Performance
+- **Lower Memory Usage with Many Open Tabs**: Added strict memory caps and automatic low-memory trimming for both Normal and Private tab previews so heavy multi-tab sessions stay smooth without running out of memory.
+- **Smoother Browsing & Faster UI Response**: Eliminated redundant background preference and window updates during page loads, moved update verification work off the main thread to prevent freezes, and improved background retry responsiveness.
+- **Android 15 & 16 Background Service Reliability**: Hardened download, Private session, in-app update, media playback, and Read Aloud background services to handle system time limits and rapid start/stop transitions cleanly without crashes.
+- **Reliable Site Trust Panel & Tab Lifecycle Cleanup**: Fixed screen rotation and dismissal crashes in the site Trust Panel and improved cleanup when closing or recreating browser views.

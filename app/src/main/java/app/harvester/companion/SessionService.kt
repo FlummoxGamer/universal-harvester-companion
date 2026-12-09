@@ -180,4 +180,10 @@ class SessionService : Service() {
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        UHLog.w("private_notif", "SessionService dataSync foreground timeout reached; detaching cleanly")
+        detachPrivateForeground()
+        stopSelf(startId)
+    }
 }

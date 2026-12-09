@@ -62,6 +62,8 @@ internal class BrowserFeatureHost(
         engineView: EngineView,
     ) {
         val context = fragment.requireContext()
+        val appContext = context.applicationContext
+        val viewOwner = fragment.viewLifecycleOwner
 
         sessionFeature.set(
             feature = SessionFeature(
@@ -71,7 +73,7 @@ internal class BrowserFeatureHost(
                 engineView,
                 null,
             ),
-            owner = fragment,
+            owner = viewOwner,
             view = rootView,
         )
 
@@ -80,7 +82,7 @@ internal class BrowserFeatureHost(
                 store = components.store,
                 tabsUseCases = components.useCases.tabsUseCases,
             ),
-            owner = fragment,
+            owner = viewOwner,
             view = rootView,
         )
 
@@ -95,7 +97,7 @@ internal class BrowserFeatureHost(
                 null,
                 null,
             ),
-            owner = fragment,
+            owner = viewOwner,
             view = rootView,
         )
 
@@ -108,14 +110,14 @@ internal class BrowserFeatureHost(
                 loadUrlUseCase = components.useCases.sessionUseCases.loadUrl,
                 shouldPrompt = {
                     val isPriv = components.store.state.selectedTab?.content?.private == true
-                    !isPriv && SettingsPrefs.getInt(context, SettingsPrefs.K_PG_REDIRECT, 0) == 1
+                    !isPriv && SettingsPrefs.getInt(appContext, SettingsPrefs.K_PG_REDIRECT, 0) == 1
                 },
                 launchInApp = {
                     val isPriv = components.store.state.selectedTab?.content?.private == true
-                    !isPriv && SettingsPrefs.getInt(context, SettingsPrefs.K_PG_REDIRECT, 0) != 0
+                    !isPriv && SettingsPrefs.getInt(appContext, SettingsPrefs.K_PG_REDIRECT, 0) != 0
                 },
             ),
-            owner = fragment,
+            owner = viewOwner,
             view = rootView,
         )
 
@@ -125,7 +127,7 @@ internal class BrowserFeatureHost(
                 store = components.store,
                 customTabId = null,
                 fragmentManager = fragment.parentFragmentManager,
-                fileUploadsDirCleaner = FileUploadsDirCleaner { fragment.requireContext().cacheDir },
+                fileUploadsDirCleaner = FileUploadsDirCleaner { appContext.cacheDir },
                 tabsUseCases = components.useCases.tabsUseCases,
                 shareDelegate = object : ShareDelegate {
                     override fun showShareSheet(
@@ -169,7 +171,7 @@ internal class BrowserFeatureHost(
                 ),
                 onNeedToRequestPermissions = { promptsPermissionLauncher.launch(it) },
             ),
-            owner = fragment,
+            owner = viewOwner,
             view = rootView,
         )
 
@@ -184,7 +186,7 @@ internal class BrowserFeatureHost(
                 store = components.store,
                 sitePermissionsRules = components.sitePermissionRules.getSitePermissionsCustomSettingsRules(),
             ),
-            owner = fragment,
+            owner = viewOwner,
             view = rootView,
         )
 
