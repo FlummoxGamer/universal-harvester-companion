@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.userscript.UserscriptTemplateCatalog
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun UserscriptEditorHeaderBar(
@@ -60,7 +61,7 @@ internal fun UserscriptEditorHeaderBar(
     ) {
         HudIconAction(
             palette = palette,
-            iconRes = if (isFullscreen && !canTogglePresentationMode) R.drawable.uh_ic_back_24 else R.drawable.uh_ic_close_24,
+            iconRes = if (isFullscreen && !canTogglePresentationMode) UhIconId.UH_IC_BACK_24 else R.drawable.uh_ic_close_24,
             contentDescription = "Back",
             onClick = onBackClick,
         )
@@ -90,7 +91,7 @@ internal fun UserscriptEditorHeaderBar(
 
         HudIconAction(
             palette = palette,
-            iconRes = R.drawable.uh_ic_search_24,
+            iconRes = UhIconId.UH_IC_SEARCH_24,
             contentDescription = "Find and replace",
             active = showFindHud,
             onClick = onToggleFind,
@@ -113,7 +114,7 @@ internal fun UserscriptEditorHeaderBar(
         if (hasReloadAction) {
             HudIconAction(
                 palette = palette,
-                iconRes = R.drawable.uh_ic_reload_24,
+                iconRes = UhIconId.UH_IC_RELOAD_24,
                 contentDescription = "Reload from disk",
                 onClick = onReloadClick,
             )
@@ -122,7 +123,7 @@ internal fun UserscriptEditorHeaderBar(
         if (canTogglePresentationMode) {
             HudIconAction(
                 palette = palette,
-                iconRes = if (isFullscreen) R.drawable.uh_ic_fullscreen_exit_24 else R.drawable.uh_ic_fullscreen_24,
+                iconRes = if (isFullscreen) UhIconId.UH_IC_FULLSCREEN_EXIT_24 else UhIconId.UH_IC_FULLSCREEN_24,
                 contentDescription = if (isFullscreen) "Compact popup" else "Fullscreen",
                 active = isFullscreen,
                 onClick = onTogglePresentationMode,

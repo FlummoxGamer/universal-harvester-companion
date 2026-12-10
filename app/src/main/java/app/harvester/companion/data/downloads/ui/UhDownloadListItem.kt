@@ -40,7 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +51,7 @@ import coil.compose.AsyncImage
 import app.harvester.companion.R
 import app.harvester.companion.data.downloads.UhFileItem
 import java.io.File
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -104,7 +105,7 @@ fun UhDownloadListItem(
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     contentDescription = "Delete",
                     tint = MaterialTheme.colorScheme.background
                 )
@@ -141,7 +142,7 @@ fun UhDownloadListItem(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_check_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onPrimary,
                                 modifier = Modifier.size(22.dp)
@@ -153,13 +154,13 @@ fun UhDownloadListItem(
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
-                            placeholder = painterResource(id = fileItem.icon),
-                            error = painterResource(id = fileItem.icon),
-                            fallback = painterResource(id = fileItem.icon)
+                            placeholder = uhIconPainter(id = fileItem.icon),
+                            error = uhIconPainter(id = fileItem.icon),
+                            fallback = uhIconPainter(id = fileItem.icon)
                         )
                     } else {
                         Icon(
-                            painter = painterResource(id = if (isWaiting) R.drawable.uh_ic_waiting_network_24 else fileItem.icon),
+                            painter = uhIconPainter(id = if (isWaiting) UhIconId.UH_IC_WAITING_NETWORK_24 else fileItem.icon),
                             contentDescription = null,
                             tint = if (isWaiting) waitingAccent else if (isFailed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(24.dp)
@@ -228,7 +229,7 @@ fun UhDownloadListItem(
                         is UhFileItem.Status.Initiated -> {
                             IconButton(onClick = onPauseClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
-                                    painterResource(R.drawable.uh_ic_pause_24),
+                                    uhIconPainter(UhIconId.UH_IC_PAUSE_24),
                                     contentDescription = stringResource(R.string.download_pause_action),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
@@ -238,7 +239,7 @@ fun UhDownloadListItem(
                         is UhFileItem.Status.Paused -> {
                             IconButton(onClick = onResumeClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
-                                    painterResource(R.drawable.uh_ic_play_24),
+                                    uhIconPainter(UhIconId.UH_IC_PLAY_24),
                                     contentDescription = stringResource(R.string.download_resume_action),
                                     tint = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.size(20.dp)
@@ -248,7 +249,7 @@ fun UhDownloadListItem(
                         is UhFileItem.Status.WaitingForNetwork -> {
                             IconButton(onClick = onResumeClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
-                                    painterResource(R.drawable.uh_ic_waiting_network_24),
+                                    uhIconPainter(UhIconId.UH_IC_WAITING_NETWORK_24),
                                     contentDescription = stringResource(R.string.download_waiting_for_network_status),
                                     tint = waitingAccent,
                                     modifier = Modifier.size(20.dp)
@@ -258,7 +259,7 @@ fun UhDownloadListItem(
                         is UhFileItem.Status.Failed -> {
                             IconButton(onClick = onRetryClick, modifier = Modifier.size(48.dp)) {
                                 Icon(
-                                    painterResource(R.drawable.uh_ic_retry_24),
+                                    uhIconPainter(UhIconId.UH_IC_RETRY_24),
                                     contentDescription = stringResource(R.string.download_retry_action),
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp)
@@ -271,7 +272,7 @@ fun UhDownloadListItem(
                     Box {
                         IconButton(onClick = { showMenu = true }, modifier = Modifier.size(48.dp)) {
                             Icon(
-                                painterResource(R.drawable.uh_ic_more_24),
+                                uhIconPainter(UhIconId.UH_IC_MORE_24),
                                 contentDescription = stringResource(R.string.content_description_menu),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp)
@@ -286,21 +287,21 @@ fun UhDownloadListItem(
                             if (fileItem.status is UhFileItem.Status.Completed) {
                                 key("share_url") {
                                     DropdownMenuItem(
-                                        leadingIcon = { Icon(painterResource(R.drawable.uh_ic_link_24), null, modifier = Modifier.size(18.dp)) },
+                                        leadingIcon = { Icon(uhIconPainter(UhIconId.UH_IC_LINK_24), null, modifier = Modifier.size(18.dp)) },
                                         text = { Text(stringResource(R.string.download_share_url)) },
                                         onClick = { showMenu = false; onShareUrlClick() }
                                     )
                                 }
                                 key("share_file") {
                                     DropdownMenuItem(
-                                        leadingIcon = { Icon(painterResource(R.drawable.uh_ic_share_24), null, modifier = Modifier.size(18.dp)) },
+                                        leadingIcon = { Icon(uhIconPainter(UhIconId.UH_IC_SHARE_24), null, modifier = Modifier.size(18.dp)) },
                                         text = { Text(stringResource(R.string.download_share_file)) },
                                         onClick = { showMenu = false; onShareFileClick() }
                                     )
                                 }
                                 key("rename") {
                                     DropdownMenuItem(
-                                        leadingIcon = { Icon(painterResource(R.drawable.uh_ic_edit_24), null, modifier = Modifier.size(18.dp)) },
+                                        leadingIcon = { Icon(uhIconPainter(UhIconId.UH_IC_EDIT_24), null, modifier = Modifier.size(18.dp)) },
                                         text = { Text(stringResource(R.string.download_rename_file)) },
                                         onClick = { showMenu = false; onRenameClick() }
                                     )
@@ -308,7 +309,7 @@ fun UhDownloadListItem(
                             } else {
                                 key("share_url_not_completed") {
                                     DropdownMenuItem(
-                                        leadingIcon = { Icon(painterResource(R.drawable.uh_ic_link_24), null, modifier = Modifier.size(18.dp)) },
+                                        leadingIcon = { Icon(uhIconPainter(UhIconId.UH_IC_LINK_24), null, modifier = Modifier.size(18.dp)) },
                                         text = { Text(stringResource(R.string.download_share_url)) },
                                         onClick = { showMenu = false; onShareUrlClick() }
                                     )
@@ -318,7 +319,7 @@ fun UhDownloadListItem(
                                 DropdownMenuItem(
                                     leadingIcon = {
                                         Icon(
-                                            painterResource(R.drawable.uh_ic_delete_24),
+                                            uhIconPainter(UhIconId.UH_IC_DELETE_24),
                                             null,
                                             tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(18.dp)

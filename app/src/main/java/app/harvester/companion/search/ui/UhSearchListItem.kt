@@ -27,7 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,6 +37,7 @@ import app.harvester.companion.search.model.SearchHeaderClearKind
 import app.harvester.companion.search.model.SuggestionType
 import app.harvester.companion.search.model.UhSearchListItem as Model
 import coil.compose.AsyncImage
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -85,7 +86,7 @@ fun UhSearchListItem(
                         )
                     } else {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_globe),
+                            painter = uhIconPainter(id = UhIconId.IC_GLOBE),
                             contentDescription = null,
                             modifier = Modifier.size(32.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -131,7 +132,7 @@ fun UhSearchListItem(
                         }
                     }) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_share_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_SHARE_24),
                             contentDescription = "Share",
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -158,7 +159,7 @@ fun UhSearchListItem(
                         }
                     }) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                             contentDescription = "Copy",
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -167,7 +168,7 @@ fun UhSearchListItem(
 
                     IconButton(onClick = { onEditUrl(item.url) }) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_edit),
+                            painter = uhIconPainter(id = UhIconId.IC_EDIT),
                             contentDescription = "Edit",
                             modifier = Modifier.size(20.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -223,12 +224,12 @@ fun UhSearchListItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     val iconRes = when (item.type) {
-                        SuggestionType.SEARCH -> R.drawable.uh_ic_search_24
-                        SuggestionType.TRENDING -> R.drawable.uh_ic_trending_24
-                        SuggestionType.HISTORY -> R.drawable.ic_history
+                        SuggestionType.SEARCH -> UhIconId.UH_IC_SEARCH_24
+                        SuggestionType.TRENDING -> UhIconId.UH_IC_TRENDING_24
+                        SuggestionType.HISTORY -> UhIconId.IC_HISTORY
                     }
                     Icon(
-                        painter = painterResource(id = iconRes),
+                        painter = uhIconPainter(id = iconRes),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -244,7 +245,7 @@ fun UhSearchListItem(
                             .padding(start = 16.dp, end = 8.dp)
                     )
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_forward),
+                        painter = uhIconPainter(id = R.drawable.ic_forward),
                         contentDescription = "Fill query",
                         modifier = Modifier
                             .size(26.dp)
@@ -285,7 +286,7 @@ fun UhSearchListItem(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_globe),
+                        painter = uhIconPainter(id = UhIconId.IC_GLOBE),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
@@ -311,7 +312,7 @@ fun UhSearchListItem(
                         )
                     }
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_forward),
+                        painter = uhIconPainter(id = R.drawable.ic_forward),
                         contentDescription = "Edit URL",
                         modifier = Modifier
                             .size(26.dp)

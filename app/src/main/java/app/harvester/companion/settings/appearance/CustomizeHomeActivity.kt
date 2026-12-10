@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ShortcutStore
 import app.harvester.companion.WallpaperStore
@@ -55,6 +54,7 @@ import app.harvester.companion.wallpaper.WallpaperCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.harvester.companion.theme.UhIconId
 
 class CustomizeHomeActivity : AppCompatActivity() {
 
@@ -197,7 +197,7 @@ class CustomizeHomeActivity : AppCompatActivity() {
                             subtitle = "Replaces the UH title on Home with live ads, trackers & time saved stats",
                             key = SettingsPrefs.K_HOME_SHOW_STATS,
                             default = true,
-                            iconRes = R.drawable.uh_ic_shield_lock_24,
+                            iconRes = UhIconId.UH_IC_SHIELD_LOCK_24,
                             insideCard = true,
                         )
                         HorizontalDivider(
@@ -209,7 +209,7 @@ class CustomizeHomeActivity : AppCompatActivity() {
                             subtitle = "Shows active tabs, recent sites & reading progress below shortcuts",
                             key = SettingsPrefs.K_HOME_SHOW_CONTINUE_READING,
                             default = true,
-                            iconRes = R.drawable.ic_history,
+                            iconRes = UhIconId.IC_HISTORY,
                             insideCard = true,
                         )
                     }

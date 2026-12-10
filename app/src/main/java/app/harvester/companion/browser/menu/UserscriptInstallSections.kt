@@ -22,15 +22,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.userscript.UserscriptRiskLevel
 import app.harvester.companion.userscript.UserscriptRiskReport
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun UserscriptInstallHeader(
@@ -46,7 +46,7 @@ internal fun UserscriptInstallHeader(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_scripts_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPTS_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp),
@@ -114,9 +114,9 @@ internal fun UserscriptRiskReportCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                painter = painterResource(
-                    id = if (needsRiskAck) R.drawable.uh_ic_shield_slash_24
-                    else R.drawable.uh_ic_shield_checkmark_24,
+                painter = uhIconPainter(
+                    id = if (needsRiskAck) UhIconId.UH_IC_SHIELD_SLASH_24
+                    else UhIconId.UH_IC_SHIELD_CHECKMARK_24,
                 ),
                 contentDescription = null,
                 tint = riskAccent,

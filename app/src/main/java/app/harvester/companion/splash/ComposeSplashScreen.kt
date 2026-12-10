@@ -45,7 +45,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -249,7 +249,7 @@ fun ComposeSplashScreen(
             }
 
             Image(
-                painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                painter = uhIconPainter(id = R.drawable.ic_launcher_foreground),
                 contentDescription = null,
                 modifier = Modifier
                     .size(112.dp)

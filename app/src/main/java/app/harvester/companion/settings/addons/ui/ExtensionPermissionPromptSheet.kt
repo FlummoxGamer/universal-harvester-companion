@@ -34,14 +34,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import app.harvester.companion.settings.addons.ExtensionPermissionsFormatter
 import app.harvester.companion.settings.addons.PendingExtensionPrompt
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -231,7 +231,7 @@ fun ExtensionPermissionPromptSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_private_mode_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)

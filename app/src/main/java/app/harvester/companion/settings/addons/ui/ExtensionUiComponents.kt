@@ -28,7 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +38,7 @@ import app.harvester.companion.settings.addons.ExtensionInstallTask
 import coil.compose.AsyncImage
 import mozilla.components.concept.engine.webextension.WebExtension
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 fun formatAddonRating(rating: Double): String {
     if (rating <= 0.0) return "New"
@@ -124,7 +125,7 @@ fun CatalogIconThumb(iconUrl: String, sizeDp: Int) {
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size((sizeDp * 0.52f).dp)
@@ -163,7 +164,7 @@ fun InstalledExtensionIcon(extension: WebExtension, sizeDp: Int) {
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size((sizeDp * 0.52f).dp)
@@ -193,7 +194,7 @@ fun InstallStatusButton(
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Cancel install",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -209,7 +210,7 @@ fun InstallStatusButton(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_check_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                     contentDescription = null,
                     modifier = Modifier.size(14.dp)
                 )

@@ -40,14 +40,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.wallpaper.WallpaperLoopMode
 import kotlin.math.abs
 import kotlin.math.min
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun TrimControlsPanel(
@@ -107,8 +107,8 @@ internal fun TrimControlsPanel(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(
-                                    id = if (isPlaying) R.drawable.uh_ic_pause_24 else R.drawable.uh_ic_play_24,
+                                painter = uhIconPainter(
+                                    id = if (isPlaying) UhIconId.UH_IC_PAUSE_24 else UhIconId.UH_IC_PLAY_24,
                                 ),
                                 contentDescription = if (isPlaying) "Pause preview" else "Play preview",
                                 tint = Color.White,

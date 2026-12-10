@@ -33,15 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.privacy.RequestLogAction
 import app.harvester.companion.privacy.RequestLogEntry
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Live network request inspector mounted inside the address-bar Trust Panel.
@@ -85,7 +85,7 @@ internal fun LiveRequestInspectorPanel(
         ) {
             IconButton(onClick = onBackButtonClick) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_back_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
@@ -111,7 +111,7 @@ internal fun LiveRequestInspectorPanel(
             }
             IconButton(onClick = onReloadClick) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_reload_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_RELOAD_24),
                     contentDescription = "Reload Page",
                     tint = MaterialTheme.colorScheme.primary,
                 )

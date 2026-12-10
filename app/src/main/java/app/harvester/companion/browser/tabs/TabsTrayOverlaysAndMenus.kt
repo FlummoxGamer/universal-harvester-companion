@@ -17,13 +17,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: TabGroupOverflowMenu ---
 
@@ -52,7 +52,7 @@ internal fun GroupCardOverflowMenu(
     ) {
         DropdownMenuItem(
             text = { Text("Open group", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            leadingIcon = { Icon(painterResource(id = R.drawable.uh_ic_tab_groups_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(uhIconPainter(id = UhIconId.UH_IC_TAB_GROUPS_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onOpenGroup()
@@ -60,7 +60,7 @@ internal fun GroupCardOverflowMenu(
         )
         DropdownMenuItem(
             text = { Text("Add new tab", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            leadingIcon = { Icon(painterResource(id = R.drawable.uh_ic_plus_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(uhIconPainter(id = UhIconId.UH_IC_PLUS_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onAddNewTabInGroup()
@@ -68,7 +68,7 @@ internal fun GroupCardOverflowMenu(
         )
         DropdownMenuItem(
             text = { Text("Edit name & color", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            leadingIcon = { Icon(painterResource(id = R.drawable.uh_ic_edit_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(uhIconPainter(id = UhIconId.UH_IC_EDIT_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onEditGroup()
@@ -77,7 +77,7 @@ internal fun GroupCardOverflowMenu(
         if (!isPrivate) {
             DropdownMenuItem(
                 text = { Text("Bookmark group", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-                leadingIcon = { Icon(painterResource(id = R.drawable.uh_ic_bookmark_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+                leadingIcon = { Icon(uhIconPainter(id = UhIconId.UH_IC_BOOKMARK_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
                 onClick = {
                     onDismiss()
                     onBookmarkGroup()
@@ -86,7 +86,7 @@ internal fun GroupCardOverflowMenu(
         }
         DropdownMenuItem(
             text = { Text("Share group", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            leadingIcon = { Icon(painterResource(id = R.drawable.uh_ic_share_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(uhIconPainter(id = UhIconId.UH_IC_SHARE_24), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onShareGroup()
@@ -94,7 +94,7 @@ internal fun GroupCardOverflowMenu(
         )
         DropdownMenuItem(
             text = { Text("Ungroup tabs", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
-            leadingIcon = { Icon(painterResource(id = R.drawable.ic_arrow_out), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
+            leadingIcon = { Icon(uhIconPainter(id = UhIconId.IC_ARROW_OUT), null, tint = itemColor, modifier = Modifier.size(18.dp)) },
             onClick = {
                 onDismiss()
                 onUngroup()
@@ -112,7 +112,7 @@ internal fun GroupCardOverflowMenu(
             },
             leadingIcon = {
                 Icon(
-                    painterResource(id = R.drawable.uh_ic_delete_24),
+                    uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     null,
                     tint = dangerColor,
                     modifier = Modifier.size(18.dp),

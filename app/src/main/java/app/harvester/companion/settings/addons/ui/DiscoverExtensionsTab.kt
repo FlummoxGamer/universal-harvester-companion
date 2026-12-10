@@ -40,7 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +52,7 @@ import app.harvester.companion.settings.addons.AmoAddon
 import app.harvester.companion.settings.addons.CatalogCategory
 import app.harvester.companion.settings.addons.CatalogSort
 import app.harvester.companion.settings.addons.ExtensionInstallTask
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 fun DiscoverExtensionsTab(
@@ -94,7 +95,7 @@ fun DiscoverExtensionsTab(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_search_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SEARCH_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -140,7 +141,7 @@ fun DiscoverExtensionsTab(
                         modifier = Modifier.size(width = 40.dp, height = 44.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_close_24),
+                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                             contentDescription = "Clear search",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -301,7 +302,7 @@ fun DiscoverExtensionsTab(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_retry_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_RETRY_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(28.dp)
@@ -338,7 +339,7 @@ fun DiscoverExtensionsTab(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(32.dp)

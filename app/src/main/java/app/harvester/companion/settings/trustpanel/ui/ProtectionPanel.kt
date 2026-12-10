@@ -20,7 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -28,7 +28,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.components.menu.compose.MenuGroup
 import app.harvester.companion.components.menu.compose.MenuItem
 import app.harvester.companion.components.menu.compose.MenuScaffold
@@ -38,6 +37,7 @@ import app.harvester.companion.privacy.ShieldStatsSnapshot
 import app.harvester.companion.settings.trustpanel.store.AutoplayValue
 import app.harvester.companion.settings.trustpanel.store.WebsiteInfoState
 import app.harvester.companion.settings.trustpanel.store.WebsitePermission
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun ProtectionPanel(
@@ -110,7 +110,7 @@ internal fun ProtectionPanel(
             MenuItem(
                 label = "UH Shield for This Site",
                 description = shieldDesc,
-                beforeIconPainter = painterResource(id = R.drawable.uh_ic_shield_lock_24),
+                beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_SHIELD_LOCK_24),
                 onClick = onToggleShieldForSite,
                 afterContent = {
                     if (isGloballyOff) {
@@ -145,7 +145,7 @@ internal fun ProtectionPanel(
                 MenuItem(
                     label = "Smart JS Filter on This Site",
                     description = jsDesc,
-                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_pg_js_block_24),
+                    beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_PG_JS_BLOCK_24),
                     onClick = onToggleSmartJsForSite,
                     afterContent = {
                         Switch(
@@ -167,7 +167,7 @@ internal fun ProtectionPanel(
                 MenuItem(
                     label = "Block Element",
                     description = "Tap any ad, banner, or overlay on this page to hide it",
-                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_edit_24),
+                    beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_EDIT_24),
                     onClick = onBlockElementClick,
                 )
                 MenuItem(
@@ -177,13 +177,13 @@ internal fun ProtectionPanel(
                     } else {
                         "Inspect live network requests & create 1-tap rules"
                     },
-                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_logs_24),
+                    beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_LOGS_24),
                     onClick = onRequestInspectorClick,
                 )
                 MenuItem(
                     label = "Forget This Site",
                     description = "Instantly shred cookies, cache & storage for $siteHost",
-                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_delete_24),
+                    beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     onClick = onForgetSiteClick,
                 )
             }
@@ -195,7 +195,7 @@ internal fun ProtectionPanel(
                 MenuItem(
                     label = "Dark Mode on This Site",
                     description = if (isWebDarkEnabledForSite) "Smart dark styling active" else "Bypassed — using site's original theme",
-                    beforeIconPainter = painterResource(id = R.drawable.uh_ic_appearance_24),
+                    beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_APPEARANCE_24),
                     onClick = onToggleWebDarkForSite,
                     afterContent = {
                         Switch(
@@ -216,8 +216,8 @@ internal fun ProtectionPanel(
             MenuItem(
                 label = if (websiteInfoState.isSecured) "Secure connection" else "Connection not secure",
                 description = if (websiteInfoState.isSecured) "Tap to inspect TLS certificate" else "Unencrypted HTTP connection",
-                beforeIconPainter = painterResource(
-                    id = if (websiteInfoState.isSecured) R.drawable.uh_ic_lock else R.drawable.uh_ic_lock_open,
+                beforeIconPainter = uhIconPainter(
+                    id = if (websiteInfoState.isSecured) UhIconId.UH_IC_LOCK else UhIconId.UH_IC_LOCK_OPEN,
                 ),
                 onClick = onViewCertificateClick,
             )
@@ -228,7 +228,7 @@ internal fun ProtectionPanel(
             MenuItem(
                 label = "Clear cookies & site data",
                 description = "Sign out and clear local storage for this site",
-                beforeIconPainter = painterResource(id = R.drawable.uh_ic_delete_24),
+                beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                 onClick = onClearSiteDataMenuClick,
             )
         }
@@ -260,7 +260,7 @@ internal fun ProtectionPanel(
                         }
                         MenuItem(
                             label = stringResource(id = websitePermission.deviceFeature.getLabelId()),
-                            beforeIconPainter = painterResource(id = websitePermission.deviceFeature.getIconId()),
+                            beforeIconPainter = uhIconPainter(id = websitePermission.deviceFeature.getIconId()),
                             stateDescription = stateDescription,
                             onClick = {
                                 when (websitePermission) {

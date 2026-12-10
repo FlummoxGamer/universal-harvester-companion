@@ -35,12 +35,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.concept.engine.translate.ModelState
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun TranslateMainPanel(
@@ -87,7 +87,7 @@ internal fun TranslateMainPanel(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_translate_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_TRANSLATE_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
@@ -114,7 +114,7 @@ internal fun TranslateMainPanel(
 
             IconButton(onClick = onOpenSettings) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                     contentDescription = "Translation settings",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),

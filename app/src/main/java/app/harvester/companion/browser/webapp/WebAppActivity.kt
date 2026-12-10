@@ -36,7 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +51,7 @@ import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.EngineView
 import java.io.File
 import androidx.compose.ui.graphics.Color as ComposeColor
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Standalone chrome-free activity for installed Progressive Web Apps (PWAs).
@@ -182,7 +183,7 @@ class WebAppActivity : AppCompatActivity() {
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_back_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                                     contentDescription = "Back",
                                     tint = resolvedTopFg,
                                     modifier = Modifier.size(18.dp)
@@ -203,7 +204,7 @@ class WebAppActivity : AppCompatActivity() {
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_reload_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_RELOAD_24),
                                     contentDescription = "Reload",
                                     tint = resolvedTopFg,
                                     modifier = Modifier.size(18.dp)
@@ -214,7 +215,7 @@ class WebAppActivity : AppCompatActivity() {
                                 modifier = Modifier.size(34.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_open_in_app_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_OPEN_IN_APP_24),
                                     contentDescription = "Open in UH Browser",
                                     tint = resolvedTopFg,
                                     modifier = Modifier.size(18.dp)

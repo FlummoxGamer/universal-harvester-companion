@@ -39,15 +39,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.ShortcutStore
 import mozilla.components.concept.engine.manifest.WebAppManifest
 import java.net.URI
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -137,7 +137,7 @@ fun InstallWebAppDialog(
                             )
                         } else {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_globe_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_GLOBE_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(26.dp)

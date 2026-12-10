@@ -1,4 +1,4 @@
-## v2.4.185 (Build 255)
+## v2.4.186 (Build 256)
 
 ### Improvements & Optimizations
-- **Streamlined App Packaging & Maintenance Hygiene**: Completed a second round of internal app hygiene and structural optimization while keeping every browser feature, setting, and visual design unchanged.
+- **Faster Icon Rendering & Lighter Resource Table**: Upgraded in-app vector icons to cached native Compose vector rendering for lower resource overhead and smoother screen transitions with identical visuals across Light, Dark, and AMOLED themes.

@@ -34,14 +34,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.concept.engine.translate.LanguageModel
 import mozilla.components.concept.engine.translate.ModelState
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun OfflineModelsPanel(
@@ -84,7 +84,7 @@ internal fun OfflineModelsPanel(
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_back_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -116,7 +116,7 @@ internal fun OfflineModelsPanel(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_search_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_SEARCH_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),
@@ -285,7 +285,7 @@ private fun OfflineModelRow(model: LanguageModel) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                             contentDescription = "Delete language pack",
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp),
@@ -298,7 +298,7 @@ private fun OfflineModelRow(model: LanguageModel) {
                         modifier = Modifier.size(34.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_downloads_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_DOWNLOADS_24),
                             contentDescription = "Download language pack",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),

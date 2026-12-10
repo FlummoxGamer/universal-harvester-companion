@@ -29,7 +29,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.privacy.UhPrivacyController
@@ -40,6 +39,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 class AppearanceActivity : AppCompatActivity() {
 
@@ -114,7 +114,7 @@ class AppearanceActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Home & Wallpaper",
                             subtitle = "Wallpapers, motion backgrounds, stats & recents",
-                            iconRes = R.drawable.uh_ic_appearance_24,
+                            iconRes = UhIconId.UH_IC_APPEARANCE_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {
@@ -125,7 +125,7 @@ class AppearanceActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Customize Address Bar",
                             subtitle = "Position, auto-hide & URL formatting",
-                            iconRes = R.drawable.uh_ic_settings_24,
+                            iconRes = UhIconId.UH_IC_SETTINGS_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {
@@ -136,7 +136,7 @@ class AppearanceActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Tabs",
                             subtitle = "Layout, strips, groups, auto-sleep & private security",
-                            iconRes = R.drawable.uh_ic_tab_modern_24,
+                            iconRes = UhIconId.UH_IC_TAB_MODERN_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {

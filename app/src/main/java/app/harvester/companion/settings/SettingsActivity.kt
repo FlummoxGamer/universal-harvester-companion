@@ -36,6 +36,7 @@ import app.harvester.companion.theme.UHTheme
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UpdateDownloadState
 import app.harvester.companion.update.UpdateRepository
+import app.harvester.companion.theme.UhIconId
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -66,7 +67,7 @@ class SettingsActivity : AppCompatActivity() {
                         UhSettingsCardGroup {
                             SettingsRow(
                                 title = "Search Engine",
-                                iconRes = R.drawable.uh_ic_search_24,
+                                iconRes = UhIconId.UH_IC_SEARCH_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -77,7 +78,7 @@ class SettingsActivity : AppCompatActivity() {
                             SettingsRow(
                                 title = "Appearance",
                                 subtitle = "Theme, home wallpaper & address bar",
-                                iconRes = R.drawable.uh_ic_appearance_24,
+                                iconRes = UhIconId.UH_IC_APPEARANCE_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -87,7 +88,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Scripts",
-                                iconRes = R.drawable.uh_ic_scripts_24,
+                                iconRes = UhIconId.UH_IC_SCRIPTS_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -97,7 +98,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Extensions",
-                                iconRes = R.drawable.uh_ic_extensions_24,
+                                iconRes = UhIconId.UH_IC_EXTENSIONS_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -107,7 +108,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Video Options",
-                                iconRes = R.drawable.uh_ic_video_24,
+                                iconRes = UhIconId.UH_IC_VIDEO_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -117,7 +118,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Download Settings",
-                                iconRes = R.drawable.uh_ic_downloads_24,
+                                iconRes = UhIconId.UH_IC_DOWNLOADS_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = { showDownloadSettings = true }
@@ -125,7 +126,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Accessibility",
-                                iconRes = R.drawable.uh_ic_accessibility_24,
+                                iconRes = UhIconId.UH_IC_ACCESSIBILITY_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -138,7 +139,7 @@ class SettingsActivity : AppCompatActivity() {
                         UhSettingsCardGroup {
                             SettingsRow(
                                 title = "Privacy Guard",
-                                iconRes = R.drawable.uh_ic_shield_lock_24,
+                                iconRes = UhIconId.UH_IC_SHIELD_LOCK_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -148,7 +149,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Manage Personal Data",
-                                iconRes = R.drawable.uh_ic_storage_24,
+                                iconRes = UhIconId.UH_IC_STORAGE_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {
@@ -181,7 +182,7 @@ class SettingsActivity : AppCompatActivity() {
                             UhSettingsDivider()
                             SettingsRow(
                                 title = "Logs",
-                                iconRes = R.drawable.uh_ic_logs_24,
+                                iconRes = UhIconId.UH_IC_LOGS_24,
                                 showChevron = true,
                                 insideCard = true,
                                 onClick = {

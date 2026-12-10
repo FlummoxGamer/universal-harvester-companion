@@ -40,11 +40,10 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
-import app.harvester.companion.R
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
@@ -54,6 +53,7 @@ import app.harvester.companion.utils.reorderable.rememberReorderableLazyGridStat
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import app.harvester.companion.theme.UhIconId
 
 class RecentlyActivity : AppCompatActivity() {
 
@@ -117,7 +117,7 @@ class RecentlyActivity : AppCompatActivity() {
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_appearance_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_APPEARANCE_24),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier.size(44.dp),

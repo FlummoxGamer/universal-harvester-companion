@@ -12,15 +12,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun SubmenuHeader(title: String, url: String, onClick: () -> Unit) {
     Row(modifier = Modifier.padding(start = 8.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onClick) {
-            Icon(painter = painterResource(id = R.drawable.ic_back), contentDescription = "Back")
+            Icon(painter = uhIconPainter(id = UhIconId.IC_BACK), contentDescription = "Back")
         }
         Spacer(modifier = Modifier.width(8.dp))
         Column {

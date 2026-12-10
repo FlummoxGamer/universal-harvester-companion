@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.settings.components.SettingsCategory
@@ -37,6 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mozilla.components.concept.engine.Engine
 import java.io.File
+import app.harvester.companion.theme.UhIconId
 
 class ManageDataActivity : AppCompatActivity() {
 
@@ -238,7 +238,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear cookies & logins",
                             subtitle = "Remove browser cookies, site sessions & auth tokens",
-                            iconRes = R.drawable.uh_ic_cookies_24,
+                            iconRes = UhIconId.UH_IC_COOKIES_24,
                             insideCard = true,
                             onClick = {
                                 clearGeckoData(
@@ -255,7 +255,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear cache & site storage",
                             subtitle = "Clear browser disk/memory caches, IndexedDB & localStorage",
-                            iconRes = R.drawable.uh_ic_storage_24,
+                            iconRes = UhIconId.UH_IC_STORAGE_24,
                             insideCard = true,
                             onClick = {
                                 clearGeckoData(
@@ -273,7 +273,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear browsing history",
                             subtitle = "Delete visited URLs and search history",
-                            iconRes = R.drawable.ic_history,
+                            iconRes = UhIconId.IC_HISTORY,
                             insideCard = true,
                             onClick = { showClearHistoryConfirm = true },
                         )
@@ -281,7 +281,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear all browsing data",
                             subtitle = "Wipe cookies, caches, site data & history at once",
-                            iconRes = R.drawable.uh_ic_delete_24,
+                            iconRes = UhIconId.UH_IC_DELETE_24,
                             iconTint = MaterialTheme.colorScheme.error,
                             titleColor = MaterialTheme.colorScheme.error,
                             insideCard = true,
@@ -294,7 +294,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear userscript storage",
                             subtitle = "Reset saved script GM values",
-                            iconRes = R.drawable.uh_ic_scripts_24,
+                            iconRes = UhIconId.UH_IC_SCRIPTS_24,
                             insideCard = true,
                             onClick = {
                                 try {
@@ -309,7 +309,7 @@ class ManageDataActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Clear all captured session files",
                             subtitle = "Delete saved capture session folders",
-                            iconRes = R.drawable.uh_ic_delete_24,
+                            iconRes = UhIconId.UH_IC_DELETE_24,
                             iconTint = MaterialTheme.colorScheme.error,
                             titleColor = MaterialTheme.colorScheme.error,
                             insideCard = true,

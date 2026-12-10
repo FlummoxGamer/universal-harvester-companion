@@ -39,16 +39,16 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.settings.addons.InstalledExtensionItem
 import mozilla.components.browser.state.state.WebExtensionState
 import mozilla.components.concept.engine.webextension.Action
 import mozilla.components.concept.engine.webextension.WebExtension
+import app.harvester.companion.theme.UhIconId
 
 internal data class ExtensionSheetEntry(
     val id: String,
@@ -118,7 +118,7 @@ internal fun ExtensionsListPage(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                     contentDescription = null,
                     modifier = Modifier.size(15.dp)
                 )
@@ -143,7 +143,7 @@ internal fun ExtensionsListPage(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(30.dp)
@@ -323,7 +323,7 @@ private fun BrowserExtensionUnifiedRow(
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                     contentDescription = "Extension settings",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
@@ -369,7 +369,7 @@ internal fun ExtensionSheetIcon(
             )
         } else {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                 contentDescription = name,
                 tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp)

@@ -39,12 +39,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import app.harvester.companion.HomeIntentRouter
-import app.harvester.companion.R
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHBrand
 import app.harvester.companion.browser.menu.ExtensionPopupSheet
@@ -62,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mozilla.components.browser.state.selector.selectedTab
+import app.harvester.companion.theme.UhIconId
 
 private enum class ExtensionsTab {
     Discover,
@@ -192,7 +192,7 @@ class ExtensionsActivity : AppCompatActivity() {
                 actions = {
                     IconButton(onClick = { showInstallSourceSheet = true }) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                             contentDescription = "Install extension from file or URL",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)

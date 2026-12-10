@@ -38,11 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.browser.tabs.PrivateLockManager
 import app.harvester.companion.settings.components.SettingsCategory
@@ -52,6 +51,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Unified, full-screen edge-to-edge Tab Settings screen launched from both
@@ -196,7 +196,7 @@ class TabSettingsActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Auto-sleep background tabs",
                             subtitle = "Suspend idle tabs to save RAM & battery ($sleepLabel)",
-                            iconRes = R.drawable.uh_ic_sleep_moon_24,
+                            iconRes = UhIconId.UH_IC_SLEEP_MOON_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showSleepPicker = true },
@@ -206,7 +206,7 @@ class TabSettingsActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Inactive tabs",
                             subtitle = "Group untouched normal tabs cleanly ($inactiveLabel)",
-                            iconRes = R.drawable.ic_history,
+                            iconRes = UhIconId.IC_HISTORY,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showInactivePicker = true },
@@ -221,7 +221,7 @@ class TabSettingsActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Auto-close old tabs",
                             subtitle = "Archive unpinned old tabs automatically ($autoCloseLabel)",
-                            iconRes = R.drawable.uh_ic_tab_modern_24,
+                            iconRes = UhIconId.UH_IC_TAB_MODERN_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showAutoClosePicker = true },
@@ -296,14 +296,14 @@ private fun TabLayoutPickerRow(
         ) {
             LayoutOptionChip(
                 label = "Grid Cards",
-                iconRes = R.drawable.uh_ic_tab_groups_24,
+                iconRes = UhIconId.UH_IC_TAB_GROUPS_24,
                 selected = !isListView,
                 onClick = { onSelectList(false) },
                 modifier = Modifier.weight(1f),
             )
             LayoutOptionChip(
                 label = "List View",
-                iconRes = R.drawable.uh_ic_list_view_24,
+                iconRes = UhIconId.UH_IC_LIST_VIEW_24,
                 selected = isListView,
                 onClick = { onSelectList(true) },
                 modifier = Modifier.weight(1f),
@@ -337,7 +337,7 @@ private fun LayoutOptionChip(
         horizontalArrangement = Arrangement.Center,
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = null,
             tint = contentColor,
             modifier = Modifier.size(18.dp),

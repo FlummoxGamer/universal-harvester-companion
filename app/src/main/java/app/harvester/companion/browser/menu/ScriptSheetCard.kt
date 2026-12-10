@@ -24,14 +24,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UserscriptManager
 import coil.compose.AsyncImage
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Modern Material 3 userscript card for the in-browser Userscripts bottom sheet.
@@ -84,14 +84,14 @@ internal fun ScriptSheetCard(
                     AsyncImage(
                         model = script.iconUrl,
                         contentDescription = null,
-                        error = painterResource(id = R.drawable.uh_ic_scripts_24),
+                        error = uhIconPainter(id = UhIconId.UH_IC_SCRIPTS_24),
                         modifier = Modifier
                             .size(24.dp)
                             .clip(RoundedCornerShape(6.dp)),
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_scripts_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPTS_24),
                         contentDescription = null,
                         tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -152,7 +152,7 @@ internal fun ScriptSheetCard(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_script_commands_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPT_COMMANDS_24),
                             contentDescription = "Script commands",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp),
@@ -200,7 +200,7 @@ internal fun ScriptSheetCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = onOpenSettings, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                         contentDescription = "Script settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
@@ -208,7 +208,7 @@ internal fun ScriptSheetCard(
                 }
                 IconButton(onClick = onLogs, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_code),
+                        painter = uhIconPainter(id = UhIconId.IC_CODE),
                         contentDescription = "Script logs",
                         tint = if (errorCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
@@ -216,7 +216,7 @@ internal fun ScriptSheetCard(
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_edit_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_EDIT_24),
                         contentDescription = "Edit script",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),

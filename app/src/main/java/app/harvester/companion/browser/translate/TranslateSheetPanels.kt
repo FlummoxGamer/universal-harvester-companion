@@ -23,14 +23,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.concept.engine.translate.LanguageSetting
 import mozilla.components.concept.engine.translate.ModelState
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun TranslateSettingsPanel(
@@ -59,7 +59,7 @@ internal fun TranslateSettingsPanel(
         ) {
             IconButton(onClick = onBack, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_back_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
@@ -187,7 +187,7 @@ internal fun TranslateSettingsPanel(
                         }
                         if (selected) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_check_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                                 contentDescription = "Selected",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
@@ -211,7 +211,7 @@ internal fun TranslateSettingsPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_downloads_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_DOWNLOADS_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -232,7 +232,7 @@ internal fun TranslateSettingsPanel(
                     )
                 }
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

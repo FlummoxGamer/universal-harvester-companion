@@ -38,7 +38,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -46,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import app.harvester.companion.BuildConfig
-import app.harvester.companion.R
 import app.harvester.companion.core.downloads.UhDefaultFileSizeFormatter
 import app.harvester.companion.core.downloads.formatShortEta
 import app.harvester.companion.settings.components.UhSettingsCardGroup
@@ -55,6 +54,7 @@ import app.harvester.companion.update.ChangelogSection
 import app.harvester.companion.update.UpdateChangelogParser
 import app.harvester.companion.update.UpdateChannel
 import app.harvester.companion.update.UpdateManifestInfo
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: SystemUpdateInfoCards ---
 
@@ -79,7 +79,7 @@ internal fun ExpandableChangelogCard(manifest: UpdateManifestInfo?) {
                 modifier = Modifier.weight(1f),
             )
             Icon(
-                painter = painterResource(R.drawable.ic_triangle_down),
+                painter = uhIconPainter(UhIconId.IC_TRIANGLE_DOWN),
                 contentDescription = if (expanded) "Collapse changelog" else "Expand changelog",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier

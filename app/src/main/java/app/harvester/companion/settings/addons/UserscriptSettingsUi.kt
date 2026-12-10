@@ -34,13 +34,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.settings.components.SettingsSwitchItem
 import app.harvester.companion.settings.components.UhSettingsCardGroup
@@ -51,6 +50,7 @@ import app.harvester.companion.userscript.UserscriptScriptSettings
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: UserscriptSettingsComponents ---
 
@@ -159,7 +159,7 @@ internal fun SettingsActionRow(
         }
         Spacer(modifier = Modifier.width(8.dp))
         Icon(
-            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+            painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),

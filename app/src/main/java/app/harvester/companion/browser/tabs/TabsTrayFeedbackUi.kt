@@ -46,7 +46,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -57,6 +57,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: TabsTrayFloatingJumpPill ---
 
@@ -97,7 +98,7 @@ internal fun TabsTrayFloatingJumpPill(
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
                     contentDescription = if (direction == JumpDirection.UP) {
                         "Scroll up to active tab"
                     } else {
@@ -235,7 +236,7 @@ internal fun TabsUndoSnackbar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Dismiss",
                                 tint = Color.White.copy(alpha = 0.62f),
                                 modifier = Modifier.size(14.dp),
@@ -305,7 +306,7 @@ internal fun TabDropTargetCollageOverlay(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                         contentDescription = null,
                         tint = palette.accent,
                         modifier = Modifier.size(18.dp),

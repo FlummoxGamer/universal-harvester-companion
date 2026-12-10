@@ -36,14 +36,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.settings.addons.ExtensionPermissionsFormatter
 import app.harvester.companion.settings.addons.InstalledExtensionItem
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun ExtensionUninstallConfirmDialog(
@@ -123,7 +123,7 @@ internal fun ExtensionDetailPage(
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_back_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                     contentDescription = "Back",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp)
@@ -183,7 +183,7 @@ internal fun ExtensionDetailPage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                     contentDescription = null,
                     modifier = Modifier.size(17.dp)
                 )
@@ -311,7 +311,7 @@ internal fun ExtensionDetailPage(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
                     )
                     DetailNavRow(
-                        iconRes = R.drawable.uh_ic_settings_24,
+                        iconRes = UhIconId.UH_IC_SETTINGS_24,
                         title = "Extension Settings",
                         subtitle = "Configure extension options",
                         onClick = { onOpenSettings(optionsUrl) }
@@ -325,7 +325,7 @@ internal fun ExtensionDetailPage(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.14f)
                     )
                     DetailNavRow(
-                        iconRes = R.drawable.uh_ic_open_in_app_24,
+                        iconRes = UhIconId.UH_IC_OPEN_IN_APP_24,
                         title = "Developer Website",
                         subtitle = homepage.removePrefix("https://").removePrefix("http://"),
                         onClick = { onOpenHomepage(homepage) }
@@ -394,7 +394,7 @@ internal fun ExtensionDetailPage(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
@@ -420,7 +420,7 @@ private fun DetailNavRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = title,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(19.dp)
@@ -442,7 +442,7 @@ private fun DetailNavRow(
             )
         }
         Icon(
-            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+            painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp)

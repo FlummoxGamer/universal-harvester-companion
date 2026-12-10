@@ -43,7 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +58,7 @@ import app.harvester.companion.theme.UHTheme
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.launch
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Fullscreen Material 3 Compose Image Viewer with pinch-to-zoom, double-tap zoom,
@@ -214,7 +215,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     .background(Color.White.copy(alpha = 0.14f)),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Close",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp),
@@ -261,7 +262,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     },
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_downloads_24),
+                                        painter = uhIconPainter(id = UhIconId.UH_IC_DOWNLOADS_24),
                                         contentDescription = "Download image",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp),
@@ -278,7 +279,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     },
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                                        painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                                         contentDescription = "Copy image",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp),
@@ -298,7 +299,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     },
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_translate_24),
+                                        painter = uhIconPainter(id = UhIconId.UH_IC_TRANSLATE_24),
                                         contentDescription = "Extract text",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp),
@@ -315,7 +316,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     },
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_share_24),
+                                        painter = uhIconPainter(id = UhIconId.UH_IC_SHARE_24),
                                         contentDescription = "Share image",
                                         tint = Color.White,
                                         modifier = Modifier.size(20.dp),

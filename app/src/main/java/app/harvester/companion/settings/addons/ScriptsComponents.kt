@@ -25,13 +25,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import coil.compose.AsyncImage
+import app.harvester.companion.theme.UhIconId
 
 internal data class ScriptRowUi(
     val name: String,
@@ -64,7 +64,7 @@ internal fun InstallOptionItem(label: String, iconRes: Int, onClick: () -> Unit)
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp),
@@ -126,14 +126,14 @@ internal fun ScriptCard(
                     AsyncImage(
                         model = row.iconUrl,
                         contentDescription = null,
-                        error = painterResource(id = R.drawable.uh_ic_scripts_24),
+                        error = uhIconPainter(id = UhIconId.UH_IC_SCRIPTS_24),
                         modifier = Modifier
                             .size(28.dp)
                             .clip(RoundedCornerShape(7.dp)),
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_scripts_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPTS_24),
                         contentDescription = null,
                         tint = if (row.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
@@ -230,7 +230,7 @@ internal fun ScriptCard(
                 if (row.canUpdate) {
                     IconButton(onClick = onUpdate, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_script_update_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPT_UPDATE_24),
                             contentDescription = "Check for update",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
@@ -239,7 +239,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onSettings, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                         contentDescription = "Script settings",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -247,7 +247,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onInfo, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_info_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_INFO_24),
                         contentDescription = "Script info",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -255,7 +255,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onEdit, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_edit_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_EDIT_24),
                         contentDescription = "Edit script",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -263,7 +263,7 @@ internal fun ScriptCard(
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                         contentDescription = "Delete script",
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(18.dp),

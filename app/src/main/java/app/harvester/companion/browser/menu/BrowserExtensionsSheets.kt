@@ -48,7 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +67,7 @@ import mozilla.components.browser.state.action.WebExtensionAction
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.window.WindowRequest
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: BrowserExtensionsSheet ---
 
@@ -336,7 +337,7 @@ fun ExtensionPopupSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_extensions_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_EXTENSIONS_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(19.dp)
@@ -356,7 +357,7 @@ fun ExtensionPopupSheet(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Close extension popup",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)

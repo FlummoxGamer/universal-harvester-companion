@@ -1,6 +1,5 @@
 package app.harvester.companion.data.downloads
 
-import androidx.annotation.DrawableRes
 import androidx.annotation.FloatRange
 import androidx.annotation.StringRes
 import app.harvester.companion.R
@@ -9,6 +8,7 @@ import mozilla.components.lib.state.Action
 import mozilla.components.lib.state.Middleware
 import mozilla.components.lib.state.State
 import mozilla.components.lib.state.Store
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: UhDownloadListItem ---
 
@@ -27,7 +27,7 @@ data class UhFileItem(
     val description: String,
 ) : UhDownloadListItem {
 
-    @DrawableRes val icon: Int = getIcon()
+    val icon: Int = getIcon()
 
     val matchingContentTypeFilter: ContentTypeFilter
         get() = (ContentTypeFilter.interestingContentTypes).first { type -> type.predicate(contentType) }
@@ -111,7 +111,6 @@ enum class TimeCategory(@param:StringRes val stringRes: Int) {
 
 // --- Section: UhFileItemToIconMapper ---
 
-@DrawableRes
 fun UhFileItem.getIcon(): Int {
     return contentType?.let { contentType ->
         getIconFromContentType(contentType)
@@ -120,38 +119,38 @@ fun UhFileItem.getIcon(): Int {
 
 private fun getIconFromContentType(contentType: String): Int? {
     return when {
-        contentType.contains("image/") -> R.drawable.uh_ic_file_image_24
-        contentType.contains("audio/") -> R.drawable.uh_ic_file_audio_24
-        contentType.contains("video/") -> R.drawable.uh_ic_file_video_24
+        contentType.contains("image/") -> UhIconId.UH_IC_FILE_IMAGE_24
+        contentType.contains("audio/") -> UhIconId.UH_IC_FILE_AUDIO_24
+        contentType.contains("video/") -> UhIconId.UH_IC_FILE_VIDEO_24
         contentType.contains("application/") -> checkForApplicationArchiveSubtypes(contentType)
-        contentType.contains("text/") -> R.drawable.uh_ic_file_document_24
+        contentType.contains("text/") -> UhIconId.UH_IC_FILE_DOCUMENT_24
         else -> null
     }
 }
 
 private fun checkForApplicationArchiveSubtypes(contentType: String): Int? {
     return when {
-        contentType.contains("rar") -> R.drawable.uh_ic_file_archive_24
-        contentType.contains("zip") -> R.drawable.uh_ic_file_archive_24
-        contentType.contains("7z") -> R.drawable.uh_ic_file_archive_24
-        contentType.contains("tar") -> R.drawable.uh_ic_file_archive_24
-        contentType.contains("freearc") -> R.drawable.uh_ic_file_archive_24
+        contentType.contains("rar") -> UhIconId.UH_IC_FILE_ARCHIVE_24
+        contentType.contains("zip") -> UhIconId.UH_IC_FILE_ARCHIVE_24
+        contentType.contains("7z") -> UhIconId.UH_IC_FILE_ARCHIVE_24
+        contentType.contains("tar") -> UhIconId.UH_IC_FILE_ARCHIVE_24
+        contentType.contains("freearc") -> UhIconId.UH_IC_FILE_ARCHIVE_24
         contentType.contains("octet-stream") -> null
-        contentType.contains("vnd.android.package-archive") -> R.drawable.uh_ic_file_apk_24
-        else -> R.drawable.uh_ic_file_document_24
+        contentType.contains("vnd.android.package-archive") -> UhIconId.UH_IC_FILE_APK_24
+        else -> UhIconId.UH_IC_FILE_DOCUMENT_24
     }
 }
 
 private fun getIconCornerCases(fileName: String?): Int {
     val lower = fileName?.lowercase().orEmpty()
     return when {
-        lower.endsWith(".apk") -> R.drawable.uh_ic_file_apk_24
-        lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") -> R.drawable.uh_ic_file_archive_24
-        lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".txt") -> R.drawable.uh_ic_file_document_24
-        lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") -> R.drawable.uh_ic_file_video_24
-        lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".flac") || lower.endsWith(".m4a") -> R.drawable.uh_ic_file_audio_24
-        lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".gif") -> R.drawable.uh_ic_file_image_24
-        else -> R.drawable.uh_ic_file_generic_24
+        lower.endsWith(".apk") -> UhIconId.UH_IC_FILE_APK_24
+        lower.endsWith(".zip") || lower.endsWith(".rar") || lower.endsWith(".7z") || lower.endsWith(".tar") -> UhIconId.UH_IC_FILE_ARCHIVE_24
+        lower.endsWith(".pdf") || lower.endsWith(".doc") || lower.endsWith(".docx") || lower.endsWith(".txt") -> UhIconId.UH_IC_FILE_DOCUMENT_24
+        lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") -> UhIconId.UH_IC_FILE_VIDEO_24
+        lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".flac") || lower.endsWith(".m4a") -> UhIconId.UH_IC_FILE_AUDIO_24
+        lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".gif") -> UhIconId.UH_IC_FILE_IMAGE_24
+        else -> UhIconId.UH_IC_FILE_GENERIC_24
     }
 }
 

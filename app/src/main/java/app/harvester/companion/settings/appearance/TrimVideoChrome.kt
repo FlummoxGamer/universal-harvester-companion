@@ -33,12 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun PlayPauseBadge(isPlaying: Boolean, modifier: Modifier = Modifier) {
@@ -52,7 +53,7 @@ internal fun PlayPauseBadge(isPlaying: Boolean, modifier: Modifier = Modifier) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_play_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_PLAY_24),
                 contentDescription = "Play",
                 tint = Color.White,
                 modifier = Modifier.size(28.dp),
@@ -87,7 +88,7 @@ internal fun TrimTopBarControls(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                     contentDescription = "Close",
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),
@@ -119,7 +120,7 @@ internal fun TrimTopBarControls(
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_check_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )

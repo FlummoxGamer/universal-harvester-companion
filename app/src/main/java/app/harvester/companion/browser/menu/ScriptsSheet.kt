@@ -43,14 +43,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.MenuCommandStore
-import app.harvester.companion.R
 import app.harvester.companion.SessionRecorder
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.UserscriptStore
@@ -66,6 +65,7 @@ import app.harvester.companion.userscript.UserscriptLogLevel
 import app.harvester.companion.userscript.UserscriptLogStore
 import app.harvester.companion.userscript.UserscriptSensitiveSiteEngine
 import java.net.URI
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Slim host bottom sheet for active userscripts.
@@ -248,7 +248,7 @@ fun ScriptsSheet(
                             modifier = Modifier.size(34.dp),
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                                 contentDescription = "Default userscript settings",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp),

@@ -34,7 +34,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -236,7 +236,7 @@ fun PrivateHomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
+                    painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
                     contentDescription = "Private Browsing",
                     tint = Color.White,
                     modifier = Modifier.size(38.dp),

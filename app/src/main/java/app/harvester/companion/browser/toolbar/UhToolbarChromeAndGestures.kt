@@ -45,12 +45,11 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.GeckoWebExtensionBridge
-import app.harvester.companion.R
 import app.harvester.companion.browser.tabs.InBrowserPrivateLockOverlay
 import app.harvester.companion.browser.tabs.LandscapeTopTabStrip
 import app.harvester.companion.browser.tabs.PrivateLockManager
@@ -64,6 +63,7 @@ import kotlin.math.abs
 import kotlinx.coroutines.delay
 import mozilla.components.browser.state.state.BrowserState
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: UhAddressBarGestures ---
 
@@ -335,7 +335,7 @@ internal fun ImmersiveFullscreenExitPill(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_fullscreen_exit_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_FULLSCREEN_EXIT_24),
                 contentDescription = "Exit fullscreen",
                 tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f),
                 modifier = Modifier.size(16.dp)

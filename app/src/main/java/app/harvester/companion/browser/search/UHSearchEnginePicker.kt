@@ -43,14 +43,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SearchEnginePrefs
 import coil.compose.AsyncImage
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,7 +121,7 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                         contentDescription = "Add Custom Engine",
                         modifier = Modifier.size(16.dp)
                     )
@@ -188,7 +188,7 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_edit_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_EDIT_24),
                                     contentDescription = "Edit engine",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp)
@@ -202,7 +202,7 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                                 modifier = Modifier.size(32.dp)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                                     contentDescription = "Delete engine",
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(16.dp)
@@ -210,7 +210,7 @@ fun UHSearchEnginePicker(onDismiss: () -> Unit, onSelect: () -> Unit) {
                             }
                         } else if (isSelected) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_check_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                                 contentDescription = "Selected",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)

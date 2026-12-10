@@ -28,8 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.browser.menu.NewScriptTemplateDialog
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun InstallOptionsDialog(
@@ -43,9 +43,9 @@ internal fun InstallOptionsDialog(
         title = { Text("Install userscript", color = MaterialTheme.colorScheme.onSurface) },
         text = {
             Column {
-                InstallOptionItem("From URL", R.drawable.uh_ic_link_24, onFromUrl)
-                InstallOptionItem("From File", R.drawable.uh_ic_folder_24, onFromFile)
-                InstallOptionItem("Write / Template", R.drawable.uh_ic_edit_24, onFromText)
+                InstallOptionItem("From URL", UhIconId.UH_IC_LINK_24, onFromUrl)
+                InstallOptionItem("From File", UhIconId.UH_IC_FOLDER_24, onFromFile)
+                InstallOptionItem("Write / Template", UhIconId.UH_IC_EDIT_24, onFromText)
             }
         },
         confirmButton = {

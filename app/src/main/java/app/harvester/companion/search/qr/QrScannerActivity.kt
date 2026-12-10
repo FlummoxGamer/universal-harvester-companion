@@ -54,7 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -218,7 +218,7 @@ private fun QrScannerScreen(
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close scanner",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp),

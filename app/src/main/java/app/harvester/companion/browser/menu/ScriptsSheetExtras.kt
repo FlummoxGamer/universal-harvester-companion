@@ -38,7 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +48,7 @@ import app.harvester.companion.MenuCommandStore
 import app.harvester.companion.R
 import app.harvester.companion.settings.addons.editor.UnifiedUserscriptEditorDialog
 import app.harvester.companion.userscript.SensitiveSiteDecision
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: ScriptsSheetActions ---
 
@@ -138,7 +139,7 @@ internal fun ScriptsSheetSensitiveBanner(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_shield_lock_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_SHIELD_LOCK_24),
                 contentDescription = null,
                 tint = accent,
                 modifier = Modifier.size(18.dp),
@@ -308,8 +309,8 @@ fun ScriptCommandsModal(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                painter = painterResource(
-                                    id = if (isToggle) R.drawable.uh_ic_script_commands_24
+                                painter = uhIconPainter(
+                                    id = if (isToggle) UhIconId.UH_IC_SCRIPT_COMMANDS_24
                                     else R.drawable.uh_ic_lightning_24
                                 ),
                                 contentDescription = null,

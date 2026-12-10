@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun MainMenuBrowserContent(
@@ -63,7 +64,7 @@ internal fun MainMenuBrowserContent(
     onCaptureTools: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    val desktopIconRes = if (isDesktopMode) R.drawable.uh_ic_device_mobile_24 else R.drawable.uh_ic_device_desktop_24
+    val desktopIconRes = if (isDesktopMode) UhIconId.UH_IC_DEVICE_MOBILE_24 else UhIconId.UH_IC_DEVICE_DESKTOP_24
     val desktopLabel = if (isDesktopMode) "Mobile" else "Desktop"
     val addToHomeLabel = if (isPwaInstallable) "Install App" else "Add to Home"
 
@@ -81,28 +82,28 @@ internal fun MainMenuBrowserContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             MenuNavIconBtn(
-                iconRes = R.drawable.uh_ic_back_24,
+                iconRes = UhIconId.UH_IC_BACK_24,
                 contentDesc = "Back",
                 enabled = canGoBack,
                 onClick = onBack,
                 modifier = Modifier.weight(1f)
             )
             MenuNavIconBtn(
-                iconRes = R.drawable.uh_ic_forward_24,
+                iconRes = UhIconId.UH_IC_FORWARD_24,
                 contentDesc = "Forward",
                 enabled = canGoForward,
                 onClick = onForward,
                 modifier = Modifier.weight(1f)
             )
             MenuNavIconBtn(
-                iconRes = if (isLoading) R.drawable.uh_ic_close_24 else R.drawable.uh_ic_reload_24,
+                iconRes = if (isLoading) R.drawable.uh_ic_close_24 else UhIconId.UH_IC_RELOAD_24,
                 contentDesc = if (isLoading) "Stop" else "Reload",
                 enabled = true,
                 onClick = onReloadOrStop,
                 modifier = Modifier.weight(1f)
             )
             MenuNavIconBtn(
-                iconRes = if (isBookmarked) R.drawable.uh_ic_bookmark_fill_24 else R.drawable.uh_ic_bookmark_24,
+                iconRes = if (isBookmarked) UhIconId.UH_IC_BOOKMARK_FILL_24 else UhIconId.UH_IC_BOOKMARK_24,
                 contentDesc = if (isBookmarked) "Remove Bookmark" else "Bookmark",
                 enabled = true,
                 tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -110,7 +111,7 @@ internal fun MainMenuBrowserContent(
                 modifier = Modifier.weight(1f)
             )
             MenuNavIconBtn(
-                iconRes = R.drawable.uh_ic_share_24,
+                iconRes = UhIconId.UH_IC_SHARE_24,
                 contentDesc = "Share",
                 enabled = true,
                 onClick = onShare,
@@ -173,14 +174,14 @@ internal fun MainMenuBrowserContent(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     MenuCompactGridTile(
-                        iconRes = R.drawable.uh_ic_translate_24,
+                        iconRes = UhIconId.UH_IC_TRANSLATE_24,
                         label = "UH Translate",
                         isActive = isTranslated,
                         modifier = Modifier.weight(1f),
                         onClick = onTranslate
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.uh_ic_search_24,
+                        iconRes = UhIconId.UH_IC_SEARCH_24,
                         label = "Find",
                         modifier = Modifier.weight(1f),
                         onClick = onFindInPage
@@ -193,7 +194,7 @@ internal fun MainMenuBrowserContent(
                         onClick = onToggleDesktop
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.uh_ic_plus_24,
+                        iconRes = UhIconId.UH_IC_PLUS_24,
                         label = addToHomeLabel,
                         isActive = isPwaInstallable,
                         modifier = Modifier.weight(1f),
@@ -211,26 +212,26 @@ internal fun MainMenuBrowserContent(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     MenuCompactGridTile(
-                        iconRes = R.drawable.uh_ic_extensions_24,
+                        iconRes = UhIconId.UH_IC_EXTENSIONS_24,
                         label = "Extensions",
                         modifier = Modifier.weight(1f),
                         onClick = onExtensions
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.uh_ic_scripts_24,
+                        iconRes = UhIconId.UH_IC_SCRIPTS_24,
                         label = "Scripts",
                         modifier = Modifier.weight(1f),
                         onClick = onScripts
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.uh_ic_devtools_24,
+                        iconRes = UhIconId.UH_IC_DEVTOOLS_24,
                         label = "DevTools",
                         isActive = isDevToolsActive,
                         modifier = Modifier.weight(1f),
                         onClick = onDevTools
                     )
                     MenuCompactGridTile(
-                        iconRes = R.drawable.ic_tools,
+                        iconRes = UhIconId.IC_TOOLS,
                         label = "Capture",
                         isActive = isCaptureActive,
                         isErrorTint = isCaptureActive,
@@ -252,7 +253,7 @@ internal fun MainMenuBrowserContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MenuFooterActionButton(
-                    iconRes = R.drawable.uh_ic_print_24,
+                    iconRes = UhIconId.UH_IC_PRINT_24,
                     label = "Print / PDF",
                     modifier = Modifier.weight(1f),
                     onClick = onSavePdfPrint
@@ -267,14 +268,14 @@ internal fun MainMenuBrowserContent(
                 )
                 MenuFooterDivider()
                 MenuFooterActionButton(
-                    iconRes = R.drawable.uh_ic_copy_24,
+                    iconRes = UhIconId.UH_IC_COPY_24,
                     label = "Copy Link",
                     modifier = Modifier.weight(1f),
                     onClick = onCopyLink
                 )
                 MenuFooterDivider()
                 MenuFooterActionButton(
-                    iconRes = R.drawable.uh_ic_open_in_app_24,
+                    iconRes = UhIconId.UH_IC_OPEN_IN_APP_24,
                     label = "Open App",
                     modifier = Modifier.weight(1f),
                     onClick = onOpenInExternalApp

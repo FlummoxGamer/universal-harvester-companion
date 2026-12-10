@@ -28,12 +28,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import kotlin.math.abs
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun ReaderVoiceSection(
@@ -81,7 +81,7 @@ internal fun ReaderVoiceSection(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_back_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                         contentDescription = "Previous sentence",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
@@ -111,7 +111,7 @@ internal fun ReaderVoiceSection(
                     modifier = Modifier.size(36.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_forward_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_FORWARD_24),
                         contentDescription = "Next sentence",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)

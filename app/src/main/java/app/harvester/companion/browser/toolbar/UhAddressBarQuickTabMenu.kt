@@ -25,11 +25,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Tab count badge with long-press quick actions menu extracted from [UHAddressBar].
@@ -94,7 +95,7 @@ internal fun UhAddressBarTabBadge(
                 text = { Text("New tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
@@ -108,7 +109,7 @@ internal fun UhAddressBarTabBadge(
                 text = { Text("New private tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
                         contentDescription = null,
                         tint = Color(0xFFA78BFA),
                         modifier = Modifier.size(18.dp)
@@ -124,7 +125,7 @@ internal fun UhAddressBarTabBadge(
                     text = { Text("Duplicate tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -146,7 +147,7 @@ internal fun UhAddressBarTabBadge(
                     },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_pin_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PIN_24),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -168,8 +169,8 @@ internal fun UhAddressBarTabBadge(
                     },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(
-                                id = if (isCurrentTabMuted) R.drawable.uh_ic_volume_on_24 else R.drawable.uh_ic_volume_off_24
+                            painter = uhIconPainter(
+                                id = if (isCurrentTabMuted) UhIconId.UH_IC_VOLUME_ON_24 else UhIconId.UH_IC_VOLUME_OFF_24
                             ),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
@@ -187,7 +188,7 @@ internal fun UhAddressBarTabBadge(
                     text = { Text("Close current tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_close_24),
+                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -208,7 +209,7 @@ internal fun UhAddressBarTabBadge(
                     },
                     leadingIcon = {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(18.dp)

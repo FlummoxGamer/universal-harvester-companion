@@ -43,7 +43,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.settings.components.SettingsCategory
@@ -52,6 +51,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
 import kotlin.math.roundToInt
+import app.harvester.companion.theme.UhIconId
 
 class AccessibilityActivity : AppCompatActivity() {
 
@@ -104,7 +104,7 @@ class AccessibilityActivity : AppCompatActivity() {
                             title = "Automatic font sizing",
                             subtitle = "Follow your device display size",
                             checked = isAuto,
-                            iconRes = R.drawable.uh_ic_accessibility_24,
+                            iconRes = UhIconId.UH_IC_ACCESSIBILITY_24,
                             insideCard = true,
                             onCheckedChange = { checked ->
                                 isAuto = checked

@@ -19,13 +19,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.components.menu.compose.MenuGroup
 import app.harvester.companion.components.menu.compose.MenuItem
 import app.harvester.companion.components.menu.compose.MenuScaffold
@@ -229,7 +228,7 @@ internal fun TrackersBlockedPanel(
                     key(category) {
                         MenuItem(
                             label = "${category.name.lowercase().replaceFirstChar { it.uppercase() }} (${bucketedTrackers.get(category, true).size})",
-                            beforeIconPainter = painterResource(id = category.icon),
+                            beforeIconPainter = uhIconPainter(id = category.icon),
                             onClick = { onTrackerCategoryClick(category) },
                         )
                     }

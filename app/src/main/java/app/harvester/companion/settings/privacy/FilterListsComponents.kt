@@ -29,7 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +38,7 @@ import app.harvester.companion.R
 import app.harvester.companion.privacy.FilterCategoryStatus
 import app.harvester.companion.privacy.FilterListStatus
 import java.text.NumberFormat
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun FilterListsHeroCard(
@@ -103,7 +104,7 @@ internal fun FilterListsHeroCard(
                     Text("Updating")
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_update_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_update_24),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -186,7 +187,7 @@ internal fun FilterCategoryRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = status.def.iconRes),
+                painter = uhIconPainter(id = status.def.iconRes),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
@@ -276,7 +277,7 @@ internal fun CustomFilterListRow(
 
         IconButton(onClick = onDelete, modifier = Modifier.size(48.dp)) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                 contentDescription = "Remove list",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),

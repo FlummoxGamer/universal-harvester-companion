@@ -19,13 +19,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.SearchEnginePrefs
 import coil.compose.AsyncImage
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Leading icons inside the address bar pill: Userscripts button plus Search Engine / Security Shield.
@@ -53,7 +54,7 @@ internal fun UhAddressBarLeadingIcons(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.ic_code),
+                painter = uhIconPainter(id = UhIconId.IC_CODE),
                 contentDescription = "Userscripts",
                 tint = if (scriptMatchCount > 0 || isCaptureActive) {
                     MaterialTheme.colorScheme.primary
@@ -77,13 +78,13 @@ internal fun UhAddressBarLeadingIcons(
     ) {
         when (iconState) {
             1 -> Icon(
-                painterResource(R.drawable.uh_ic_shield_checkmark_24),
+                uhIconPainter(UhIconId.UH_IC_SHIELD_CHECKMARK_24),
                 contentDescription = "Secure",
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
             )
             2 -> Icon(
-                painterResource(R.drawable.uh_ic_shield_slash_24),
+                uhIconPainter(UhIconId.UH_IC_SHIELD_SLASH_24),
                 contentDescription = "Not Secure",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(20.dp),
@@ -98,7 +99,7 @@ internal fun UhAddressBarLeadingIcons(
         }
         if (iconState == 0) {
             Icon(
-                painter = painterResource(id = R.drawable.ic_triangle_down),
+                painter = uhIconPainter(id = UhIconId.IC_TRIANGLE_DOWN),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
@@ -189,7 +190,7 @@ internal fun UhAddressBarTrailingActions(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_reader_mode_24),
+                            painter = uhIconPainter(id = R.drawable.uh_ic_reader_mode_24),
                             contentDescription = if (isReaderActive) "Exit Reader Mode" else "Enter Reader Mode",
                             tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp),
@@ -203,7 +204,7 @@ internal fun UhAddressBarTrailingActions(
                 modifier = Modifier.size(width = 36.dp, height = 48.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = if (isLoading) R.drawable.uh_ic_close_24 else R.drawable.uh_ic_reload_24),
+                    painter = uhIconPainter(id = if (isLoading) R.drawable.uh_ic_close_24 else UhIconId.UH_IC_RELOAD_24),
                     contentDescription = if (isLoading) "Stop" else "Reload",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp),
@@ -231,7 +232,7 @@ internal fun UhAddressBarTrailingActions(
 
             IconButton(onClick = onMenuClick, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_menu),
+                    painter = uhIconPainter(id = UhIconId.IC_MENU),
                     contentDescription = "Menu",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),

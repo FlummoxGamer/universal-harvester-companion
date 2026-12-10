@@ -36,13 +36,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 /**
  * 2x2 collage Tab Group Grid card. List card and overflow menu live in [TabGroupListCard] and [TabGroupOverflowMenu].
@@ -147,7 +147,7 @@ internal fun TabGroupGridCard(
                             modifier = Modifier.size(24.dp),
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_more_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_MORE_24),
                                 contentDescription = "Group options",
                                 tint = if (isActiveGroup) Color.White.copy(alpha = 0.92f) else palette.onSurfaceSubtle,
                                 modifier = Modifier.size(14.dp),

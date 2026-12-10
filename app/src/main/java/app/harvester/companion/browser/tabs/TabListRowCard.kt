@@ -27,13 +27,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun TabListRow(
@@ -152,7 +153,7 @@ internal fun TabListRow(
                             }
                             if (isSleeping) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_sleep_moon_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_SLEEP_MOON_24),
                                     contentDescription = "Sleeping",
                                     tint = Color(0xFF60A5FA),
                                     modifier = Modifier.size(13.dp),
@@ -176,8 +177,8 @@ internal fun TabListRow(
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
-                                painter = painterResource(
-                                    id = if (isMuted) R.drawable.uh_ic_volume_off_24 else R.drawable.uh_ic_volume_on_24
+                                painter = uhIconPainter(
+                                    id = if (isMuted) UhIconId.UH_IC_VOLUME_OFF_24 else UhIconId.UH_IC_VOLUME_ON_24
                                 ),
                                 contentDescription = if (isMuted) "Unmute" else "Mute",
                                 tint = if (isMuted) palette.onSurfaceSubtle else palette.accent,
@@ -198,7 +199,7 @@ internal fun TabListRow(
                     } else {
                         IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Close tab",
                                 tint = palette.onSurfaceSubtle,
                                 modifier = Modifier.size(15.dp),

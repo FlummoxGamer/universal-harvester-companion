@@ -26,15 +26,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import app.harvester.companion.settings.addons.AmoAddon
 import app.harvester.companion.settings.addons.ExtensionInstallTask
 import app.harvester.companion.settings.addons.ExtensionPermissionsFormatter
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -136,7 +136,7 @@ fun CatalogAddonDetailSheet(
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -161,7 +161,7 @@ fun CatalogAddonDetailSheet(
                         shape = RoundedCornerShape(14.dp)
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_link_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_LINK_24),
                             contentDescription = "Open homepage",
                             modifier = Modifier.size(16.dp)
                         )

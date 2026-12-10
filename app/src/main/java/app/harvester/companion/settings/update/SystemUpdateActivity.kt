@@ -32,12 +32,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.BuildConfig
-import app.harvester.companion.R
 import app.harvester.companion.settings.components.SettingsCategory
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
@@ -50,6 +49,7 @@ import app.harvester.companion.update.UpdateMirrorResolver
 import app.harvester.companion.update.UpdatePrefs
 import app.harvester.companion.update.UpdateRepository
 import java.io.File
+import app.harvester.companion.theme.UhIconId
 
 class SystemUpdateActivity : AppCompatActivity() {
 
@@ -113,7 +113,7 @@ class SystemUpdateActivity : AppCompatActivity() {
                                 .testTag("system_update_refresh_btn"),
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.uh_ic_reload_24),
+                                painter = uhIconPainter(UhIconId.UH_IC_RELOAD_24),
                                 contentDescription = "Check for updates",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )

@@ -42,12 +42,11 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.DecodeHintType
@@ -57,6 +56,7 @@ import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.RGBLuminanceSource
 import com.google.zxing.common.GlobalHistogramBinarizer
 import com.google.zxing.common.HybridBinarizer
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: QrDecoderHelper ---
 
@@ -275,7 +275,7 @@ internal fun ScannerActionTile(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = label,
             tint = if (active) Color(0xFF38BDF8) else Color.White,
             modifier = Modifier.size(18.dp),
@@ -303,7 +303,7 @@ internal fun PermissionFallbackContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(
-            painter = painterResource(id = R.drawable.uh_ic_qr_code_24),
+            painter = uhIconPainter(id = UhIconId.UH_IC_QR_CODE_24),
             contentDescription = null,
             tint = Color(0xFF38BDF8),
             modifier = Modifier.size(56.dp),

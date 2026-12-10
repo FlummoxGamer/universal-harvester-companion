@@ -36,7 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -47,6 +47,7 @@ import app.harvester.companion.WallpaperStore
 import app.harvester.companion.wallpaper.WallpaperTransform
 import java.util.Locale
 import kotlin.math.roundToInt
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun PreviewTopControlsBar(
@@ -83,7 +84,7 @@ internal fun PreviewTopControlsBar(
                         .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close preview",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),
@@ -108,7 +109,7 @@ internal fun PreviewTopControlsBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.ic_image_frame),
+                            painter = uhIconPainter(id = UhIconId.IC_IMAGE_FRAME),
                             contentDescription = "Toggle Home preview overlay",
                             tint = Color.White,
                             modifier = Modifier.size(16.dp),
@@ -142,7 +143,7 @@ internal fun PreviewTopControlsBar(
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_check_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -303,7 +304,7 @@ internal fun PreviewFramingAndDimDock(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Icon(
-                                painter = painterResource(id = R.drawable.ac_ic_arrow_counter_clockwise_24),
+                                painter = uhIconPainter(id = UhIconId.AC_IC_ARROW_COUNTER_CLOCKWISE_24),
                                 contentDescription = "Reset framing",
                                 tint = Color.White,
                                 modifier = Modifier.size(14.dp),
@@ -406,7 +407,7 @@ internal fun PanNudgeButton(
         modifier = Modifier.size(32.dp),
     ) {
         Icon(
-            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+            painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
             contentDescription = contentDescription,
             tint = Color.White.copy(alpha = if (enabled) 0.95f else 0.28f),
             modifier = Modifier

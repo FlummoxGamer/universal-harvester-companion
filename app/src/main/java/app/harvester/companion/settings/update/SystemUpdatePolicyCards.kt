@@ -22,12 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.settings.components.SettingsSwitchItem
 import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
@@ -35,6 +34,7 @@ import app.harvester.companion.update.ReleaseHistoryItem
 import app.harvester.companion.update.UpdateChannel
 import app.harvester.companion.update.UpdateDownloadState
 import app.harvester.companion.update.UpdateNetworkPolicy
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun ChannelAndAutomationCard(
@@ -75,7 +75,7 @@ internal fun ChannelAndAutomationCard(
             title = "Auto-download & stage updates",
             subtitle = "Automatically downloads & stages verified updates in background",
             checked = autoDownload,
-            iconRes = R.drawable.uh_ic_downloads_24,
+            iconRes = UhIconId.UH_IC_DOWNLOADS_24,
             insideCard = true,
             onCheckedChange = onToggleAutoDownload,
         )
@@ -260,7 +260,7 @@ internal fun ReleaseHistorySection(
                         }
                     }
                     Icon(
-                        painter = painterResource(R.drawable.uh_ic_chevron_right_24),
+                        painter = uhIconPainter(UhIconId.UH_IC_CHEVRON_RIGHT_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),

@@ -38,7 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +56,7 @@ import app.harvester.companion.data.downloads.ui.components.UhDownloadRenameDial
 import app.harvester.companion.data.downloads.ui.components.UhDownloadSearchBar
 import app.harvester.companion.settings.components.UhWindowHeader
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -163,7 +164,7 @@ fun UhDownloadScreen(
                             actions = {
                                 IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.AddAllItemsForRemoval) }) {
                                     Icon(
-                                        painter = painterResource(R.drawable.uh_ic_check_24),
+                                        painter = uhIconPainter(UhIconId.UH_IC_CHECK_24),
                                         contentDescription = stringResource(R.string.download_select_all_description),
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
@@ -172,7 +173,7 @@ fun UhDownloadScreen(
                                     downloadsStore.dispatch(UhDownloadUIAction.RequestDeleteMultiple(uiState.mode.selectedItems))
                                 }) {
                                     Icon(
-                                        painter = painterResource(R.drawable.uh_ic_delete_24),
+                                        painter = uhIconPainter(UhIconId.UH_IC_DELETE_24),
                                         contentDescription = stringResource(R.string.download_delete_selected_description),
                                         tint = MaterialTheme.colorScheme.error
                                     )
@@ -189,7 +190,7 @@ fun UhDownloadScreen(
                                 if (uiState.isSearchIconVisible) {
                                     IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.SearchBarVisibilityRequest) }) {
                                         Icon(
-                                            painter = painterResource(R.drawable.uh_ic_search_24),
+                                            painter = uhIconPainter(UhIconId.UH_IC_SEARCH_24),
                                             contentDescription = stringResource(R.string.download_search_placeholder),
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
@@ -200,7 +201,7 @@ fun UhDownloadScreen(
                                         downloadsStore.dispatch(UhDownloadUIAction.RequestDeleteMultiple(uiState.items.toSet()))
                                     }) {
                                         Icon(
-                                            painter = painterResource(R.drawable.uh_ic_delete_24),
+                                            painter = uhIconPainter(UhIconId.UH_IC_DELETE_24),
                                             contentDescription = "Clear All",
                                             tint = MaterialTheme.colorScheme.onSurface
                                         )
@@ -208,7 +209,7 @@ fun UhDownloadScreen(
                                 }
                                 IconButton(onClick = onSettingsClick) {
                                     Icon(
-                                        painter = painterResource(R.drawable.uh_ic_settings_24),
+                                        painter = uhIconPainter(UhIconId.UH_IC_SETTINGS_24),
                                         contentDescription = stringResource(R.string.download_navigate_settings_description),
                                         tint = MaterialTheme.colorScheme.onSurface
                                     )
@@ -236,14 +237,14 @@ fun UhDownloadScreen(
                 when (val state = uiState.itemsState) {
                     is UhDownloadUIState.ItemsState.NoItems -> {
                         EmptyDownloadsView(
-                            iconRes = R.drawable.uh_ic_downloads_24,
+                            iconRes = UhIconId.UH_IC_DOWNLOADS_24,
                             title = stringResource(R.string.download_empty_message_2),
                             subtitle = "Files you download from websites appear here"
                         )
                     }
                     is UhDownloadUIState.ItemsState.NoSearchResults -> {
                         EmptyDownloadsView(
-                            iconRes = R.drawable.uh_ic_search_24,
+                            iconRes = UhIconId.UH_IC_SEARCH_24,
                             title = stringResource(R.string.download_search_no_results_found),
                             subtitle = "Try searching with a different filename"
                         )
@@ -330,7 +331,7 @@ private fun EmptyDownloadsView(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(34.dp)

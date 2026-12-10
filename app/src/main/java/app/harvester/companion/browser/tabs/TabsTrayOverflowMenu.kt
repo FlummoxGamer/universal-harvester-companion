@@ -18,11 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun TabsTrayOverflowDropdown(
@@ -68,7 +68,7 @@ internal fun TabsTrayOverflowDropdown(
                 text = { Text("Select tabs", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_check_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -86,7 +86,7 @@ internal fun TabsTrayOverflowDropdown(
                 text = { Text("New tab group", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_tab_groups_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_TAB_GROUPS_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -104,7 +104,7 @@ internal fun TabsTrayOverflowDropdown(
                 text = { Text("Auto-group by domain", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_tab_groups_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_TAB_GROUPS_24),
                         contentDescription = null,
                         tint = palette.accent,
                         modifier = Modifier.size(18.dp),
@@ -127,7 +127,7 @@ internal fun TabsTrayOverflowDropdown(
                 },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_sort_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SORT_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -151,8 +151,8 @@ internal fun TabsTrayOverflowDropdown(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(
-                        id = if (isListView) R.drawable.uh_ic_tab_groups_24 else R.drawable.uh_ic_list_view_24
+                    painter = uhIconPainter(
+                        id = if (isListView) UhIconId.UH_IC_TAB_GROUPS_24 else UhIconId.UH_IC_LIST_VIEW_24
                     ),
                     contentDescription = null,
                     tint = menuText,
@@ -188,7 +188,7 @@ internal fun TabsTrayOverflowDropdown(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_tab_modern_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_TAB_MODERN_24),
                     contentDescription = null,
                     tint = menuText,
                     modifier = Modifier.size(18.dp),
@@ -211,7 +211,7 @@ internal fun TabsTrayOverflowDropdown(
                 },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_history),
+                        painter = uhIconPainter(id = UhIconId.IC_HISTORY),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -229,7 +229,7 @@ internal fun TabsTrayOverflowDropdown(
                 text = { Text("Bookmark all tabs", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_bookmark_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_BOOKMARK_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -247,7 +247,7 @@ internal fun TabsTrayOverflowDropdown(
                 text = { Text("Share all tabs", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_share_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SHARE_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -272,7 +272,7 @@ internal fun TabsTrayOverflowDropdown(
                 },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                         contentDescription = null,
                         tint = menuText,
                         modifier = Modifier.size(18.dp),
@@ -289,7 +289,7 @@ internal fun TabsTrayOverflowDropdown(
             text = { Text("Tab settings", color = menuText, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                     contentDescription = null,
                     tint = menuText,
                     modifier = Modifier.size(18.dp),
@@ -314,7 +314,7 @@ internal fun TabsTrayOverflowDropdown(
                 },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                         contentDescription = null,
                         tint = Color(0xFFF87171),
                         modifier = Modifier.size(18.dp),

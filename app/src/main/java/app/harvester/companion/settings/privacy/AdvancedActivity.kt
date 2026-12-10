@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.DohProvider
 import app.harvester.companion.privacy.UhAntiFingerprintPolicy
@@ -29,6 +28,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 class AdvancedActivity : AppCompatActivity() {
 
@@ -132,7 +132,7 @@ class AdvancedActivity : AppCompatActivity() {
                             subtitle = "Warn against phishing, malware & deceptive downloads",
                             key = SettingsPrefs.K_ADV_SAFE_BROWSING,
                             default = true,
-                            iconRes = R.drawable.uh_ic_pg_safe_browsing_24,
+                            iconRes = UhIconId.UH_IC_PG_SAFE_BROWSING_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -142,7 +142,7 @@ class AdvancedActivity : AppCompatActivity() {
                             subtitle = "Open canonical pages instead of AMP wrappers",
                             key = SettingsPrefs.K_ADV_DEAMP,
                             default = true,
-                            iconRes = R.drawable.uh_ic_pg_deamp_24,
+                            iconRes = UhIconId.UH_IC_PG_DEAMP_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -152,7 +152,7 @@ class AdvancedActivity : AppCompatActivity() {
                             subtitle = "Signal sites not to sell or share your data",
                             key = SettingsPrefs.K_ADV_GPC,
                             default = true,
-                            iconRes = R.drawable.uh_ic_pg_gpc_24,
+                            iconRes = UhIconId.UH_IC_PG_GPC_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -162,7 +162,7 @@ class AdvancedActivity : AppCompatActivity() {
                             subtitle = "Send legacy DNT header (auto-off with Anti-Fingerprinting)",
                             key = SettingsPrefs.K_ADV_DNT,
                             default = false,
-                            iconRes = R.drawable.uh_ic_pg_dnt_24,
+                            iconRes = UhIconId.UH_IC_PG_DNT_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -173,7 +173,7 @@ class AdvancedActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Secure DNS (DNS-over-HTTPS)",
                             subtitle = dohSubtitle,
-                            iconRes = R.drawable.uh_ic_pg_doh_dns_24,
+                            iconRes = UhIconId.UH_IC_PG_DOH_DNS_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showDohDialog = true },
@@ -182,7 +182,7 @@ class AdvancedActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "WebRTC IP Protection",
                             subtitle = webrtcSubtitle,
-                            iconRes = R.drawable.uh_ic_pg_webrtc_24,
+                            iconRes = UhIconId.UH_IC_PG_WEBRTC_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showWebRtcDialog = true },

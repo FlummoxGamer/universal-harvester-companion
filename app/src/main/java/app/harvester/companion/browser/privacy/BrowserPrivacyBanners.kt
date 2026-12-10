@@ -32,7 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.privacy.BlockedRedirectEvent
 import app.harvester.companion.privacy.HomographWarning
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: HomographWarningBanner ---
 
@@ -85,7 +86,7 @@ fun HomographWarningBanner(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_cat_phishing_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CAT_PHISHING_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onError,
                         modifier = Modifier.size(18.dp),
@@ -211,7 +212,7 @@ fun BlockedRedirectToast(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_shield_checkmark_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_SHIELD_CHECKMARK_24),
                             contentDescription = "Blocked redirect options",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp),
@@ -255,7 +256,7 @@ fun BlockedRedirectToast(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_shield_checkmark_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_SHIELD_CHECKMARK_24),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(15.dp),
@@ -284,7 +285,7 @@ fun BlockedRedirectToast(
                                 modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Dismiss",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp),

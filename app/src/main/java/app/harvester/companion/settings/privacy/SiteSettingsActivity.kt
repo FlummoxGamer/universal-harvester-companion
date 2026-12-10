@@ -36,7 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +56,7 @@ import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
 import kotlinx.coroutines.launch
 import mozilla.components.concept.engine.permission.SitePermissions
+import app.harvester.companion.theme.UhIconId
 
 class SiteSettingsActivity : AppCompatActivity() {
 
@@ -102,11 +103,11 @@ class SiteSettingsActivity : AppCompatActivity() {
                 val defaultItems = remember {
                     listOf(
                         DefaultPermItem(PhoneFeature.CAMERA, "Camera", R.drawable.uh_ic_camera_24),
-                        DefaultPermItem(PhoneFeature.MICROPHONE, "Microphone", R.drawable.ic_mic),
-                        DefaultPermItem(PhoneFeature.LOCATION, "Location", R.drawable.ic_globe),
-                        DefaultPermItem(PhoneFeature.NOTIFICATION, "Notifications", R.drawable.uh_ic_info_24),
-                        DefaultPermItem(PhoneFeature.PERSISTENT_STORAGE, "Persistent Storage", R.drawable.uh_ic_storage_24),
-                        DefaultPermItem(PhoneFeature.MEDIA_KEY_SYSTEM_ACCESS, "Protected Media (DRM)", R.drawable.uh_ic_video_24),
+                        DefaultPermItem(PhoneFeature.MICROPHONE, "Microphone", UhIconId.IC_MIC),
+                        DefaultPermItem(PhoneFeature.LOCATION, "Location", UhIconId.IC_GLOBE),
+                        DefaultPermItem(PhoneFeature.NOTIFICATION, "Notifications", UhIconId.UH_IC_INFO_24),
+                        DefaultPermItem(PhoneFeature.PERSISTENT_STORAGE, "Persistent Storage", UhIconId.UH_IC_STORAGE_24),
+                        DefaultPermItem(PhoneFeature.MEDIA_KEY_SYSTEM_ACCESS, "Protected Media (DRM)", UhIconId.UH_IC_VIDEO_24),
                     )
                 }
 
@@ -285,7 +286,7 @@ class SiteSettingsActivity : AppCompatActivity() {
                             SettingsRow(
                                 title = "Clear All Saved Permissions",
                                 titleColor = MaterialTheme.colorScheme.error,
-                                iconRes = R.drawable.uh_ic_delete_24,
+                                iconRes = UhIconId.UH_IC_DELETE_24,
                                 iconTint = MaterialTheme.colorScheme.error,
                                 insideCard = true,
                                 onClick = { showClearAllDialog = true },
@@ -362,7 +363,7 @@ private fun HostExceptionRow(
         Spacer(modifier = Modifier.width(6.dp))
         IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                 contentDescription = "Remove",
                 tint = MaterialTheme.colorScheme.error,
                 modifier = Modifier.size(18.dp),

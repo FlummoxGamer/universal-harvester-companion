@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,7 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +57,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Recovery UI hosted in an isolated (:safemode) process so broken browser/Gecko state
@@ -205,7 +205,7 @@ private fun SafeModeScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_shield_checkmark_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SHIELD_CHECKMARK_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(24.dp)
@@ -271,7 +271,7 @@ private fun SafeModeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SafeModeActionCard(
-                    iconRes = R.drawable.uh_ic_reload_24,
+                    iconRes = UhIconId.UH_IC_RELOAD_24,
                     title = "Restart Browser",
                     subtitle = "Clear recovery flag",
                     isPrimary = true,
@@ -279,7 +279,7 @@ private fun SafeModeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 SafeModeActionCard(
-                    iconRes = R.drawable.uh_ic_storage_24,
+                    iconRes = UhIconId.UH_IC_STORAGE_24,
                     title = "Clear Cache",
                     subtitle = "Free temp files",
                     isPrimary = false,
@@ -292,7 +292,7 @@ private fun SafeModeScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 SafeModeActionCard(
-                    iconRes = R.drawable.uh_ic_delete_24,
+                    iconRes = UhIconId.UH_IC_DELETE_24,
                     title = "Reset Data",
                     subtitle = "Clean fresh state",
                     isPrimary = false,
@@ -315,7 +315,7 @@ private fun SafeModeScreen(
 
 @Composable
 private fun SafeModeActionCard(
-    @DrawableRes iconRes: Int,
+    iconRes: Int,
     title: String,
     subtitle: String,
     isPrimary: Boolean,
@@ -351,7 +351,7 @@ private fun SafeModeActionCard(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = null,
                 tint = contentTint,
                 modifier = Modifier.size(22.dp)

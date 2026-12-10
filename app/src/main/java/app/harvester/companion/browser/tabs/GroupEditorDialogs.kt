@@ -38,12 +38,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun CreateOrEditGroupDialog(
@@ -112,7 +112,7 @@ internal fun CreateOrEditGroupDialog(
                             ) {
                                 if (isSelected) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_check_24),
+                                        painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                                         contentDescription = "Selected",
                                         tint = Color.White,
                                         modifier = Modifier.size(16.dp)
@@ -189,7 +189,7 @@ internal fun AddToGroupSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(20.dp)
@@ -282,7 +282,7 @@ internal fun TabSortSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_sort_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SORT_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -327,7 +327,7 @@ internal fun TabSortSheet(
                             )
                             if (selected) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_check_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                                     contentDescription = "Selected",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)

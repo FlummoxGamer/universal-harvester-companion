@@ -34,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.privacy.ProtectionStatsPanel
 import app.harvester.companion.privacy.ShieldLevel
@@ -48,6 +47,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 class PrivacyGuardActivity : AppCompatActivity() {
 
@@ -210,7 +210,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Blocking Strength",
                             subtitle = "${shieldState.level.label} — ${shieldState.level.summary}",
-                            iconRes = R.drawable.uh_ic_pg_shield_level_24,
+                            iconRes = UhIconId.UH_IC_PG_SHIELD_LEVEL_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showShieldDialog = true },
@@ -219,7 +219,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Filter Lists & Customization",
                             subtitle = activeRulesText,
-                            iconRes = R.drawable.uh_ic_pg_filter_lists_24,
+                            iconRes = UhIconId.UH_IC_PG_FILTER_LISTS_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {
@@ -233,7 +233,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Always Use HTTPS",
                             subtitle = httpsOptions.getOrElse(httpsMode) { httpsOptions[2] }.first,
-                            iconRes = R.drawable.uh_ic_pg_https_24,
+                            iconRes = UhIconId.UH_IC_PG_HTTPS_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showHttpsDialog = true },
@@ -244,7 +244,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             subtitle = "Dismiss and reject cookie consent popups",
                             key = SettingsPrefs.K_PG_COOKIE_BANNERS,
                             default = true,
-                            iconRes = R.drawable.uh_ic_pg_cookie_banner_24,
+                            iconRes = UhIconId.UH_IC_PG_COOKIE_BANNER_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -252,7 +252,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Cookie Protection",
                             subtitle = cookieOptions.getOrElse(cookieChoice) { cookieOptions.first() }.first,
-                            iconRes = R.drawable.uh_ic_pg_cookie_jar_24,
+                            iconRes = UhIconId.UH_IC_PG_COOKIE_JAR_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showCookieDialog = true },
@@ -262,7 +262,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             title = "Anti-Fingerprinting",
                             subtitle = "Per-site randomization, crowd spoofing & WebRTC Relay Only",
                             checked = fpEnabled,
-                            iconRes = R.drawable.uh_ic_pg_fingerprint_24,
+                            iconRes = UhIconId.UH_IC_PG_FINGERPRINT_24,
                             insideCard = true,
                             onCheckedChange = { enabled ->
                                 fpEnabled = enabled
@@ -276,7 +276,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             subtitle = "Clear cookies and storage when a site's last tab closes",
                             key = SettingsPrefs.K_PG_AUTO_SHRED,
                             default = false,
-                            iconRes = R.drawable.uh_ic_pg_cookie_jar_24,
+                            iconRes = UhIconId.UH_IC_PG_COOKIE_JAR_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -286,7 +286,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             subtitle = "Remove tracking parameters when browsing or copying links",
                             key = SettingsPrefs.K_PG_CLEAR_URLS,
                             default = true,
-                            iconRes = R.drawable.uh_ic_pg_url_clean_24,
+                            iconRes = UhIconId.UH_IC_PG_URL_CLEAN_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -296,7 +296,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             subtitle = "Stop popunders, click-hijacks & malicious redirects",
                             key = SettingsPrefs.K_PG_POPUP_BLOCK,
                             default = true,
-                            iconRes = R.drawable.uh_ic_pg_popup_block_24,
+                            iconRes = UhIconId.UH_IC_PG_POPUP_BLOCK_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -304,7 +304,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "App Redirects",
                             subtitle = redirectOptions.getOrElse(redirectChoice) { redirectOptions[1] }.first,
-                            iconRes = R.drawable.uh_ic_pg_app_redirect_24,
+                            iconRes = UhIconId.UH_IC_PG_APP_REDIRECT_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = { showRedirectDialog = true },
@@ -315,7 +315,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                             subtitle = "Block untrusted third-party scripts while keeping sites smooth",
                             key = SettingsPrefs.K_PG_SCRIPT,
                             default = false,
-                            iconRes = R.drawable.uh_ic_pg_js_block_24,
+                            iconRes = UhIconId.UH_IC_PG_JS_BLOCK_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -326,7 +326,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Site Settings",
                             subtitle = "Permissions, paused Shield sites & per-site rules",
-                            iconRes = R.drawable.uh_ic_pg_site_controls_24,
+                            iconRes = UhIconId.UH_IC_PG_SITE_CONTROLS_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {
@@ -337,7 +337,7 @@ class PrivacyGuardActivity : AppCompatActivity() {
                         SettingsRow(
                             title = "Advanced Protections",
                             subtitle = "Safe Browsing, De-AMP, GPC, Secure DNS & WebRTC",
-                            iconRes = R.drawable.uh_ic_pg_advanced_24,
+                            iconRes = UhIconId.UH_IC_PG_ADVANCED_24,
                             showChevron = true,
                             insideCard = true,
                             onClick = {

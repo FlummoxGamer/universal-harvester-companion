@@ -37,12 +37,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.GeckoWebExtensionBridge
-import app.harvester.companion.R
 import app.harvester.companion.UserscriptManager
 import app.harvester.companion.UserscriptStore
 import app.harvester.companion.browser.menu.UserscriptInstallSheet
@@ -61,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Request
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Slim host Activity for managing installed userscripts, default & per-script settings,
@@ -288,7 +288,7 @@ class ScriptsActivity : AppCompatActivity() {
                                 },
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_script_update_all_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPT_UPDATE_ALL_24),
                                     contentDescription = "Check all updates",
                                     tint = MaterialTheme.colorScheme.onSurface,
                                 )
@@ -298,7 +298,7 @@ class ScriptsActivity : AppCompatActivity() {
                             context.startActivity(UserscriptGlobalSettingsActivity.createIntent(context))
                         }) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                                 contentDescription = "Default userscript settings",
                                 tint = MaterialTheme.colorScheme.onSurface,
                             )
@@ -317,7 +317,7 @@ class ScriptsActivity : AppCompatActivity() {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_scripts_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_SCRIPTS_24),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                     modifier = Modifier.size(44.dp),

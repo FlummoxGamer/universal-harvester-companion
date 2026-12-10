@@ -29,11 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,7 +71,7 @@ fun InstallSourceSheet(
             Spacer(modifier = Modifier.height(2.dp))
 
             InstallSourceRow(
-                iconRes = R.drawable.uh_ic_folder_24,
+                iconRes = UhIconId.UH_IC_FOLDER_24,
                 title = "Install from File (.xpi)",
                 subtitle = "Choose a local .xpi extension package from your device",
                 onClick = {
@@ -81,7 +81,7 @@ fun InstallSourceSheet(
             )
 
             InstallSourceRow(
-                iconRes = R.drawable.uh_ic_link_24,
+                iconRes = UhIconId.UH_IC_LINK_24,
                 title = "Install from URL",
                 subtitle = "Download and install directly from an .xpi web link",
                 onClick = {
@@ -115,7 +115,7 @@ private fun InstallSourceRow(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(22.dp)
@@ -135,7 +135,7 @@ private fun InstallSourceRow(
                 )
             }
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)

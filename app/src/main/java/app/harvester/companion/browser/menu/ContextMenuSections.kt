@@ -10,10 +10,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import mozilla.components.feature.tabs.TabsUseCases
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun ContextMenuLinkSection(
@@ -28,7 +28,7 @@ internal fun ContextMenuLinkSection(
         ContextMenuSectionLabel("LINK")
     }
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_tab_modern_24,
+        iconRes = UhIconId.UH_IC_TAB_MODERN_24,
         label = if (hasImage) "Open link in new tab" else "Open in new tab",
         onClick = {
             onDismiss()
@@ -36,7 +36,7 @@ internal fun ContextMenuLinkSection(
         },
     )
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_plus_24,
+        iconRes = UhIconId.UH_IC_PLUS_24,
         label = if (hasImage) "Open link in background tab" else "Open in background tab",
         onClick = {
             onDismiss()
@@ -46,7 +46,7 @@ internal fun ContextMenuLinkSection(
     )
     if (!isPrivate) {
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_private_mode_24,
+            iconRes = UhIconId.UH_IC_PRIVATE_MODE_24,
             label = if (hasImage) "Open link in Private tab" else "Open in Private tab",
             onClick = {
                 onDismiss()
@@ -55,7 +55,7 @@ internal fun ContextMenuLinkSection(
         )
     }
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_copy_24,
+        iconRes = UhIconId.UH_IC_COPY_24,
         label = if (hasImage) "Copy link URL" else "Copy link address",
         onClick = {
             onDismiss()
@@ -69,7 +69,7 @@ internal fun ContextMenuLinkSection(
         },
     )
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_share_24,
+        iconRes = UhIconId.UH_IC_SHARE_24,
         label = if (hasImage) "Share link URL" else "Share link",
         onClick = {
             onDismiss()
@@ -78,7 +78,7 @@ internal fun ContextMenuLinkSection(
     )
     if (!hasImage) {
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_downloads_24,
+            iconRes = UhIconId.UH_IC_DOWNLOADS_24,
             label = "Download link",
             onClick = {
                 onDismiss()
@@ -122,7 +122,7 @@ internal fun ContextMenuImageSection(
     }
 
     ContextMenuActionRow(
-        iconRes = R.drawable.ic_image_frame,
+        iconRes = UhIconId.IC_IMAGE_FRAME,
         label = "Preview image fullscreen",
         onClick = {
             onDismiss()
@@ -130,7 +130,7 @@ internal fun ContextMenuImageSection(
         },
     )
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_downloads_24,
+        iconRes = UhIconId.UH_IC_DOWNLOADS_24,
         label = "Download image",
         onClick = {
             onDismiss()
@@ -147,7 +147,7 @@ internal fun ContextMenuImageSection(
         },
     )
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_copy_24,
+        iconRes = UhIconId.UH_IC_COPY_24,
         label = "Copy image",
         onClick = {
             onBusyChange("Copying image...")
@@ -160,7 +160,7 @@ internal fun ContextMenuImageSection(
     )
     if (!duplicateUrls) {
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_link_24,
+            iconRes = UhIconId.UH_IC_LINK_24,
             label = if (hasLink) "Copy image URL" else "Copy image link",
             onClick = {
                 onDismiss()
@@ -176,7 +176,7 @@ internal fun ContextMenuImageSection(
     }
     if (imageUrl.startsWith("http://") || imageUrl.startsWith("https://")) {
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_google_lens_24,
+            iconRes = UhIconId.UH_IC_GOOGLE_LENS_24,
             label = "Search image with Google Lens",
             onClick = {
                 onDismiss()
@@ -189,7 +189,7 @@ internal fun ContextMenuImageSection(
         )
     }
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_translate_24,
+        iconRes = UhIconId.UH_IC_TRANSLATE_24,
         label = "Extract text from image (OCR)",
         onClick = {
             onBusyChange("Scanning text in image...")
@@ -209,7 +209,7 @@ internal fun ContextMenuImageSection(
     )
     if (!duplicateUrls) {
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_tab_modern_24,
+            iconRes = UhIconId.UH_IC_TAB_MODERN_24,
             label = "Open image in new tab",
             onClick = {
                 onDismiss()
@@ -217,7 +217,7 @@ internal fun ContextMenuImageSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_plus_24,
+            iconRes = UhIconId.UH_IC_PLUS_24,
             label = "Open image in background tab",
             onClick = {
                 onDismiss()
@@ -227,7 +227,7 @@ internal fun ContextMenuImageSection(
         )
     }
     ContextMenuActionRow(
-        iconRes = R.drawable.uh_ic_share_24,
+        iconRes = UhIconId.UH_IC_SHARE_24,
         label = if (hasLink) "Share image file" else "Share image",
         onClick = {
             onBusyChange("Preparing image to share...")
@@ -259,7 +259,7 @@ internal fun ContextMenuMediaAndSchemesSection(
         val isVideo = videoUrl != null
         val mediaWord = if (isVideo) "video" else "audio"
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_downloads_24,
+            iconRes = UhIconId.UH_IC_DOWNLOADS_24,
             label = "Download $mediaWord",
             onClick = {
                 onDismiss()
@@ -276,7 +276,7 @@ internal fun ContextMenuMediaAndSchemesSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_tab_modern_24,
+            iconRes = UhIconId.UH_IC_TAB_MODERN_24,
             label = "Open $mediaWord in new tab",
             onClick = {
                 onDismiss()
@@ -284,7 +284,7 @@ internal fun ContextMenuMediaAndSchemesSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_copy_24,
+            iconRes = UhIconId.UH_IC_COPY_24,
             label = "Copy $mediaWord link",
             onClick = {
                 onDismiss()
@@ -292,7 +292,7 @@ internal fun ContextMenuMediaAndSchemesSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_share_24,
+            iconRes = UhIconId.UH_IC_SHARE_24,
             label = "Share $mediaWord link",
             onClick = {
                 onDismiss()
@@ -304,7 +304,7 @@ internal fun ContextMenuMediaAndSchemesSection(
     if (!emailValue.isNullOrBlank()) {
         val addr = emailValue.removePrefix("mailto:")
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_open_in_app_24,
+            iconRes = UhIconId.UH_IC_OPEN_IN_APP_24,
             label = "Send email",
             onClick = {
                 onDismiss()
@@ -312,7 +312,7 @@ internal fun ContextMenuMediaAndSchemesSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_copy_24,
+            iconRes = UhIconId.UH_IC_COPY_24,
             label = "Copy email address",
             onClick = {
                 onDismiss()
@@ -323,7 +323,7 @@ internal fun ContextMenuMediaAndSchemesSection(
     if (!phoneValue.isNullOrBlank()) {
         val num = phoneValue.removePrefix("tel:")
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_open_in_app_24,
+            iconRes = UhIconId.UH_IC_OPEN_IN_APP_24,
             label = "Call number",
             onClick = {
                 onDismiss()
@@ -331,7 +331,7 @@ internal fun ContextMenuMediaAndSchemesSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_copy_24,
+            iconRes = UhIconId.UH_IC_COPY_24,
             label = "Copy phone number",
             onClick = {
                 onDismiss()
@@ -341,7 +341,7 @@ internal fun ContextMenuMediaAndSchemesSection(
     }
     if (!geoValue.isNullOrBlank()) {
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_location_24,
+            iconRes = UhIconId.UH_IC_LOCATION_24,
             label = "Open in Maps",
             onClick = {
                 onDismiss()
@@ -349,7 +349,7 @@ internal fun ContextMenuMediaAndSchemesSection(
             },
         )
         ContextMenuActionRow(
-            iconRes = R.drawable.uh_ic_copy_24,
+            iconRes = UhIconId.UH_IC_COPY_24,
             label = "Copy location",
             onClick = {
                 onDismiss()

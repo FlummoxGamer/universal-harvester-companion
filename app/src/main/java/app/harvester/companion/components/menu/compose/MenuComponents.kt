@@ -16,12 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription as semanticsStateDescription
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import app.harvester.companion.components.menu.store.IPProtectionMenuState
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: IPProtectionMenuItem ---
 
@@ -32,7 +32,7 @@ internal fun IPProtectionMenuItem(
 ) {
     MenuItem(
         label = "IP Protection",
-        beforeIconPainter = painterResource(R.drawable.ic_globe),
+        beforeIconPainter = uhIconPainter(UhIconId.IC_GLOBE),
         stateDescription = state.status.name,
         onClick = onToggle,
     )

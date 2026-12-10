@@ -32,16 +32,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun GalleryPermissionGate(
@@ -66,7 +66,7 @@ internal fun GalleryPermissionGate(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_file_image_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_FILE_IMAGE_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(28.dp),
@@ -98,7 +98,7 @@ internal fun GalleryPermissionGate(
                 shape = RoundedCornerShape(16.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_folder_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_FOLDER_24),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )
@@ -223,7 +223,7 @@ internal fun GalleryMediaCell(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_play_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PLAY_24),
                     contentDescription = "Video",
                     tint = Color.White,
                     modifier = Modifier.size(10.dp),

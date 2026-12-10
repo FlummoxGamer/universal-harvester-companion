@@ -37,13 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.GeckoWebExtensionBridge
-import app.harvester.companion.R
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
@@ -51,6 +50,7 @@ import app.harvester.companion.userscript.UserscriptGlobalSettings
 import app.harvester.companion.userscript.UserscriptSensitiveSiteCatalog
 import app.harvester.companion.userscript.UserscriptSensitiveSiteEngine
 import app.harvester.companion.userscript.UserscriptSettingsStore
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Full-screen manager for Sensitive-Site Userscript Shield:
@@ -259,7 +259,7 @@ private fun SiteRuleRow(
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.uh_ic_delete_24),
+                painter = uhIconPainter(UhIconId.UH_IC_DELETE_24),
                 contentDescription = actionDescription,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp),

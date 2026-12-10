@@ -39,7 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import kotlin.math.roundToInt
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,7 +91,7 @@ internal fun SavePdfPrintSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_downloads_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_DOWNLOADS_24),
                             contentDescription = "Save as PDF",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(21.dp)
@@ -124,7 +125,7 @@ internal fun SavePdfPrintSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_print_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PRINT_24),
                             contentDescription = "Print Page",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(21.dp)
@@ -202,7 +203,7 @@ internal fun FindInPageBar(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_search_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SEARCH_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
@@ -237,7 +238,7 @@ internal fun FindInPageBar(
                             modifier = Modifier.size(width = 36.dp, height = 44.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Clear",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
@@ -268,7 +269,7 @@ internal fun FindInPageBar(
 
                 IconButton(onClick = onPrev, enabled = total > 0, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_back_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                         contentDescription = "Previous",
                         tint = if (total > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                         modifier = Modifier.size(17.dp)
@@ -276,7 +277,7 @@ internal fun FindInPageBar(
                 }
                 IconButton(onClick = onNext, enabled = total > 0, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_forward_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_FORWARD_24),
                         contentDescription = "Next",
                         tint = if (total > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
                         modifier = Modifier.size(17.dp)
@@ -284,7 +285,7 @@ internal fun FindInPageBar(
                 }
                 IconButton(onClick = onClose, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Close Find",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(17.dp)
@@ -368,7 +369,7 @@ internal fun ZoomAdjustBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_zoom_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_ZOOM_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)

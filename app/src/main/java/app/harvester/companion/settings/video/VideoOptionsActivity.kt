@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.privacy.UhPrivacyController
@@ -21,6 +20,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 class VideoOptionsActivity : AppCompatActivity() {
 
@@ -46,7 +46,7 @@ class VideoOptionsActivity : AppCompatActivity() {
                             subtitle = "Keep video and audio playing when minimized or screen is off, with notification & lock-screen player",
                             key = SettingsPrefs.K_BACKGROUND_PLAY,
                             default = true,
-                            iconRes = R.drawable.uh_ic_play_24,
+                            iconRes = UhIconId.UH_IC_PLAY_24,
                             insideCard = true,
                             onChanged = { UhPrivacyController.applyAllToEngine(context) },
                         )
@@ -56,7 +56,7 @@ class VideoOptionsActivity : AppCompatActivity() {
                             subtitle = "Float playing fullscreen videos in a mini window when switching apps",
                             key = SettingsPrefs.K_PIP_ENABLED,
                             default = true,
-                            iconRes = R.drawable.uh_ic_video_24,
+                            iconRes = UhIconId.UH_IC_VIDEO_24,
                             insideCard = true,
                         )
                         UhSettingsDivider()
@@ -65,7 +65,7 @@ class VideoOptionsActivity : AppCompatActivity() {
                             subtitle = "Allow websites to play video and audio automatically",
                             key = SettingsPrefs.K_AUTOPLAY,
                             default = false,
-                            iconRes = R.drawable.uh_ic_autoplay_24,
+                            iconRes = UhIconId.UH_IC_AUTOPLAY_24,
                             insideCard = true,
                             onChanged = {
                                 (context.applicationContext as? UHApp)?.components?.sitePermissionRules?.notifyRulesChanged()

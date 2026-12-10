@@ -1,6 +1,5 @@
 package app.harvester.companion.settings.components
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,14 +44,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: SettingsCategory ---
 
@@ -72,7 +71,7 @@ fun SettingsCategory(title: String) {
 fun SettingsRow(
     title: String,
     subtitle: String? = null,
-    @DrawableRes iconRes: Int? = null,
+    iconRes: Int? = null,
     iconTint: Color? = null,
     titleColor: Color? = null,
     showChevron: Boolean = false,
@@ -105,7 +104,7 @@ fun SettingsRow(
     ) {
         if (iconRes != null) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = null,
                 tint = iconTint ?: MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
@@ -146,7 +145,7 @@ fun SettingsRow(
         if (showChevron) {
             Spacer(modifier = Modifier.width(8.dp))
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp)
@@ -163,7 +162,7 @@ fun SettingsSwitchRow(
     key: String,
     default: Boolean,
     subtitle: String? = null,
-    @DrawableRes iconRes: Int? = null,
+    iconRes: Int? = null,
     insideCard: Boolean = false,
     onChanged: ((Boolean) -> Unit)? = null,
 ) {
@@ -190,7 +189,7 @@ fun SettingsSwitchItem(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     subtitle: String? = null,
-    @DrawableRes iconRes: Int? = null,
+    iconRes: Int? = null,
     insideCard: Boolean = false,
 ) {
     val containerModifier = if (insideCard) {
@@ -214,7 +213,7 @@ fun SettingsSwitchItem(
     ) {
         if (iconRes != null) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(22.dp)
@@ -257,7 +256,7 @@ fun UhWindowHeader(
     onBack: () -> Unit,
     subtitle: String? = null,
     backContentDescription: String = "Back",
-    backIconRes: Int = R.drawable.uh_ic_back_24,
+    backIconRes: Int = UhIconId.UH_IC_BACK_24,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Column(
@@ -279,7 +278,7 @@ fun UhWindowHeader(
                 modifier = Modifier.size(48.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = backIconRes),
+                    painter = uhIconPainter(id = backIconRes),
                     contentDescription = backContentDescription,
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(24.dp)

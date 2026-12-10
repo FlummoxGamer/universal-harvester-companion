@@ -41,7 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Bespoke Home Mini-Preview rendered inside blank/new tab cards and 2x2 group collage tiles
@@ -110,7 +111,7 @@ internal fun BlankTabMiniPreview(
         if (compact) {
             if (isPrivate) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
+                    painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
                     contentDescription = null,
                     tint = PrivateAccentColor.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp)
@@ -142,7 +143,7 @@ internal fun BlankTabMiniPreview(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
+                            painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
                             contentDescription = null,
                             tint = PrivateAccentColor,
                             modifier = Modifier.size(20.dp)
@@ -375,7 +376,7 @@ internal fun TabCardContextMenu(
                 text = { Text(if (isPinned) "Unpin tab" else "Pin tab", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_pin_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PIN_24),
                         contentDescription = null,
                         tint = itemColor,
                         modifier = Modifier.size(18.dp)
@@ -392,8 +393,8 @@ internal fun TabCardContextMenu(
             text = { Text(if (isMuted) "Unmute tab" else "Mute tab", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(
-                        id = if (isMuted) R.drawable.uh_ic_volume_on_24 else R.drawable.uh_ic_volume_off_24
+                    painter = uhIconPainter(
+                        id = if (isMuted) UhIconId.UH_IC_VOLUME_ON_24 else UhIconId.UH_IC_VOLUME_OFF_24
                     ),
                     contentDescription = null,
                     tint = itemColor,
@@ -410,7 +411,7 @@ internal fun TabCardContextMenu(
             text = { Text(if (isGrouped) "Move to another group" else "Add to group", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_tab_groups_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_TAB_GROUPS_24),
                     contentDescription = null,
                     tint = itemColor,
                     modifier = Modifier.size(18.dp)
@@ -427,7 +428,7 @@ internal fun TabCardContextMenu(
                 text = { Text("Remove from group", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.ic_arrow_out),
+                        painter = uhIconPainter(id = UhIconId.IC_ARROW_OUT),
                         contentDescription = null,
                         tint = itemColor,
                         modifier = Modifier.size(18.dp)
@@ -445,7 +446,7 @@ internal fun TabCardContextMenu(
                 text = { Text("Bookmark tab", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_bookmark_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_BOOKMARK_24),
                         contentDescription = null,
                         tint = itemColor,
                         modifier = Modifier.size(18.dp)
@@ -462,7 +463,7 @@ internal fun TabCardContextMenu(
             text = { Text("Duplicate tab", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                     contentDescription = null,
                     tint = itemColor,
                     modifier = Modifier.size(18.dp)
@@ -479,7 +480,7 @@ internal fun TabCardContextMenu(
                 text = { Text("Share tab", color = itemColor, fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_share_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SHARE_24),
                         contentDescription = null,
                         tint = itemColor,
                         modifier = Modifier.size(18.dp)
@@ -505,7 +506,7 @@ internal fun TabCardContextMenu(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     contentDescription = null,
                     tint = dangerColor,
                     modifier = Modifier.size(18.dp)
@@ -542,8 +543,8 @@ internal fun TabFaviconBox(
             )
         } else {
             Icon(
-                painter = painterResource(
-                    id = if (tab.content.private) R.drawable.uh_ic_private_vibe_24 else R.drawable.uh_ic_tab_modern_24
+                painter = uhIconPainter(
+                    id = if (tab.content.private) R.drawable.uh_ic_private_vibe_24 else UhIconId.UH_IC_TAB_MODERN_24
                 ),
                 contentDescription = null,
                 tint = accentColor,

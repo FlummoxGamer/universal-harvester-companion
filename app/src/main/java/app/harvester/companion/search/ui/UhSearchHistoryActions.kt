@@ -34,16 +34,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.search.model.SearchHeaderClearKind
 import app.harvester.companion.search.model.UhSearchListItem
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Wraps deletable history and recent-search rows with Material 3 swipe-left-to-delete gesture.
@@ -86,7 +86,7 @@ internal fun SwipeToDeleteSearchRow(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                         contentDescription = "Delete",
                         tint = MaterialTheme.colorScheme.onErrorContainer,
                         modifier = Modifier.size(20.dp),
@@ -151,7 +151,7 @@ internal fun SearchItemActionPopupMenu(
             text = { Text("Open in new tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -165,7 +165,7 @@ internal fun SearchItemActionPopupMenu(
             text = { Text("Open in private tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_private_mode_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -179,7 +179,7 @@ internal fun SearchItemActionPopupMenu(
             text = { Text(if (isUrl) "Edit URL" else "Edit in search bar", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_edit_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_EDIT_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -193,7 +193,7 @@ internal fun SearchItemActionPopupMenu(
             text = { Text(if (isUrl) "Copy link" else "Copy query", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -220,7 +220,7 @@ internal fun SearchItemActionPopupMenu(
             text = { Text("Share", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_share_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SHARE_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -256,7 +256,7 @@ internal fun SearchItemActionPopupMenu(
             },
             leadingIcon = {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                     modifier = Modifier.size(18.dp),

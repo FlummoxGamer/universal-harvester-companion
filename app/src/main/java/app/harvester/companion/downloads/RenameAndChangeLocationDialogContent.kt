@@ -36,7 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.data.downloads.UhRenameFileError
 import java.io.File
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 fun RenameAndChangeLocationDialogContent(
@@ -154,7 +155,7 @@ fun RenameAndChangeLocationDialogContent(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_folder_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_FOLDER_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)

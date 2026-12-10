@@ -58,6 +58,7 @@ import app.harvester.companion.settings.downloads.MissingUriPermission
 import app.harvester.companion.theme.UHTheme
 import mozilla.components.lib.state.helpers.StoreProvider.Companion.fragmentStore
 import mozilla.components.support.utils.DefaultDownloadFileUtils
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: UhDownloadsFragment ---
 
@@ -244,7 +245,7 @@ fun UhDownloadSettingsScreen(onBack: () -> Unit) {
                 subtitle = "Choose filename and folder before saving",
                 key = SettingsPrefs.K_ASK_DL,
                 default = true,
-                iconRes = R.drawable.uh_ic_downloads_24,
+                iconRes = UhIconId.UH_IC_DOWNLOADS_24,
                 insideCard = true
             )
         }
@@ -254,7 +255,7 @@ fun UhDownloadSettingsScreen(onBack: () -> Unit) {
             SettingsRow(
                 title = "Download Location",
                 subtitle = displayPath,
-                iconRes = R.drawable.uh_ic_folder_24,
+                iconRes = UhIconId.UH_IC_FOLDER_24,
                 showChevron = true,
                 insideCard = true,
                 onClick = {

@@ -44,16 +44,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SearchEnginePrefs
 import app.harvester.companion.SettingsPrefs
 import kotlinx.coroutines.flow.distinctUntilChanged
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Slim host composable for the UH address bar pill.
@@ -289,7 +289,7 @@ fun UHAddressBar(
                                     .height(pillHeight)
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.ic_close),
+                                    painter = uhIconPainter(id = UhIconId.IC_CLOSE),
                                     contentDescription = "Clear",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp)
@@ -308,7 +308,7 @@ fun UHAddressBar(
                                             .height(pillHeight),
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.uh_ic_microphone_24),
+                                            painter = uhIconPainter(id = UhIconId.UH_IC_MICROPHONE_24),
                                             contentDescription = "Voice search",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),
@@ -323,7 +323,7 @@ fun UHAddressBar(
                                             .height(pillHeight),
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.uh_ic_qr_code_24),
+                                            painter = uhIconPainter(id = UhIconId.UH_IC_QR_CODE_24),
                                             contentDescription = "Scan QR code",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(18.dp),

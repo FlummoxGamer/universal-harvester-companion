@@ -37,15 +37,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.harvester.companion.R
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.model.SearchHeaderClearKind
 import app.harvester.companion.search.model.UhSearchListItem as SearchItemModel
 import app.harvester.companion.theme.UHTheme
 import kotlinx.coroutines.launch
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 fun UhSearchScreen(
@@ -257,7 +257,7 @@ private fun SearchResultsArea(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_link_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_LINK_24),
                         contentDescription = "Paste URL",
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.onSurface,

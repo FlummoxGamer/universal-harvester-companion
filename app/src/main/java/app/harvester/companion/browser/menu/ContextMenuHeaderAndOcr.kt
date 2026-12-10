@@ -31,15 +31,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.core.network.UhHttpClient
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun ContextMenuHeader(
@@ -109,10 +109,10 @@ internal fun ContextMenuHeader(
             )
         } else {
             val badgeIcon = when {
-                !videoUrl.isNullOrBlank() -> R.drawable.uh_ic_file_video_24
-                !audioUrl.isNullOrBlank() -> R.drawable.uh_ic_file_audio_24
-                !geoValue.isNullOrBlank() -> R.drawable.uh_ic_location_24
-                else -> R.drawable.uh_ic_globe_24
+                !videoUrl.isNullOrBlank() -> UhIconId.UH_IC_FILE_VIDEO_24
+                !audioUrl.isNullOrBlank() -> UhIconId.UH_IC_FILE_AUDIO_24
+                !geoValue.isNullOrBlank() -> UhIconId.UH_IC_LOCATION_24
+                else -> UhIconId.UH_IC_GLOBE_24
             }
             Box(
                 modifier = Modifier
@@ -122,7 +122,7 @@ internal fun ContextMenuHeader(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = badgeIcon),
+                    painter = uhIconPainter(id = badgeIcon),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(22.dp),
@@ -179,7 +179,7 @@ internal fun ContextMenuActionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(20.dp),

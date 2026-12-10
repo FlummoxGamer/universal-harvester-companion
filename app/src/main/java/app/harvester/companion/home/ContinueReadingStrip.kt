@@ -34,14 +34,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.ShortcutStore
+import app.harvester.companion.theme.UhIconId
 
 data class RecentVisitItem(
     val url: String,
@@ -98,7 +98,7 @@ fun ContinueReadingStrip(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.ic_history),
+                painter = uhIconPainter(id = UhIconId.IC_HISTORY),
                 contentDescription = null,
                 tint = textColor.copy(alpha = 0.82f),
                 modifier = Modifier.size(14.dp),
@@ -237,7 +237,7 @@ fun ContinueReadingStrip(
                         Spacer(modifier = Modifier.width(4.dp))
 
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_CHEVRON_RIGHT_24),
                             contentDescription = null,
                             tint = cardSubColor.copy(alpha = 0.65f),
                             modifier = Modifier.size(15.dp),

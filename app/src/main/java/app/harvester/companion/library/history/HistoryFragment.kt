@@ -36,7 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +59,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mozilla.components.concept.storage.VisitInfo
+import app.harvester.companion.theme.UhIconId
 
 class HistoryFragment : Fragment() {
 
@@ -163,7 +164,7 @@ fun HistoryScreen(
             if (historyItems.isNotEmpty()) {
                 IconButton(onClick = { showClearDialog = true }) {
                     Icon(
-                        painter = painterResource(R.drawable.uh_ic_delete_24),
+                        painter = uhIconPainter(UhIconId.UH_IC_DELETE_24),
                         contentDescription = "Clear History",
                         tint = MaterialTheme.colorScheme.onSurface
                     )

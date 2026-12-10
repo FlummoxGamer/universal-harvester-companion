@@ -21,10 +21,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: TabsTrayChrome ---
 
@@ -92,7 +92,7 @@ internal fun TabsTrayBottomDock(
                         .clip(CircleShape),
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_search_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SEARCH_24),
                         contentDescription = "Search tabs",
                         tint = palette.onSurface,
                         modifier = Modifier.size(20.dp),
@@ -110,7 +110,7 @@ internal fun TabsTrayBottomDock(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                             contentDescription = when (activeSection) {
                                 TraySection.NORMAL -> "New tab"
                                 TraySection.PRIVATE -> "New private tab"
@@ -130,7 +130,7 @@ internal fun TabsTrayBottomDock(
                             .clip(CircleShape),
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_more_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_MORE_24),
                             contentDescription = "Tab options",
                             tint = palette.onSurface,
                             modifier = Modifier.size(20.dp),

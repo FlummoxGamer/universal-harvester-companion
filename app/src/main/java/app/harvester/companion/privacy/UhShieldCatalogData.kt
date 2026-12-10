@@ -1,6 +1,6 @@
 package app.harvester.companion.privacy
 
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 internal object UhShieldCatalogData {
 
@@ -158,7 +158,7 @@ internal object UhShieldCatalogData {
             title = "Web & Mobile Ad Blocking",
             description = "Banners, video ads, popunders, sticky footers & media unbreak rules",
             tier = FilterCategoryTier.CORE,
-            iconRes = R.drawable.uh_ic_cat_ads_24,
+            iconRes = UhIconId.UH_IC_CAT_ADS_24,
             listIds = listOf("easylist", "adguard_base", "ubo_filters", "ubo_unbreak", "adguard_mobile", "hagezi_popupads"),
         ),
         FilterCategoryDef(
@@ -166,7 +166,7 @@ internal object UhShieldCatalogData {
             title = "Trackers & Link Telemetry",
             description = "Analytics, spyware scripts, beacons & link tracking",
             tier = FilterCategoryTier.CORE,
-            iconRes = R.drawable.uh_ic_cat_trackers_24,
+            iconRes = UhIconId.UH_IC_CAT_TRACKERS_24,
             listIds = listOf("easyprivacy", "adguard_tracking", "adguard_url_tracking", "ubo_privacy", "peter_lowe"),
         ),
         FilterCategoryDef(
@@ -174,7 +174,7 @@ internal object UhShieldCatalogData {
             title = "Malware, Miners & Quick Fixes",
             description = "Malvertising, scams, crypto miners, ad-wall patches & exploit guard",
             tier = FilterCategoryTier.CORE,
-            iconRes = R.drawable.uh_ic_cat_malware_24,
+            iconRes = UhIconId.UH_IC_CAT_MALWARE_24,
             listIds = listOf("ubo_badware", "ubo_badware_risks", "ubo_resource_abuse", "urlhaus_malware", "dandelion_antimalware"),
         ),
         FilterCategoryDef(
@@ -182,7 +182,7 @@ internal object UhShieldCatalogData {
             title = "Cookies, Popups & Overlays",
             description = "Consent popups, app nags, fake modals & floating widgets",
             tier = FilterCategoryTier.CORE,
-            iconRes = R.drawable.uh_ic_pg_cookie_banner_24,
+            iconRes = UhIconId.UH_IC_PG_COOKIE_BANNER_24,
             listIds = listOf(
                 "fanboy_cookies",
                 "ubo_annoyances_cookies",
@@ -197,7 +197,7 @@ internal object UhShieldCatalogData {
             title = "Streaming & Regional Popunders",
             description = "Popunders, betting overlays & regional web ads",
             tier = FilterCategoryTier.EXTRA,
-            iconRes = R.drawable.uh_ic_cat_regional_24,
+            iconRes = UhIconId.UH_IC_CAT_REGIONAL_24,
             listIds = listOf("indian_list"),
         ),
         FilterCategoryDef(
@@ -205,7 +205,7 @@ internal object UhShieldCatalogData {
             title = "Extended DNS & Telemetry Pack",
             description = "Large DNS-style domain lists for telemetry & phishing",
             tier = FilterCategoryTier.EXTRA,
-            iconRes = R.drawable.uh_ic_cat_trackers_24,
+            iconRes = UhIconId.UH_IC_CAT_TRACKERS_24,
             listIds = listOf("hagezi_pro", "hagezi_tif_medium"),
         ),
         FilterCategoryDef(
@@ -213,7 +213,7 @@ internal object UhShieldCatalogData {
             title = "Maximum Threat Defense",
             description = "Full threat intelligence & heavy domain blocklists",
             tier = FilterCategoryTier.EXTRA,
-            iconRes = R.drawable.uh_ic_cat_nuclear_24,
+            iconRes = UhIconId.UH_IC_CAT_NUCLEAR_24,
             listIds = listOf("hagezi_ultimate", "hagezi_tif_full", "oisd_big"),
         ),
         FilterCategoryDef(
@@ -221,7 +221,7 @@ internal object UhShieldCatalogData {
             title = "Social Widgets & Embeds",
             description = "Share buttons, follow badges & social trackers",
             tier = FilterCategoryTier.EXTRA,
-            iconRes = R.drawable.uh_ic_cat_social_24,
+            iconRes = UhIconId.UH_IC_CAT_SOCIAL_24,
             listIds = listOf("fanboy_social", "adguard_social"),
         ),
         FilterCategoryDef(
@@ -229,7 +229,7 @@ internal object UhShieldCatalogData {
             title = "East Asian Regional Ads",
             description = "Extra ad filters for East Asian portals & media",
             tier = FilterCategoryTier.EXTRA,
-            iconRes = R.drawable.uh_ic_cat_phishing_24,
+            iconRes = UhIconId.UH_IC_CAT_PHISHING_24,
             listIds = listOf("japanese_list"),
         ),
     )

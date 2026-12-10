@@ -32,7 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -40,6 +40,7 @@ import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import app.harvester.companion.settings.addons.ExtensionPermissionsFormatter
 import app.harvester.companion.settings.addons.InstalledExtensionItem
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -205,7 +206,7 @@ fun InstalledExtensionDetailSheet(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     DetailSwitchRow(
-                        iconRes = R.drawable.uh_ic_extensions_24,
+                        iconRes = UhIconId.UH_IC_EXTENSIONS_24,
                         title = "Enabled",
                         subtitle = if (item.enabled) "Active while browsing" else "Currently turned off",
                         checked = item.enabled,
@@ -216,7 +217,7 @@ fun InstalledExtensionDetailSheet(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                     )
                     DetailSwitchRow(
-                        iconRes = R.drawable.uh_ic_private_mode_24,
+                        iconRes = UhIconId.UH_IC_PRIVATE_MODE_24,
                         title = "Allow in Private Browsing",
                         subtitle = "Permit this extension to run in private tabs",
                         checked = item.allowedInPrivateBrowsing,
@@ -229,7 +230,7 @@ fun InstalledExtensionDetailSheet(
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         )
                         DetailActionRow(
-                            iconRes = R.drawable.uh_ic_settings_24,
+                            iconRes = UhIconId.UH_IC_SETTINGS_24,
                             title = "Extension Settings",
                             subtitle = "Open this extension's options page",
                             onClick = {
@@ -256,7 +257,7 @@ fun InstalledExtensionDetailSheet(
                             color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         )
                         DetailActionRow(
-                            iconRes = R.drawable.uh_ic_link_24,
+                            iconRes = UhIconId.UH_IC_LINK_24,
                             title = "Developer Homepage",
                             subtitle = item.homepageUrl,
                             onClick = {
@@ -306,7 +307,7 @@ fun InstalledExtensionDetailSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )

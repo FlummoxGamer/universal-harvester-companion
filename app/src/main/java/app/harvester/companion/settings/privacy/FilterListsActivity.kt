@@ -32,12 +32,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.privacy.FilterCategoryTier
 import app.harvester.companion.privacy.FilterPackTier
 import app.harvester.companion.privacy.UhShieldEngine
@@ -50,6 +49,7 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 class FilterListsActivity : AppCompatActivity() {
 
@@ -176,7 +176,7 @@ class FilterListsActivity : AppCompatActivity() {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.ic_add_rounded),
+                                painter = uhIconPainter(id = UhIconId.IC_ADD_ROUNDED),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp),
@@ -201,7 +201,7 @@ class FilterListsActivity : AppCompatActivity() {
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_cat_custom_rules_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CAT_CUSTOM_RULES_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(22.dp),

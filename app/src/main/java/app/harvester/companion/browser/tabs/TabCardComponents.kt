@@ -42,13 +42,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Elevated tab card with live preview, solid top header overlay, Home mini-preview for blank tabs,
@@ -205,7 +206,7 @@ internal fun TabGridCard(
                                 modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Close tab",
                                     tint = headerCloseTint,
                                     modifier = Modifier.size(13.dp),
@@ -280,7 +281,7 @@ internal fun TabGridCard(
 
                     if (hasMedia && !isMultiSelect) {
                         val audioBg = if (isMuted) Color(0xCC27272A) else palette.accentStrong.copy(alpha = 0.92f)
-                        val audioIcon = if (isMuted) R.drawable.uh_ic_volume_off_24 else R.drawable.uh_ic_volume_on_24
+                        val audioIcon = if (isMuted) UhIconId.UH_IC_VOLUME_OFF_24 else UhIconId.UH_IC_VOLUME_ON_24
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
@@ -299,7 +300,7 @@ internal fun TabGridCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = audioIcon),
+                                    painter = uhIconPainter(id = audioIcon),
                                     contentDescription = if (isMuted) "Unmute tab" else "Mute tab",
                                     tint = Color.White,
                                     modifier = Modifier.size(12.dp),
@@ -330,7 +331,7 @@ internal fun TabGridCard(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
                                 Icon(
-                                    painter = painterResource(id = R.drawable.uh_ic_sleep_moon_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_SLEEP_MOON_24),
                                     contentDescription = "Sleeping tab",
                                     tint = Color(0xFF93C5FD),
                                     modifier = Modifier.size(10.dp),

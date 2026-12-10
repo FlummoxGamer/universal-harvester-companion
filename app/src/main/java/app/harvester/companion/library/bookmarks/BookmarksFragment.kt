@@ -48,7 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,6 +73,7 @@ import mozilla.appservices.places.BookmarkRoot
 import mozilla.components.concept.storage.BookmarkInfo
 import mozilla.components.concept.storage.BookmarkNode
 import mozilla.components.concept.storage.BookmarkNodeType
+import app.harvester.companion.theme.UhIconId
 
 class BookmarksFragment : Fragment() {
 
@@ -183,7 +184,7 @@ fun BookmarksScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_search_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_SEARCH_24),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
@@ -212,7 +213,7 @@ fun BookmarksScreen(
                     if (searchQuery.isNotEmpty()) {
                         IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(width = 40.dp, height = 44.dp)) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                 contentDescription = "Clear",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp)
@@ -251,7 +252,7 @@ fun BookmarksScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_bookmark_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_BOOKMARK_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(34.dp)
@@ -351,7 +352,7 @@ fun BookmarksScreen(
                                         modifier = Modifier.size(width = 40.dp, height = 48.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                                            painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                                             contentDescription = "Copy link",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)
@@ -363,7 +364,7 @@ fun BookmarksScreen(
                                         modifier = Modifier.size(width = 40.dp, height = 48.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                                            painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                                             contentDescription = "Edit bookmark",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(16.dp)
@@ -383,7 +384,7 @@ fun BookmarksScreen(
                                         modifier = Modifier.size(width = 40.dp, height = 48.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.uh_ic_delete_24),
+                                            painter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                                             contentDescription = "Delete bookmark",
                                             tint = MaterialTheme.colorScheme.error,
                                             modifier = Modifier.size(16.dp)

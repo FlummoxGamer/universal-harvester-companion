@@ -35,13 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.data.downloads.UhFileItem
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: UhDownloadFilters ---
 
@@ -63,7 +64,7 @@ fun UhDownloadFilters(
                 leadingIcon = if (selected) {
                     {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_check_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
@@ -174,7 +175,7 @@ fun UhDownloadSearchBar(
     ) {
         IconButton(onClick = onDismiss) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_back_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_BACK_24),
                 contentDescription = stringResource(R.string.download_navigate_back_description),
                 tint = MaterialTheme.colorScheme.onSurface
             )
@@ -211,7 +212,7 @@ fun UhDownloadSearchBar(
                 onQueryChanged("")
             }) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                     contentDescription = "Clear Search",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)

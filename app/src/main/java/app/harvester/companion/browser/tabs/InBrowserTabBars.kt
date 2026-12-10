@@ -41,7 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
+import app.harvester.companion.theme.UhIconId
 
 const val GROUP_STRIP_HEIGHT_DP = 38
 const val LANDSCAPE_TAB_STRIP_HEIGHT_DP = 38
@@ -181,7 +182,7 @@ fun InBrowserGroupTabStrip(
                                         modifier = Modifier.size(19.dp)
                                     ) {
                                         Icon(
-                                            painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                             contentDescription = "Close tab",
                                             tint = subBarColor,
                                             modifier = Modifier.size(10.dp)
@@ -203,7 +204,7 @@ fun InBrowserGroupTabStrip(
                         .background(groupColor.copy(alpha = 0.16f))
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                         contentDescription = "New tab in group",
                         tint = groupColor,
                         modifier = Modifier.size(14.dp)
@@ -284,7 +285,7 @@ fun LandscapeTopTabStrip(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
+                            painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
                             contentDescription = "Private",
                             tint = PrivateAccentColor,
                             modifier = Modifier.size(13.dp)
@@ -353,7 +354,7 @@ fun LandscapeTopTabStrip(
                                     modifier = Modifier.size(20.dp)
                                 ) {
                                     Icon(
-                                        painter = painterResource(id = R.drawable.uh_ic_close_24),
+                                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                                         contentDescription = "Close tab",
                                         tint = subBarColor,
                                         modifier = Modifier.size(10.dp)
@@ -372,7 +373,7 @@ fun LandscapeTopTabStrip(
                         .background(accent.copy(alpha = 0.16f))
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                         contentDescription = "New tab",
                         tint = accent,
                         modifier = Modifier.size(14.dp)
@@ -427,7 +428,7 @@ fun InBrowserPrivateLockOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_private_vibe_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
                         contentDescription = "Private tabs locked",
                         tint = PrivateAccentColor,
                         modifier = Modifier.size(36.dp)
@@ -456,7 +457,7 @@ fun InBrowserPrivateLockOverlay(
                     modifier = Modifier.height(48.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_lock),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_LOCK),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )

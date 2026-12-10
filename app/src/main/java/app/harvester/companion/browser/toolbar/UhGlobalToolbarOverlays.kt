@@ -16,13 +16,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import app.harvester.companion.GeckoWebExtensionBridge
-import app.harvester.companion.R
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.browser.menu.BrowserExtensionsSheet
@@ -38,6 +37,7 @@ import app.harvester.companion.settings.addons.UhExtensionManager
 import app.harvester.companion.settings.addons.ui.ExtensionPermissionPromptSheet
 import mozilla.components.browser.state.state.TabSessionState
 import mozilla.components.browser.state.state.WebExtensionState
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Global modal sheets, dialogs, and extension prompts hosted alongside UhGlobalToolbar.
@@ -165,7 +165,7 @@ internal fun UhGlobalToolbarModals(
                     )
                 } else {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_open_in_app_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_OPEN_IN_APP_24),
                         contentDescription = prompt.appName,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(32.dp)

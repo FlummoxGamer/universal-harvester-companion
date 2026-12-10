@@ -34,9 +34,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.wallpaper.WallpaperCatalog
 import app.harvester.companion.wallpaper.WallpaperMediaCache
@@ -44,6 +43,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import coil.request.videoFrameMillis
 import java.io.File
+import app.harvester.companion.theme.UhIconId
 
 sealed class HomeWallpaperTile {
     data object Add : HomeWallpaperTile()
@@ -164,7 +164,7 @@ fun WallpaperGridTile(
         when (tile) {
             is HomeWallpaperTile.Add -> {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_add),
+                    painter = uhIconPainter(id = UhIconId.IC_ADD),
                     contentDescription = "Add wallpaper",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(28.dp),
@@ -172,7 +172,7 @@ fun WallpaperGridTile(
             }
             is HomeWallpaperTile.Default -> {
                 Icon(
-                    painter = painterResource(id = R.drawable.ic_home),
+                    painter = uhIconPainter(id = UhIconId.IC_HOME),
                     contentDescription = "Default theme",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(26.dp),
@@ -216,7 +216,7 @@ fun WallpaperGridTile(
                     model = req,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    error = painterResource(id = R.drawable.uh_ic_video_24),
+                    error = uhIconPainter(id = UhIconId.UH_IC_VIDEO_24),
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -250,7 +250,7 @@ fun WallpaperGridTile(
                             model = req,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            error = painterResource(id = R.drawable.uh_ic_video_24),
+                            error = uhIconPainter(id = UhIconId.UH_IC_VIDEO_24),
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -261,7 +261,7 @@ fun WallpaperGridTile(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = painterResource(id = R.drawable.uh_ic_video_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_VIDEO_24),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
                                 modifier = Modifier.size(22.dp),
@@ -291,7 +291,7 @@ fun WallpaperGridTile(
                                 useFallbackMirror = true
                             }
                         },
-                        error = painterResource(id = R.drawable.uh_ic_appearance_24),
+                        error = uhIconPainter(id = UhIconId.UH_IC_APPEARANCE_24),
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -310,7 +310,7 @@ fun WallpaperGridTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_play_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PLAY_24),
                     contentDescription = "Motion wallpaper",
                     tint = Color.White,
                     modifier = Modifier.size(11.dp),
@@ -329,7 +329,7 @@ fun WallpaperGridTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_check_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CHECK_24),
                     contentDescription = "Active wallpaper",
                     tint = Color.White,
                     modifier = Modifier.size(13.dp),

@@ -44,7 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,6 +57,7 @@ import app.harvester.companion.update.UpdateDownloadState
 import app.harvester.companion.update.UpdateManifestInfo
 import app.harvester.companion.update.UpdateRepository
 import java.io.File
+import app.harvester.companion.theme.UhIconId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -200,7 +201,7 @@ internal fun UpdateAvailableBottomSheet(
                                         .testTag("update_sheet_pause_btn"),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.uh_ic_pause_24),
+                                        painter = uhIconPainter(UhIconId.UH_IC_PAUSE_24),
                                         contentDescription = "Pause update download",
                                         tint = MaterialTheme.colorScheme.onSurface,
                                     )
@@ -212,7 +213,7 @@ internal fun UpdateAvailableBottomSheet(
                                         .testTag("update_sheet_cancel_btn"),
                                 ) {
                                     Icon(
-                                        painter = painterResource(R.drawable.uh_ic_close_24),
+                                        painter = uhIconPainter(R.drawable.uh_ic_close_24),
                                         contentDescription = "Cancel update download",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

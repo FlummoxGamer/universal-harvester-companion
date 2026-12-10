@@ -11,7 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun MainMenuHomeContent(
@@ -50,25 +50,25 @@ internal fun MainMenuHomeContent(
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 MenuCompactGridTile(
-                    iconRes = R.drawable.uh_ic_appearance_24,
+                    iconRes = UhIconId.UH_IC_APPEARANCE_24,
                     label = "Wallpaper",
                     modifier = Modifier.weight(1f),
                     onClick = onWallpaper
                 )
                 MenuCompactGridTile(
-                    iconRes = R.drawable.uh_ic_extensions_24,
+                    iconRes = UhIconId.UH_IC_EXTENSIONS_24,
                     label = "Extensions",
                     modifier = Modifier.weight(1f),
                     onClick = onExtensions
                 )
                 MenuCompactGridTile(
-                    iconRes = R.drawable.uh_ic_scripts_24,
+                    iconRes = UhIconId.UH_IC_SCRIPTS_24,
                     label = "Scripts",
                     modifier = Modifier.weight(1f),
                     onClick = onScripts
                 )
                 MenuCompactGridTile(
-                    iconRes = R.drawable.ic_tools,
+                    iconRes = UhIconId.IC_TOOLS,
                     label = "Capture",
                     isActive = isCaptureActive,
                     isErrorTint = isCaptureActive,

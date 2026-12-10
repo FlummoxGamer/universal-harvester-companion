@@ -26,13 +26,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun MenuNavIconBtn(
@@ -49,7 +50,7 @@ internal fun MenuNavIconBtn(
         modifier = modifier.height(36.dp)
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = contentDesc,
             tint = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
             modifier = Modifier.size(19.dp)
@@ -89,19 +90,19 @@ internal fun MenuQuickStripRow(
     ) {
         MenuQuickActionItem(
             label = "History",
-            iconRes = R.drawable.ic_history,
+            iconRes = UhIconId.IC_HISTORY,
             modifier = Modifier.weight(1f),
             onClick = onHistory
         )
         MenuQuickActionItem(
             label = "Downloads",
-            iconRes = R.drawable.uh_ic_downloads_24,
+            iconRes = UhIconId.UH_IC_DOWNLOADS_24,
             modifier = Modifier.weight(1f),
             onClick = onDownloads
         )
         MenuQuickActionItem(
             label = "Bookmarks",
-            iconRes = R.drawable.uh_ic_bookmark_24,
+            iconRes = UhIconId.UH_IC_BOOKMARK_24,
             modifier = Modifier.weight(1f),
             onClick = onBookmarks
         )
@@ -133,7 +134,7 @@ private fun MenuQuickActionItem(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = label,
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp)
@@ -186,7 +187,7 @@ internal fun MenuCompactGridTile(
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = label,
                 tint = iconTint,
                 modifier = Modifier.size(18.dp)
@@ -234,7 +235,7 @@ internal fun MenuFooterActionButton(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = label,
             tint = tint,
             modifier = Modifier.size(17.dp)
@@ -279,7 +280,7 @@ internal fun MenuSettingsPillFooter(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                     contentDescription = "Settings",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp)
@@ -303,7 +304,7 @@ internal fun MenuSettingsPillFooter(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Icon(
-                painter = painterResource(id = R.drawable.ic_forward),
+                painter = uhIconPainter(id = R.drawable.ic_forward),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)

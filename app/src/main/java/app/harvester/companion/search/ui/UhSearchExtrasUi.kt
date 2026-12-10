@@ -28,15 +28,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.search.model.UhSearchListItem
 import app.harvester.companion.search.qr.QrScannerActivity
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: UhInstantAnswerCard ---
 
@@ -96,7 +96,7 @@ internal fun UhInstantAnswerCard(
                 modifier = Modifier.size(34.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_edit_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_EDIT_24),
                     contentDescription = "Use answer",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -107,7 +107,7 @@ internal fun UhInstantAnswerCard(
                 modifier = Modifier.size(34.dp),
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_copy_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_COPY_24),
                     contentDescription = "Copy answer",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(18.dp),

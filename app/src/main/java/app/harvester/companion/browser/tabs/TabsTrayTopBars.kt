@@ -39,13 +39,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Compact, centered, icon-only frosted section switcher (Normal | Private | Groups).
@@ -85,7 +86,7 @@ internal fun TabsTrayTopHeader(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 CompactIconSectionPill(
-                    iconRes = R.drawable.uh_ic_tab_modern_24,
+                    iconRes = UhIconId.UH_IC_TAB_MODERN_24,
                     contentDesc = "Normal tabs",
                     count = normalCount,
                     selected = activeSection == TraySection.NORMAL,
@@ -105,7 +106,7 @@ internal fun TabsTrayTopHeader(
                     onClick = { onSelectSection(TraySection.PRIVATE) }
                 )
                 CompactIconSectionPill(
-                    iconRes = R.drawable.uh_ic_tab_groups_24,
+                    iconRes = UhIconId.UH_IC_TAB_GROUPS_24,
                     contentDesc = "Tab groups",
                     count = groupsCount,
                     selected = activeSection == TraySection.GROUPS,
@@ -153,7 +154,7 @@ private fun CompactIconSectionPill(
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = contentDesc,
             tint = fg,
             modifier = Modifier.size(19.dp)
@@ -213,7 +214,7 @@ internal fun TabsSearchTopBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.uh_ic_search_24),
+                painter = uhIconPainter(id = UhIconId.UH_IC_SEARCH_24),
                 contentDescription = null,
                 tint = palette.accent,
                 modifier = Modifier.size(18.dp)
@@ -256,7 +257,7 @@ internal fun TabsSearchTopBar(
                     modifier = Modifier.size(width = 40.dp, height = 44.dp)
                 ) {
                     Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                         contentDescription = "Clear search",
                         tint = palette.onSurfaceSubtle,
                         modifier = Modifier.size(16.dp)
@@ -410,7 +411,7 @@ internal fun MultiSelectBottomDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 MultiSelectActionButton(
-                    iconRes = R.drawable.uh_ic_tab_groups_24,
+                    iconRes = UhIconId.UH_IC_TAB_GROUPS_24,
                     label = "Group",
                     tint = palette.accent,
                     enabled = enabled,
@@ -419,7 +420,7 @@ internal fun MultiSelectBottomDock(
                 )
                 if (!isPrivate) {
                     MultiSelectActionButton(
-                        iconRes = R.drawable.uh_ic_bookmark_24,
+                        iconRes = UhIconId.UH_IC_BOOKMARK_24,
                         label = "Bookmark",
                         tint = palette.onSurface,
                         enabled = enabled,
@@ -428,7 +429,7 @@ internal fun MultiSelectBottomDock(
                     )
                 }
                 MultiSelectActionButton(
-                    iconRes = R.drawable.uh_ic_share_24,
+                    iconRes = UhIconId.UH_IC_SHARE_24,
                     label = "Share",
                     tint = palette.onSurface,
                     enabled = enabled,
@@ -436,7 +437,7 @@ internal fun MultiSelectBottomDock(
                     modifier = Modifier.weight(1f)
                 )
                 MultiSelectActionButton(
-                    iconRes = R.drawable.uh_ic_delete_24,
+                    iconRes = UhIconId.UH_IC_DELETE_24,
                     label = "Close",
                     tint = MaterialTheme.colorScheme.error,
                     enabled = enabled,
@@ -468,7 +469,7 @@ private fun MultiSelectActionButton(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
-            painter = painterResource(id = iconRes),
+            painter = uhIconPainter(id = iconRes),
             contentDescription = label,
             tint = effectiveTint,
             modifier = Modifier.size(19.dp)

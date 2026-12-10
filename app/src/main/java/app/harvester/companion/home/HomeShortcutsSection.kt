@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -59,6 +59,7 @@ import app.harvester.companion.utils.reorderable.ReorderableLazyGridState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun UhWordmarkLockup(
@@ -356,7 +357,7 @@ private fun AddShortcutItem(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                painter = painterResource(id = R.drawable.ic_add),
+                painter = uhIconPainter(id = UhIconId.IC_ADD),
                 contentDescription = "Add",
                 tint = textColor,
                 modifier = Modifier.size(20.dp),

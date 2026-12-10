@@ -27,7 +27,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
-import app.harvester.companion.R
 import app.harvester.companion.SearchEnginePrefs
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.browser.search.UHSearchEnginePicker
@@ -38,6 +37,7 @@ import app.harvester.companion.settings.components.UhSettingsCardGroup
 import app.harvester.companion.settings.components.UhSettingsDivider
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 
 class UHSearchSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,7 +87,7 @@ fun SearchSettingsScreen(onBack: () -> Unit = {}) {
             SettingsRow(
                 title = "Default Search Engine",
                 subtitle = activeEngine.name,
-                iconRes = R.drawable.uh_ic_search_24,
+                iconRes = UhIconId.UH_IC_SEARCH_24,
                 showChevron = true,
                 insideCard = true,
                 onClick = { showEnginePicker = true }
@@ -96,7 +96,7 @@ fun SearchSettingsScreen(onBack: () -> Unit = {}) {
             SettingsRow(
                 title = "Add Custom Engine",
                 subtitle = "Create your own search engine",
-                iconRes = R.drawable.uh_ic_link_24,
+                iconRes = UhIconId.UH_IC_LINK_24,
                 showChevron = true,
                 insideCard = true,
                 onClick = { showAddDialog = true }

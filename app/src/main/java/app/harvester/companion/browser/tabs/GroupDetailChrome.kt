@@ -32,12 +32,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.res.painterResource
+import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun GroupDetailHeader(
@@ -125,8 +126,8 @@ internal fun GroupDetailHeader(
             }
             IconButton(onClick = onToggleListView) {
                 Icon(
-                    painter = painterResource(
-                        id = if (isGroupListView) R.drawable.uh_ic_tab_groups_24 else R.drawable.uh_ic_list_view_24
+                    painter = uhIconPainter(
+                        id = if (isGroupListView) UhIconId.UH_IC_TAB_GROUPS_24 else UhIconId.UH_IC_LIST_VIEW_24
                     ),
                     contentDescription = if (isGroupListView) "Switch to grid view" else "Switch to list view",
                     tint = sheetPalette.onSurfaceSubtle,
@@ -135,7 +136,7 @@ internal fun GroupDetailHeader(
             }
             IconButton(onClick = onNewTabInGroup) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_plus_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PLUS_24),
                     contentDescription = "New tab in group",
                     tint = groupColor,
                     modifier = Modifier.size(22.dp)
@@ -143,7 +144,7 @@ internal fun GroupDetailHeader(
             }
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                     contentDescription = "Close group sheet",
                     tint = sheetPalette.onSurfaceSubtle,
                     modifier = Modifier.size(20.dp)
@@ -160,7 +161,7 @@ internal fun GroupDetailHeader(
     ) {
         GroupActionChip(
             label = "Edit",
-            iconRes = R.drawable.uh_ic_edit_24,
+            iconRes = UhIconId.UH_IC_EDIT_24,
             tint = sheetPalette.onSurface,
             bgColor = chipBg,
             onClick = onEditGroup,
@@ -168,7 +169,7 @@ internal fun GroupDetailHeader(
         )
         GroupActionChip(
             label = "Ungroup",
-            iconRes = R.drawable.uh_ic_tab_groups_24,
+            iconRes = UhIconId.UH_IC_TAB_GROUPS_24,
             tint = sheetPalette.onSurface,
             bgColor = chipBg,
             onClick = onUngroup,
@@ -176,7 +177,7 @@ internal fun GroupDetailHeader(
         )
         GroupActionChip(
             label = "Close All",
-            iconRes = R.drawable.uh_ic_delete_24,
+            iconRes = UhIconId.UH_IC_DELETE_24,
             tint = Color(0xFFF87171),
             bgColor = chipBg,
             onClick = onCloseAll,
@@ -225,7 +226,7 @@ internal fun GroupDetailBottomDragDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
                     contentDescription = null,
                     tint = ungroupTint,
                     modifier = Modifier.size(16.dp)
@@ -257,7 +258,7 @@ internal fun GroupDetailBottomDragDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_tab_groups_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_TAB_GROUPS_24),
                     contentDescription = null,
                     tint = moveTint,
                     modifier = Modifier.size(16.dp)
@@ -298,7 +299,7 @@ private fun GroupActionChip(
             horizontalArrangement = Arrangement.Center
         ) {
             Icon(
-                painter = painterResource(id = iconRes),
+                painter = uhIconPainter(id = iconRes),
                 contentDescription = label,
                 tint = tint,
                 modifier = Modifier.size(16.dp)
