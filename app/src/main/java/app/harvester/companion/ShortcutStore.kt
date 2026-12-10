@@ -1,8 +1,20 @@
 package app.harvester.companion
 
 import android.content.Context
+import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
+
+// --- Section: Shortcut ---
+
+data class Shortcut(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val url: String,
+    val iconUrl: String
+)
+
+// --- Section: ShortcutStore ---
 
 object ShortcutStore {
 

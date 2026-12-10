@@ -1,13 +1,32 @@
 package app.harvester.companion.trackingprotection
 
-import java.util.EnumMap
-import mozilla.components.concept.engine.EngineSession.TrackingProtectionPolicy.TrackingCategory
-import mozilla.components.concept.engine.content.blocking.TrackerLog
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import app.harvester.companion.R
 import app.harvester.companion.trackingprotection.TrackingProtectionCategory.CROSS_SITE_TRACKING_COOKIES
 import app.harvester.companion.trackingprotection.TrackingProtectionCategory.CRYPTOMINERS
 import app.harvester.companion.trackingprotection.TrackingProtectionCategory.FINGERPRINTERS
 import app.harvester.companion.trackingprotection.TrackingProtectionCategory.SOCIAL_MEDIA_TRACKERS
 import app.harvester.companion.trackingprotection.TrackingProtectionCategory.TRACKING_CONTENT
+import java.util.EnumMap
+import mozilla.components.concept.engine.EngineSession.TrackingProtectionPolicy.TrackingCategory
+import mozilla.components.concept.engine.content.blocking.TrackerLog
+
+// --- Section: TrackingProtectionCategory ---
+
+enum class TrackingProtectionCategory(
+    @param:StringRes val title: Int,
+    @param:StringRes val description: Int,
+    @param:DrawableRes val icon: Int,
+) {
+    SOCIAL_MEDIA_TRACKERS(R.string.download_content_type_filter_all, R.string.download_content_type_filter_all, R.drawable.ic_shield),
+    CROSS_SITE_TRACKING_COOKIES(R.string.download_content_type_filter_image, R.string.download_content_type_filter_image, R.drawable.ic_shield),
+    CRYPTOMINERS(R.string.download_content_type_filter_video, R.string.download_content_type_filter_video, R.drawable.ic_shield),
+    FINGERPRINTERS(R.string.download_content_type_filter_document, R.string.download_content_type_filter_document, R.drawable.ic_shield),
+    TRACKING_CONTENT(R.string.download_content_type_filter_other_1, R.string.download_content_type_filter_other_1, R.drawable.ic_shield),
+}
+
+// --- Section: TrackerBuckets ---
 
 typealias BucketMap = Map<TrackingProtectionCategory, List<TrackerLog>>
 
