@@ -256,11 +256,14 @@
         const gm = typeof Core.createGmApi === "function" ? Core.createGmApi(packetMeta || { name: sn }) : {};
         const scriptConsole = createScriptConsole(sn);
         const winProxy = createWindowProxy(unsafeWin, gm, scriptConsole);
+        const identityShim = (val) => val;
         return {
             winProxy,
             unsafeWindow: unsafeWin,
             console: scriptConsole,
-            gm
+            gm,
+            cloneInto: typeof cloneInto === "function" ? cloneInto : identityShim,
+            exportFunction: typeof exportFunction === "function" ? exportFunction : identityShim
         };
     }
 

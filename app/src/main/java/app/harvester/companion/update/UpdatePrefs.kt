@@ -20,6 +20,7 @@ internal object UpdatePrefs {
     private const val K_ACTIVE_URL = "update_active_url"
     private const val K_ACTIVE_SHA256 = "update_active_sha256"
     private const val K_ACTIVE_AUTO = "update_active_auto"
+    private const val K_LAST_KNOWN_VERSION_CODE = "update_last_known_version_code"
 
     private val _channelFlow = MutableStateFlow<UpdateChannel?>(null)
     private val _autoCheckFlow = MutableStateFlow<Boolean?>(null)
@@ -146,4 +147,9 @@ internal object UpdatePrefs {
     fun activeUrl(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_URL, "")
     fun activeSha256(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_SHA256, "")
     fun activeIsAuto(ctx: Context): Boolean = SettingsPrefs.getBool(ctx, K_ACTIVE_AUTO, false)
+
+    fun getLastKnownVersionCode(ctx: Context): Int = SettingsPrefs.getInt(ctx, K_LAST_KNOWN_VERSION_CODE, 0)
+    fun setLastKnownVersionCode(ctx: Context, code: Int) {
+        SettingsPrefs.setInt(ctx, K_LAST_KNOWN_VERSION_CODE, code)
+    }
 }

@@ -2,9 +2,7 @@ package app.harvester.companion.settings.addons
 
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
-import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
@@ -29,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -42,10 +41,14 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
-import app.harvester.companion.HomeActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import app.harvester.companion.HomeIntentRouter
 import app.harvester.companion.R
+import app.harvester.companion.UHApp
 import app.harvester.companion.UHBrand
+import app.harvester.companion.browser.menu.ExtensionPopupSheet
+import app.harvester.companion.browser.menu.resolveMergedAction
 import app.harvester.companion.settings.addons.ui.CatalogAddonDetailSheet
 import app.harvester.companion.settings.addons.ui.DiscoverExtensionsTab
 import app.harvester.companion.settings.addons.ui.ExtensionPermissionPromptSheet
@@ -58,6 +61,7 @@ import app.harvester.companion.settings.components.UhSettingsScaffold
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import mozilla.components.browser.state.selector.selectedTab
 
 private enum class ExtensionsTab {
     Discover,
@@ -93,12 +97,29 @@ class ExtensionsActivity : AppCompatActivity() {
             var showInstallSourceSheet by remember { mutableStateOf(false) }
             var showInstallUrlDialog by remember { mutableStateOf(false) }
 
+            val components = remember { (application as UHApp).components }
+            val browserState by components.store.stateFlow.collectAsState()
+            val selectedBrowserTab = browserState.selectedTab
+            val isPrivateBrowserTab = selectedBrowserTab?.content?.private == true
             val installedExtensions by UhExtensionManager.installedExtensions.collectAsState()
             val installedIds by UhExtensionManager.installedIds.collectAsState()
             val activeTasks by UhExtensionManager.activeTasks.collectAsState()
             val pendingPrompt by UhExtensionManager.pendingPrompt.collectAsState()
             val availableUpdates by UhExtensionManager.availableUpdates.collectAsState()
             val isCheckingUpdates by UhExtensionManager.isCheckingUpdates.collectAsState()
+
+            var isHostResumed by remember { mutableStateOf(true) }
+            DisposableEffect(this@ExtensionsActivity) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_RESUME -> isHostResumed = true
+                        Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isHostResumed = false
+                        else -> Unit
+                    }
+                }
+                this@ExtensionsActivity.lifecycle.addObserver(observer)
+                onDispose { this@ExtensionsActivity.lifecycle.removeObserver(observer) }
+            }
 
             val pickXpiLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.OpenDocument()
@@ -157,13 +178,7 @@ class ExtensionsActivity : AppCompatActivity() {
 
             val openInBrowser: (String) -> Unit = { url ->
                 if (url.isNotBlank()) {
-                    startActivity(
-                        Intent(this, HomeActivity::class.java).apply {
-                            action = Intent.ACTION_VIEW
-                            data = Uri.parse(url)
-                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                        }
-                    )
+                    startActivity(HomeIntentRouter.createInternalUrlIntent(this, url))
                 }
             }
 
@@ -271,8 +286,22 @@ class ExtensionsActivity : AppCompatActivity() {
                                 onToggleExtensionEnabled = { item, enabled ->
                                     UhExtensionManager.setEnabled(item, enabled)
                                 },
-                                onOpenExtensionDetails = { selectedInstalledId = it.id },
-                                onOpenExtensionOptions = openInBrowser,
+                                onRunExtensionRowClick = { item ->
+                                    val storeExt = browserState.extensions[item.id]
+                                    val action = storeExt?.let {
+                                        resolveMergedAction(it, selectedBrowserTab?.extensionState?.get(item.id))
+                                    }
+                                    val canRunPopup = item.enabled &&
+                                        (!isPrivateBrowserTab || item.allowedInPrivateBrowsing) &&
+                                        action != null &&
+                                        action.enabled != false
+                                    if (canRunPopup) {
+                                        action?.onClick?.invoke()
+                                    } else {
+                                        selectedInstalledId = item.id
+                                    }
+                                },
+                                onOpenExtensionSettings = { selectedInstalledId = it.id },
                                 onExploreCatalog = { selectedTab = ExtensionsTab.Discover }
                             )
                         }
@@ -348,6 +377,16 @@ class ExtensionsActivity : AppCompatActivity() {
                     onCheckUpdates = { UhExtensionManager.checkForUpdates(force = true) },
                     onUninstall = { UhExtensionManager.uninstall(installedDetail) },
                     onDismiss = { selectedInstalledId = null }
+                )
+            }
+
+            val activePopupExt = browserState.extensions.values.firstOrNull { it.popupSession != null }
+            val activePopupSession = activePopupExt?.popupSession
+            if (isHostResumed && activePopupExt != null && activePopupSession != null) {
+                ExtensionPopupSheet(
+                    extensionId = activePopupExt.id,
+                    extensionName = activePopupExt.name?.ifBlank { activePopupExt.id } ?: activePopupExt.id,
+                    popupSession = activePopupSession,
                 )
             }
 

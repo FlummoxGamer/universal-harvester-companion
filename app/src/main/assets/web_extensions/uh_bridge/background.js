@@ -214,6 +214,17 @@
             }
             return Promise.resolve(true);
         }
+        if (message.type === "UH_PAGE_THEME_COLOR") {
+            if (sender && sender.tab && sender.tab.active) {
+                api.runtime.sendNativeMessage("uhApp", {
+                    type: "PAGE_THEME_COLOR",
+                    hasColor: message.hasColor === true,
+                    color: Number(message.color) || 0,
+                    url: String(message.url || (sender.tab && sender.tab.url) || "")
+                }).catch(() => {});
+            }
+            return Promise.resolve(true);
+        }
         if (message.type === "UH_NATIVE_CALL") {
             const rawPayload = (message.payload && typeof message.payload === "object") ? message.payload : null;
             const nativeType = rawPayload && typeof rawPayload.type === "string" ? rawPayload.type : "";

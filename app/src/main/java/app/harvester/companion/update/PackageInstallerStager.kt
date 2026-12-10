@@ -248,6 +248,7 @@ internal object PackageInstallerStager {
     }
 
     fun resumePendingInstallIfPossible(activity: Activity) {
+        UpdateCacheManager.cleanStaleApkAfterUpgrade(activity)
         val staged = pendingConfirmIntent
         if (staged != null) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || activity.packageManager.canRequestPackageInstalls()) {
@@ -259,7 +260,12 @@ internal object PackageInstallerStager {
         val path = DebugPrefs.pendingApk(activity) ?: return
         val apk = File(path)
         if (!apk.exists() || apk.length() == 0L) {
-            DebugPrefs.setPendingApk(activity, null)
+            UpdateCacheManager.clearAllCachedFiles(activity)
+            return
+        }
+        val archiveCode = UpdateIntegrityVerifier.getArchiveVersionCode(activity.packageManager, apk.absolutePath)
+        if (archiveCode == null || archiveCode <= app.harvester.companion.BuildConfig.VERSION_CODE.toLong()) {
+            UpdateCacheManager.clearAllCachedFiles(activity)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
@@ -268,16 +274,24 @@ internal object PackageInstallerStager {
         val activeName = UpdatePrefs.activeVersionName(activity).ifBlank { pendingVersionName }
         val activeCode = UpdatePrefs.activeVersionCode(activity)
         val expectedSha = UpdatePrefs.activeSha256(activity)
+        if (activeCode in 1..app.harvester.companion.BuildConfig.VERSION_CODE || expectedSha.isBlank()) {
+            UpdateCacheManager.clearAllCachedFiles(activity)
+            return
+        }
         val state = UpdateRepository.downloadState.value
         if (state is UpdateDownloadState.ReadyToInstall && state.stagedSessionId != null) {
             launchFileProviderInstaller(activity, apk)
         } else {
             val appCtx = activity.applicationContext
             stagingScope.launch {
+                val postCleanupCode = UpdateIntegrityVerifier.getArchiveVersionCode(appCtx.packageManager, apk.absolutePath)
+                if (!apk.exists() || postCleanupCode == null || postCleanupCode <= app.harvester.companion.BuildConfig.VERSION_CODE.toLong()) {
+                    UpdateCacheManager.clearAllCachedFiles(appCtx)
+                    return@launch
+                }
                 val verified = UpdateIntegrityVerifier.verifyApk(appCtx, apk, expectedSha)
                 if (!verified.isValid) {
-                    runCatching { apk.delete() }
-                    DebugPrefs.setPendingApk(appCtx, null)
+                    UpdateCacheManager.clearAllCachedFiles(appCtx)
                     UpdateRepository.onInstallError(
                         appCtx,
                         verified.errorReason ?: "Package verification failed",

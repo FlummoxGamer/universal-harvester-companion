@@ -51,6 +51,7 @@ internal object UserscriptRegistryBuilder {
         val appCtx = ctx.applicationContext
         if (!UserscriptStore.isEnabled(appCtx, name)) return null
         val script = UserscriptManager.loadScript(appCtx, name) ?: return null
+        UserscriptDependencyCache.ensureCachedSync(appCtx, script)
         val globalCfg = UserscriptSettingsStore.getGlobal(appCtx)
         val packet = buildPacket(appCtx, script, globalCfg) ?: return null
         val resourcesRoot = JSONObject()
@@ -193,7 +194,17 @@ internal object UserscriptRegistryBuilder {
         val excludes = UserscriptSettingsStore.effectiveExcludes(script, cfg)
         val effectiveGrants = UserscriptSettingsStore.effectiveGrants(script, cfg)
         val effectiveConnects = UserscriptSettingsStore.effectiveConnects(script, cfg)
-        val requires = UserscriptDependencyCache.loadCachedRequires(ctx, script)
+        val requires = if (script.requires.isEmpty()) {
+            emptyList()
+        } else {
+            val loaded = UserscriptDependencyCache.loadCachedRequires(ctx, script)
+            if (loaded.size < script.requires.size) {
+                UserscriptDependencyCache.cacheRequires(ctx, script)
+                UserscriptDependencyCache.loadCachedRequires(ctx, script)
+            } else {
+                loaded
+            }
+        }
         val effectiveRunAt = cfg.runAtOverride.ifBlank { script.runAt }
         val effectiveInjectInto = cfg.injectIntoOverride.ifBlank {
             if (script.injectInto != "auto") script.injectInto else globalCfg.defaultInjectInto

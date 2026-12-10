@@ -40,7 +40,7 @@ object UserscriptSyntaxChecker {
             }
         }
 
-        // 2. Lexical JavaScript delimiter & literal balance pass
+        // 2. Lexical JavaScript delimiter & literal balance pass (regex-aware)
         val stack = ArrayDeque<OpenToken>()
         var i = 0
         var line = 1
@@ -49,6 +49,9 @@ object UserscriptSyntaxChecker {
         var inTemplate = false
         var inLineComment = false
         var inBlockComment = false
+        var inRegex = false
+        var inRegexClass = false
+        var canStartRegex = true
         var blockCommentStartLine = 1
         var stringStartLine = 1
         var escaped = false
@@ -59,13 +62,18 @@ object UserscriptSyntaxChecker {
             val next = if (i + 1 < len) source[i + 1] else '\u0000'
 
             if (c == '\n') {
-                if (inSingle || inDouble) {
-                    issues += SyntaxIssue(stringStartLine, Severity.ERROR, "Unterminated string literal")
+                if (inSingle || inDouble || inRegex) {
+                    if (inSingle || inDouble) {
+                        issues += SyntaxIssue(stringStartLine, Severity.ERROR, "Unterminated string literal")
+                    }
                     inSingle = false
                     inDouble = false
+                    inRegex = false
+                    inRegexClass = false
                 }
                 inLineComment = false
                 escaped = false
+                canStartRegex = true
                 line++
                 i++
                 continue
@@ -86,6 +94,23 @@ object UserscriptSyntaxChecker {
                 continue
             }
 
+            if (inRegex) {
+                if (escaped) {
+                    escaped = false
+                } else if (c == '\\') {
+                    escaped = true
+                } else if (c == '[') {
+                    inRegexClass = true
+                } else if (c == ']' && inRegexClass) {
+                    inRegexClass = false
+                } else if (c == '/' && !inRegexClass) {
+                    inRegex = false
+                    canStartRegex = false
+                }
+                i++
+                continue
+            }
+
             if (inSingle || inDouble || inTemplate) {
                 if (escaped) {
                     escaped = false
@@ -97,9 +122,16 @@ object UserscriptSyntaxChecker {
                     i++
                     continue
                 }
-                if (inSingle && c == '\'') inSingle = false
-                else if (inDouble && c == '"') inDouble = false
-                else if (inTemplate && c == '`') inTemplate = false
+                if (inSingle && c == '\'') {
+                    inSingle = false
+                    canStartRegex = false
+                } else if (inDouble && c == '"') {
+                    inDouble = false
+                    canStartRegex = false
+                } else if (inTemplate && c == '`') {
+                    inTemplate = false
+                    canStartRegex = false
+                }
                 i++
                 continue
             }
@@ -115,21 +147,34 @@ object UserscriptSyntaxChecker {
                 i += 2
                 continue
             }
+            if (c == '/' && canStartRegex) {
+                inRegex = true
+                inRegexClass = false
+                escaped = false
+                i++
+                continue
+            }
 
             when (c) {
                 '\'' -> {
                     inSingle = true
                     stringStartLine = line
+                    canStartRegex = false
                 }
                 '"' -> {
                     inDouble = true
                     stringStartLine = line
+                    canStartRegex = false
                 }
                 '`' -> {
                     inTemplate = true
                     stringStartLine = line
+                    canStartRegex = false
                 }
-                '(', '{', '[' -> stack.addLast(OpenToken(c, line))
+                '(', '{', '[' -> {
+                    stack.addLast(OpenToken(c, line))
+                    canStartRegex = true
+                }
                 ')', '}', ']' -> {
                     val expected = when (c) {
                         ')' -> '('
@@ -145,6 +190,15 @@ object UserscriptSyntaxChecker {
                         } else {
                             stack.removeLast()
                         }
+                    }
+                    canStartRegex = (c == '}')
+                }
+                '=', ',', ':', ';', '!', '?', '&', '|', '+', '-', '*', '%', '^', '~', '<', '>' -> {
+                    canStartRegex = true
+                }
+                else -> {
+                    if (!c.isWhitespace()) {
+                        canStartRegex = false
                     }
                 }
             }

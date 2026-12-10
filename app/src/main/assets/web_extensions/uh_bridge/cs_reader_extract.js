@@ -17,7 +17,9 @@
         "www.youtube.com", "m.youtube.com", "youtube.com",
         "mail.google.com", "calendar.google.com", "drive.google.com", "docs.google.com",
         "maps.google.com", "web.whatsapp.com", "discord.com", "open.spotify.com",
-        "www.netflix.com", "music.youtube.com"
+        "www.netflix.com", "music.youtube.com", "search.brave.com",
+        "www.instagram.com", "instagram.com", "www.facebook.com", "m.facebook.com",
+        "www.tiktok.com", "www.twitch.tv"
     ]);
 
     function getText() {
@@ -73,9 +75,11 @@
             const u = new URL(href);
             if (u.protocol !== "http:" && u.protocol !== "https:") return true;
             const host = u.hostname.toLowerCase();
+            const path = (u.pathname || "/").toLowerCase();
             if (EXCLUDED_HOSTS.has(host)) return true;
-            if ((host.includes("google.") || host === "www.bing.com" || host === "duckduckgo.com") &&
-                (u.pathname === "/search" || u.pathname === "/")) {
+            if ((host.includes("google.") || host === "www.bing.com" || host === "bing.com" ||
+                host === "duckduckgo.com" || host === "html.duckduckgo.com" || host.endsWith(".search.yahoo.com")) &&
+                (path === "/search" || path === "/images" || path === "/videos" || path === "/")) {
                 return true;
             }
             return false;
@@ -113,7 +117,7 @@
     function scoreCandidate(el, rootId) {
         if (!isNodeVisible(el, rootId)) return -1;
         const textLen = getTextLen(el);
-        if (textLen < 160) return -1;
+        if (textLen < 220) return -1;
 
         const clsId = (typeof el.className === "string" ? el.className : "") + " " + (el.id || "");
         let score = 0;
@@ -124,30 +128,33 @@
         else if (tag === "DIV") score += 5;
 
         if (POSITIVE_RE.test(clsId)) score += 28;
-        if (UNLIKELY_RE.test(clsId)) score -= 32;
+        if (UNLIKELY_RE.test(clsId)) score -= 35;
 
-        const paragraphs = el.querySelectorAll("p, li, blockquote, pre");
+        const paragraphs = el.querySelectorAll("p, blockquote, pre");
         let paraChars = 0;
         let goodParas = 0;
         for (let i = 0; i < paragraphs.length; i++) {
-            const len = getTextLen(paragraphs[i]);
-            if (len >= 28) {
+            const p = paragraphs[i];
+            if (!isNodeVisible(p, rootId)) continue;
+            if (p.closest("nav, aside, footer, form, [role='navigation'], [role='dialog']")) continue;
+            const len = getTextLen(p);
+            if (len >= 40) {
                 goodParas++;
                 paraChars += Math.min(len, 600);
             }
         }
-        score += goodParas * 8 + Math.min(paraChars / 42, 95);
+        score += goodParas * 9 + Math.min(paraChars / 40, 95);
 
         const links = el.querySelectorAll("a");
         let linkChars = 0;
         for (let i = 0; i < links.length; i++) linkChars += getTextLen(links[i]);
         const linkDensity = textLen > 0 ? (linkChars / textLen) : 1;
-        if (linkDensity > 0.55) score -= 45;
+        if (linkDensity > 0.50) score -= 48;
 
         return score;
     }
 
-    function findBestRoot(rootId) {
+    function findBestCandidate(rootId) {
         const direct = document.querySelector("article, main, [role='main']");
         let best = null;
         let bestScore = -1;
@@ -163,29 +170,97 @@
                 best = el;
             }
         }
+        return { best, bestScore, direct };
+    }
 
+    function findBestRoot(rootId) {
+        const { best, bestScore, direct } = findBestCandidate(rootId);
         if (best && bestScore >= 24) return best;
         if (direct && getTextLen(direct) >= 180) return direct;
         return document.body;
     }
 
+    function hasArticleMetadata() {
+        try {
+            const ogType = (document.querySelector("meta[property='og:type']")?.getAttribute("content") || "").toLowerCase();
+            if (ogType.includes("article")) return true;
+            if (document.querySelector("article, [itemtype*='Article'], [itemtype*='NewsArticle'], [itemtype*='BlogPosting']")) {
+                return true;
+            }
+            const ldScripts = document.querySelectorAll("script[type='application/ld+json']");
+            for (let i = 0; i < Math.min(ldScripts.length, 6); i++) {
+                const raw = ldScripts[i].textContent || "";
+                if (/"@type"\s*:\s*"?(NewsArticle|Article|BlogPosting|ScholarlyArticle|Report|TechArticle)\b/i.test(raw)) {
+                    return true;
+                }
+            }
+        } catch (_e) {}
+        return false;
+    }
+
     function checkEligibility(rootId) {
         if (!document.body || isExcludedUrl(location.href)) return false;
-        const best = findBestRoot(rootId);
-        if (!best) return false;
-        const paras = best.querySelectorAll("p, article, li, blockquote, pre, h2, h3");
-        let totalChars = 0;
-        let blocks = 0;
-        for (let i = 0; i < paras.length; i++) {
-            if (!isNodeVisible(paras[i], rootId)) continue;
-            const len = getTextLen(paras[i]);
-            if (len >= 24) {
-                totalChars += len;
-                blocks++;
+
+        let pathname = "/";
+        try {
+            pathname = new URL(location.href).pathname || "/";
+        } catch (_e) {}
+        const isRootLanding = pathname === "/" || pathname === "/index.html" || pathname === "/index.htm";
+        const articleSignal = hasArticleMetadata();
+
+        const { best, bestScore } = findBestCandidate(rootId);
+        const bodyFallbackScore = !best ? scoreCandidate(document.body, rootId) : bestScore;
+        const candidate = best || (bodyFallbackScore >= 36 ? document.body : null);
+        if (!candidate) return false;
+
+        const effectiveScore = best ? bestScore : bodyFallbackScore;
+        if (effectiveScore < (articleSignal ? 30 : 38)) return false;
+
+        const candidateTextLen = getTextLen(candidate);
+        if (candidateTextLen < 520) return false;
+
+        const links = candidate.querySelectorAll("a");
+        let linkChars = 0;
+        for (let i = 0; i < links.length; i++) linkChars += getTextLen(links[i]);
+        const linkDensity = linkChars / Math.max(1, candidateTextLen);
+        if (linkDensity > 0.44) return false;
+
+        const controls = candidate.querySelectorAll("button, input:not([type='hidden']), select, textarea").length;
+        if (controls > 12 && (candidateTextLen / controls) < 70) return false;
+
+        const proseBlocks = candidate.querySelectorAll("p, blockquote, pre");
+        let proseChars = 0;
+        let proseCount = 0;
+        let longProseCount = 0;
+        for (let i = 0; i < proseBlocks.length; i++) {
+            const p = proseBlocks[i];
+            if (!isNodeVisible(p, rootId)) continue;
+            if (p.closest("nav, aside, footer, form, [role='navigation'], [role='dialog'], [aria-modal='true']")) {
+                continue;
             }
-            if (totalChars >= 240 && blocks >= 2) return true;
+            const clsId = (typeof p.className === "string" ? p.className : "") + " " + (p.id || "");
+            if (UNLIKELY_RE.test(clsId)) continue;
+            const txt = ((p.textContent) || "").replace(/\s+/g, " ").trim();
+            const len = txt.length;
+            if (len < 45) continue;
+            const words = txt.split(" ").length;
+            if (words < 7 && !/[.!?。！？]/.test(txt)) continue;
+            proseChars += len;
+            proseCount++;
+            if (len >= 85) longProseCount++;
         }
-        return getTextLen(best) >= 380;
+
+        if (isRootLanding) {
+            return articleSignal &&
+                proseCount >= 5 &&
+                longProseCount >= 3 &&
+                proseChars >= 850 &&
+                linkDensity <= 0.34;
+        }
+
+        if (proseCount < 3 || proseChars < 500) return false;
+        if (longProseCount < 2 && proseChars < 900) return false;
+        return true;
     }
 
     function normalizeEligibilityHref(raw) {

@@ -24,6 +24,7 @@ import androidx.navigation.NavController
 import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.R
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.browser.menu.BrowserExtensionsSheet
 import app.harvester.companion.browser.menu.CaptureQuickSheet
 import app.harvester.companion.browser.menu.ExtensionPopupSheet
@@ -65,6 +66,23 @@ internal fun UhGlobalToolbarModals(
     val showSavePdfSheet by viewModel.showSavePdfSheet.collectAsState()
     val pendingExternalAppPrompt by viewModel.pendingExternalAppPrompt.collectAsState()
     val pendingExtensionPrompt by UhExtensionManager.pendingPrompt.collectAsState()
+
+    val hasAddToHome = showAddToHomeDialog && displayUrl.isNotBlank() && displayUrl != "about:blank"
+    val popupSession = activePopupExtension?.popupSession
+    val activePrompt = pendingExtensionPrompt
+    val anyModalOpen = showSearchEnginePicker ||
+        showScriptsSheet ||
+        showCaptureQuickSheet ||
+        showTranslateSheet ||
+        hasAddToHome ||
+        showSavePdfSheet ||
+        pendingExternalAppPrompt != null ||
+        showExtensionsSheet ||
+        (isHostResumed && activePopupExtension != null && popupSession != null) ||
+        (isHostResumed && activePrompt != null)
+    if (anyModalOpen) {
+        TrackBrowserBlockingOverlay()
+    }
 
     if (showSearchEnginePicker) {
         UHSearchEnginePicker(
@@ -203,8 +221,7 @@ internal fun UhGlobalToolbarModals(
         )
     }
 
-    val popupSession = activePopupExtension?.popupSession
-    if (activePopupExtension != null && popupSession != null) {
+    if (isHostResumed && activePopupExtension != null && popupSession != null) {
         ExtensionPopupSheet(
             extensionId = activePopupExtension.id,
             extensionName = activePopupExtension.name?.ifBlank { activePopupExtension.id } ?: activePopupExtension.id,
@@ -212,7 +229,6 @@ internal fun UhGlobalToolbarModals(
         )
     }
 
-    val activePrompt = pendingExtensionPrompt
     if (isHostResumed && activePrompt != null) {
         ExtensionPermissionPromptSheet(prompt = activePrompt)
     }

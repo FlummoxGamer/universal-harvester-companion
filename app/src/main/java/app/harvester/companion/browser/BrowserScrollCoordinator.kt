@@ -1,8 +1,8 @@
 package app.harvester.companion.browser
 
-import android.content.res.Configuration
 import android.content.res.Resources
 import android.os.SystemClock
+import app.harvester.companion.browser.viewmodel.BrowserToolbarMotionController
 import mozilla.components.browser.engine.gecko.GeckoEngineSession
 import mozilla.components.concept.engine.EngineSession
 import org.mozilla.geckoview.GeckoSession
@@ -11,19 +11,23 @@ import java.util.WeakHashMap
 import kotlin.math.abs
 
 /**
- * Coordinates 1:1 dynamic toolbar hide/reveal tracking directly from GeckoView's
- * [GeckoSession.ScrollDelegate], supporting gentle up-scroll reveal, page-bottom reveal,
- * and automatic reset on navigation or tab changes without breaking existing delegates.
+ * Coordinates smooth dynamic toolbar hide/reveal tracking directly from GeckoView's
+ * [GeckoSession.ScrollDelegate], committing toolbar transitions cleanly on finger lift
+ * so continuous up/down thumb movement never jitters the toolbar and modal sheets stay isolated.
  */
 internal class BrowserScrollCoordinator(
     private val resources: Resources,
     private val viewModel: BrowserViewModel,
-) {
+) : BrowserToolbarMotionController.ScrollTouchListener {
+
     companion object {
-        private const val DOWN_SLOP_DP = 5f
-        private const val GENTLE_UP_SLOP_DP = 10f
-        private const val GENTLE_UP_SNAP_DP = 24f
         private const val TOP_LOCK_PX = 4
+        private const val MIN_HIDE_DRAG_DP = 18f
+        private const val MIN_SHOW_DRAG_DP = 10f
+        private const val INERTIAL_SHOW_DP = 22f
+        private const val INERTIAL_HIDE_DP = 32f
+        private const val FLING_VELOCITY_DP_PER_SEC = 340f
+        private const val POST_TOUCH_COOLDOWN_MS = 140L
         private const val ENGINE_SCROLL_RECENT_MS = 220L
 
         private val geckoSessionField: Field? by lazy {
@@ -47,9 +51,13 @@ internal class BrowserScrollCoordinator(
     private val attachedDelegates = WeakHashMap<GeckoSession, ChainedScrollDelegate>()
     private var currentSession: GeckoSession? = null
     private var lastScrollY: Int = -1
-    private var downAccumPx = 0f
-    private var upAccumPx = 0f
+    private var touchNetDeltaPx = 0f
+    private var touchSawEngineScroll = false
+    private var inertialDownPx = 0f
+    private var inertialUpPx = 0f
     private var lastAtBottom = false
+    private var lastTouchEndAtMs = 0L
+    private var lastTouchEndDidReveal = false
 
     @Volatile
     var lastEngineScrollAtMs: Long = 0L
@@ -76,22 +84,75 @@ internal class BrowserScrollCoordinator(
 
     fun resetBaseline() {
         lastScrollY = -1
-        downAccumPx = 0f
-        upAccumPx = 0f
+        touchNetDeltaPx = 0f
+        touchSawEngineScroll = false
+        inertialDownPx = 0f
+        inertialUpPx = 0f
         lastAtBottom = false
     }
 
+    override fun onTouchStarted() {
+        touchNetDeltaPx = 0f
+        touchSawEngineScroll = false
+        inertialDownPx = 0f
+        inertialUpPx = 0f
+    }
+
+    override fun onTouchEnded(velocityPxPerSec: Float, density: Float) {
+        val scrolled = touchSawEngineScroll
+        val netDelta = touchNetDeltaPx
+        touchSawEngineScroll = false
+        touchNetDeltaPx = 0f
+        inertialDownPx = 0f
+        inertialUpPx = 0f
+        lastTouchEndAtMs = SystemClock.elapsedRealtime()
+        lastTouchEndDidReveal = false
+
+        if (!canProcessAutoHide() || !scrolled) {
+            return
+        }
+
+        if (lastScrollY in 0..TOP_LOCK_PX || !viewModel.isPageScrollable.value) {
+            if (viewModel.toolbarHideProgress.value > 0f) {
+                viewModel.snapToolbarProgress(hide = false, animate = true)
+                lastTouchEndDidReveal = true
+            }
+            return
+        }
+
+        val flingThreshold = FLING_VELOCITY_DP_PER_SEC * density
+        val minHidePx = MIN_HIDE_DRAG_DP * density
+        val minShowPx = MIN_SHOW_DRAG_DP * density
+
+        val hideNow = viewModel.toolbarHideProgress.value >= 0.5f
+        when {
+            velocityPxPerSec > flingThreshold || (!hideNow && netDelta >= minHidePx) -> {
+                viewModel.snapToolbarProgress(hide = true, animate = true)
+            }
+            velocityPxPerSec < -flingThreshold || (hideNow && netDelta <= -minShowPx) -> {
+                viewModel.snapToolbarProgress(hide = false, animate = true)
+                lastTouchEndDidReveal = true
+            }
+        }
+    }
+
     fun onPageScrollMetrics(scrollable: Boolean, atBottom: Boolean, atTop: Boolean) {
+        if (BrowserOverlayTracker.hasBlockingOverlay.value) {
+            return
+        }
         viewModel.setPageScrollable(scrollable)
         if (!scrollable) {
             lastAtBottom = false
+            return
+        }
+        if (viewModel.isUserTouchActive()) {
+            lastAtBottom = atBottom
             return
         }
         val progress = viewModel.toolbarHideProgress.value
         if (atTop && progress > 0f) {
             viewModel.snapToolbarProgress(hide = false, animate = true)
         } else if (atBottom && !lastAtBottom && progress > 0f) {
-            // Reveal cleanly on reaching page bottom so footer controls and navbars remain accessible
             viewModel.snapToolbarProgress(hide = false, animate = true)
         }
         lastAtBottom = atBottom
@@ -99,6 +160,15 @@ internal class BrowserScrollCoordinator(
 
     fun hasRecentEngineScroll(): Boolean {
         return (SystemClock.elapsedRealtime() - lastEngineScrollAtMs) < ENGINE_SCROLL_RECENT_MS
+    }
+
+    private fun canProcessAutoHide(): Boolean {
+        return viewModel.isAutoHideBarEnabled.value &&
+            !viewModel.isEditing.value &&
+            !viewModel.showFindInPage.value &&
+            !viewModel.showZoomBar.value &&
+            !viewModel.isImmersiveFullscreen.value &&
+            !BrowserOverlayTracker.hasBlockingOverlay.value
     }
 
     private fun handleEngineScrollChanged(session: GeckoSession, scrollY: Int) {
@@ -110,24 +180,20 @@ internal class BrowserScrollCoordinator(
         viewModel.reportEngineScrollActivity()
 
         if (prev < 0) return
-        if (!viewModel.isAutoHideBarEnabled.value ||
-            viewModel.isEditing.value ||
-            viewModel.showFindInPage.value ||
-            viewModel.showZoomBar.value ||
-            viewModel.isImmersiveFullscreen.value
-        ) {
-            downAccumPx = 0f
-            upAccumPx = 0f
+        if (!canProcessAutoHide()) {
+            touchNetDeltaPx = 0f
+            inertialDownPx = 0f
+            inertialUpPx = 0f
             return
         }
 
         val viewportH = resources.displayMetrics.heightPixels.coerceAtLeast(480)
         val dy = y - prev
-        // Ignore large programmatic anchor/restoration jumps that shouldn't snap Chrome unexpectedly
         if (abs(dy) > (viewportH * 0.72f).toInt()) {
-            downAccumPx = 0f
-            upAccumPx = 0f
-            if (y <= TOP_LOCK_PX) {
+            touchNetDeltaPx = 0f
+            inertialDownPx = 0f
+            inertialUpPx = 0f
+            if (y <= TOP_LOCK_PX && !viewModel.isUserTouchActive()) {
                 viewModel.snapToolbarProgress(hide = false, animate = true)
             }
             return
@@ -137,9 +203,15 @@ internal class BrowserScrollCoordinator(
             viewModel.setPageScrollable(true)
         }
 
+        if (viewModel.isUserTouchActive()) {
+            touchSawEngineScroll = true
+            touchNetDeltaPx += dy.toFloat()
+            return
+        }
+
         if (y <= TOP_LOCK_PX) {
-            downAccumPx = 0f
-            upAccumPx = 0f
+            inertialDownPx = 0f
+            inertialUpPx = 0f
             if (viewModel.toolbarHideProgress.value > 0f) {
                 viewModel.snapToolbarProgress(hide = false, animate = true)
             }
@@ -147,58 +219,27 @@ internal class BrowserScrollCoordinator(
         }
 
         val density = resources.displayMetrics.density
-        val effectiveBarPx = resolveEffectiveBarPx(density)
-        val downSlop = DOWN_SLOP_DP * density
-        val upSlop = GENTLE_UP_SLOP_DP * density
-        val gentleSnap = GENTLE_UP_SNAP_DP * density
+        val hideNow = viewModel.toolbarHideProgress.value >= 0.5f
+        val sinceTouchEnd = SystemClock.elapsedRealtime() - lastTouchEndAtMs
+        if (sinceTouchEnd < POST_TOUCH_COOLDOWN_MS && lastTouchEndDidReveal && dy > 0) {
+            return
+        }
 
         if (dy > 0) {
-            upAccumPx = 0f
-            downAccumPx += dy.toFloat()
-            if (downAccumPx >= downSlop && viewModel.toolbarHideProgress.value < 1f) {
-                val effectiveDelta = if (downAccumPx - dy < downSlop) {
-                    (downAccumPx - downSlop).coerceAtLeast(0f)
-                } else {
-                    dy.toFloat()
-                }
-                if (effectiveDelta > 0f) {
-                    viewModel.dragToolbarProgressBy(
-                        deltaProgress = effectiveDelta / effectiveBarPx.toFloat(),
-                        scheduleSettle = true,
-                    )
-                }
+            inertialUpPx = 0f
+            inertialDownPx += dy.toFloat()
+            if (!hideNow && inertialDownPx >= INERTIAL_HIDE_DP * density) {
+                inertialDownPx = 0f
+                viewModel.snapToolbarProgress(hide = true, animate = true)
             }
         } else if (dy < 0) {
-            downAccumPx = 0f
-            upAccumPx += (-dy).toFloat()
-            val progress = viewModel.toolbarHideProgress.value
-            if (progress > 0f && upAccumPx >= upSlop) {
-                if (upAccumPx >= gentleSnap && !viewModel.isUserTouchActive()) {
-                    // Gentle upward scroll reveal without forcing the user to drag the full bar height
-                    viewModel.snapToolbarProgress(hide = false, animate = true)
-                } else {
-                    val effectiveUp = if (upAccumPx - (-dy) < upSlop) {
-                        (upAccumPx - upSlop).coerceAtLeast(0f)
-                    } else {
-                        (-dy).toFloat()
-                    }
-                    if (effectiveUp > 0f) {
-                        viewModel.dragToolbarProgressBy(
-                            deltaProgress = -effectiveUp / (effectiveBarPx * 0.85f),
-                            scheduleSettle = true,
-                        )
-                    }
-                }
+            inertialDownPx = 0f
+            inertialUpPx += (-dy).toFloat()
+            if (hideNow && inertialUpPx >= INERTIAL_SHOW_DP * density) {
+                inertialUpPx = 0f
+                viewModel.snapToolbarProgress(hide = false, animate = true)
             }
         }
-    }
-
-    private fun resolveEffectiveBarPx(density: Float): Int {
-        val measured = viewModel.measuredToolbarHeightPx.value
-        if (measured > 0) return measured.coerceAtLeast(1)
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val fallbackDp = if (isLandscape) 50f else 58f
-        return (fallbackDp * density).toInt().coerceAtLeast(1)
     }
 
     private fun unwrapGeckoSession(engineSession: EngineSession?): GeckoSession? {

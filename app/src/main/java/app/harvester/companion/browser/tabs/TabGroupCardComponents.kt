@@ -79,11 +79,11 @@ internal fun TabGroupGridCard(
         else -> groupColor.copy(alpha = 0.48f)
     }
     val cardShape = RoundedCornerShape(20.dp)
-    val activeHeaderTint = if (containsSelected && !isDropTarget) {
-        groupColor.copy(alpha = if (palette.isDark) 0.16f else 0.09f)
-    } else {
-        Color.Transparent
-    }
+    val isActiveGroup = containsSelected && !isDropTarget
+    val headerBg = if (isActiveGroup) groupColor else palette.headerFrostBg
+    val headerFg = if (isActiveGroup) Color.White else if (isDropTarget) groupColor else palette.onSurface
+    val badgeBg = if (isActiveGroup) Color.White.copy(alpha = 0.24f) else groupColor.copy(alpha = 0.18f)
+    val badgeFg = if (isActiveGroup) Color.White else groupColor
 
     Box(modifier = modifier.fillMaxWidth()) {
         Surface(
@@ -108,8 +108,7 @@ internal fun TabGroupGridCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.headerFrostBg)
-                        .background(activeHeaderTint)
+                        .background(headerBg)
                         .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -117,12 +116,12 @@ internal fun TabGroupGridCard(
                         modifier = Modifier
                             .size(9.dp)
                             .clip(CircleShape)
-                            .background(groupColor),
+                            .background(if (isActiveGroup) Color.White else groupColor),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = if (isDropTarget) "Add to ${group.name}" else group.name,
-                        color = if (isDropTarget) groupColor else palette.onSurface,
+                        color = headerFg,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -132,12 +131,12 @@ internal fun TabGroupGridCard(
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(groupColor.copy(alpha = 0.18f))
+                            .background(badgeBg)
                             .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
                             text = "${members.size}",
-                            color = groupColor,
+                            color = badgeFg,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -150,7 +149,7 @@ internal fun TabGroupGridCard(
                             Icon(
                                 painter = painterResource(id = R.drawable.uh_ic_more_24),
                                 contentDescription = "Group options",
-                                tint = palette.onSurfaceSubtle,
+                                tint = if (isActiveGroup) Color.White.copy(alpha = 0.92f) else palette.onSurfaceSubtle,
                                 modifier = Modifier.size(14.dp),
                             )
                         }
@@ -172,8 +171,8 @@ internal fun TabGroupGridCard(
                     }
                 }
                 HorizontalDivider(
-                    thickness = 0.6.dp,
-                    color = if (containsSelected) groupColor.copy(alpha = 0.35f) else palette.subtleBorder.copy(alpha = 0.65f),
+                    thickness = if (isActiveGroup) 0.dp else 0.6.dp,
+                    color = if (isActiveGroup) Color.Transparent else palette.subtleBorder.copy(alpha = 0.65f),
                 )
 
                 Box(

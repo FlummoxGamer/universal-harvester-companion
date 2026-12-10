@@ -4,17 +4,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -27,7 +24,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -35,32 +31,33 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.userscript.UserscriptSyntaxChecker
 
 @Composable
 internal fun UserscriptSciFiCodeArea(
+    palette: EditorPalette,
     value: TextFieldValue,
+    highlightedText: AnnotatedString?,
     onValueChange: (TextFieldValue) -> Unit,
     placeholder: String,
     fontSizeSp: Float,
     wordWrap: Boolean,
     syntaxIssues: List<UserscriptSyntaxChecker.SyntaxIssue>,
-    findMatches: List<IntRange>,
-    activeMatchIndex: Int,
     vScroll: ScrollState,
     cursorLine: Int,
     cursorCol: Int,
-    lineCount: Int,
+    startLineNumber: Int,
+    windowLineCount: Int,
+    totalLineCount: Int,
     onFontSizeDelta: (Float) -> Unit,
     onToggleWordWrap: () -> Unit,
     modifier: Modifier = Modifier,
@@ -77,7 +74,7 @@ internal fun UserscriptSciFiCodeArea(
     val lineHeightPx = with(density) { codeLineHeight.toPx() }
     val verticalPadPx = with(density) { verticalPad.toPx() }
 
-    val digits = lineCount.coerceAtLeast(1).toString().length.coerceAtLeast(2)
+    val digits = totalLineCount.coerceAtLeast(1).toString().length.coerceAtLeast(2)
     val gutterWidth = (digits * (fontSizeSp * 0.62f) + 22f).dp
 
     val errorLines = remember(syntaxIssues) {
@@ -88,20 +85,22 @@ internal fun UserscriptSciFiCodeArea(
 
     val lineStartOffsets = remember(value.text, wordWrap) {
         if (!wordWrap) IntArray(0)
-        else computeLineStartOffsets(value.text)
+        else UserscriptDocumentWindowController.computeLineStarts(value.text)
     }
 
-    val visualTransformation = remember(findMatches, activeMatchIndex) {
-        UserscriptVisualTransformation(findMatches, activeMatchIndex)
+    val visualTransformation = remember(highlightedText) {
+        PreHighlightedVisualTransformation(highlightedText)
     }
+
+    val localCursorLineIdx = (cursorLine - startLineNumber).coerceIn(0, (windowLineCount - 1).coerceAtLeast(0))
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Sci-fi telemetry & diagnostics header bar
-        SciFiTelemetryStrip(
+        EditorTelemetryStrip(
+            palette = palette,
             syntaxIssues = syntaxIssues,
             cursorLine = cursorLine,
             cursorCol = cursorCol,
-            lineCount = lineCount,
+            lineCount = totalLineCount,
             fontSizeSp = fontSizeSp,
             wordWrap = wordWrap,
             expanded = showAllIssues,
@@ -110,14 +109,13 @@ internal fun UserscriptSciFiCodeArea(
             onToggleWordWrap = onToggleWordWrap,
         )
 
-        // Deep obsidian code viewport + glowing cyan hairline
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(SciFiEditorColors.CanvasBg)
-                .border(1.dp, SciFiEditorColors.CyanAccent.copy(alpha = 0.24f), RoundedCornerShape(14.dp)),
+                .background(palette.canvasBg)
+                .border(1.dp, palette.hudBorder, RoundedCornerShape(14.dp)),
         ) {
             val gutterStyle = TextStyle(
                 fontFamily = FontFamily.Monospace,
@@ -125,17 +123,15 @@ internal fun UserscriptSciFiCodeArea(
                 lineHeight = codeLineHeight,
             )
 
-            // Virtualized sci-fi line number gutter (supports both wrapped & unwrapped lines)
             Canvas(
                 modifier = Modifier
                     .width(gutterWidth)
                     .fillMaxHeight()
-                    .background(SciFiEditorColors.GutterBg)
+                    .background(palette.gutterBg)
                     .clipToBounds(),
             ) {
-                // Glowing cyan-tinted gutter divider
                 drawLine(
-                    color = SciFiEditorColors.CyanAccent.copy(alpha = 0.22f),
+                    color = palette.hudBorder,
                     start = Offset(size.width - 1f, 0f),
                     end = Offset(size.width - 1f, size.height),
                     strokeWidth = 1f,
@@ -152,8 +148,9 @@ internal fun UserscriptSciFiCodeArea(
                         val yBot = verticalPadPx + layout.getLineBottom(visualLine) - scrollOffset
                         if (yBot < 0f) continue
                         if (yTop > size.height) break
-                        val lineNum = idx + 1
+                        val lineNum = startLineNumber + idx
                         drawGutterRow(
+                            palette = palette,
                             lineNum = lineNum,
                             yTop = yTop,
                             rowHeight = (yBot - yTop).coerceAtLeast(lineHeightPx),
@@ -164,15 +161,16 @@ internal fun UserscriptSciFiCodeArea(
                         )
                     }
                 } else {
-                    val firstLine = ((scrollOffset - verticalPadPx) / lineHeightPx).toInt().coerceAtLeast(0)
+                    val firstIdx = ((scrollOffset - verticalPadPx) / lineHeightPx).toInt().coerceAtLeast(0)
                     val visibleRows = (size.height / lineHeightPx).toInt() + 3
-                    val lastLine = (firstLine + visibleRows).coerceAtMost((lineCount - 1).coerceAtLeast(0))
+                    val lastIdx = (firstIdx + visibleRows).coerceAtMost((windowLineCount - 1).coerceAtLeast(0))
 
-                    for (idx in firstLine..lastLine) {
-                        val lineNum = idx + 1
+                    for (idx in firstIdx..lastIdx) {
+                        val lineNum = startLineNumber + idx
                         val yTop = verticalPadPx + (idx * lineHeightPx) - scrollOffset
                         if (yTop + lineHeightPx < 0f || yTop > size.height) continue
                         drawGutterRow(
+                            palette = palette,
                             lineNum = lineNum,
                             yTop = yTop,
                             rowHeight = lineHeightPx,
@@ -185,30 +183,28 @@ internal fun UserscriptSciFiCodeArea(
                 }
             }
 
-            // Code input pane with active-line scan highlight
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
             ) {
-                // Subtle active-line scanner highlight
                 Canvas(modifier = Modifier.fillMaxSize().clipToBounds()) {
                     val scrollOffset = vScroll.value.toFloat()
                     val layout = textLayout
                     val activeTop: Float
                     val activeHeight: Float
-                    if (wordWrap && layout != null && cursorLine - 1 in lineStartOffsets.indices) {
+                    if (wordWrap && layout != null && localCursorLineIdx in lineStartOffsets.indices) {
                         val off = value.selection.start.coerceIn(0, layout.layoutInput.text.length)
                         val vLine = layout.getLineForOffset(off)
                         activeTop = verticalPadPx + layout.getLineTop(vLine) - scrollOffset
                         activeHeight = (layout.getLineBottom(vLine) - layout.getLineTop(vLine)).coerceAtLeast(lineHeightPx)
                     } else {
-                        activeTop = verticalPadPx + ((cursorLine - 1) * lineHeightPx) - scrollOffset
+                        activeTop = verticalPadPx + (localCursorLineIdx * lineHeightPx) - scrollOffset
                         activeHeight = lineHeightPx
                     }
                     if (activeTop + activeHeight >= 0f && activeTop <= size.height) {
                         drawRect(
-                            color = SciFiEditorColors.ActiveLineBg.copy(alpha = 0.65f),
+                            color = palette.activeLineBg,
                             topLeft = Offset(0f, activeTop),
                             size = Size(size.width, activeHeight),
                         )
@@ -225,7 +221,7 @@ internal fun UserscriptSciFiCodeArea(
                     if (value.text.isEmpty() && placeholder.isNotBlank()) {
                         Text(
                             text = placeholder,
-                            color = SciFiEditorColors.TextMuted.copy(alpha = 0.55f),
+                            color = palette.textMuted.copy(alpha = 0.55f),
                             fontFamily = FontFamily.Monospace,
                             fontSize = codeFontSize,
                             lineHeight = codeLineHeight,
@@ -238,12 +234,12 @@ internal fun UserscriptSciFiCodeArea(
                         onValueChange = onValueChange,
                         visualTransformation = visualTransformation,
                         textStyle = TextStyle(
-                            color = SciFiEditorColors.TextPrimary,
+                            color = palette.textPrimary,
                             fontFamily = FontFamily.Monospace,
                             fontSize = codeFontSize,
                             lineHeight = codeLineHeight,
                         ),
-                        cursorBrush = SolidColor(SciFiEditorColors.CyanAccent),
+                        cursorBrush = SolidColor(palette.accent),
                         onTextLayout = { textLayout = it },
                         modifier = Modifier
                             .then(if (wordWrap) Modifier.fillMaxWidth() else Modifier.width(3600.dp))
@@ -256,6 +252,7 @@ internal fun UserscriptSciFiCodeArea(
 }
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGutterRow(
+    palette: EditorPalette,
     lineNum: Int,
     yTop: Float,
     rowHeight: Float,
@@ -266,19 +263,19 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGutterRow(
 ) {
     if (isActive) {
         drawRect(
-            color = SciFiEditorColors.CyanAccent.copy(alpha = 0.12f),
+            color = palette.accent.copy(alpha = 0.12f),
             topLeft = Offset(0f, yTop),
             size = Size(size.width - 1f, rowHeight),
         )
         drawRect(
-            color = SciFiEditorColors.CyanAccent,
+            color = palette.accent,
             topLeft = Offset(0f, yTop + 2f),
             size = Size(2.5f, (rowHeight - 4f).coerceAtLeast(4f)),
         )
     }
     if (isError) {
         drawCircle(
-            color = SciFiEditorColors.Crimson,
+            color = palette.errorColor,
             radius = 3f,
             center = Offset(7f, yTop + rowHeight / 2f),
         )
@@ -287,132 +284,13 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawGutterRow(
     val layout = textMeasurer.measure(label, style = gutterStyle)
     val xPos = (size.width - layout.size.width - 8f).coerceAtLeast(10f)
     val textColor = when {
-        isError -> SciFiEditorColors.Crimson
-        isActive -> SciFiEditorColors.CyanAccent
-        else -> SciFiEditorColors.TextMuted.copy(alpha = 0.72f)
+        isError -> palette.errorColor
+        isActive -> palette.accent
+        else -> palette.textMuted.copy(alpha = 0.72f)
     }
     drawText(
         textLayoutResult = layout,
         color = textColor,
         topLeft = Offset(xPos, yTop + ((rowHeight - layout.size.height) / 2f)),
     )
-}
-
-@Composable
-private fun SciFiTelemetryStrip(
-    syntaxIssues: List<UserscriptSyntaxChecker.SyntaxIssue>,
-    cursorLine: Int,
-    cursorCol: Int,
-    lineCount: Int,
-    fontSizeSp: Float,
-    wordWrap: Boolean,
-    expanded: Boolean,
-    onToggleExpanded: () -> Unit,
-    onFontSizeDelta: (Float) -> Unit,
-    onToggleWordWrap: () -> Unit,
-) {
-    val hasErrors = syntaxIssues.any { it.severity == UserscriptSyntaxChecker.Severity.ERROR }
-    val hasWarnings = !hasErrors && syntaxIssues.isNotEmpty()
-    val statusColor = when {
-        hasErrors -> SciFiEditorColors.Crimson
-        hasWarnings -> SciFiEditorColors.Amber
-        else -> SciFiEditorColors.Emerald
-    }
-    val statusText = when {
-        syntaxIssues.isEmpty() -> "OK"
-        syntaxIssues.size == 1 -> "L${syntaxIssues.first().line}: ${syntaxIssues.first().message}"
-        else -> "L${syntaxIssues.first().line}: ${syntaxIssues.first().message} (+${syntaxIssues.size - 1})"
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(SciFiEditorColors.HudSurface)
-            .border(1.dp, statusColor.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-            .clickable(enabled = syntaxIssues.size > 1, onClick = onToggleExpanded)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = "● $statusText",
-                color = statusColor,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = "Ln $cursorLine:$cursorCol · ${lineCount}L",
-                color = SciFiEditorColors.CyanAccent.copy(alpha = 0.9f),
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-            )
-            MiniToggleChip(label = "WRAP", active = wordWrap, onClick = onToggleWordWrap)
-            MiniToggleChip(label = "A-", active = false, onClick = { onFontSizeDelta(-1f) })
-            MiniToggleChip(label = "${fontSizeSp.toInt()}", active = false, onClick = { onFontSizeDelta(1f) })
-        }
-
-        if (expanded && syntaxIssues.size > 1) {
-            Spacer(modifier = Modifier.height(4.dp))
-            syntaxIssues.drop(1).take(6).forEach { issue ->
-                Text(
-                    text = "L${issue.line}: ${issue.message}",
-                    color = SciFiEditorColors.TextPrimary.copy(alpha = 0.88f),
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.5.sp,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MiniToggleChip(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(if (active) SciFiEditorColors.CyanAccent.copy(alpha = 0.2f) else SciFiEditorColors.HudElevated)
-            .border(
-                1.dp,
-                if (active) SciFiEditorColors.CyanAccent.copy(alpha = 0.55f) else SciFiEditorColors.HudBorder,
-                RoundedCornerShape(6.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            color = if (active) SciFiEditorColors.CyanAccent else SciFiEditorColors.TextPrimary,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
-    }
-}
-
-private fun computeLineStartOffsets(text: String): IntArray {
-    var lines = 1
-    for (i in text.indices) {
-        if (text[i] == '\n') lines++
-    }
-    val starts = IntArray(lines)
-    starts[0] = 0
-    var idx = 1
-    for (i in text.indices) {
-        if (text[i] == '\n' && idx < lines) {
-            starts[idx++] = i + 1
-        }
-    }
-    return starts
 }

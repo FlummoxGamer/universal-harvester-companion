@@ -86,6 +86,71 @@ internal object WallpaperVideoFfmpegTrimmer {
         )
     }
 
+    fun bakeLoopFromUriAsync(
+        ctx: Context,
+        uri: Uri,
+        destDir: File,
+        startMs: Long,
+        endMs: Long,
+        loopMode: WallpaperLoopMode,
+        onProgress: ((Float) -> Unit)?,
+        cancelToken: WallpaperMediaProcessor.TrimCancellationToken?,
+    ): File? {
+        if (loopMode == WallpaperLoopMode.STANDARD) return null
+        val safInput = try {
+            FFmpegKitConfig.getSafParameterForRead(ctx, uri)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        val outFile = File(destDir, "motion_${System.currentTimeMillis()}.mp4")
+        val rawDurSec = ((endMs - startMs).coerceAtLeast(1000L)) / 1000.0
+        val startStr = "%.3f".format(Locale.US, startMs.coerceAtLeast(0L) / 1000.0)
+
+        val (cmd, targetDurationMs) = when (loopMode) {
+            WallpaperLoopMode.SEAMLESS_FADE -> {
+                if (rawDurSec < 1.4) return null
+                val durStr = "%.3f".format(Locale.US, rawDurSec)
+                val fadeSec = (rawDurSec * 0.18).coerceIn(0.35, 0.65)
+                val offsetSec = (rawDurSec - 2.0 * fadeSec).coerceAtLeast(0.20)
+                val fadeStr = "%.3f".format(Locale.US, fadeSec)
+                val offsetStr = "%.3f".format(Locale.US, offsetSec)
+                val filter = "[0:v]scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease," +
+                    "scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30,setpts=PTS-STARTPTS,split[v1][v2];" +
+                    "[v1]trim=start=$fadeStr,setpts=PTS-STARTPTS[main];" +
+                    "[v2]trim=start=0:duration=$fadeStr,setpts=PTS-STARTPTS[head];" +
+                    "[main][head]xfade=transition=fade:duration=$fadeStr:offset=$offsetStr,format=yuv420p[out]"
+                val command = "-y -ss $startStr -t $durStr -i \"$safInput\" -filter_complex \"$filter\" " +
+                    "-map \"[out]\" -c:v libx264 -preset ultrafast -tune fastdecode -crf 20 -an -movflags +faststart \"${outFile.absolutePath}\""
+                command to ((rawDurSec - fadeSec).coerceAtLeast(0.5) * 1000.0)
+            }
+            WallpaperLoopMode.BOOMERANG -> {
+                val cappedHalfSec = rawDurSec.coerceIn(1.0, 10.0)
+                val durStr = "%.3f".format(Locale.US, cappedHalfSec)
+                val filter = "[0:v]scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease," +
+                    "scale=trunc(iw/2)*2:trunc(ih/2)*2,fps=30,setpts=PTS-STARTPTS,split[f][r];" +
+                    "[r]reverse,setpts=PTS-STARTPTS[rev];" +
+                    "[f][rev]concat=n=2:v=1:a=0,format=yuv420p[out]"
+                val command = "-y -ss $startStr -t $durStr -i \"$safInput\" -filter_complex \"$filter\" " +
+                    "-map \"[out]\" -c:v libx264 -preset ultrafast -tune fastdecode -crf 20 -an -movflags +faststart \"${outFile.absolutePath}\""
+                command to (cappedHalfSec * 2.0 * 1000.0)
+            }
+            WallpaperLoopMode.STANDARD -> return null
+        }
+
+        return runFfmpegAsyncWithProgress(
+            cmd = cmd,
+            outFile = outFile,
+            targetDurationMs = targetDurationMs,
+            basePct = 0.14f,
+            maxPct = 0.93f,
+            timeoutSeconds = 60L,
+            onProgress = onProgress,
+            cancelToken = cancelToken,
+            verifyTrack = true,
+        )
+    }
+
     private fun runFfmpegAsyncWithProgress(
         cmd: String,
         outFile: File,

@@ -19,6 +19,8 @@
     let syncedScriptCount = 0;
     const recentSpaNav = new Map();
     const scriptPolicyMap = new Map();
+    const cachedBundlesByName = new Map();
+    let cachedSyncShared = { gmData: {}, resources: {}, securityPolicy: null };
 
     function reportNativeLog(scriptName, level, message, pageUrl) {
         try {
@@ -45,6 +47,7 @@
         registeredHandles = [];
         seedHandle = null;
         scriptPolicyMap.clear();
+        cachedBundlesByName.clear();
         if (prevSeed) {
             try { await prevSeed.unregister(); } catch (_e) {}
         }
@@ -163,6 +166,7 @@
                 });
                 if (gen !== registryGeneration) break;
                 if (bundle && bundle.packet) {
+                    cachedBundlesByName.set(scriptName, bundle);
                     if (bundle.resources || bundle.gmData || bundle.securityPolicy) {
                         await registerSeed(bundle.gmData || {}, bundle.resources || {}, gen, bundle.securityPolicy || manifest.securityPolicy);
                     }
@@ -208,7 +212,12 @@
             currentAllowInPrivateTabs = msg.allowInPrivateTabs === true;
             clearRegisteredScripts().then(() => {
                 if (gen === registryGeneration) {
-                    return registerSeed(msg.gmData || {}, msg.resources || {}, gen, msg.securityPolicy || null);
+                    cachedSyncShared = {
+                        gmData: msg.gmData || {},
+                        resources: msg.resources || {},
+                        securityPolicy: msg.securityPolicy || null
+                    };
+                    return registerSeed(cachedSyncShared.gmData, cachedSyncShared.resources, gen, cachedSyncShared.securityPolicy);
                 }
             });
             return true;
@@ -217,6 +226,19 @@
             if (activeSyncGen && Number(msg.generation) !== activeSyncGen) return true;
             if (msg.packet) {
                 syncedScriptCount++;
+                const pName = String(msg.packet.name || "");
+                if (pName) {
+                    const gmSlice = {};
+                    const resSlice = {};
+                    if (cachedSyncShared.gmData && cachedSyncShared.gmData[pName]) gmSlice[pName] = cachedSyncShared.gmData[pName];
+                    if (cachedSyncShared.resources && cachedSyncShared.resources[pName]) resSlice[pName] = cachedSyncShared.resources[pName];
+                    cachedBundlesByName.set(pName, {
+                        packet: msg.packet,
+                        gmData: gmSlice,
+                        resources: resSlice,
+                        securityPolicy: cachedSyncShared.securityPolicy
+                    });
+                }
                 const allow = typeof msg.allowInPrivateTabs === "boolean"
                     ? msg.allowInPrivateTabs
                     : currentAllowInPrivateTabs;
@@ -315,10 +337,16 @@
             const name = String(names[i] || "");
             if (!name) continue;
             try {
-                const bundle = await api.runtime.sendNativeMessage("uhApp", {
-                    type: "GET_USERSCRIPT_ITEM",
-                    name: name
-                });
+                let bundle = cachedBundlesByName.get(name);
+                if (!bundle) {
+                    bundle = await api.runtime.sendNativeMessage("uhApp", {
+                        type: "GET_USERSCRIPT_ITEM",
+                        name: name
+                    });
+                    if (bundle && bundle.packet) {
+                        cachedBundlesByName.set(name, bundle);
+                    }
+                }
                 if (!bundle || !bundle.packet || !bundle.packet.code) continue;
                 scriptPolicyMap.set(String(bundle.packet.name || name), {
                     connects: Array.isArray(bundle.packet.connects) ? bundle.packet.connects.slice() : [],

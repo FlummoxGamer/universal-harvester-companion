@@ -32,6 +32,7 @@ import coil.compose.AsyncImage
  */
 @Composable
 internal fun UhAddressBarLeadingIcons(
+    isEditing: Boolean,
     iconState: Int,
     scriptMatchCount: Int,
     isCaptureActive: Boolean,
@@ -40,26 +41,28 @@ internal fun UhAddressBarLeadingIcons(
     onSearchEngineClick: () -> Unit,
     onLockClick: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .clip(CircleShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onScriptMenuClick() },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(id = R.drawable.ic_code),
-            contentDescription = "Userscripts",
-            tint = if (scriptMatchCount > 0 || isCaptureActive) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-            modifier = Modifier.size(20.dp),
-        )
+    if (!isEditing) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) { onScriptMenuClick() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_code),
+                contentDescription = "Userscripts",
+                tint = if (scriptMatchCount > 0 || isCaptureActive) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 
     Box(
@@ -208,30 +211,32 @@ internal fun UhAddressBarTrailingActions(
             }
         }
 
-        UhAddressBarTabBadge(
-            tabCount = tabCount,
-            isEditing = isEditing,
-            hasPageUrl = hasPageUrl,
-            isPrivate = isPrivate,
-            isCurrentTabPinned = isCurrentTabPinned,
-            isCurrentTabMuted = isCurrentTabMuted,
-            onTabCountClick = onTabCountClick,
-            onQuickNewTab = onQuickNewTab,
-            onQuickNewPrivateTab = onQuickNewPrivateTab,
-            onQuickDuplicateTab = onQuickDuplicateTab,
-            onQuickTogglePinTab = onQuickTogglePinTab,
-            onQuickToggleMuteTab = onQuickToggleMuteTab,
-            onQuickCloseCurrentTab = onQuickCloseCurrentTab,
-            onQuickCloseAllTabs = onQuickCloseAllTabs,
-        )
-
-        IconButton(onClick = onMenuClick, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_menu),
-                contentDescription = "Menu",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp),
+        if (!isEditing) {
+            UhAddressBarTabBadge(
+                tabCount = tabCount,
+                isEditing = isEditing,
+                hasPageUrl = hasPageUrl,
+                isPrivate = isPrivate,
+                isCurrentTabPinned = isCurrentTabPinned,
+                isCurrentTabMuted = isCurrentTabMuted,
+                onTabCountClick = onTabCountClick,
+                onQuickNewTab = onQuickNewTab,
+                onQuickNewPrivateTab = onQuickNewPrivateTab,
+                onQuickDuplicateTab = onQuickDuplicateTab,
+                onQuickTogglePinTab = onQuickTogglePinTab,
+                onQuickToggleMuteTab = onQuickToggleMuteTab,
+                onQuickCloseCurrentTab = onQuickCloseCurrentTab,
+                onQuickCloseAllTabs = onQuickCloseAllTabs,
             )
+
+            IconButton(onClick = onMenuClick, modifier = Modifier.size(width = 40.dp, height = 48.dp)) {
+                Icon(
+                    painter = painterResource(id = R.drawable.ic_menu),
+                    contentDescription = "Menu",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
     }
 }

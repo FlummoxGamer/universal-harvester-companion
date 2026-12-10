@@ -241,6 +241,16 @@ fun BrowserOverlays(
         val activeRename = renamePrompt ?: controllerRename
         val activeAlert = downloadAlert ?: controllerAlert
 
+        val anyBlockingOverlay = activeHitMenu != null ||
+            ocrResultText != null ||
+            (readerState.controlsSheetVisible && readerState.isActive) ||
+            activeRename != null ||
+            activeAlert != null ||
+            pendingUserscript != null
+        if (anyBlockingOverlay) {
+            TrackBrowserBlockingOverlay()
+        }
+
         BrowserRenameDownloadDialog(
             state = activeRename,
             onDismiss = {

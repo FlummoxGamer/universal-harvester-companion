@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge FP Module 3D: Classic Worker, Module Worker & SharedWorker Parity
 // Injects a native-cloaked prelude mirroring per-domain UA, appVersion,
-// Linux armv81 platform, hardwareConcurrency, languages, WebGL GPU profile,
+// Linux aarch64 platform, hardwareConcurrency, languages, WebGL GPU profile,
 // OffscreenCanvas farbling, and UTC parity across Worker realms.
 // -----------------------------------------------------------------------------
 ((root) => {
@@ -16,7 +16,7 @@
 
         const buildWorkerPrelude = () => {
             const ident = resolveDomainIdentity(fpState.sessionKey, fpState.originBase, fpState.rawInitialUa || "");
-            const effPlatform = ident.isDesktop ? "Linux x86_64" : "Linux armv81";
+            const effPlatform = ident.isDesktop ? "Linux x86_64" : "Linux aarch64";
             const effCores = HARDWARE_CORE_POOL[fnv1a(`${fpState.seed}:hwcores`) % HARDWARE_CORE_POOL.length];
             const gpu = typeof selectWebGlProfile === "function"
                 ? selectWebGlProfile(fpState.seed, fnv1a, createPrng)

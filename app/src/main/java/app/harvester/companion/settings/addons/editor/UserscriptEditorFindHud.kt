@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +46,7 @@ internal fun findAllMatches(text: String, query: String, matchCase: Boolean): Li
 
 @Composable
 internal fun UserscriptEditorFindHud(
+    palette: EditorPalette,
     findQuery: String,
     onFindQueryChange: (String) -> Unit,
     replaceQuery: String,
@@ -69,18 +69,18 @@ internal fun UserscriptEditorFindHud(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(SciFiEditorColors.HudSurface)
-            .border(1.dp, SciFiEditorColors.CyanAccent.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
+            .background(palette.hudSurface)
+            .border(1.dp, palette.accent.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Row 1: Find input + Match Case + Counter + Prev/Next + Close
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             HudInputField(
+                palette = palette,
                 value = findQuery,
                 onValueChange = onFindQueryChange,
                 placeholder = "Find...",
@@ -90,6 +90,7 @@ internal fun UserscriptEditorFindHud(
             )
 
             HudChipButton(
+                palette = palette,
                 label = "Aa",
                 active = matchCase,
                 onClick = onToggleMatchCase,
@@ -98,39 +99,39 @@ internal fun UserscriptEditorFindHud(
             val counterText = if (matchCount == 0) "0/0" else "${(activeMatchIndex + 1).coerceIn(1, matchCount)}/$matchCount"
             Text(
                 text = counterText,
-                color = if (matchCount > 0) SciFiEditorColors.CyanAccent else SciFiEditorColors.TextMuted,
+                color = if (matchCount > 0) palette.accent else palette.textMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
             )
 
-            HudChipButton(label = "▲", active = false, enabled = matchCount > 0, onClick = onPrevMatch)
-            HudChipButton(label = "▼", active = false, enabled = matchCount > 0, onClick = onNextMatch)
+            HudChipButton(palette = palette, label = "▲", active = false, enabled = matchCount > 0, onClick = onPrevMatch)
+            HudChipButton(palette = palette, label = "▼", active = false, enabled = matchCount > 0, onClick = onNextMatch)
 
             Box(
                 modifier = Modifier
                     .size(26.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(SciFiEditorColors.HudElevated)
+                    .background(palette.hudElevated)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.uh_ic_close_24),
                     contentDescription = "Close find bar",
-                    tint = SciFiEditorColors.TextMuted,
+                    tint = palette.textMuted,
                     modifier = Modifier.size(14.dp),
                 )
             }
         }
 
-        // Row 2: Replace + Replace All + Jump to Line
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             HudInputField(
+                palette = palette,
                 value = replaceQuery,
                 onValueChange = onReplaceQueryChange,
                 placeholder = "Replace...",
@@ -139,10 +140,11 @@ internal fun UserscriptEditorFindHud(
                 onImeAction = onReplaceOne,
             )
 
-            HudChipButton(label = "One", active = false, enabled = matchCount > 0, onClick = onReplaceOne)
-            HudChipButton(label = "All", active = false, enabled = matchCount > 0, onClick = onReplaceAll)
+            HudChipButton(palette = palette, label = "One", active = false, enabled = matchCount > 0, onClick = onReplaceOne)
+            HudChipButton(palette = palette, label = "All", active = false, enabled = matchCount > 0, onClick = onReplaceAll)
 
             HudInputField(
+                palette = palette,
                 value = jumpLineText,
                 onValueChange = { raw -> onJumpLineChange(raw.filter { it.isDigit() }.take(6)) },
                 placeholder = ":Ln",
@@ -152,10 +154,11 @@ internal fun UserscriptEditorFindHud(
                     val line = jumpLineText.toIntOrNull()
                     if (line != null && line > 0) onJumpToLine(line)
                 },
-                modifier = Modifier.width(56.dp),
+                modifier = Modifier.width(58.dp),
             )
 
             HudChipButton(
+                palette = palette,
                 label = "Go",
                 active = jumpLineText.isNotEmpty(),
                 enabled = jumpLineText.toIntOrNull()?.let { it > 0 } == true,
@@ -170,6 +173,7 @@ internal fun UserscriptEditorFindHud(
 
 @Composable
 private fun HudInputField(
+    palette: EditorPalette,
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -182,15 +186,15 @@ private fun HudInputField(
         modifier = modifier
             .height(30.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(SciFiEditorColors.CanvasBg)
-            .border(1.dp, SciFiEditorColors.HudBorder, RoundedCornerShape(8.dp))
+            .background(palette.canvasBg)
+            .border(1.dp, palette.hudBorder, RoundedCornerShape(8.dp))
             .padding(horizontal = 8.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         if (value.isEmpty()) {
             Text(
                 text = placeholder,
-                color = SciFiEditorColors.TextMuted.copy(alpha = 0.7f),
+                color = palette.textMuted.copy(alpha = 0.72f),
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.5.sp,
                 maxLines = 1,
@@ -201,11 +205,11 @@ private fun HudInputField(
             onValueChange = onValueChange,
             singleLine = true,
             textStyle = TextStyle(
-                color = SciFiEditorColors.TextPrimary,
+                color = palette.textPrimary,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 11.5.sp,
             ),
-            cursorBrush = SolidColor(SciFiEditorColors.CyanAccent),
+            cursorBrush = SolidColor(palette.accent),
             keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
             keyboardActions = KeyboardActions(
                 onSearch = { onImeAction() },
@@ -219,20 +223,21 @@ private fun HudInputField(
 
 @Composable
 private fun HudChipButton(
+    palette: EditorPalette,
     label: String,
     active: Boolean,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val bg = when {
-        !enabled -> SciFiEditorColors.HudElevated.copy(alpha = 0.4f)
-        active -> SciFiEditorColors.CyanAccent.copy(alpha = 0.22f)
-        else -> SciFiEditorColors.HudElevated
+        !enabled -> palette.hudElevated.copy(alpha = 0.4f)
+        active -> palette.accent.copy(alpha = 0.18f)
+        else -> palette.hudElevated
     }
     val fg = when {
-        !enabled -> SciFiEditorColors.TextMuted.copy(alpha = 0.45f)
-        active -> SciFiEditorColors.CyanAccent
-        else -> SciFiEditorColors.TextPrimary
+        !enabled -> palette.textMuted.copy(alpha = 0.45f)
+        active -> palette.accent
+        else -> palette.textPrimary
     }
     Box(
         modifier = Modifier
@@ -241,7 +246,7 @@ private fun HudChipButton(
             .background(bg)
             .border(
                 1.dp,
-                if (active) SciFiEditorColors.CyanAccent.copy(alpha = 0.6f) else SciFiEditorColors.HudBorder,
+                if (active) palette.accent.copy(alpha = 0.55f) else palette.hudBorder,
                 RoundedCornerShape(7.dp),
             )
             .clickable(enabled = enabled, onClick = onClick)

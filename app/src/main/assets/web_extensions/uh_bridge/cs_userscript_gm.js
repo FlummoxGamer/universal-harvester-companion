@@ -159,9 +159,11 @@
             const cssText = String(css == null ? "" : css);
             const styleEl = document.createElement("style");
             styleEl.setAttribute("data-uh-userscript", sn);
-            styleEl.textContent = cssText;
-            const target = document.head || document.documentElement;
-            if (target) target.appendChild(styleEl);
+            try {
+                styleEl.textContent = cssText;
+                const target = document.head || document.documentElement;
+                if (target) target.appendChild(styleEl);
+            } catch (_e) {}
             api.runtime.sendMessage({ type: "UH_INSERT_CSS", css: cssText }).catch(() => {});
             return styleEl;
         }
@@ -304,15 +306,31 @@
             removeValueChangeListener: (id) => { gmRemoveValueChangeListener(id); return Promise.resolve(); },
             addStyle: (css) => Promise.resolve(gmAddStyle(css)),
             addElement: (a, b, c) => Promise.resolve(gmAddElement(a, b, c)),
-            xmlHttpRequest: (d) => new Promise((resolve, reject) => {
-                const copy = Object.assign({}, d || {});
-                const userLoad = copy.onload;
-                const userErr = copy.onerror;
-                copy.onload = (r) => { if (typeof userLoad === "function") try { userLoad(r); } catch (_e) {} resolve(r); };
-                copy.onerror = (e) => { if (typeof userErr === "function") try { userErr(e); } catch (_e) {} reject(e); };
-                net.gmXmlhttpRequest(copy);
+            xmlHttpRequest: (d) => {
+                let handle = null;
+                const promise = new Promise((resolve, reject) => {
+                    const copy = Object.assign({}, d || {});
+                    const userLoad = copy.onload;
+                    const userErr = copy.onerror;
+                    const userAbort = copy.onabort;
+                    copy.onload = (r) => { if (typeof userLoad === "function") try { userLoad(r); } catch (_e) {} resolve(r); };
+                    copy.onerror = (e) => { if (typeof userErr === "function") try { userErr(e); } catch (_e) {} reject(e); };
+                    copy.onabort = (e) => { if (typeof userAbort === "function") try { userAbort(e); } catch (_e) {} reject(e); };
+                    handle = net.gmXmlhttpRequest(copy);
+                });
+                promise.abort = () => { if (handle && typeof handle.abort === "function") handle.abort(); };
+                return promise;
+            },
+            download: (a, b) => new Promise((resolve, reject) => {
+                const d = typeof a === "string"
+                    ? { url: a, name: typeof b === "string" ? b : "" }
+                    : Object.assign({}, a || {});
+                const ul = d.onload;
+                const ue = d.onerror;
+                d.onload = (r) => { if (typeof ul === "function") try { ul(r); } catch (_e) {} resolve(r); };
+                d.onerror = (e) => { if (typeof ue === "function") try { ue(e); } catch (_e) {} reject(e); };
+                net.gmDownload(d);
             }),
-            download: (a, b) => Promise.resolve(net.gmDownload(a, b)),
             openInTab: (u, o) => Promise.resolve(net.gmOpenInTab(u, o)),
             setClipboard: (t) => { net.gmSetClipboard(t); return Promise.resolve(); },
             notification: (a, b) => { net.gmNotification(a, b); return Promise.resolve(); },

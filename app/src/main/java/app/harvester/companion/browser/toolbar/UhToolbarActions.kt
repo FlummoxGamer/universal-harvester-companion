@@ -233,11 +233,16 @@ internal fun buildUhToolbarActions(
     val closeStripTab: (String) -> Unit = { tabId ->
         val target = browserState.tabs.firstOrNull { it.id == tabId }
         if (target != null) {
+            val pos = TabGroupStore.captureOrderSnapshot(tabId, target.content.private)
             val rec = ClosedTabRecord(
                 url = target.content.url.ifBlank { "about:blank" },
                 title = target.content.title,
                 isPrivate = target.content.private,
-                groupSnapshot = TabGroupStore.groupForTab(tabId)
+                groupSnapshot = TabGroupStore.groupForTab(tabId),
+                originalOrderIndex = pos.orderIndex,
+                originalTrayIndex = pos.trayIndex,
+                originalGroupTabIndex = pos.groupMemberIndex,
+                wasPinned = !target.content.private && TabMetaStore.isPinned(tabId),
             )
             TabGroupStore.removeTabFromGroups(tabId)
             TabMetaStore.unpinTab(tabId)
@@ -295,11 +300,15 @@ internal fun buildUhToolbarActions(
             } else {
                 val ids = normalTargets.map { it.id }
                 val records = normalTargets.map { t ->
+                    val pos = TabGroupStore.captureOrderSnapshot(t.id, isPrivate = false)
                     ClosedTabRecord(
                         url = t.content.url.ifBlank { "about:blank" },
                         title = t.content.title,
                         isPrivate = false,
-                        groupSnapshot = TabGroupStore.groupForTab(t.id)
+                        groupSnapshot = TabGroupStore.groupForTab(t.id),
+                        originalOrderIndex = pos.orderIndex,
+                        originalTrayIndex = pos.trayIndex,
+                        originalGroupTabIndex = pos.groupMemberIndex,
                     )
                 }
                 ids.forEach {

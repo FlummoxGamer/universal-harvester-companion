@@ -50,6 +50,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import app.harvester.companion.UHLog
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.wallpaper.WallpaperLoopMode
 import app.harvester.companion.wallpaper.WallpaperMediaProcessor
 import app.harvester.companion.wallpaper.WallpaperPlaybackController
 import app.harvester.companion.wallpaper.WallpaperVideoSurface
@@ -109,6 +110,7 @@ class TrimVideoActivity : AppCompatActivity() {
                 val mainHandler = remember { Handler(Looper.getMainLooper()) }
                 var frames by remember { mutableStateOf<List<Bitmap>>(emptyList()) }
                 var isPlaying by remember { mutableStateOf(true) }
+                var selectedLoopMode by remember { mutableStateOf(WallpaperLoopMode.STANDARD) }
                 var currentPlayheadSec by remember { mutableFloatStateOf(0f) }
                 var isProcessing by remember { mutableStateOf(false) }
                 var processingLabel by remember { mutableStateOf("Cutting lossless clip…") }
@@ -181,22 +183,28 @@ class TrimVideoActivity : AppCompatActivity() {
 
                 fun processAndOpenPreview(useFullShortVideo: Boolean) {
                     if (isProcessing) return
-                    val allowFullVerbatim = !isLongVideo && (
-                        useFullShortVideo ||
-                            (absStartSec <= 0.15f && (durationSec - absEndSec) <= 0.25f)
-                        )
+                    val allowFullVerbatim = selectedLoopMode == WallpaperLoopMode.STANDARD &&
+                        !isLongVideo && (
+                            useFullShortVideo ||
+                                (absStartSec <= 0.15f && (durationSec - absEndSec) <= 0.25f)
+                            )
 
-                    val startSec = if (allowFullVerbatim) null else absStartSec.coerceAtLeast(0f)
-                    val clipDuration = if (allowFullVerbatim) {
-                        null
-                    } else {
-                        (absEndSec - absStartSec).coerceIn(1f, MAX_CLIP_DURATION_SEC)
+                    val startSec = when {
+                        allowFullVerbatim -> null
+                        useFullShortVideo && !isLongVideo -> 0f
+                        else -> absStartSec.coerceAtLeast(0f)
+                    }
+                    val clipDuration = when {
+                        allowFullVerbatim -> null
+                        useFullShortVideo && !isLongVideo -> durationSec.coerceIn(1f, MAX_CLIP_DURATION_SEC)
+                        else -> (absEndSec - absStartSec).coerceIn(1f, MAX_CLIP_DURATION_SEC)
                     }
 
-                    processingLabel = if (allowFullVerbatim) {
-                        "Saving untouched original…"
-                    } else {
-                        "Cutting lossless ${"%.1f".format(Locale.US, clipDuration ?: 0f)}s clip…"
+                    processingLabel = when {
+                        allowFullVerbatim -> "Saving untouched original…"
+                        selectedLoopMode == WallpaperLoopMode.SEAMLESS_FADE -> "Baking seamless loop…"
+                        selectedLoopMode == WallpaperLoopMode.BOOMERANG -> "Baking boomerang loop…"
+                        else -> "Cutting lossless ${"%.1f".format(Locale.US, clipDuration ?: 0f)}s clip…"
                     }
                     isProcessing = true
                     progressFraction = 0.08f
@@ -212,6 +220,7 @@ class TrimVideoActivity : AppCompatActivity() {
                         videoUri = videoUri,
                         startSec = startSec,
                         clipDuration = clipDuration,
+                        loopMode = selectedLoopMode,
                         cancelToken = cancelToken,
                         onProgress = { pct -> progressFraction = pct },
                         onStageChanged = { stage -> processingLabel = stage },
@@ -318,6 +327,8 @@ class TrimVideoActivity : AppCompatActivity() {
                                 currentPlayheadSec = currentPlayheadSec,
                                 frames = frames,
                                 isPlaying = isPlaying,
+                                selectedLoopMode = selectedLoopMode,
+                                onLoopModeChange = { selectedLoopMode = it },
                                 onTogglePlay = onTogglePlay,
                                 onWindowStartChange = onWindowStartChange,
                                 onLocalRangeChange = onLocalRangeChange,
@@ -379,6 +390,8 @@ class TrimVideoActivity : AppCompatActivity() {
                                 currentPlayheadSec = currentPlayheadSec,
                                 frames = frames,
                                 isPlaying = isPlaying,
+                                selectedLoopMode = selectedLoopMode,
+                                onLoopModeChange = { selectedLoopMode = it },
                                 onTogglePlay = onTogglePlay,
                                 onWindowStartChange = onWindowStartChange,
                                 onLocalRangeChange = onLocalRangeChange,

@@ -457,7 +457,23 @@
             if (pageNonce) {
                 scriptEl.setAttribute("nonce", pageNonce);
             }
-            scriptEl.textContent = wrapped;
+            let payload = wrapped;
+            try {
+                const tt = window.trustedTypes;
+                if (tt && typeof tt.createPolicy === "function") {
+                    if (!Core.__uhTtPolicy) {
+                        Core.__uhTtPolicy = tt.createPolicy("uh_us_exec", {
+                            createScript: function (src) { return src; }
+                        });
+                    }
+                    if (Core.__uhTtPolicy && typeof Core.__uhTtPolicy.createScript === "function") {
+                        payload = Core.__uhTtPolicy.createScript(wrapped);
+                    }
+                }
+            } catch (_e) {
+                payload = wrapped;
+            }
+            scriptEl.textContent = payload;
             try {
                 parent.appendChild(scriptEl);
             } finally {

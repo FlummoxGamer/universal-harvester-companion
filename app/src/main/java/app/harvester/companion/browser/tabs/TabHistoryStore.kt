@@ -20,7 +20,11 @@ data class ClosedTabRecord(
     val title: String,
     val isPrivate: Boolean = false,
     val closedAt: Long = System.currentTimeMillis(),
-    val groupSnapshot: TabGroup? = null
+    val groupSnapshot: TabGroup? = null,
+    val originalOrderIndex: Int = -1,
+    val originalTrayIndex: Int = -1,
+    val originalGroupTabIndex: Int = -1,
+    val wasPinned: Boolean = false,
 )
 
 data class UndoTabBatch(

@@ -1,6 +1,5 @@
 package app.harvester.companion.settings.addons.editor
 
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -10,37 +9,9 @@ import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 
-internal object SciFiEditorColors {
-    val CanvasBg = Color(0xFF070B14)
-    val GutterBg = Color(0xFF0B1120)
-    val HudSurface = Color(0xFF0D1526)
-    val HudElevated = Color(0xFF131F38)
-    val HudBorder = Color(0xFF1E3A5F)
-    val CyanAccent = Color(0xFF22D3EE)
-    val IndigoAccent = Color(0xFF818CF8)
-    val Emerald = Color(0xFF34D399)
-    val Amber = Color(0xFFFBBF24)
-    val Crimson = Color(0xFFFB7185)
-    val TextPrimary = Color(0xFFE2E8F0)
-    val TextMuted = Color(0xFF64748B)
-    val ActiveLineBg = Color(0xFF16243D)
-
-    val TokenKeyword = Color(0xFFC084FC)
-    val TokenString = Color(0xFF34D399)
-    val TokenComment = Color(0xFF64748B)
-    val TokenNumber = Color(0xFFFBBF24)
-    val TokenBuiltin = Color(0xFF38BDF8)
-    val TokenMetaBanner = Color(0xFF22D3EE)
-    val TokenMetaKey = Color(0xFF818CF8)
-    val TokenMetaVal = Color(0xFF6EE7B7)
-    val TokenOperator = Color(0xFF94A3B8)
-    val MatchBg = Color(0x55FBBF24)
-    val ActiveMatchBg = Color(0xAA22D3EE)
-}
-
 internal object UserscriptSyntaxHighlighter {
 
-    private const val MAX_HIGHLIGHT_CHARS = 45_000
+    private const val MAX_HIGHLIGHT_CHARS = 70_000
 
     private val KEYWORDS = hashSetOf(
         "async", "await", "break", "case", "catch", "class", "const", "continue",
@@ -57,30 +28,32 @@ internal object UserscriptSyntaxHighlighter {
         "Map", "Set", "RegExp", "JSON", "Math", "Date", "MutationObserver",
         "URL", "URLSearchParams", "CustomEvent", "Event", "unsafeWindow", "GM",
         "GM_info", "GM_getValue", "GM_setValue", "GM_deleteValue", "GM_listValues",
-        "GM_addStyle", "GM_xmlhttpRequest", "GM_openInTab", "GM_notification",
-        "GM_setClipboard", "GM_registerMenuCommand", "GM_unregisterMenuCommand",
-        "GM_getResourceText", "GM_getResourceURL", "GM_log",
+        "GM_addStyle", "GM_addElement", "GM_xmlhttpRequest", "GM_openInTab",
+        "GM_notification", "GM_setClipboard", "GM_registerMenuCommand",
+        "GM_unregisterMenuCommand", "GM_getResourceText", "GM_getResourceURL",
+        "GM_download", "GM_cookie", "GM_log", "cloneInto", "exportFunction",
     )
-
-    private val keywordStyle = SpanStyle(color = SciFiEditorColors.TokenKeyword, fontWeight = FontWeight.SemiBold)
-    private val stringStyle = SpanStyle(color = SciFiEditorColors.TokenString)
-    private val commentStyle = SpanStyle(color = SciFiEditorColors.TokenComment, fontStyle = FontStyle.Italic)
-    private val numberStyle = SpanStyle(color = SciFiEditorColors.TokenNumber)
-    private val builtinStyle = SpanStyle(color = SciFiEditorColors.TokenBuiltin)
-    private val metaBannerStyle = SpanStyle(color = SciFiEditorColors.TokenMetaBanner, fontWeight = FontWeight.Bold)
-    private val metaKeyStyle = SpanStyle(color = SciFiEditorColors.TokenMetaKey, fontWeight = FontWeight.SemiBold)
-    private val metaValStyle = SpanStyle(color = SciFiEditorColors.TokenMetaVal)
-    private val operatorStyle = SpanStyle(color = SciFiEditorColors.TokenOperator)
-    private val matchStyle = SpanStyle(background = SciFiEditorColors.MatchBg)
-    private val activeMatchStyle = SpanStyle(background = SciFiEditorColors.ActiveMatchBg, color = Color(0xFF04101B))
 
     fun highlight(
         code: String,
+        palette: EditorPalette,
         matches: List<IntRange> = emptyList(),
         activeMatchIndex: Int = -1,
     ): AnnotatedString {
         if (code.isEmpty()) return AnnotatedString("")
         val limit = code.length.coerceAtMost(MAX_HIGHLIGHT_CHARS)
+
+        val keywordStyle = SpanStyle(color = palette.tokenKeyword, fontWeight = FontWeight.SemiBold)
+        val stringStyle = SpanStyle(color = palette.tokenString)
+        val commentStyle = SpanStyle(color = palette.tokenComment, fontStyle = FontStyle.Italic)
+        val numberStyle = SpanStyle(color = palette.tokenNumber)
+        val builtinStyle = SpanStyle(color = palette.tokenBuiltin)
+        val metaBannerStyle = SpanStyle(color = palette.tokenMetaBanner, fontWeight = FontWeight.Bold)
+        val metaKeyStyle = SpanStyle(color = palette.tokenMetaKey, fontWeight = FontWeight.SemiBold)
+        val metaValStyle = SpanStyle(color = palette.tokenMetaVal)
+        val operatorStyle = SpanStyle(color = palette.tokenOperator)
+        val matchStyle = SpanStyle(background = palette.matchBg)
+        val activeMatchStyle = SpanStyle(background = palette.activeMatchBg, color = palette.activeMatchText)
 
         return buildAnnotatedString {
             append(code)
@@ -90,7 +63,6 @@ internal object UserscriptSyntaxHighlighter {
             while (i < limit) {
                 val c = code[i]
 
-                // Line comment or UserScript metadata line
                 if (c == '/' && i + 1 < limit && code[i + 1] == '/') {
                     val lineEnd = findLineEnd(code, i, limit)
                     val lineSlice = code.substring(i, lineEnd)
@@ -125,7 +97,6 @@ internal object UserscriptSyntaxHighlighter {
                     continue
                 }
 
-                // Block comment
                 if (c == '/' && i + 1 < limit && code[i + 1] == '*') {
                     val end = code.indexOf("*/", i + 2)
                     val stop = if (end in 0 until limit) (end + 2).coerceAtMost(limit) else limit
@@ -134,7 +105,6 @@ internal object UserscriptSyntaxHighlighter {
                     continue
                 }
 
-                // String / template literals
                 if (c == '"' || c == '\'' || c == '`') {
                     val start = i
                     i++
@@ -155,7 +125,6 @@ internal object UserscriptSyntaxHighlighter {
                     continue
                 }
 
-                // Numbers
                 if (c.isDigit()) {
                     val start = i
                     i++
@@ -166,7 +135,6 @@ internal object UserscriptSyntaxHighlighter {
                     continue
                 }
 
-                // Identifiers / keywords / builtins
                 if (isIdentStart(c)) {
                     val start = i
                     i++
@@ -179,7 +147,6 @@ internal object UserscriptSyntaxHighlighter {
                     continue
                 }
 
-                // Punctuation & operators
                 if (c == '{' || c == '}' || c == '(' || c == ')' || c == '[' || c == ']' ||
                     c == '=' || c == '>' || c == '<' || c == '!' || c == '&' || c == '|' || c == ';'
                 ) {
@@ -188,7 +155,6 @@ internal object UserscriptSyntaxHighlighter {
                 i++
             }
 
-            // Overlay search match highlights
             matches.forEachIndexed { idx, range ->
                 val s = range.first.coerceIn(0, code.length)
                 val e = (range.last + 1).coerceIn(s, code.length)
@@ -212,24 +178,19 @@ internal object UserscriptSyntaxHighlighter {
         isIdentStart(c) || (c in '0'..'9')
 }
 
-internal class UserscriptVisualTransformation(
-    private val matches: List<IntRange>,
-    private val activeMatchIndex: Int,
+/**
+ * Zero-cost visual transformation backed by an asynchronously pre-highlighted AnnotatedString.
+ */
+internal class PreHighlightedVisualTransformation(
+    private val preHighlighted: AnnotatedString?,
 ) : VisualTransformation {
 
-    private var cachedRaw: String? = null
-    private var cachedResult: AnnotatedString? = null
-
     override fun filter(text: AnnotatedString): TransformedText {
-        val raw = text.text
-        val highlighted = if (cachedRaw === raw && cachedResult != null) {
-            cachedResult!!
+        val result = if (preHighlighted != null && preHighlighted.text == text.text) {
+            preHighlighted
         } else {
-            UserscriptSyntaxHighlighter.highlight(raw, matches, activeMatchIndex).also {
-                cachedRaw = raw
-                cachedResult = it
-            }
+            text
         }
-        return TransformedText(highlighted, OffsetMapping.Identity)
+        return TransformedText(result, OffsetMapping.Identity)
     }
 }

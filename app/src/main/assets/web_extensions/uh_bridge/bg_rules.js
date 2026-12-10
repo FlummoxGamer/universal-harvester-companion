@@ -35,7 +35,9 @@
         "geetest.com",
         "friendlycaptcha.com",
         "frcapi.com",
-        "captcha-delivery.com"
+        "captcha-delivery.com",
+        "sorry.google.com",
+        "ipv4.google.com"
     ]);
 
     function normalizeHost(urlStr) {
@@ -102,7 +104,7 @@
         if (matchesDomainSet(host, CAPTCHA_VERIFICATION_DOMAINS)) return true;
         if (
             (host === "google.com" || host.endsWith(".google.com") || host === "gstatic.com" || host.endsWith(".gstatic.com")) &&
-            lowerUrl.includes("/recaptcha/")
+            (lowerUrl.includes("/recaptcha/") || lowerUrl.includes("/sorry"))
         ) {
             return true;
         }

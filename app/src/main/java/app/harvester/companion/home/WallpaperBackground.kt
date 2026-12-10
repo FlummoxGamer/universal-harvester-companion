@@ -298,7 +298,6 @@ private fun VideoWallpaper(
                 initialVideoWidth = probe?.width ?: 0,
                 initialVideoHeight = probe?.height ?: 0,
                 initialRotationDegrees = probe?.rotationDegrees ?: 0,
-                enableCrossfadeLoop = true,
                 onVideoAspectResolved = { aspect ->
                     if (aspect > 0.01f) resolvedAspect = aspect
                 },

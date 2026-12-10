@@ -100,7 +100,7 @@ class HomeFragment : Fragment() {
                 }
             }
 
-            LaunchedEffect(isHomeDestination) {
+            LaunchedEffect(isHomeDestination, browserState?.tabs?.size, selectedTab?.content?.url) {
                 if (isHomeDestination) {
                     homeViewModel.refresh()
                 }
@@ -153,6 +153,16 @@ class HomeFragment : Fragment() {
                                 navController = findNavController(),
                                 viewModel = browserViewModel,
                                 url = url,
+                                isPrivate = isPrivateHome,
+                            )
+                        },
+                        onContinueItemOpen = { item ->
+                            HomeTabLauncher.openContinueItemFromHome(
+                                context = requireContext(),
+                                navController = findNavController(),
+                                viewModel = browserViewModel,
+                                url = item.url,
+                                existingTabId = item.openTabId,
                                 isPrivate = isPrivateHome,
                             )
                         },

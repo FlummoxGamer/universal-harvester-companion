@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -60,7 +61,7 @@ internal fun TabGroupListCard(
     val menuExpanded = showLocalOverflow || showContextMenu
     val rowShape = RoundedCornerShape(18.dp)
     val activeTint = if (containsSelected) {
-        groupColor.copy(alpha = if (palette.isDark) 0.11f else 0.06f)
+        groupColor.copy(alpha = if (palette.isDark) 0.22f else 0.13f)
     } else {
         Color.Transparent
     }
@@ -68,7 +69,7 @@ internal fun TabGroupListCard(
     Surface(
         shape = rowShape,
         color = palette.cardBg,
-        shadowElevation = if (isBeingDragged) 12.dp else if (containsSelected) 4.dp else 1.dp,
+        shadowElevation = if (isBeingDragged) 12.dp else if (containsSelected) 5.dp else 1.dp,
         modifier = modifier
             .fillMaxWidth()
             .border(
@@ -83,13 +84,25 @@ internal fun TabGroupListCard(
             .clip(rowShape)
             .clickable(onClick = onOpenGroup),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(activeTint)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .background(activeTint),
         ) {
+            if (containsSelected) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.5.dp)
+                        .background(groupColor),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
             Box(
                 modifier = Modifier
                     .size(36.dp)
@@ -123,12 +136,12 @@ internal fun TabGroupListCard(
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(groupColor.copy(alpha = 0.18f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                .background(groupColor)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         ) {
                             Text(
                                 text = "Active",
-                                color = groupColor,
+                                color = Color.White,
                                 fontSize = 9.5.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -187,6 +200,7 @@ internal fun TabGroupListCard(
                     onCloseGroup = onCloseGroup,
                 )
             }
+        }
         }
     }
 }

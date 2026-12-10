@@ -45,10 +45,12 @@ prefs:
   privacy.reduceTimerPrecision: true
   privacy.resistFingerprinting.reduceTimerPrecision.microseconds: 1000
   network.http.sendRefererHeader: 2
-  network.http.referer.XOriginPolicy: 2
+  network.http.referer.XOriginPolicy: 0
   network.http.referer.XOriginTrimmingPolicy: 2
   gfx.webrender.all: true
   gfx.webrender.precache-shaders: true
+  gfx.webrender.max-partial-present-rects: 4
+  media.hardware-video-decoding.enabled: true
   image.decode-immediately.enabled: false
   image.mem.discardable: true
   image.mem.decode_bytes_at_a_time: 262144

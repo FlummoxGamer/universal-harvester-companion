@@ -26,6 +26,7 @@ import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.theme.UHTheme
 
 /**
@@ -130,6 +131,7 @@ class TabsTrayDialogFragment : DialogFragment() {
                 }
 
                 UHTheme(applySystemBars = false) {
+                    TrackBrowserBlockingOverlay()
                     val browserState by components.store.stateFlow.collectAsState()
                     val groups by TabGroupStore.groupsFlow.collectAsState()
                     val tabs = browserState.tabs

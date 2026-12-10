@@ -180,7 +180,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    internal fun attachScrollTouchListener(listener: BrowserToolbarMotionController.ScrollTouchListener) =
+        toolbarMotion.attachScrollTouchListener(listener)
+    internal fun detachScrollTouchListener(listener: BrowserToolbarMotionController.ScrollTouchListener) =
+        toolbarMotion.detachScrollTouchListener(listener)
     fun setUserTouchActive(active: Boolean) = toolbarMotion.setUserTouchActive(active)
+    fun completeUserTouch(velocityPxPerSec: Float, density: Float) =
+        toolbarMotion.completeUserTouch(velocityPxPerSec, density)
     fun isUserTouchActive(): Boolean = toolbarMotion.isUserTouchActive
     fun reportEngineScrollActivity() = toolbarMotion.reportEngineScrollActivity()
     fun hasRecentEngineScroll(): Boolean = toolbarMotion.hasRecentEngineScroll()

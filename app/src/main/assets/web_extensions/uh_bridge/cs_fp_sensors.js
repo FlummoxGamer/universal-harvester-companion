@@ -10,16 +10,24 @@
         const { fnv1a, cloak, defineProtoGetter, toPageVal, resolveDomainIdentity } = utils;
 
         const HARDWARE_CORE_POOL = [2, 4, 8];
+        let cachedCoresSeed = "";
+        let cachedCoresVal = 4;
         const getFarbledCores = () => {
-            const idx = fnv1a(`${fpState.seed}:hwcores`) % HARDWARE_CORE_POOL.length;
-            return HARDWARE_CORE_POOL[idx];
+            if (cachedCoresSeed !== fpState.seed) {
+                cachedCoresSeed = fpState.seed;
+                cachedCoresVal = HARDWARE_CORE_POOL[fnv1a(`${cachedCoresSeed}:hwcores`) % HARDWARE_CORE_POOL.length];
+            }
+            return cachedCoresVal;
         };
 
         // 1) Prototype-Level Per-Domain Crowd Navigator Identity & Platform Parity
         const LOCKED_LANG = "en-US";
         const LOCKED_LANGS = ["en-US", "en"];
+        let cachedExportedLangs = null;
         let rawInitialUa = "";
         let cachedDesktop = false;
+        let cachedIdentityKey = "";
+        let cachedIdentity = null;
 
         try {
             const navProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) ||
@@ -32,9 +40,12 @@
                 }
 
                 const getDomainIdentity = () => {
-                    const ident = resolveDomainIdentity(fpState.sessionKey, fpState.originBase, rawInitialUa);
-                    cachedDesktop = ident.isDesktop === true;
-                    return ident;
+                    const key = `${fpState.sessionKey}|${fpState.originBase}`;
+                    if (cachedIdentity && cachedIdentityKey === key) return cachedIdentity;
+                    cachedIdentityKey = key;
+                    cachedIdentity = resolveDomainIdentity(fpState.sessionKey, fpState.originBase, rawInitialUa);
+                    cachedDesktop = cachedIdentity.isDesktop === true;
+                    return cachedIdentity;
                 };
                 // Prime desktop detection for orientation & touch checks
                 getDomainIdentity();
@@ -67,7 +78,7 @@
                 }, true);
                 defineProtoGetter(navProto, "platform", function () {
                     if (fpState.disabled && origPlatformDesc && origPlatformDesc.get) return origPlatformDesc.get.call(this);
-                    return getDomainIdentity().isDesktop ? "Linux x86_64" : "Linux armv81";
+                    return getDomainIdentity().isDesktop ? "Linux x86_64" : "Linux aarch64";
                 }, true);
                 defineProtoGetter(navProto, "oscpu", function () {
                     if (fpState.disabled && origOscpuDesc && origOscpuDesc.get) return origOscpuDesc.get.call(this);
@@ -102,9 +113,12 @@
                 }, true);
                 defineProtoGetter(navProto, "languages", function () {
                     if (fpState.disabled && origLangsDesc && origLangsDesc.get) return origLangsDesc.get.call(this);
-                    const exported = toPageVal(LOCKED_LANGS.slice());
-                    try { Object.freeze(exported); } catch (_e) {}
-                    return exported;
+                    if (!cachedExportedLangs) {
+                        const exported = toPageVal(LOCKED_LANGS.slice());
+                        try { Object.freeze(exported); } catch (_e) {}
+                        cachedExportedLangs = exported;
+                    }
+                    return cachedExportedLangs;
                 }, true);
 
                 // 2) Hardware Peripheral API Lockdown (WebBluetooth, WebUSB, WebSerial, WebHID, WebNFC)

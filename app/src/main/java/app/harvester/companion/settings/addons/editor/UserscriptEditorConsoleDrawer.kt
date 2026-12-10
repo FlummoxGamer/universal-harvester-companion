@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -45,6 +44,7 @@ import java.util.Locale
 
 @Composable
 internal fun UserscriptEditorConsoleDrawer(
+    palette: EditorPalette,
     scriptName: String?,
     filter: String,
     onFilterChange: (String) -> Unit,
@@ -72,8 +72,8 @@ internal fun UserscriptEditorConsoleDrawer(
             .fillMaxWidth()
             .heightIn(min = 120.dp, max = 210.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(SciFiEditorColors.HudSurface)
-            .border(1.dp, SciFiEditorColors.IndigoAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .background(palette.hudSurface)
+            .border(1.dp, palette.hudBorder, RoundedCornerShape(12.dp))
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -84,7 +84,7 @@ internal fun UserscriptEditorConsoleDrawer(
         ) {
             Text(
                 text = "CONSOLE",
-                color = SciFiEditorColors.CyanAccent,
+                color = palette.accent,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
@@ -92,23 +92,20 @@ internal fun UserscriptEditorConsoleDrawer(
 
             listOf("ALL", "ERROR", "WARN", "INFO").forEach { level ->
                 val selected = filter == level
-                val label = when (level) {
-                    "ERROR" -> "ERR"
-                    else -> level
-                }
+                val label = if (level == "ERROR") "ERR" else level
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .background(
-                            if (selected) SciFiEditorColors.CyanAccent.copy(alpha = 0.22f)
-                            else SciFiEditorColors.HudElevated,
+                            if (selected) palette.accent.copy(alpha = 0.18f)
+                            else palette.hudElevated,
                         )
                         .clickable { onFilterChange(level) }
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = label,
-                        color = if (selected) SciFiEditorColors.CyanAccent else SciFiEditorColors.TextMuted,
+                        color = if (selected) palette.accent else palette.textMuted,
                         fontFamily = FontFamily.Monospace,
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -119,6 +116,7 @@ internal fun UserscriptEditorConsoleDrawer(
             Box(modifier = Modifier.weight(1f))
 
             ConsoleMiniAction(
+                palette = palette,
                 label = "Copy",
                 enabled = filteredLogs.isNotEmpty(),
                 onClick = {
@@ -132,6 +130,7 @@ internal fun UserscriptEditorConsoleDrawer(
             )
 
             ConsoleMiniAction(
+                palette = palette,
                 label = "Clear",
                 enabled = filteredLogs.isNotEmpty(),
                 onClick = {
@@ -144,14 +143,14 @@ internal fun UserscriptEditorConsoleDrawer(
                 modifier = Modifier
                     .size(22.dp)
                     .clip(RoundedCornerShape(6.dp))
-                    .background(SciFiEditorColors.HudElevated)
+                    .background(palette.hudElevated)
                     .clickable(onClick = onClose),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     painter = painterResource(R.drawable.uh_ic_close_24),
                     contentDescription = "Close console",
-                    tint = SciFiEditorColors.TextMuted,
+                    tint = palette.textMuted,
                     modifier = Modifier.size(13.dp),
                 )
             }
@@ -166,7 +165,7 @@ internal fun UserscriptEditorConsoleDrawer(
             ) {
                 Text(
                     text = "No runtime output recorded yet.",
-                    color = SciFiEditorColors.TextMuted,
+                    color = palette.textMuted,
                     fontFamily = FontFamily.Monospace,
                     fontSize = 11.sp,
                 )
@@ -177,7 +176,11 @@ internal fun UserscriptEditorConsoleDrawer(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(filteredLogs, key = { it.id }) { entry ->
-                    ConsoleLogRow(entry = entry, timeText = timeFormat.format(Date(entry.timestampMs)))
+                    ConsoleLogRow(
+                        palette = palette,
+                        entry = entry,
+                        timeText = timeFormat.format(Date(entry.timestampMs)),
+                    )
                 }
             }
         }
@@ -185,18 +188,22 @@ internal fun UserscriptEditorConsoleDrawer(
 }
 
 @Composable
-private fun ConsoleLogRow(entry: UserscriptLogEntry, timeText: String) {
+private fun ConsoleLogRow(
+    palette: EditorPalette,
+    entry: UserscriptLogEntry,
+    timeText: String,
+) {
     val accent = when (entry.level) {
-        UserscriptLogLevel.ERROR -> SciFiEditorColors.Crimson
-        UserscriptLogLevel.WARN -> SciFiEditorColors.Amber
-        UserscriptLogLevel.INFO -> SciFiEditorColors.CyanAccent
+        UserscriptLogLevel.ERROR -> palette.errorColor
+        UserscriptLogLevel.WARN -> palette.warnColor
+        UserscriptLogLevel.INFO -> palette.accent
     }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(7.dp))
-            .background(SciFiEditorColors.CanvasBg.copy(alpha = 0.85f))
-            .border(1.dp, accent.copy(alpha = 0.22f), RoundedCornerShape(7.dp))
+            .background(palette.canvasBg)
+            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(7.dp))
             .padding(horizontal = 8.dp, vertical = 5.dp),
     ) {
         Row(
@@ -213,14 +220,14 @@ private fun ConsoleLogRow(entry: UserscriptLogEntry, timeText: String) {
             )
             Text(
                 text = timeText,
-                color = SciFiEditorColors.TextMuted,
+                color = palette.textMuted,
                 fontFamily = FontFamily.Monospace,
                 fontSize = 9.5.sp,
             )
             if (entry.pageUrl.isNotBlank()) {
                 Text(
                     text = entry.pageUrl,
-                    color = SciFiEditorColors.TextMuted.copy(alpha = 0.8f),
+                    color = palette.textMuted.copy(alpha = 0.8f),
                     fontFamily = FontFamily.Monospace,
                     fontSize = 9.5.sp,
                     maxLines = 1,
@@ -231,7 +238,7 @@ private fun ConsoleLogRow(entry: UserscriptLogEntry, timeText: String) {
         }
         Text(
             text = entry.message,
-            color = SciFiEditorColors.TextPrimary,
+            color = palette.textPrimary,
             fontFamily = FontFamily.Monospace,
             fontSize = 11.sp,
             maxLines = 4,
@@ -242,6 +249,7 @@ private fun ConsoleLogRow(entry: UserscriptLogEntry, timeText: String) {
 
 @Composable
 private fun ConsoleMiniAction(
+    palette: EditorPalette,
     label: String,
     enabled: Boolean,
     onClick: () -> Unit,
@@ -249,13 +257,13 @@ private fun ConsoleMiniAction(
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(SciFiEditorColors.HudElevated.copy(alpha = if (enabled) 1f else 0.45f))
+            .background(palette.hudElevated.copy(alpha = if (enabled) 1f else 0.45f))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     ) {
         Text(
             text = label,
-            color = if (enabled) SciFiEditorColors.TextPrimary else SciFiEditorColors.TextMuted.copy(alpha = 0.45f),
+            color = if (enabled) palette.textPrimary else palette.textMuted.copy(alpha = 0.45f),
             fontFamily = FontFamily.Monospace,
             fontSize = 9.5.sp,
             fontWeight = FontWeight.Medium,

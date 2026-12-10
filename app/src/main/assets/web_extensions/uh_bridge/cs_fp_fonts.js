@@ -56,18 +56,28 @@
         const cleanFamilyToken = (raw) =>
             String(raw || "").trim().replace(/^['"]+|['"]+$/g, "").trim().toLowerCase();
 
+        let cachedFontSetSize = -1;
+        let cachedFontSetStatus = "";
+        let cachedLoadedFonts = null;
         const isLoadedWebFont = (familyLower) => {
             try {
                 const fs = win.document && win.document.fonts;
                 if (!fs || typeof fs.forEach !== "function") return false;
-                let found = false;
-                fs.forEach((face) => {
-                    if (!found && face && face.status === "loaded" &&
-                        cleanFamilyToken(face.family) === familyLower) {
-                        found = true;
-                    }
-                });
-                return found;
+                const curSize = typeof fs.size === "number" ? fs.size : -1;
+                const curStatus = typeof fs.status === "string" ? fs.status : "";
+                if (!cachedLoadedFonts || cachedFontSetSize !== curSize || cachedFontSetStatus !== curStatus) {
+                    const nextSet = new Set();
+                    fs.forEach((face) => {
+                        if (face && face.status === "loaded") {
+                            const tok = cleanFamilyToken(face.family);
+                            if (tok) nextSet.add(tok);
+                        }
+                    });
+                    cachedLoadedFonts = nextSet;
+                    cachedFontSetSize = curSize;
+                    cachedFontSetStatus = curStatus;
+                }
+                return cachedLoadedFonts.has(familyLower);
             } catch (_e) {
                 return false;
             }
@@ -116,12 +126,25 @@
 
         let cachedSeed = "";
         let cachedRectJitter = 0;
+        const tagJitterCache = new Map();
         const getRectJitter = () => {
             if (cachedSeed !== fpState.seed) {
                 cachedSeed = fpState.seed;
                 cachedRectJitter = (((fnv1a(`${cachedSeed}:font_rect`) & 1023) / 1023) - 0.5) * 0.0003;
+                tagJitterCache.clear();
             }
             return cachedRectJitter;
+        };
+        const getTagJitter = (tag) => {
+            let j = getRectJitter();
+            if (!tag) return j;
+            let extra = tagJitterCache.get(tag);
+            if (extra === undefined) {
+                if (tagJitterCache.size > 256) tagJitterCache.clear();
+                extra = (((fnv1a(`${fpState.seed}:f:${tag}`) & 255) / 255) - 0.5) * 0.00015;
+                tagJitterCache.set(tag, extra);
+            }
+            return j + extra;
         };
 
         // Channel 1) document.fonts.check()
@@ -181,10 +204,7 @@
                 const farbleRect = (r, tag) => {
                     if (!r || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) return r;
                     try {
-                        let j = getRectJitter();
-                        if (tag) {
-                            j += (((fnv1a(`${fpState.seed}:f:${tag}`) & 255) / 255) - 0.5) * 0.00015;
-                        }
+                        const j = getTagJitter(tag);
                         return new win.DOMRect(r.x + j, r.y + j, r.width + j, r.height + j);
                     } catch (_e) {
                         return r;

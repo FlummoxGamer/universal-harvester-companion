@@ -42,16 +42,18 @@ object WallpaperPlaybackController {
             .setEnableDecoderFallback(true)
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 4000,
-                /* maxBufferMs = */ 15000,
-                /* bufferForPlaybackMs = */ 250,
-                /* bufferForPlaybackAfterRebufferMs = */ 500,
+                /* minBufferMs = */ 3000,
+                /* maxBufferMs = */ 12000,
+                /* bufferForPlaybackMs = */ 120,
+                /* bufferForPlaybackAfterRebufferMs = */ 300,
             )
+            .setPrioritizeTimeOverSizeThresholds(true)
             .build()
 
         return ExoPlayer.Builder(context, renderersFactory)
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
+            .setPauseAtEndOfMediaItems(false)
             .setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS)
             .build()
             .apply {

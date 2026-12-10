@@ -10,6 +10,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 
+enum class WallpaperLoopMode {
+    STANDARD,
+    SEAMLESS_FADE,
+    BOOMERANG,
+}
+
 /**
  * Zero-reencode, zero-loss media pipeline facade for static and motion wallpapers.
  */
@@ -98,6 +104,7 @@ object WallpaperMediaProcessor {
         destDir: File,
         startMs: Long,
         endMs: Long,
+        loopMode: WallpaperLoopMode = WallpaperLoopMode.STANDARD,
         onProgress: ((Float) -> Unit)? = null,
         onStageChanged: ((String) -> Unit)? = null,
         cancelToken: TrimCancellationToken? = null,
@@ -105,6 +112,35 @@ object WallpaperMediaProcessor {
         val safeStartMs = startMs.coerceAtLeast(0L)
         val safeEndMs = endMs.coerceAtLeast(safeStartMs + 500L)
         if (cancelToken?.isCancelled == true) return null
+
+        if (loopMode != WallpaperLoopMode.STANDARD) {
+            val stageTitle = when (loopMode) {
+                WallpaperLoopMode.SEAMLESS_FADE -> "Baking seamless loop…"
+                WallpaperLoopMode.BOOMERANG -> "Baking boomerang loop…"
+                WallpaperLoopMode.STANDARD -> "Cutting lossless clip…"
+            }
+            onStageChanged?.invoke(stageTitle)
+            onProgress?.invoke(0.14f)
+            WallpaperVideoFfmpegTrimmer.bakeLoopFromUriAsync(
+                ctx = ctx,
+                uri = uri,
+                destDir = destDir,
+                startMs = safeStartMs,
+                endMs = safeEndMs,
+                loopMode = loopMode,
+                onProgress = onProgress,
+                cancelToken = cancelToken,
+            )?.let { baked ->
+                if (cancelToken?.isCancelled == true) {
+                    baked.delete()
+                    return null
+                }
+                onProgress?.invoke(0.95f)
+                return TrimmedVideoResult(file = baked, fineClipBounds = null)
+            }
+            if (cancelToken?.isCancelled == true) return null
+            UHLog.w("video_warn", "Loop bake skipped/failed for $loopMode; falling back to standard clip import.")
+        }
 
         onStageChanged?.invoke("Cutting lossless clip…")
         onProgress?.invoke(0.12f)

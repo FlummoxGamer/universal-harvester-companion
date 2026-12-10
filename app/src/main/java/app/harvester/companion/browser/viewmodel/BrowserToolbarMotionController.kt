@@ -4,16 +4,17 @@ import android.animation.ValueAnimator
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.animation.DecelerateInterpolator
+import android.view.animation.PathInterpolator
 import app.harvester.companion.browser.BrowserChromeExtraDp
+import app.harvester.companion.browser.BrowserOverlayTracker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.abs
 
 /**
- * Coordinates smooth 1:1 dynamic toolbar motion state driven by engine scroll deltas,
- * bottom-of-page reveal transitions, gentle up-scroll reveal, and crisp rest snapping.
+ * Coordinates smooth dynamic toolbar motion state driven by engine scroll deltas,
+ * finger-lift commit transitions, bottom-of-page reveal transitions, and crisp snapping.
  */
 internal class BrowserToolbarMotionController(
     private val isAutoHideEnabledProvider: () -> Boolean,
@@ -21,6 +22,15 @@ internal class BrowserToolbarMotionController(
     private val isFindOpenProvider: () -> Boolean,
     private val isZoomOpenProvider: () -> Boolean,
 ) {
+    interface ScrollTouchListener {
+        fun onTouchStarted()
+        fun onTouchEnded(velocityPxPerSec: Float, density: Float)
+    }
+
+    companion object {
+        private val EMPHASIZED_DECEL = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    }
+
     private val _isToolbarAutoHidden = MutableStateFlow(false)
     val isToolbarAutoHidden: StateFlow<Boolean> = _isToolbarAutoHidden.asStateFlow()
 
@@ -42,6 +52,7 @@ internal class BrowserToolbarMotionController(
     private var toolbarProgressAnimator: ValueAnimator? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var settleRunnable: Runnable? = null
+    private var scrollTouchListener: ScrollTouchListener? = null
 
     @Volatile
     var isUserTouchActive: Boolean = false
@@ -49,6 +60,16 @@ internal class BrowserToolbarMotionController(
 
     @Volatile
     private var lastEngineScrollAtMs: Long = 0L
+
+    fun attachScrollTouchListener(listener: ScrollTouchListener) {
+        scrollTouchListener = listener
+    }
+
+    fun detachScrollTouchListener(listener: ScrollTouchListener) {
+        if (scrollTouchListener === listener) {
+            scrollTouchListener = null
+        }
+    }
 
     fun reportEngineScrollActivity() {
         lastEngineScrollAtMs = SystemClock.elapsedRealtime()
@@ -60,12 +81,20 @@ internal class BrowserToolbarMotionController(
     }
 
     fun setUserTouchActive(active: Boolean) {
+        val wasActive = isUserTouchActive
         isUserTouchActive = active
-        if (!active) {
-            scheduleIdleSettle(110L)
-        } else {
+        if (active && !wasActive) {
             cancelScheduledSettle()
+            scrollTouchListener?.onTouchStarted()
+        } else if (!active && wasActive) {
+            scheduleIdleSettle(110L)
         }
+    }
+
+    fun completeUserTouch(velocityPxPerSec: Float, density: Float) {
+        isUserTouchActive = false
+        cancelScheduledSettle()
+        scrollTouchListener?.onTouchEnded(velocityPxPerSec = velocityPxPerSec, density = density)
     }
 
     fun updateMeasuredToolbarHeightPx(heightPx: Int) {
@@ -88,7 +117,8 @@ internal class BrowserToolbarMotionController(
             !isEditingProvider() &&
             !isFindOpenProvider() &&
             !isZoomOpenProvider() &&
-            !_isImmersiveFullscreen.value
+            !_isImmersiveFullscreen.value &&
+            !BrowserOverlayTracker.hasBlockingOverlay.value
     }
 
     fun dragToolbarProgressBy(deltaProgress: Float, scheduleSettle: Boolean = false) {
@@ -139,8 +169,9 @@ internal class BrowserToolbarMotionController(
         }
         toolbarProgressAnimator?.cancel()
         toolbarProgressAnimator = ValueAnimator.ofFloat(current, target).apply {
-            duration = (180f * abs(target - current)).toLong().coerceIn(75L, 180L)
-            interpolator = DecelerateInterpolator()
+            val baseDuration = if (allowedHide) 210f else 190f
+            duration = (baseDuration * abs(target - current)).toLong().coerceIn(85L, 220L)
+            interpolator = EMPHASIZED_DECEL
             addUpdateListener { anim ->
                 _toolbarHideProgress.value = (anim.animatedValue as Float).coerceIn(0f, 1f)
             }

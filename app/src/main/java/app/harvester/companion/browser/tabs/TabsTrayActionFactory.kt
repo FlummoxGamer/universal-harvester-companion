@@ -44,11 +44,16 @@ internal object TabsTrayActionFactory {
             val target = tabs.firstOrNull { it.id == tabId }
             if (target != null) {
                 val grp = TabGroupStore.groupForTab(tabId)
+                val pos = TabGroupStore.captureOrderSnapshot(tabId, target.content.private)
                 val record = ClosedTabRecord(
                     url = target.content.url.ifBlank { "about:blank" },
                     title = target.content.title,
                     isPrivate = target.content.private,
                     groupSnapshot = grp,
+                    originalOrderIndex = pos.orderIndex,
+                    originalTrayIndex = pos.trayIndex,
+                    originalGroupTabIndex = pos.groupMemberIndex,
+                    wasPinned = !target.content.private && TabMetaStore.isPinned(tabId),
                 )
                 val remaining = tabs.filter { it.id != tabId }
                 val wasSelected = tabId == selectedTabId
@@ -74,11 +79,16 @@ internal object TabsTrayActionFactory {
                 val targetMap = tabs.associateBy { it.id }
                 val records = tabIds.mapNotNull { id ->
                     val t = targetMap[id] ?: return@mapNotNull null
+                    val pos = TabGroupStore.captureOrderSnapshot(id, t.content.private)
                     ClosedTabRecord(
                         url = t.content.url.ifBlank { "about:blank" },
                         title = t.content.title,
                         isPrivate = t.content.private,
                         groupSnapshot = TabGroupStore.groupForTab(id),
+                        originalOrderIndex = pos.orderIndex,
+                        originalTrayIndex = pos.trayIndex,
+                        originalGroupTabIndex = pos.groupMemberIndex,
+                        wasPinned = !t.content.private && TabMetaStore.isPinned(id),
                     )
                 }
                 val remaining = tabs.filter { it.id !in closedSet }
@@ -174,11 +184,15 @@ internal object TabsTrayActionFactory {
             val remaining = tabs.filter { it.id !in closedSet }
             val wasSelected = selectedTabId != null && selectedTabId in closedSet
             val records = memberTabs.map { t ->
+                val pos = TabGroupStore.captureOrderSnapshot(t.id, t.content.private)
                 ClosedTabRecord(
                     url = t.content.url.ifBlank { "about:blank" },
                     title = t.content.title,
                     isPrivate = t.content.private,
                     groupSnapshot = group,
+                    originalOrderIndex = pos.orderIndex,
+                    originalTrayIndex = pos.trayIndex,
+                    originalGroupTabIndex = pos.groupMemberIndex,
                 )
             }
             TabGroupStore.ungroup(group.id)

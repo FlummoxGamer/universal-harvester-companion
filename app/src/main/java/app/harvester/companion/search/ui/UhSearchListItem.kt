@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,6 +45,10 @@ fun UhSearchListItem(
     onSubmit: (String) -> Unit,
     onEditUrl: (String) -> Unit,
     onLongPressHistory: ((Model) -> Unit)? = null,
+    isMenuExpanded: Boolean = false,
+    onDismissMenu: () -> Unit = {},
+    onOpenNewTab: (target: String, isPrivate: Boolean) -> Unit = { target, _ -> onSubmit(target) },
+    onDeleteHistoryItem: (Model) -> Unit = {},
     onClearHeader: ((SearchHeaderClearKind) -> Unit)? = null,
 ) {
     val haptic = LocalHapticFeedback.current
@@ -201,106 +206,132 @@ fun UhSearchListItem(
         }
         is Model.Suggestion -> {
             val canLongPress = item.type == SuggestionType.HISTORY && onLongPressHistory != null
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = { onSubmit(item.title) },
-                        onLongClick = if (canLongPress) {
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onLongPressHistory(item)
-                            }
-                        } else null,
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                val iconRes = when (item.type) {
-                    SuggestionType.SEARCH -> R.drawable.uh_ic_search_24
-                    SuggestionType.TRENDING -> R.drawable.uh_ic_trending_24
-                    SuggestionType.HISTORY -> R.drawable.ic_history
-                }
-                Icon(
-                    painter = painterResource(id = iconRes),
-                    contentDescription = null,
-                    modifier = Modifier.size(20.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = item.title,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 16.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 16.dp, end = 8.dp)
-                )
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_forward),
-                    contentDescription = "Fill query",
-                    modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onEditUrl(item.title) }
-                        .padding(5.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        is Model.History -> {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = { onSubmit(item.url) },
-                        onLongClick = onLongPressHistory?.let { cb ->
-                            {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                cb(item)
-                            }
-                        },
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_globe),
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 16.dp, end = 8.dp)
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = { onSubmit(item.title) },
+                            onLongClick = if (canLongPress) {
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onLongPressHistory(item)
+                                }
+                            } else null,
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val iconRes = when (item.type) {
+                        SuggestionType.SEARCH -> R.drawable.uh_ic_search_24
+                        SuggestionType.TRENDING -> R.drawable.uh_ic_trending_24
+                        SuggestionType.HISTORY -> R.drawable.ic_history
+                    }
+                    Icon(
+                        painter = painterResource(id = iconRes),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Text(
                         text = item.title,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 16.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 16.dp, end = 8.dp)
                     )
-                    Text(
-                        text = item.url,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_forward),
+                        contentDescription = "Fill query",
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onEditUrl(item.title) }
+                            .padding(5.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Icon(
-                    painter = painterResource(id = R.drawable.ic_forward),
-                    contentDescription = "Edit URL",
+
+                if (canLongPress && isMenuExpanded) {
+                    SearchItemActionPopupMenu(
+                        item = item,
+                        expanded = true,
+                        onDismiss = onDismissMenu,
+                        onOpenNewTab = onOpenNewTab,
+                        onEditQuery = onEditUrl,
+                        onDelete = onDeleteHistoryItem,
+                    )
+                }
+            }
+        }
+        is Model.History -> {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Row(
                     modifier = Modifier
-                        .size(26.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable { onEditUrl(item.url) }
-                        .padding(5.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                        .fillMaxWidth()
+                        .combinedClickable(
+                            onClick = { onSubmit(item.url) },
+                            onLongClick = onLongPressHistory?.let { cb ->
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    cb(item)
+                                }
+                            },
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_globe),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = 16.dp, end = 8.dp)
+                    ) {
+                        Text(
+                            text = item.title,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = item.url,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        painter = painterResource(id = R.drawable.ic_forward),
+                        contentDescription = "Edit URL",
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onEditUrl(item.url) }
+                            .padding(5.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (onLongPressHistory != null && isMenuExpanded) {
+                    SearchItemActionPopupMenu(
+                        item = item,
+                        expanded = true,
+                        onDismiss = onDismissMenu,
+                        onOpenNewTab = onOpenNewTab,
+                        onEditQuery = onEditUrl,
+                        onDelete = onDeleteHistoryItem,
+                    )
+                }
             }
         }
     }

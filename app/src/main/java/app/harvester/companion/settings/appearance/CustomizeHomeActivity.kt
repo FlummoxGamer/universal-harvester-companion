@@ -205,8 +205,8 @@ class CustomizeHomeActivity : AppCompatActivity() {
                             color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                         )
                         SettingsSwitchRow(
-                            title = "Show Continue Reading on Home",
-                            subtitle = "Displays a compact strip of your recently visited pages below shortcuts",
+                            title = "Continue Browsing",
+                            subtitle = "Shows active tabs, recent sites & reading progress below shortcuts",
                             key = SettingsPrefs.K_HOME_SHOW_CONTINUE_READING,
                             default = true,
                             iconRes = R.drawable.ic_history,

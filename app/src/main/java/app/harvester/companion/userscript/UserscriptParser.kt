@@ -16,7 +16,7 @@ object UserscriptParser {
         var seenStart = false
         var lineNo = 0
         for (line in body.lineSequence()) {
-            if (lineNo++ > 600) break
+            if (lineNo++ > 1200) break
             val t = line.trim()
             if (t.contains("==UserScript==")) {
                 seenStart = true
@@ -59,7 +59,7 @@ object UserscriptParser {
         var inHeader = false
         var lineNo = 0
         for (rawLine in body.lineSequence()) {
-            if (lineNo++ > 600) break
+            if (lineNo++ > 1200) break
             val t = rawLine.trim()
             if (!inHeader) {
                 if (t.contains("==UserScript==")) {

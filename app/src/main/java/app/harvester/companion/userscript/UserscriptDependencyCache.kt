@@ -95,6 +95,15 @@ internal object UserscriptDependencyCache {
         return true
     }
 
+    fun ensureCachedSync(ctx: Context, script: UserscriptManager.Script) {
+        if (script.requires.isNotEmpty()) {
+            cacheRequires(ctx, script)
+        }
+        if (script.resources.isNotEmpty()) {
+            prefetchResourcesSync(ctx, script)
+        }
+    }
+
     fun cacheRequires(ctx: Context, script: UserscriptManager.Script) {
         if (script.requires.isEmpty()) return
         val dir = requiresDir(ctx, script.name).apply { mkdirs() }

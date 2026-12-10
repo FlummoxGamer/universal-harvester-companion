@@ -171,33 +171,83 @@ internal object UpdateIntegrityVerifier {
         return digest.take(16).uppercase().chunked(4).joinToString(":")
     }
 
+    fun getArchiveVersionCode(pm: PackageManager, apkPath: String): Long? {
+        val info = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkPath, 0)
+            }
+        }.getOrNull() ?: return null
+        return androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)
+    }
+
     @Suppress("DEPRECATION")
     private fun getArchivePackageInfo(pm: PackageManager, apkPath: String): PackageInfo? {
-        return try {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
-            } else {
-                PackageManager.GET_SIGNATURES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val modern = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageArchiveInfo(
+                        apkPath,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                    )
+                } else {
+                    pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNING_CERTIFICATES)
+                }
+            }.getOrNull()
+            if (modern != null) {
+                val hasCerts = modern.signingInfo?.let {
+                    !it.apkContentsSigners.isNullOrEmpty() || !it.signingCertificateHistory.isNullOrEmpty()
+                } == true
+                if (hasCerts) return modern
             }
-            pm.getPackageArchiveInfo(apkPath, flags)
-        } catch (_: Exception) {
-            null
         }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkPath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNATURES.toLong()),
+                )
+            } else {
+                pm.getPackageArchiveInfo(apkPath, PackageManager.GET_SIGNATURES)
+            }
+        }.getOrNull() ?: runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                pm.getPackageArchiveInfo(apkPath, 0)
+            }
+        }.getOrNull()
     }
 
     @Suppress("DEPRECATION")
     private fun getInstalledCertDigests(pm: PackageManager, pkg: String): Set<String> {
-        return try {
-            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                PackageManager.GET_SIGNING_CERTIFICATES or PackageManager.GET_SIGNATURES
-            } else {
-                PackageManager.GET_SIGNATURES
-            }
-            val info = pm.getPackageInfo(pkg, flags)
-            extractCertDigests(info)
-        } catch (_: Exception) {
-            emptySet()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val modernDigests = runCatching {
+                val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(
+                        pkg,
+                        PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                    )
+                } else {
+                    pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+                }
+                extractCertDigests(info)
+            }.getOrNull().orEmpty()
+            if (modernDigests.isNotEmpty()) return modernDigests
         }
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    pkg,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNATURES.toLong()),
+                )
+            } else {
+                pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES)
+            }
+            extractCertDigests(info)
+        }.getOrDefault(emptySet())
     }
 
     @Suppress("DEPRECATION")

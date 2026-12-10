@@ -339,6 +339,26 @@ internal fun PreviewVideoLayer(
             )
         }
 
+        val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+        var isLifecycleResumed by remember(lifecycleOwner) {
+            mutableStateOf(
+                lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            )
+        }
+        androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+            isLifecycleResumed =
+                lifecycleOwner.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+            val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_RESUME -> isLifecycleResumed = true
+                    androidx.lifecycle.Lifecycle.Event.ON_PAUSE,
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> isLifecycleResumed = false
+                    else -> Unit
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(obs)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+        }
         val playableLocalUri = remember(item, cachedLocalFile) {
             when {
                 !item.startsWith("http") -> Uri.fromFile(File(item))
@@ -350,12 +370,11 @@ internal fun PreviewVideoLayer(
             SeamlessVideoWallpaperPlayer(
                 mediaUri = playableLocalUri,
                 clipBounds = clipBounds,
-                isPlaying = true,
+                isPlaying = isLifecycleResumed,
                 transform = transform,
                 initialVideoWidth = probe?.width ?: 0,
                 initialVideoHeight = probe?.height ?: 0,
                 initialRotationDegrees = probe?.rotationDegrees ?: 0,
-                enableCrossfadeLoop = true,
                 onVideoAspectResolved = { aspect ->
                     if (aspect > 0.01f) onAspectResolved(aspect)
                 },

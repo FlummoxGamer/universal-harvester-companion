@@ -23,12 +23,13 @@
                 h === "geetest.com" || h.endsWith(".geetest.com") ||
                 h === "friendlycaptcha.com" || h.endsWith(".friendlycaptcha.com") ||
                 h === "frcapi.com" || h.endsWith(".frcapi.com") ||
-                h === "captcha-delivery.com" || h.endsWith(".captcha-delivery.com")
+                h === "captcha-delivery.com" || h.endsWith(".captcha-delivery.com") ||
+                h === "sorry.google.com" || h === "ipv4.google.com"
             ) {
                 return true;
             }
             if ((h === "google.com" || h.endsWith(".google.com") || h === "gstatic.com" || h.endsWith(".gstatic.com")) &&
-                p.indexOf("/recaptcha/") >= 0) {
+                (p.indexOf("/recaptcha/") >= 0 || p.indexOf("/sorry") === 0)) {
                 return true;
             }
             if (typeof document !== "undefined") {

@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.BuildConfig
 import app.harvester.companion.R
+import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UpdateDownloadState
 import app.harvester.companion.update.UpdateManifestInfo
@@ -65,6 +66,7 @@ internal fun UpdateAvailableBottomSheet(
     onDismissLater: () -> Unit,
     onSkipVersion: () -> Unit,
 ) {
+    TrackBrowserBlockingOverlay()
     val context = LocalContext.current
     val activity = context as? Activity
     val appIcon = rememberAppIconBitmap()

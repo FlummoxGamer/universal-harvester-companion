@@ -156,11 +156,35 @@
         let lastScrolledOverlayEl = null;
         let lastReportTs = 0;
 
+        const isInsideModalOrSheet = (el) => {
+            try {
+                if (!el || el.nodeType !== 1) return false;
+                if (el.closest("[role='dialog'], [aria-modal='true'], dialog")) return true;
+                let cur = el;
+                for (let step = 0; cur && cur !== document.body && cur !== document.documentElement && step < 10; step++) {
+                    const cls = typeof cur.className === "string" ? cur.className : "";
+                    if (/bottom[-_ ]?sheet|modal[-_ ]?(overlay|backdrop|content|sheet)|drawer[-_ ]?panel/i.test(cls)) {
+                        return true;
+                    }
+                    const st = window.getComputedStyle(cur);
+                    if (st && st.position === "fixed") {
+                        const rect = cur.getBoundingClientRect();
+                        const viewH = window.innerHeight || 0;
+                        if (viewH > 0 && rect.height < viewH * 0.92 && rect.height > 80) {
+                            return true;
+                        }
+                    }
+                    cur = cur.parentElement;
+                }
+            } catch (_e) {}
+            return false;
+        };
+
         const onCapturedScroll = (ev) => {
             C.lastScrollTs = Date.now();
             const t = ev && ev.target;
             if (t && t.nodeType === 1 && t !== document.documentElement && t !== document.body) {
-                lastScrolledOverlayEl = t;
+                lastScrolledOverlayEl = isInsideModalOrSheet(t) ? null : t;
             }
             const now = C.lastScrollTs;
             if (!scrollCheckTimer && (now - lastReportTs) >= 180) {
@@ -175,10 +199,10 @@
             const body = document.body;
             const viewH = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 0;
 
-            if (lastScrolledOverlayEl && lastScrolledOverlayEl.isConnected) {
+            if (lastScrolledOverlayEl && lastScrolledOverlayEl.isConnected && !isInsideModalOrSheet(lastScrolledOverlayEl)) {
                 const lsh = lastScrolledOverlayEl.scrollHeight || 0;
                 const lch = lastScrolledOverlayEl.clientHeight || 0;
-                if (lch >= viewH * 0.35 && (lsh - lch) > 24) {
+                if (lch >= viewH * 0.72 && (lsh - lch) > 24) {
                     return {
                         scrollH: lsh,
                         clientH: lch,
@@ -208,6 +232,7 @@
                     lastHref = window.location.href;
                     lastSentKey = "";
                     lastScrolledOverlayEl = null;
+                    scheduleThemeColorCheck(30);
                 }
                 const info = readFastScrollerMetrics();
                 const scrollable = info.clientH <= 0 ? true : (info.scrollH - info.clientH) > 24;
@@ -234,13 +259,186 @@
             scrollCheckTimer = setTimeout(reportScrollability, typeof delayMs === "number" ? delayMs : 120);
         };
 
-        window.addEventListener("DOMContentLoaded", () => scheduleScrollCheck(60), { passive: true });
-        window.addEventListener("load", () => scheduleScrollCheck(90), { passive: true });
+        let lastSentThemeKey = "";
+        let themeTimer = 0;
+
+        const isForceDarkActive = () => {
+            const st = C.pageProtectState;
+            return Boolean(st && st.forceDarkWeb === true && !st.paused && !st.darkBypassed);
+        };
+
+        const rgbChannelsToInt = (r, g, b, a) => {
+            if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return null;
+            const alpha = Number.isFinite(a) ? a : 1;
+            if (alpha < 0.85) return null;
+            const rr = Math.max(0, Math.min(255, Math.round(r)));
+            const gg = Math.max(0, Math.min(255, Math.round(g)));
+            const bb = Math.max(0, Math.min(255, Math.round(b)));
+            return ((0xFF << 24) | (rr << 16) | (gg << 8) | bb) >> 0;
+        };
+
+        const parseCssColorToArgb = (raw) => {
+            if (!raw || typeof raw !== "string") return null;
+            const trimmed = raw.trim();
+            if (!trimmed || trimmed === "transparent" || trimmed === "none") return null;
+            if (trimmed[0] === "#") {
+                const hex = trimmed.slice(1);
+                if (/^[0-9a-f]{3}$/i.test(hex)) {
+                    return rgbChannelsToInt(
+                        parseInt(hex[0] + hex[0], 16),
+                        parseInt(hex[1] + hex[1], 16),
+                        parseInt(hex[2] + hex[2], 16),
+                        1
+                    );
+                }
+                if (/^[0-9a-f]{6}$/i.test(hex)) {
+                    return rgbChannelsToInt(
+                        parseInt(hex.slice(0, 2), 16),
+                        parseInt(hex.slice(2, 4), 16),
+                        parseInt(hex.slice(4, 6), 16),
+                        1
+                    );
+                }
+                if (/^[0-9a-f]{8}$/i.test(hex)) {
+                    return rgbChannelsToInt(
+                        parseInt(hex.slice(0, 2), 16),
+                        parseInt(hex.slice(2, 4), 16),
+                        parseInt(hex.slice(4, 6), 16),
+                        parseInt(hex.slice(6, 8), 16) / 255
+                    );
+                }
+            }
+            const rgbMatch = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+%?))?\s*\)$/i.exec(trimmed);
+            if (rgbMatch) {
+                let alpha = 1;
+                if (rgbMatch[4] !== undefined) {
+                    alpha = rgbMatch[4].endsWith("%")
+                        ? parseFloat(rgbMatch[4]) / 100
+                        : parseFloat(rgbMatch[4]);
+                }
+                return rgbChannelsToInt(
+                    parseFloat(rgbMatch[1]),
+                    parseFloat(rgbMatch[2]),
+                    parseFloat(rgbMatch[3]),
+                    alpha
+                );
+            }
+            try {
+                const probe = document.createElement("span");
+                probe.style.color = "";
+                probe.style.color = trimmed;
+                if (!probe.style.color) return null;
+                probe.style.display = "none";
+                const parent = document.head || document.documentElement;
+                if (!parent) return null;
+                parent.appendChild(probe);
+                const resolved = window.getComputedStyle(probe).color;
+                probe.remove();
+                if (resolved && resolved !== trimmed) {
+                    return parseCssColorToArgb(resolved);
+                }
+            } catch (_e) {}
+            return null;
+        };
+
+        const resolvePageThemeColorArgb = () => {
+            if (isForceDarkActive()) return null;
+            const metas = document.querySelectorAll("meta[name='theme-color' i]");
+            for (let i = 0; i < metas.length; i++) {
+                const m = metas[i];
+                const media = m.getAttribute("media");
+                if (media && media.trim()) {
+                    try {
+                        if (!window.matchMedia(media.trim()).matches) continue;
+                    } catch (_e) {
+                        continue;
+                    }
+                }
+                const parsed = parseCssColorToArgb(m.getAttribute("content"));
+                if (parsed !== null) return parsed;
+            }
+            try {
+                const vw = window.innerWidth || 360;
+                const hit = document.elementFromPoint(Math.max(4, Math.floor(vw * 0.5)), 4);
+                let cur = hit;
+                for (let step = 0; cur && cur !== document.documentElement && step < 7; step++) {
+                    const rect = cur.getBoundingClientRect();
+                    if (rect.top <= 16 && rect.width >= vw * 0.72 && rect.height >= 28) {
+                        const bg = window.getComputedStyle(cur).backgroundColor;
+                        const parsed = parseCssColorToArgb(bg);
+                        if (parsed !== null) return parsed;
+                    }
+                    cur = cur.parentElement;
+                }
+                if (document.body) {
+                    const bodyBg = parseCssColorToArgb(window.getComputedStyle(document.body).backgroundColor);
+                    if (bodyBg !== null) return bodyBg;
+                }
+                if (document.documentElement) {
+                    const rootBg = parseCssColorToArgb(window.getComputedStyle(document.documentElement).backgroundColor);
+                    if (rootBg !== null) return rootBg;
+                }
+            } catch (_e) {}
+            return null;
+        };
+
+        const reportThemeColor = () => {
+            themeTimer = 0;
+            try {
+                const argb = resolvePageThemeColorArgb();
+                const hasColor = argb !== null;
+                const key = (hasColor ? String(argb) : "none") + "|" + window.location.href;
+                if (key !== lastSentThemeKey) {
+                    lastSentThemeKey = key;
+                    api.runtime.sendMessage({
+                        type: "UH_PAGE_THEME_COLOR",
+                        hasColor,
+                        color: hasColor ? argb : 0,
+                        url: window.location.href
+                    }).catch(() => {});
+                }
+            } catch (_e) {}
+        };
+
+        const scheduleThemeColorCheck = (delayMs) => {
+            if (themeTimer) clearTimeout(themeTimer);
+            themeTimer = setTimeout(reportThemeColor, typeof delayMs === "number" ? delayMs : 70);
+        };
+
+        window.addEventListener("DOMContentLoaded", () => { scheduleScrollCheck(60); scheduleThemeColorCheck(50); }, { passive: true });
+        window.addEventListener("load", () => { scheduleScrollCheck(90); scheduleThemeColorCheck(80); }, { passive: true });
+        window.addEventListener("pageshow", () => scheduleThemeColorCheck(40), { passive: true });
         window.addEventListener("resize", () => scheduleScrollCheck(120), { passive: true });
-        window.addEventListener("popstate", () => { lastSentKey = ""; lastScrolledOverlayEl = null; scheduleScrollCheck(100); }, { passive: true });
-        window.addEventListener("hashchange", () => { lastSentKey = ""; scheduleScrollCheck(100); }, { passive: true });
+        window.addEventListener("popstate", () => {
+            lastSentKey = "";
+            lastScrolledOverlayEl = null;
+            scheduleScrollCheck(100);
+            scheduleThemeColorCheck(80);
+        }, { passive: true });
+        window.addEventListener("hashchange", () => {
+            lastSentKey = "";
+            scheduleScrollCheck(100);
+            scheduleThemeColorCheck(80);
+        }, { passive: true });
         try {
             window.addEventListener("scroll", onCapturedScroll, { passive: true, capture: true });
+        } catch (_e) {}
+        try {
+            const schemeMq = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)");
+            if (schemeMq && typeof schemeMq.addEventListener === "function") {
+                schemeMq.addEventListener("change", () => scheduleThemeColorCheck(60));
+            }
+        } catch (_e) {}
+        try {
+            const headTarget = document.head || document.documentElement;
+            if (headTarget && typeof MutationObserver === "function") {
+                new MutationObserver(() => scheduleThemeColorCheck(60)).observe(headTarget, {
+                    childList: true,
+                    subtree: true,
+                    attributes: true,
+                    attributeFilter: ["content", "media", "name"]
+                });
+            }
         } catch (_e) {}
         if (typeof ResizeObserver === "function") {
             const target = document.documentElement || document;
@@ -249,5 +447,6 @@
             } catch (_e) {}
         }
         scheduleScrollCheck(80);
+        scheduleThemeColorCheck(90);
     }
 })(globalThis.__uhCs);

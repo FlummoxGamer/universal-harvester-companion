@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -161,7 +160,7 @@ fun UHAddressBar(
             }
     }
 
-    val pillShape = RoundedCornerShape(24.dp)
+    val pillShape = RoundedCornerShape(14.dp)
     val pillBackground = if (isWallpaperActive) {
         MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.88f)
     } else {
@@ -204,6 +203,7 @@ fun UHAddressBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 UhAddressBarLeadingIcons(
+                    isEditing = isEditing,
                     iconState = iconState,
                     scriptMatchCount = scriptMatchCount,
                     isCaptureActive = isCaptureActive,

@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.compose.content
 import androidx.lifecycle.ViewModelProvider
 import app.harvester.companion.UHApp
+import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.settings.trustpanel.bindings.SecurityInfoBinding
 import app.harvester.companion.settings.trustpanel.store.TrustPanelStore
 import app.harvester.companion.settings.trustpanel.ui.TrustPanelSheetContent
@@ -63,6 +64,7 @@ class TrustPanelFragment : BottomSheetDialogFragment() {
         val title = args.getString("title") ?: ""
 
         UHTheme(applySystemBars = false) {
+            TrackBrowserBlockingOverlay()
             TrustPanelSheetContent(
                 store = store,
                 components = components,

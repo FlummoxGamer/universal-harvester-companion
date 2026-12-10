@@ -42,6 +42,7 @@ private val QUICK_SYMBOLS = listOf(
 
 @Composable
 internal fun UserscriptEditorSymbolBar(
+    palette: EditorPalette,
     canUndo: Boolean,
     canRedo: Boolean,
     onUndo: () -> Unit,
@@ -53,30 +54,33 @@ internal fun UserscriptEditorSymbolBar(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(SciFiEditorColors.HudSurface)
-            .border(1.dp, SciFiEditorColors.HudBorder, RoundedCornerShape(10.dp))
+            .background(palette.hudSurface)
+            .border(1.dp, palette.hudBorder, RoundedCornerShape(10.dp))
             .horizontalScroll(rememberScrollState())
             .padding(horizontal = 6.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SymbolPill(
+            palette = palette,
             label = "↶",
-            tint = if (canUndo) SciFiEditorColors.CyanAccent else SciFiEditorColors.TextMuted.copy(alpha = 0.4f),
+            tint = if (canUndo) palette.accent else palette.textMuted.copy(alpha = 0.4f),
             enabled = canUndo,
             onClick = onUndo,
         )
         SymbolPill(
+            palette = palette,
             label = "↷",
-            tint = if (canRedo) SciFiEditorColors.CyanAccent else SciFiEditorColors.TextMuted.copy(alpha = 0.4f),
+            tint = if (canRedo) palette.accent else palette.textMuted.copy(alpha = 0.4f),
             enabled = canRedo,
             onClick = onRedo,
         )
 
         QUICK_SYMBOLS.forEach { sym ->
             SymbolPill(
+                palette = palette,
                 label = sym.label,
-                tint = if (sym.label == "GM_" || sym.label == "TAB") SciFiEditorColors.IndigoAccent else SciFiEditorColors.TextPrimary,
+                tint = if (sym.label == "GM_" || sym.label == "TAB") palette.secondaryAccent else palette.textPrimary,
                 enabled = true,
                 onClick = { onInsertSymbol(sym) },
             )
@@ -86,6 +90,7 @@ internal fun UserscriptEditorSymbolBar(
 
 @Composable
 private fun SymbolPill(
+    palette: EditorPalette,
     label: String,
     tint: Color,
     enabled: Boolean,
@@ -95,10 +100,10 @@ private fun SymbolPill(
         modifier = Modifier
             .height(28.dp)
             .clip(RoundedCornerShape(7.dp))
-            .background(SciFiEditorColors.HudElevated.copy(alpha = if (enabled) 1f else 0.45f))
+            .background(palette.hudElevated.copy(alpha = if (enabled) 1f else 0.45f))
             .border(
                 1.dp,
-                if (enabled) SciFiEditorColors.HudBorder else SciFiEditorColors.HudBorder.copy(alpha = 0.35f),
+                if (enabled) palette.hudBorder else palette.hudBorder.copy(alpha = 0.35f),
                 RoundedCornerShape(7.dp),
             )
             .clickable(enabled = enabled, onClick = onClick)

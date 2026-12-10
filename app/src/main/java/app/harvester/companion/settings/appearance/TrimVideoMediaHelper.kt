@@ -74,6 +74,7 @@ internal fun launchTrimVideoSave(
     videoUri: Uri,
     startSec: Float?,
     clipDuration: Float?,
+    loopMode: app.harvester.companion.wallpaper.WallpaperLoopMode = app.harvester.companion.wallpaper.WallpaperLoopMode.STANDARD,
     cancelToken: WallpaperMediaProcessor.TrimCancellationToken,
     onProgress: (Float) -> Unit,
     onStageChanged: (String) -> Unit,
@@ -86,6 +87,7 @@ internal fun launchTrimVideoSave(
                 uri = videoUri,
                 startSec = startSec,
                 durationSec = clipDuration,
+                loopMode = loopMode,
                 onProgress = { pct ->
                     mainHandler.post {
                         if (!cancelToken.isCancelled) {

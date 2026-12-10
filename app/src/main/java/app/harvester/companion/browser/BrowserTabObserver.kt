@@ -232,6 +232,7 @@ internal object BrowserTabObserver {
                                 UHLog.setPrivateModeActive(tab.content.private)
                                 if (tabChanged || hostChanged) {
                                     GeckoWebExtensionBridge.resetPageScrollable()
+                                    GeckoWebExtensionBridge.resetPageThemeColor()
                                     scrollCoordinator?.resetBaseline()
                                     viewModel.snapToolbarProgress(hide = false, animate = false)
                                 }

@@ -51,6 +51,7 @@ fun HomeScreen(
     wallpaperState: WallpaperStore.WallpaperState,
     isWallpaperPlaybackActive: Boolean = true,
     onShortcutOpen: (String) -> Unit,
+    onContinueItemOpen: ((RecentVisitItem) -> Unit)? = null,
     onMoveShortcut: (Int, Int) -> Unit,
     onAddShortcut: (Shortcut) -> Unit,
     onRemoveShortcut: (Shortcut) -> Unit,
@@ -207,6 +208,7 @@ fun HomeScreen(
                             hasWallpaper = hasWallpaper,
                             compact = true,
                             onOpenUrl = onShortcutOpen,
+                            onOpenItem = onContinueItemOpen,
                         )
                     }
                 }
@@ -291,6 +293,7 @@ fun HomeScreen(
                         hasWallpaper = hasWallpaper,
                         compact = false,
                         onOpenUrl = onShortcutOpen,
+                        onOpenItem = onContinueItemOpen,
                     )
                 }
 

@@ -53,8 +53,8 @@ fun InstalledExtensionsTab(
     onUpdateSingle: (String) -> Unit,
     onCancelInstall: (String) -> Unit,
     onToggleExtensionEnabled: (InstalledExtensionItem, Boolean) -> Unit,
-    onOpenExtensionDetails: (InstalledExtensionItem) -> Unit,
-    onOpenExtensionOptions: (String) -> Unit,
+    onRunExtensionRowClick: (InstalledExtensionItem) -> Unit,
+    onOpenExtensionSettings: (InstalledExtensionItem) -> Unit,
     onExploreCatalog: () -> Unit,
 ) {
     val userExtensions = installedExtensions
@@ -182,12 +182,10 @@ fun InstalledExtensionsTab(
                 InstalledExtensionCard(
                     item = item,
                     isUpdating = activeTasks.containsKey(item.id),
-                    onClick = { onOpenExtensionDetails(item) },
+                    onClick = { onRunExtensionRowClick(item) },
                     onToggleEnabled = { onToggleExtensionEnabled(item, it) },
                     onUpdate = { onUpdateSingle(item.id) },
-                    onOpenOptions = item.optionsPageUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                        { onOpenExtensionOptions(url) }
-                    }
+                    onOpenSettings = { onOpenExtensionSettings(item) },
                 )
             }
         }
@@ -201,12 +199,10 @@ fun InstalledExtensionsTab(
                 InstalledExtensionCard(
                     item = item,
                     isUpdating = activeTasks.containsKey(item.id),
-                    onClick = { onOpenExtensionDetails(item) },
+                    onClick = { onRunExtensionRowClick(item) },
                     onToggleEnabled = { onToggleExtensionEnabled(item, it) },
                     onUpdate = { onUpdateSingle(item.id) },
-                    onOpenOptions = item.optionsPageUrl?.takeIf { it.isNotBlank() }?.let { url ->
-                        { onOpenExtensionOptions(url) }
-                    }
+                    onOpenSettings = { onOpenExtensionSettings(item) },
                 )
             }
         }
@@ -321,7 +317,7 @@ private fun InstalledExtensionCard(
     onClick: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onUpdate: () -> Unit,
-    onOpenOptions: (() -> Unit)?,
+    onOpenSettings: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -391,18 +387,16 @@ private fun InstalledExtensionCard(
                     )
                 }
 
-                if (onOpenOptions != null && item.enabled) {
-                    IconButton(
-                        onClick = onOpenOptions,
-                        modifier = Modifier.size(48.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(id = R.drawable.uh_ic_settings_24),
-                            contentDescription = "Extension settings",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                IconButton(
+                    onClick = onOpenSettings,
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                        contentDescription = "Extension settings",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
 
                 Switch(

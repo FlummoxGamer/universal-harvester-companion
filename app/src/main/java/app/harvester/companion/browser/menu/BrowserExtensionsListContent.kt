@@ -323,8 +323,8 @@ private fun BrowserExtensionUnifiedRow(
                 modifier = Modifier.size(34.dp)
             ) {
                 Icon(
-                    painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
-                    contentDescription = "Extension details",
+                    painter = painterResource(id = R.drawable.uh_ic_settings_24),
+                    contentDescription = "Extension settings",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)
                 )

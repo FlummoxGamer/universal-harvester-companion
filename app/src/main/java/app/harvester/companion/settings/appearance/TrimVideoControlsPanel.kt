@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
+import app.harvester.companion.wallpaper.WallpaperLoopMode
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -59,6 +60,8 @@ internal fun TrimControlsPanel(
     currentPlayheadSec: Float,
     frames: List<Bitmap>,
     isPlaying: Boolean,
+    selectedLoopMode: WallpaperLoopMode,
+    onLoopModeChange: (WallpaperLoopMode) -> Unit,
     onTogglePlay: () -> Unit,
     onWindowStartChange: (Float) -> Unit,
     onLocalRangeChange: (ClosedFloatingPointRange<Float>) -> Unit,
@@ -121,7 +124,11 @@ internal fun TrimControlsPanel(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Saves trimmed clip only • Lossless original quality",
+                            text = when (selectedLoopMode) {
+                                WallpaperLoopMode.STANDARD -> "Saves trimmed clip • Lossless original quality"
+                                WallpaperLoopMode.SEAMLESS_FADE -> "Bakes smooth dissolve at loop point once"
+                                WallpaperLoopMode.BOOMERANG -> "Bakes forward + reverse loop (up to 10s half)"
+                            },
                             color = Color.White.copy(alpha = 0.58f),
                             fontSize = 11.sp,
                         )
@@ -270,6 +277,40 @@ internal fun TrimControlsPanel(
                 }
             }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    WallpaperLoopMode.STANDARD to "Original",
+                    WallpaperLoopMode.SEAMLESS_FADE to "Seamless Fade",
+                    WallpaperLoopMode.BOOMERANG to "Boomerang",
+                ).forEach { (mode, label) ->
+                    val isSelected = selectedLoopMode == mode
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) primary.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.08f),
+                        border = if (isSelected) BorderStroke(1.dp, primary.copy(alpha = 0.72f)) else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isProcessing) { onLoopModeChange(mode) },
+                    ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                color = if (isSelected) primary else Color.White.copy(alpha = 0.86f),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (!isLongVideo) {
                 OutlinedButton(
                     enabled = !isProcessing,
@@ -279,8 +320,13 @@ internal fun TrimControlsPanel(
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    val modeTag = when (selectedLoopMode) {
+                        WallpaperLoopMode.STANDARD -> "Instant"
+                        WallpaperLoopMode.SEAMLESS_FADE -> "Seamless Fade"
+                        WallpaperLoopMode.BOOMERANG -> "Boomerang"
+                    }
                     Text(
-                        text = "Use Full Video (${formatTrimTime(totalDurationSec)} • Instant)",
+                        text = "Use Full Video (${formatTrimTime(totalDurationSec)} • $modeTag)",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                     )

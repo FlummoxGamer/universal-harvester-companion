@@ -62,7 +62,7 @@ fun UhSearchScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    var actionSheetItem by remember { mutableStateOf<SearchItemModel?>(null) }
+    var activeMenuKey by remember { mutableStateOf<String?>(null) }
     var pendingClearKind by remember { mutableStateOf<SearchHeaderClearKind?>(null) }
 
     val requestDeleteWithUndo: (SearchItemModel) -> Unit = { targetItem ->
@@ -126,11 +126,14 @@ fun UhSearchScreen(
                     items = visibleItems,
                     clipboardUrl = state.clipboardUrl,
                     snackbarHostState = snackbarHostState,
+                    activeMenuKey = activeMenuKey,
                     modifier = Modifier.weight(1f),
                     onSubmit = onSubmit,
                     onFillUrl = onFillUrl,
+                    onOpenInNewTab = onOpenInNewTab,
                     onDeleteItem = requestDeleteWithUndo,
-                    onLongPressItem = { actionSheetItem = it },
+                    onLongPressItem = { activeMenuKey = it.stableKey() },
+                    onDismissMenu = { activeMenuKey = null },
                     onClearHeader = handleClearHeader,
                 )
             } else {
@@ -138,11 +141,14 @@ fun UhSearchScreen(
                     items = visibleItems,
                     clipboardUrl = state.clipboardUrl,
                     snackbarHostState = snackbarHostState,
+                    activeMenuKey = activeMenuKey,
                     modifier = Modifier.weight(1f),
                     onSubmit = onSubmit,
                     onFillUrl = onFillUrl,
+                    onOpenInNewTab = onOpenInNewTab,
                     onDeleteItem = requestDeleteWithUndo,
-                    onLongPressItem = { actionSheetItem = it },
+                    onLongPressItem = { activeMenuKey = it.stableKey() },
+                    onDismissMenu = { activeMenuKey = null },
                     onClearHeader = handleClearHeader,
                 )
 
@@ -156,16 +162,6 @@ fun UhSearchScreen(
 
                 addressBarContent()
             }
-        }
-
-        actionSheetItem?.let { target ->
-            SearchItemActionSheet(
-                item = target,
-                onDismiss = { actionSheetItem = null },
-                onOpenNewTab = onOpenInNewTab,
-                onEditQuery = onFillUrl,
-                onDelete = requestDeleteWithUndo,
-            )
         }
 
         pendingClearKind?.let { kind ->
@@ -187,11 +183,14 @@ private fun SearchResultsArea(
     items: List<SearchItemModel>,
     clipboardUrl: String?,
     snackbarHostState: SnackbarHostState,
+    activeMenuKey: String?,
     modifier: Modifier = Modifier,
     onSubmit: (String) -> Unit,
     onFillUrl: (String) -> Unit,
+    onOpenInNewTab: (target: String, isPrivate: Boolean) -> Unit,
     onDeleteItem: (SearchItemModel) -> Unit,
     onLongPressItem: (SearchItemModel) -> Unit,
+    onDismissMenu: () -> Unit,
     onClearHeader: (SearchHeaderClearKind) -> Unit,
 ) {
     Box(modifier = modifier.fillMaxWidth()) {
@@ -203,6 +202,7 @@ private fun SearchResultsArea(
                 items = items,
                 key = { item -> item.stableKey() },
             ) { item ->
+                val itemKey = item.stableKey()
                 if (item.isDeletableHistory) {
                     SwipeToDeleteSearchRow(
                         onDelete = { onDeleteItem(item) },
@@ -212,6 +212,10 @@ private fun SearchResultsArea(
                             onSubmit = onSubmit,
                             onEditUrl = onFillUrl,
                             onLongPressHistory = onLongPressItem,
+                            isMenuExpanded = activeMenuKey == itemKey,
+                            onDismissMenu = onDismissMenu,
+                            onOpenNewTab = onOpenInNewTab,
+                            onDeleteHistoryItem = onDeleteItem,
                             onClearHeader = onClearHeader,
                         )
                     }

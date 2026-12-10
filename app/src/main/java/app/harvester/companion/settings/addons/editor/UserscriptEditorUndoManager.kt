@@ -31,8 +31,9 @@ internal class UserscriptEditorUndoManager(initial: TextFieldValue) {
             next.text.contains('\n') && !previous.text.contains('\n')
 
         if (shouldPush) {
+            val cap = if (previous.text.length > LARGE_BUFFER_THRESHOLD) LARGE_MAX_HISTORY else MAX_HISTORY
             undoStack.addLast(previous)
-            if (undoStack.size > MAX_HISTORY) undoStack.removeFirst()
+            while (undoStack.size > cap) undoStack.removeFirst()
             lastPushMs = now
         }
         redoStack.clear()
@@ -42,8 +43,9 @@ internal class UserscriptEditorUndoManager(initial: TextFieldValue) {
     fun undo(current: TextFieldValue): TextFieldValue? {
         if (undoStack.isEmpty()) return null
         val prev = undoStack.removeLast()
+        val cap = if (current.text.length > LARGE_BUFFER_THRESHOLD) LARGE_MAX_HISTORY else MAX_HISTORY
         redoStack.addLast(current)
-        if (redoStack.size > MAX_HISTORY) redoStack.removeFirst()
+        while (redoStack.size > cap) redoStack.removeFirst()
         lastCommitted = prev
         return prev
     }
@@ -51,8 +53,9 @@ internal class UserscriptEditorUndoManager(initial: TextFieldValue) {
     fun redo(current: TextFieldValue): TextFieldValue? {
         if (redoStack.isEmpty()) return null
         val next = redoStack.removeLast()
+        val cap = if (current.text.length > LARGE_BUFFER_THRESHOLD) LARGE_MAX_HISTORY else MAX_HISTORY
         undoStack.addLast(current)
-        if (undoStack.size > MAX_HISTORY) undoStack.removeFirst()
+        while (undoStack.size > cap) undoStack.removeFirst()
         lastCommitted = next
         return next
     }
@@ -65,7 +68,9 @@ internal class UserscriptEditorUndoManager(initial: TextFieldValue) {
     }
 
     companion object {
-        private const val MAX_HISTORY = 120
+        private const val MAX_HISTORY = 100
+        private const val LARGE_MAX_HISTORY = 24
+        private const val LARGE_BUFFER_THRESHOLD = 32_000
         private const val COALESCE_MS = 450L
     }
 }

@@ -75,6 +75,35 @@ object SearchHistoryUtils {
         }
     }
 
+    private val DERIVED_ENGINE_LABELS: Set<String> by lazy {
+        ENGINE_SUFFIXES
+            .map {
+                it.removePrefix(" - ")
+                    .removePrefix(" — ")
+                    .removePrefix(" at ")
+                    .trim()
+                    .lowercase()
+            }
+            .filter { it.isNotEmpty() }
+            .toSet() + setOf("search", "search results")
+    }
+
+    fun isBareEngineLabel(context: Context, text: String?): Boolean {
+        val candidate = text?.trim()?.lowercase()?.ifBlank { null } ?: return true
+        if (candidate.startsWith("http://") || candidate.startsWith("https://")) return true
+        if (candidate in DERIVED_ENGINE_LABELS) return true
+        return runCatching {
+            SearchEnginePrefs.all(context).any { engine ->
+                val name = engine.name.trim().lowercase()
+                name.isNotEmpty() && (
+                    candidate == name ||
+                        candidate == "$name search" ||
+                        candidate == "$name search results"
+                    )
+            }
+        }.getOrDefault(false)
+    }
+
     fun isSearchTitle(title: String?): Boolean {
         val t = title?.trim()?.ifBlank { null } ?: return false
         return ENGINE_SUFFIXES.any { t.endsWith(it, ignoreCase = true) }
@@ -86,13 +115,21 @@ object SearchHistoryUtils {
             for (param in SEARCH_QUERY_PARAMS) {
                 val value = uri.getQueryParameter(param)?.trim()
                 if (!value.isNullOrBlank()) {
-                    return stripEngineSuffix(value)
+                    val cleanedParam = stripEngineSuffix(value).trim()
+                    if (!isBareEngineLabel(context, cleanedParam)) {
+                        return cleanedParam
+                    }
                 }
             }
         } catch (_: Exception) {
         }
-        val cleaned = fallbackTitle?.let { stripEngineSuffix(it) }?.trim()
-        return if (!cleaned.isNullOrBlank() && !cleaned.startsWith("http")) cleaned else null
+        if (isSearchTitle(fallbackTitle)) {
+            val cleanedTitle = fallbackTitle?.let { stripEngineSuffix(it) }?.trim()
+            if (!cleanedTitle.isNullOrBlank() && !isBareEngineLabel(context, cleanedTitle)) {
+                return cleanedTitle
+            }
+        }
+        return null
     }
 
     fun stripEngineSuffix(rawTitle: String): String {

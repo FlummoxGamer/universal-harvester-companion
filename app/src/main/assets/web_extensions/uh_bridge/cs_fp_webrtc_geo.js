@@ -257,7 +257,15 @@
 
         // 3) Performance.now() & Event.timeStamp 2ms Quantization + Deterministic Micro-Jitter
         try {
-            const getTimingOffset = () => ((fnv1a(`${fpState.seed}:time_j`) & 255) / 255) * 0.4;
+            let cachedTimeSeed = "";
+            let cachedTimeOffset = 0;
+            const getTimingOffset = () => {
+                if (cachedTimeSeed !== fpState.seed) {
+                    cachedTimeSeed = fpState.seed;
+                    cachedTimeOffset = ((fnv1a(`${cachedTimeSeed}:time_j`) & 255) / 255) * 0.4;
+                }
+                return cachedTimeOffset;
+            };
             let lastPerfNow = 0;
 
             const perfProto = (typeof win.Performance !== "undefined" && win.Performance.prototype) ||

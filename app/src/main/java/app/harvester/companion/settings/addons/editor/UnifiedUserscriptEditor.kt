@@ -1,25 +1,15 @@
 package app.harvester.companion.settings.addons.editor
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,24 +20,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.userscript.UserscriptLogLevel
 import app.harvester.companion.userscript.UserscriptLogStore
 import app.harvester.companion.userscript.UserscriptSyntaxChecker
-import app.harvester.companion.userscript.UserscriptTemplateCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -76,10 +59,23 @@ fun UnifiedUserscriptEditorHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val palette = rememberUserscriptEditorPalette()
 
-    var fieldValue by remember { mutableStateOf(TextFieldValue(initialCode, TextRange(initialCode.length))) }
+    var fullDocumentText by remember { mutableStateOf(initialCode) }
     var baselineCode by remember { mutableStateOf(initialCode) }
-    val undoManager = remember { UserscriptEditorUndoManager(fieldValue) }
+    var activeWindow by remember {
+        mutableStateOf(UserscriptDocumentWindowController.sliceWindow(initialCode, 0))
+    }
+    var windowFieldValue by remember {
+        mutableStateOf(
+            TextFieldValue(
+                text = activeWindow.windowText,
+                selection = TextRange(if (activeWindow.isPaged) 0 else activeWindow.windowText.length),
+            ),
+        )
+    }
+
+    val undoManager = remember { UserscriptEditorUndoManager(windowFieldValue) }
     var undoTick by remember { mutableIntStateOf(0) }
 
     var fontSizeSp by remember { mutableFloatStateOf(UserscriptEditorPrefs.getFontSizeSp(context)) }
@@ -95,9 +91,40 @@ fun UnifiedUserscriptEditorHost(
     var jumpLineText by remember { mutableStateOf("") }
     var matchCase by remember { mutableStateOf(false) }
     var activeMatchIndex by remember { mutableIntStateOf(0) }
+    var findMatches by remember { mutableStateOf<List<IntRange>>(emptyList()) }
 
+    var highlightedWindowText by remember { mutableStateOf<AnnotatedString?>(null) }
     var syntaxIssues by remember { mutableStateOf<List<UserscriptSyntaxChecker.SyntaxIssue>>(emptyList()) }
     val vScroll = rememberScrollState()
+
+    fun currentFullText(): String {
+        return UserscriptDocumentWindowController.spliceWindowEdit(
+            fullText = fullDocumentText,
+            window = activeWindow,
+            editedWindowText = windowFieldValue.text,
+        )
+    }
+
+    fun scrollToLocalLine(localLine1Based: Int) {
+        val lineHeightPx = with(density) { (fontSizeSp * 1.52f).sp.toPx() }
+        val targetY = ((localLine1Based - 2).coerceAtLeast(0) * lineHeightPx).toInt()
+        scope.launch { vScroll.animateScrollTo(targetY.coerceIn(0, vScroll.maxValue)) }
+    }
+
+    fun switchToWindow(targetIdx: Int, localSelectionStart: Int = 0, localSelectionEnd: Int = localSelectionStart) {
+        val flushed = currentFullText()
+        fullDocumentText = flushed
+        val nextWindow = UserscriptDocumentWindowController.sliceWindow(flushed, targetIdx)
+        val clampedStart = localSelectionStart.coerceIn(0, nextWindow.windowText.length)
+        val clampedEnd = localSelectionEnd.coerceIn(clampedStart, nextWindow.windowText.length)
+        activeWindow = nextWindow
+        val nextVal = TextFieldValue(nextWindow.windowText, TextRange(clampedStart, clampedEnd))
+        windowFieldValue = nextVal
+        undoManager.reset(nextVal)
+        undoTick++
+        val (localLine, _) = UserscriptSmartEdit.computeCursorLineCol(nextVal.text, clampedStart)
+        scrollToLocalLine(localLine)
+    }
 
     val logs by UserscriptLogStore.logsFlow.collectAsState()
     val errorLogCount = remember(logs, scriptLogName) {
@@ -105,45 +132,77 @@ fun UnifiedUserscriptEditorHost(
         else logs.count { it.scriptName == scriptLogName && it.level == UserscriptLogLevel.ERROR }
     }
 
-    val findMatches = remember(fieldValue.text, findQuery, matchCase, showFindHud) {
-        if (!showFindHud || findQuery.isEmpty()) emptyList()
-        else findAllMatches(fieldValue.text, findQuery, matchCase)
+    // Async full-document Find (keeps 13k+ line search silky smooth)
+    LaunchedEffect(showFindHud, findQuery, matchCase, fullDocumentText, windowFieldValue.text) {
+        if (!showFindHud || findQuery.isEmpty()) {
+            findMatches = emptyList()
+            activeMatchIndex = 0
+            return@LaunchedEffect
+        }
+        val assembled = currentFullText()
+        if (assembled.length > 20_000) delay(90L)
+        val computed = withContext(Dispatchers.Default) {
+            findAllMatches(assembled, findQuery, matchCase)
+        }
+        findMatches = computed
+        if (computed.isEmpty()) activeMatchIndex = 0
+        else if (activeMatchIndex >= computed.size) activeMatchIndex = 0
     }
 
-    LaunchedEffect(findMatches.size) {
-        if (findMatches.isEmpty()) activeMatchIndex = 0
-        else if (activeMatchIndex >= findMatches.size) activeMatchIndex = 0
+    val windowMatchSlice = remember(findMatches, activeMatchIndex, activeWindow, windowFieldValue.text.length) {
+        UserscriptDocumentWindowController.mapMatchesToWindow(
+            globalMatches = findMatches,
+            activeGlobalIndex = activeMatchIndex,
+            windowStartOffset = activeWindow.globalStartOffset,
+            windowLength = windowFieldValue.text.length,
+        )
     }
 
-    LaunchedEffect(fieldValue.text) {
-        val snapshot = fieldValue.text
-        onCodeChanged(snapshot)
-        if (snapshot.isBlank()) {
+    // Async syntax highlighting ONLY on active window (~300 lines max -> zero UI thread work)
+    LaunchedEffect(windowFieldValue.text, windowMatchSlice, palette) {
+        val textSnapshot = windowFieldValue.text
+        val sliceSnapshot = windowMatchSlice
+        highlightedWindowText = withContext(Dispatchers.Default) {
+            UserscriptSyntaxHighlighter.highlight(
+                code = textSnapshot,
+                palette = palette,
+                matches = sliceSnapshot.localMatches,
+                activeMatchIndex = sliceSnapshot.activeLocalIndex,
+            )
+        }
+    }
+
+    // Async full-document syntax check & change callback
+    LaunchedEffect(fullDocumentText, windowFieldValue.text) {
+        val assembled = currentFullText()
+        onCodeChanged(assembled)
+        if (assembled.isBlank()) {
             syntaxIssues = emptyList()
             return@LaunchedEffect
         }
-        delay(220L)
+        delay(if (assembled.length > 24_000) 320L else 200L)
         syntaxIssues = withContext(Dispatchers.Default) {
-            UserscriptSyntaxChecker.analyze(snapshot)
+            UserscriptSyntaxChecker.analyze(assembled)
         }
     }
 
-    val lineCount = remember(fieldValue.text) { UserscriptSmartEdit.countLinesFast(fieldValue.text) }
-    val (cursorLine, cursorCol) = remember(fieldValue.text, fieldValue.selection.start) {
-        UserscriptSmartEdit.computeCursorLineCol(fieldValue.text, fieldValue.selection.start)
+    val windowLineCount = remember(windowFieldValue.text) { UserscriptSmartEdit.countLinesFast(windowFieldValue.text) }
+    val totalLineCount = if (activeWindow.isPaged) {
+        val deltaLines = windowLineCount - (activeWindow.endLine1Based - activeWindow.startLine1Based + 1)
+        (activeWindow.totalLines + deltaLines).coerceAtLeast(1)
+    } else {
+        windowLineCount
     }
-    val hasUnsavedChanges = fieldValue.text != baselineCode
+    val (localLine, cursorCol) = remember(windowFieldValue.text, windowFieldValue.selection.start) {
+        UserscriptSmartEdit.computeCursorLineCol(windowFieldValue.text, windowFieldValue.selection.start)
+    }
+    val globalCursorLine = activeWindow.startLine1Based + (localLine - 1)
+    val hasUnsavedChanges = windowFieldValue.text != activeWindow.windowText || fullDocumentText != baselineCode
 
-    fun commitValue(next: TextFieldValue, forceUndoBreak: Boolean = false) {
-        undoManager.recordChange(fieldValue, next, forceBreak = forceUndoBreak)
-        fieldValue = next
+    fun commitWindowValue(next: TextFieldValue, forceUndoBreak: Boolean = false) {
+        undoManager.recordChange(windowFieldValue, next, forceBreak = forceUndoBreak)
+        windowFieldValue = next
         undoTick++
-    }
-
-    fun scrollToLine(lineNumber: Int) {
-        val lineHeightPx = with(density) { (fontSizeSp * 1.52f).sp.toPx() }
-        val targetY = ((lineNumber - 2).coerceAtLeast(0) * lineHeightPx).toInt()
-        scope.launch { vScroll.animateScrollTo(targetY.coerceIn(0, vScroll.maxValue)) }
     }
 
     fun focusMatch(index: Int) {
@@ -151,16 +210,24 @@ fun UnifiedUserscriptEditorHost(
         val wrapped = ((index % findMatches.size) + findMatches.size) % findMatches.size
         activeMatchIndex = wrapped
         val range = findMatches[wrapped]
-        fieldValue = fieldValue.copy(selection = TextRange(range.first, range.last + 1))
-        val (line, _) = UserscriptSmartEdit.computeCursorLineCol(fieldValue.text, range.first)
-        scrollToLine(line)
+        val assembled = currentFullText()
+        val (targetWindowIdx, localStart) = UserscriptDocumentWindowController.locateGlobalOffset(assembled, range.first)
+        val localEnd = (localStart + (range.last - range.first + 1)).coerceAtLeast(localStart)
+        if (targetWindowIdx != activeWindow.windowIndex) {
+            switchToWindow(targetWindowIdx, localStart, localEnd)
+        } else {
+            val clampedEnd = localEnd.coerceAtMost(windowFieldValue.text.length)
+            windowFieldValue = windowFieldValue.copy(selection = TextRange(localStart.coerceIn(0, clampedEnd), clampedEnd))
+            val (lineInWin, _) = UserscriptSmartEdit.computeCursorLineCol(windowFieldValue.text, localStart)
+            scrollToLocalLine(lineInWin)
+        }
     }
 
     val isFullscreen = presentationMode == EditorPresentationMode.EDGE_TO_EDGE_FULLSCREEN
 
     Column(
         modifier = modifier
-            .background(SciFiEditorColors.CanvasBg)
+            .background(palette.canvasBg)
             .then(
                 if (isFullscreen) {
                     Modifier
@@ -172,146 +239,63 @@ fun UnifiedUserscriptEditorHost(
                     Modifier.fillMaxSize()
                 },
             )
-            .padding(horizontal = if (isFullscreen) 12.dp else 12.dp, vertical = if (isFullscreen) 8.dp else 10.dp),
+            .padding(horizontal = 12.dp, vertical = if (isFullscreen) 8.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // Top Sci-Fi IDE HUD Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SciFiEditorColors.HudSurface)
-                .border(1.dp, SciFiEditorColors.CyanAccent.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            HudIconAction(
-                iconRes = if (isFullscreen && !canTogglePresentationMode) R.drawable.uh_ic_back_24 else R.drawable.uh_ic_close_24,
-                contentDescription = "Back",
-                onClick = { onBackOrDismiss(fieldValue.text) },
-            )
-
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                if (hasUnsavedChanges) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(SciFiEditorColors.CyanAccent),
-                    )
+        UserscriptEditorHeaderBar(
+            palette = palette,
+            title = title,
+            primaryActionLabel = primaryActionLabel,
+            hasUnsavedChanges = hasUnsavedChanges,
+            isFullscreen = isFullscreen,
+            canTogglePresentationMode = canTogglePresentationMode,
+            showFindHud = showFindHud,
+            showConsole = showConsole,
+            showTemplates = showTemplates,
+            errorLogCount = errorLogCount,
+            hasReloadAction = onReloadFromDisk != null,
+            onBackClick = { onBackOrDismiss(currentFullText()) },
+            onToggleFind = { showFindHud = !showFindHud },
+            onToggleConsole = { showConsole = !showConsole },
+            onToggleTemplates = { showTemplates = !showTemplates },
+            onReloadClick = {
+                val fresh = onReloadFromDisk?.invoke()
+                if (fresh != null) {
+                    fullDocumentText = fresh
+                    baselineCode = fresh
+                    val firstWindow = UserscriptDocumentWindowController.sliceWindow(fresh, 0)
+                    activeWindow = firstWindow
+                    val next = TextFieldValue(firstWindow.windowText, TextRange(0))
+                    undoManager.reset(next)
+                    windowFieldValue = next
+                    undoTick++
                 }
-                Text(
-                    text = title,
-                    color = SciFiEditorColors.TextPrimary,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            },
+            onTogglePresentationMode = { onTogglePresentationMode?.invoke() },
+            onPrimaryClick = {
+                val finalText = currentFullText()
+                fullDocumentText = finalText
+                onPrimaryAction(finalText, syntaxIssues)
+            },
+        )
 
-            HudIconAction(
-                iconRes = R.drawable.uh_ic_search_24,
-                contentDescription = "Find and replace",
-                active = showFindHud,
-                onClick = { showFindHud = !showFindHud },
-            )
-
-            HudConsoleAction(
-                active = showConsole,
-                errorCount = errorLogCount,
-                onClick = { showConsole = !showConsole },
-            )
-
-            HudTextAction(
-                label = "TPL",
-                active = showTemplates,
-                onClick = { showTemplates = !showTemplates },
-            )
-
-            if (onReloadFromDisk != null) {
-                HudIconAction(
-                    iconRes = R.drawable.uh_ic_reload_24,
-                    contentDescription = "Reload from disk",
-                    onClick = {
-                        val fresh = onReloadFromDisk()
-                        if (fresh != null) {
-                            val next = TextFieldValue(fresh, TextRange(0))
-                            baselineCode = fresh
-                            undoManager.reset(next)
-                            fieldValue = next
-                            undoTick++
-                        }
-                    },
-                )
-            }
-
-            if (canTogglePresentationMode && onTogglePresentationMode != null) {
-                HudIconAction(
-                    iconRes = if (isFullscreen) R.drawable.uh_ic_fullscreen_exit_24 else R.drawable.uh_ic_fullscreen_24,
-                    contentDescription = if (isFullscreen) "Compact popup" else "Edge-to-edge fullscreen",
-                    active = isFullscreen,
-                    onClick = onTogglePresentationMode,
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .height(30.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(SciFiEditorColors.CyanAccent)
-                    .clickable { onPrimaryAction(fieldValue.text, syntaxIssues) }
-                    .padding(horizontal = 11.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = primaryActionLabel,
-                    color = Color(0xFF04101B),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-            }
-        }
-
-        // Optional quick templates rail
         if (showTemplates) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                UserscriptTemplateCatalog.templates.forEach { tpl ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(SciFiEditorColors.HudElevated)
-                            .border(1.dp, SciFiEditorColors.IndigoAccent.copy(alpha = 0.4f), RoundedCornerShape(9.dp))
-                            .clickable {
-                                commitValue(TextFieldValue(tpl.code, TextRange(tpl.code.length)), forceUndoBreak = true)
-                                showTemplates = false
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = tpl.title,
-                            color = SciFiEditorColors.CyanAccent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
+            UserscriptTemplatesRail(
+                palette = palette,
+                onSelectTemplate = { templateCode ->
+                    fullDocumentText = templateCode
+                    val sliced = UserscriptDocumentWindowController.sliceWindow(templateCode, 0)
+                    activeWindow = sliced
+                    val nextVal = TextFieldValue(sliced.windowText, TextRange(sliced.windowText.length))
+                    commitWindowValue(nextVal, forceUndoBreak = true)
+                    showTemplates = false
+                },
+            )
         }
 
-        // Collapsible Find / Replace / Jump-to-Line HUD
         if (showFindHud) {
             UserscriptEditorFindHud(
+                palette = palette,
                 findQuery = findQuery,
                 onFindQueryChange = { findQuery = it },
                 replaceQuery = replaceQuery,
@@ -326,55 +310,77 @@ fun UnifiedUserscriptEditorHost(
                 onNextMatch = { focusMatch(activeMatchIndex + 1) },
                 onReplaceOne = {
                     val range = findMatches.getOrNull(activeMatchIndex) ?: return@UserscriptEditorFindHud
-                    val src = fieldValue.text
-                    val replaced = src.substring(0, range.first) + replaceQuery + src.substring(range.last + 1)
-                    val nextCursor = (range.first + replaceQuery.length).coerceAtMost(replaced.length)
-                    commitValue(TextFieldValue(replaced, TextRange(nextCursor)), forceUndoBreak = true)
+                    val (replaced, nextWindow, localCursor) = UserscriptDocumentWindowController.replaceSingleMatch(
+                        currentFullText(), range, replaceQuery,
+                    )
+                    fullDocumentText = replaced
+                    activeWindow = nextWindow
+                    val nextVal = TextFieldValue(nextWindow.windowText, TextRange(localCursor))
+                    windowFieldValue = nextVal
+                    undoManager.reset(nextVal)
+                    undoTick++
                 },
                 onReplaceAll = {
                     if (findMatches.isEmpty() || findQuery.isEmpty()) return@UserscriptEditorFindHud
-                    val src = fieldValue.text
-                    val sb = StringBuilder(src.length)
-                    var cursor = 0
-                    for (r in findMatches) {
-                        sb.append(src, cursor, r.first)
-                        sb.append(replaceQuery)
-                        cursor = r.last + 1
-                    }
-                    sb.append(src, cursor, src.length)
-                    val replaced = sb.toString()
-                    commitValue(TextFieldValue(replaced, TextRange(replaced.length)), forceUndoBreak = true)
+                    val (replaced, nextWindow) = UserscriptDocumentWindowController.replaceAllMatches(
+                        currentFullText(), findMatches, replaceQuery, activeWindow.windowIndex,
+                    )
+                    fullDocumentText = replaced
+                    activeWindow = nextWindow
+                    val nextVal = TextFieldValue(nextWindow.windowText, TextRange(0))
+                    windowFieldValue = nextVal
+                    undoManager.reset(nextVal)
+                    undoTick++
                 },
                 onJumpToLine = { line ->
-                    val off = UserscriptSmartEdit.offsetForLine(fieldValue.text, line)
-                    fieldValue = fieldValue.copy(selection = TextRange(off))
-                    scrollToLine(line)
+                    val (targetWinIdx, localOff) = UserscriptDocumentWindowController.locateLine(currentFullText(), line)
+                    if (targetWinIdx != activeWindow.windowIndex) {
+                        switchToWindow(targetWinIdx, localOff)
+                    } else {
+                        val clamped = localOff.coerceIn(0, windowFieldValue.text.length)
+                        windowFieldValue = windowFieldValue.copy(selection = TextRange(clamped))
+                        scrollToLocalLine(UserscriptSmartEdit.computeCursorLineCol(windowFieldValue.text, clamped).first)
+                    }
                 },
                 onClose = { showFindHud = false },
             )
         }
 
-        // Core Obsidian Sci-Fi Code Viewport
+        if (activeWindow.isPaged) {
+            WindowNavigatorStrip(
+                palette = palette,
+                window = activeWindow,
+                onPrevWindow = {
+                    if (activeWindow.windowIndex > 0) switchToWindow(activeWindow.windowIndex - 1)
+                },
+                onNextWindow = {
+                    if (activeWindow.windowIndex + 1 < activeWindow.windowCount) switchToWindow(activeWindow.windowIndex + 1)
+                },
+            )
+        }
+
         UserscriptSciFiCodeArea(
-            value = fieldValue,
+            palette = palette,
+            value = windowFieldValue,
+            highlightedText = highlightedWindowText,
             onValueChange = { incoming ->
-                if (incoming.text == fieldValue.text) {
-                    fieldValue = incoming
+                if (incoming.text == windowFieldValue.text) {
+                    windowFieldValue = incoming
                 } else {
-                    val smart = UserscriptSmartEdit.apply(fieldValue, incoming)
-                    commitValue(smart)
+                    val smart = UserscriptSmartEdit.apply(windowFieldValue, incoming)
+                    commitWindowValue(smart)
                 }
             },
             placeholder = "// ==UserScript==\n// @name My Script\n// @match *://*/*\n// ==/UserScript==",
             fontSizeSp = fontSizeSp,
             wordWrap = wordWrap,
             syntaxIssues = syntaxIssues,
-            findMatches = findMatches,
-            activeMatchIndex = activeMatchIndex,
             vScroll = vScroll,
-            cursorLine = cursorLine,
+            cursorLine = globalCursorLine,
             cursorCol = cursorCol,
-            lineCount = lineCount,
+            startLineNumber = activeWindow.startLine1Based,
+            windowLineCount = windowLineCount,
+            totalLineCount = totalLineCount,
             onFontSizeDelta = { delta ->
                 val next = (fontSizeSp + delta).coerceIn(UserscriptEditorPrefs.MIN_FONT_SIZE, UserscriptEditorPrefs.MAX_FONT_SIZE)
                 fontSizeSp = next
@@ -389,9 +395,9 @@ fun UnifiedUserscriptEditorHost(
                 .weight(1f),
         )
 
-        // Collapsible Console Output Drawer
         if (showConsole) {
             UserscriptEditorConsoleDrawer(
+                palette = palette,
                 scriptName = scriptLogName,
                 filter = consoleFilter,
                 onFilterChange = {
@@ -402,27 +408,27 @@ fun UnifiedUserscriptEditorHost(
             )
         }
 
-        // Quick Coding Symbol Rail + Undo/Redo docked right above IME
         val canUndo = remember(undoTick) { undoManager.canUndo }
         val canRedo = remember(undoTick) { undoManager.canRedo }
         UserscriptEditorSymbolBar(
+            palette = palette,
             canUndo = canUndo,
             canRedo = canRedo,
             onUndo = {
-                undoManager.undo(fieldValue)?.let {
-                    fieldValue = it
+                undoManager.undo(windowFieldValue)?.let {
+                    windowFieldValue = it
                     undoTick++
                 }
             },
             onRedo = {
-                undoManager.redo(fieldValue)?.let {
-                    fieldValue = it
+                undoManager.redo(windowFieldValue)?.let {
+                    windowFieldValue = it
                     undoTick++
                 }
             },
             onInsertSymbol = { sym ->
-                val updated = UserscriptSmartEdit.insertSymbol(fieldValue, sym)
-                commitValue(updated, forceUndoBreak = true)
+                val updated = UserscriptSmartEdit.insertSymbol(windowFieldValue, sym)
+                commitWindowValue(updated, forceUndoBreak = true)
             },
         )
     }

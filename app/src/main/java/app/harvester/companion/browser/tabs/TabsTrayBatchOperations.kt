@@ -49,11 +49,15 @@ internal object TabsTrayBatchOperations {
         val remaining = tabs.filter { it.id !in closedSet }
         val wasSelected = selectedTabId != null && selectedTabId in closedSet
         val records = normalTargets.map { t ->
+            val pos = TabGroupStore.captureOrderSnapshot(t.id, isPrivate = false)
             ClosedTabRecord(
                 url = t.content.url.ifBlank { "about:blank" },
                 title = t.content.title,
                 isPrivate = false,
                 groupSnapshot = TabGroupStore.groupForTab(t.id),
+                originalOrderIndex = pos.orderIndex,
+                originalTrayIndex = pos.trayIndex,
+                originalGroupTabIndex = pos.groupMemberIndex,
             )
         }
         ids.forEach {
@@ -133,20 +137,60 @@ internal object TabsTrayBatchOperations {
 
     fun undoLastClosedBatch(components: Components) {
         TabHistoryStore.consumeUndo()?.let { batch ->
-            val restoredByGroup = linkedMapOf<String, Pair<TabGroup, MutableList<String>>>()
-            batch.tabs.forEachIndexed { idx, rec ->
+            val sortedRecords = batch.tabs.sortedWith(
+                compareBy<ClosedTabRecord>(
+                    { if (it.originalOrderIndex >= 0) it.originalOrderIndex else Int.MAX_VALUE },
+                    { if (it.originalTrayIndex >= 0) it.originalTrayIndex else Int.MAX_VALUE },
+                    { if (it.originalGroupTabIndex >= 0) it.originalGroupTabIndex else Int.MAX_VALUE },
+                )
+            )
+            data class GroupRestoreAccumulator(
+                val group: TabGroup,
+                val trayIndex: Int,
+                val members: MutableList<Pair<Int, String>> = mutableListOf(),
+            )
+            val restoredByGroup = linkedMapOf<String, GroupRestoreAccumulator>()
+
+            sortedRecords.forEachIndexed { idx, rec ->
                 val newId = components.useCases.tabsUseCases.addTab(
                     url = rec.url.ifBlank { "about:blank" },
-                    selectTab = idx == batch.tabs.lastIndex,
+                    selectTab = idx == sortedRecords.lastIndex,
                     private = rec.isPrivate,
                 )
                 if (!rec.isPrivate) TabHistoryStore.recordTabAccess(newId)
-                rec.groupSnapshot?.let { grpSnap ->
-                    restoredByGroup.getOrPut(grpSnap.id) { grpSnap to mutableListOf() }.second.add(newId)
+
+                val grpSnap = rec.groupSnapshot
+                if (grpSnap != null) {
+                    TabGroupStore.restoreTabAtPosition(
+                        newTabId = newId,
+                        isPrivate = rec.isPrivate,
+                        orderIndex = rec.originalOrderIndex,
+                        trayIndex = -1,
+                    )
+                    restoredByGroup.getOrPut(grpSnap.id) {
+                        GroupRestoreAccumulator(
+                            group = grpSnap,
+                            trayIndex = rec.originalTrayIndex,
+                        )
+                    }.members.add(rec.originalGroupTabIndex to newId)
+                } else {
+                    TabGroupStore.restoreTabAtPosition(
+                        newTabId = newId,
+                        isPrivate = rec.isPrivate,
+                        orderIndex = rec.originalOrderIndex,
+                        trayIndex = rec.originalTrayIndex,
+                    )
+                    if (rec.wasPinned && !rec.isPrivate) {
+                        TabMetaStore.pinTab(newId)
+                    }
                 }
             }
-            for ((_, pair) in restoredByGroup) {
-                TabGroupStore.restoreGroup(pair.first, pair.second)
+            for ((_, acc) in restoredByGroup) {
+                TabGroupStore.restoreGroupAtPositions(
+                    group = acc.group,
+                    orderedMembers = acc.members,
+                    trayIndex = acc.trayIndex,
+                )
             }
         }
     }

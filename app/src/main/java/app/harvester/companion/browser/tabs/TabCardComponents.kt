@@ -111,11 +111,14 @@ internal fun TabGridCard(
     val isPlaying = TabMetaStore.isTabPlayingAudio(tab)
     val isLoading = tab.content.loading && tab.content.progress in 1..99
     val cardShape = RoundedCornerShape(20.dp)
-    val headerTintOverlay = if (isSelected && !isDropTarget) {
-        palette.accent.copy(alpha = if (palette.isDark) 0.14f else 0.08f)
-    } else {
-        Color.Transparent
+    val isActiveCard = isSelected && !isDropTarget
+    val headerBg = if (isActiveCard) palette.accentStrong else palette.headerFrostBg
+    val headerTitleColor = when {
+        isActiveCard -> palette.onAccent
+        isDropTarget -> palette.accent
+        else -> palette.onSurface
     }
+    val headerCloseTint = if (isActiveCard) palette.onAccent.copy(alpha = 0.92f) else palette.onSurfaceSubtle
 
     val morphProgress by animateFloatAsState(
         targetValue = if (isDropTarget) 1f else 0f,
@@ -147,14 +150,13 @@ internal fun TabGridCard(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(palette.headerFrostBg)
-                        .background(headerTintOverlay),
+                        .background(headerBg),
                 ) {
                     if (groupColor != null) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(2.5.dp)
+                                .height(3.dp)
                                 .background(groupColor),
                         )
                     }
@@ -164,20 +166,23 @@ internal fun TabGridCard(
                             .padding(start = 9.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TabFaviconBox(tab = tab, accentColor = palette.accent, sizeDp = 17)
-                        Spacer(modifier = Modifier.width(6.dp))
-                        if (isSelected && !isDropTarget) {
+                        if (isActiveCard) {
                             Box(
                                 modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(palette.accent),
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
+                                    .size(21.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.onAccent.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TabFaviconBox(tab = tab, accentColor = palette.onAccent, sizeDp = 15)
+                            }
+                        } else {
+                            TabFaviconBox(tab = tab, accentColor = palette.accent, sizeDp = 17)
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isDropTarget) "New Group" else titleText,
-                            color = if (isDropTarget) palette.accent else palette.onSurface,
+                            color = headerTitleColor,
                             fontSize = 11.5.sp,
                             fontWeight = if (isSelected || isDropTarget) FontWeight.Bold else FontWeight.SemiBold,
                             maxLines = 1,
@@ -189,8 +194,8 @@ internal fun TabGridCard(
                                 checked = isChecked,
                                 onCheckedChange = { onClick() },
                                 colors = CheckboxDefaults.colors(
-                                    checkedColor = palette.accent,
-                                    uncheckedColor = palette.onSurfaceSubtle,
+                                    checkedColor = if (isActiveCard) palette.onAccent else palette.accent,
+                                    uncheckedColor = if (isActiveCard) palette.onAccent.copy(alpha = 0.85f) else palette.onSurfaceSubtle,
                                 ),
                                 modifier = Modifier.size(24.dp),
                             )
@@ -202,15 +207,15 @@ internal fun TabGridCard(
                                 Icon(
                                     painter = painterResource(id = R.drawable.uh_ic_close_24),
                                     contentDescription = "Close tab",
-                                    tint = palette.onSurfaceSubtle,
+                                    tint = headerCloseTint,
                                     modifier = Modifier.size(13.dp),
                                 )
                             }
                         }
                     }
                     HorizontalDivider(
-                        thickness = 0.6.dp,
-                        color = if (isSelected) palette.accent.copy(alpha = 0.35f) else palette.subtleBorder.copy(alpha = 0.65f),
+                        thickness = if (isActiveCard) 0.dp else 0.6.dp,
+                        color = if (isActiveCard) Color.Transparent else palette.subtleBorder.copy(alpha = 0.65f),
                     )
                     if (isLoading) {
                         LinearProgressIndicator(

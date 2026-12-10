@@ -78,31 +78,61 @@ internal object UpdateCacheManager {
     }
 
     fun cleanStaleApkAfterUpgrade(context: Context) {
-        val activeCode = UpdatePrefs.activeVersionCode(context)
-        if (activeCode in 1..BuildConfig.VERSION_CODE) {
-            clearAllCachedFiles(context)
-            UpdatePrefs.clearSkippedVersion(context)
-            InstallReceiver.cleanLegacyDownloadApks(context)
+        val appCtx = context.applicationContext
+        val currentCode = BuildConfig.VERSION_CODE
+        val lastKnownCode = UpdatePrefs.getLastKnownVersionCode(appCtx)
+        val justUpgraded = lastKnownCode in 1 until currentCode
+        val activeCode = UpdatePrefs.activeVersionCode(appCtx)
+
+        if (justUpgraded || (activeCode in 1..currentCode)) {
+            clearAllCachedFiles(appCtx)
+            UpdatePrefs.clearSkippedVersion(appCtx)
+            InstallReceiver.cleanLegacyDownloadApks(appCtx)
+            UpdatePrefs.setLastKnownVersionCode(appCtx, currentCode)
             return
         }
-        val pm = context.packageManager
+
+        val pm = appCtx.packageManager
+        val pendingPath = DebugPrefs.pendingApk(appCtx)
+        if (!pendingPath.isNullOrBlank()) {
+            val pendingFile = File(pendingPath)
+            val pendingVersionCode = if (pendingFile.exists() && pendingFile.length() > 0L) {
+                getArchivePackageInfoCompat(pm, pendingFile.absolutePath)
+                    ?.let { PackageInfoCompat.getLongVersionCode(it) }
+                    ?: 0L
+            } else {
+                0L
+            }
+            if (!pendingFile.exists() || pendingVersionCode <= currentCode.toLong()) {
+                clearAllCachedFiles(appCtx)
+                UpdatePrefs.setLastKnownVersionCode(appCtx, currentCode)
+                return
+            }
+        }
+
         runCatching {
-            updatesDir(context).listFiles()?.forEach { f ->
+            updatesDir(appCtx).listFiles()?.forEach { f ->
                 if (f.isFile && f.name.endsWith(".apk")) {
-                    val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        pm.getPackageArchiveInfo(f.absolutePath, PackageManager.PackageInfoFlags.of(0L))
-                    } else {
-                        @Suppress("DEPRECATION")
-                        pm.getPackageArchiveInfo(f.absolutePath, 0)
-                    }
+                    val pkgInfo = getArchivePackageInfoCompat(pm, f.absolutePath)
                     val code = pkgInfo?.let { PackageInfoCompat.getLongVersionCode(it) } ?: 0L
-                    if (pkgInfo == null || code <= BuildConfig.VERSION_CODE.toLong()) {
+                    if (pkgInfo == null || code <= currentCode.toLong()) {
                         f.delete()
                     }
                 }
             }
         }
+        UpdatePrefs.setLastKnownVersionCode(appCtx, currentCode)
     }
+
+    private fun getArchivePackageInfoCompat(pm: PackageManager, apkPath: String) =
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkPath, 0)
+            }
+        }.getOrNull()
 
     fun restoreVerifiedReadyState(context: Context): UpdateDownloadState.ReadyToInstall? {
         val activeCode = UpdatePrefs.activeVersionCode(context)

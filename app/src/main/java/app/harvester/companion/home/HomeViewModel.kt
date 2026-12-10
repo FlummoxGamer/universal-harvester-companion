@@ -7,8 +7,6 @@ import app.harvester.companion.Shortcut
 import app.harvester.companion.ShortcutStore
 import app.harvester.companion.UHApp
 import app.harvester.companion.WallpaperStore
-import app.harvester.companion.browser.webapp.SiteNameResolver
-import app.harvester.companion.utils.SearchHistoryUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,42 +53,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         if (!uhApp.isCoreInitialized()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val now = System.currentTimeMillis()
-                val since = (now - 30L * 24L * 60L * 60L * 1000L).coerceAtLeast(0L)
-                val visits = uhApp.components.placesHistoryStorage.getDetailedVisits(since, now)
-                if (visits.isEmpty()) {
-                    _recentVisits.value = emptyList()
-                    return@launch
-                }
-
-                val seen = LinkedHashSet<String>()
-                val resolved = ArrayList<RecentVisitItem>(6)
-
-                for (visit in visits.sortedByDescending { it.visitTime }) {
-                    val url = visit.url.trim()
-                    if (url.isBlank()) continue
-                    if (!url.startsWith("http://") && !url.startsWith("https://")) continue
-                    if (SearchHistoryUtils.isSearchUrl(context, url)) continue
-
-                    val cleanTitle = visit.title?.trim().orEmpty()
-                    if (SearchHistoryUtils.isSearchTitle(cleanTitle)) continue
-
-                    val dedupKey = url.substringBefore('#').trimEnd('/').lowercase()
-                    if (!seen.add(dedupKey)) continue
-
-                    val siteName = SiteNameResolver.resolve(url = url, pageTitle = cleanTitle)
-                    resolved.add(
-                        RecentVisitItem(
-                            url = url,
-                            title = cleanTitle.ifBlank { siteName },
-                            siteName = siteName,
-                            visitedAtMs = visit.visitTime,
-                        )
-                    )
-                    if (resolved.size >= 6) break
-                }
-
-                _recentVisits.value = resolved
+                val items = ContinueBrowsingRepository.loadItems(context, uhApp)
+                _recentVisits.value = items
             } catch (_: Exception) {
                 // Keep previous snapshot on transient storage read errors
             }

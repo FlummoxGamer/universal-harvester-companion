@@ -105,7 +105,6 @@ class HomeActivity : AppCompatActivity() {
         gestureTracker = HomeToolbarGestureTracker(
             resources = resources,
             browserViewModel = browserViewModel,
-            hasRecentEngineScroll = { browserViewModel.hasRecentEngineScroll() },
         )
         pipController = HomePipController(this, browserViewModel).also { it.register(lifecycleScope) }
         warmupCoordinator = StartupWarmupCoordinator(
@@ -144,6 +143,7 @@ class HomeActivity : AppCompatActivity() {
             val barOverrides = resolveHomeSystemBarOverrides(
                 context = this,
                 mountNavHost = mountNavHost,
+                isCoreReady = isCoreReady,
                 showComposeSplash = showComposeSplash,
                 currentDestId = currentDestId,
                 isBrowserFragmentVisible = isBrowserFragmentVisible,

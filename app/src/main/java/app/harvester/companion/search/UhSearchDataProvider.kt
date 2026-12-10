@@ -307,8 +307,8 @@ object UhSearchDataProvider {
             metadata.asSequence()
                 .filter { !it.key.searchTerm.isNullOrBlank() }
                 .forEach { item ->
-                    val cleaned = SearchHistoryUtils.stripEngineSuffix(item.key.searchTerm.orEmpty())
-                    if (cleaned.isNotBlank()) {
+                    val cleaned = SearchHistoryUtils.stripEngineSuffix(item.key.searchTerm.orEmpty()).trim()
+                    if (cleaned.isNotBlank() && !SearchHistoryUtils.isBareEngineLabel(context, cleaned)) {
                         val key = cleaned.lowercase()
                         val existing = recentTerms[key]
                         if (existing == null) {

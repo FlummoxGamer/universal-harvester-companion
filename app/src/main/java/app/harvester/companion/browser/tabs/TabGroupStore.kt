@@ -16,6 +16,12 @@ data class TabGroup(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+data class TabPositionSnapshot(
+    val orderIndex: Int = -1,
+    val trayIndex: Int = -1,
+    val groupMemberIndex: Int = -1,
+)
+
 object TabGroupStore {
     val GROUP_COLORS: List<Long> = listOf(
         0xFF3B82F6, // Cobalt
@@ -142,22 +148,40 @@ object TabGroupStore {
     }
 
     fun restoreGroup(group: TabGroup, newTabIds: List<String>) {
-        val cleanIds = newTabIds.distinct().filter { it.isNotBlank() }
-        if (cleanIds.isEmpty()) return
+        val ordered = newTabIds.mapIndexed { idx, id -> idx to id }
+        restoreGroupAtPositions(group, ordered, trayIndex = -1)
+    }
+
+    fun restoreGroupAtPositions(
+        group: TabGroup,
+        orderedMembers: List<Pair<Int, String>>,
+        trayIndex: Int = -1,
+    ) {
+        val cleanMembers = orderedMembers.filter { it.second.isNotBlank() }.distinctBy { it.second }
+        if (cleanMembers.isEmpty()) return
+        val cleanIds = cleanMembers.map { it.second }
         synchronized(lock) {
             val existing = modeGroupsFor(group.isPrivate).firstOrNull { it.id == group.id }
             if (existing != null) {
-                val merged = (existing.tabIds + cleanIds).distinct()
+                val merged = TabGroupTrayOrderOps.mergeGroupMembersAtPositions(existing.tabIds, cleanMembers)
                 updateModeGroupsLocked(group.isPrivate) { list ->
                     list.map { if (it.id == group.id) it.copy(tabIds = merged) else it }
                 }
+                setTrayOrderLocked(trayKeysFor(group.isPrivate).filterNot { it in cleanIds.map(::tabKey) }, group.isPrivate)
             } else {
-                val restored = group.copy(tabIds = cleanIds)
+                val sortedIds = cleanMembers.sortedBy { if (it.first >= 0) it.first else Int.MAX_VALUE }.map { it.second }
+                val restored = group.copy(tabIds = sortedIds)
                 updateModeGroupsLocked(group.isPrivate) { it + restored }
-                val keys = trayKeysFor(group.isPrivate).filterNot { it in cleanIds.map(::tabKey) }.toMutableList()
+                val keysWithoutMembers = trayKeysFor(group.isPrivate).filterNot { it in cleanIds.map(::tabKey) }
                 val gk = groupKey(restored.id)
-                if (gk !in keys) keys.add(gk)
-                setTrayOrderLocked(keys, group.isPrivate)
+                val nextKeys = if (trayIndex >= 0) {
+                    TabGroupTrayOrderOps.insertAtExactIndex(keysWithoutMembers, gk, trayIndex)
+                } else if (gk !in keysWithoutMembers) {
+                    keysWithoutMembers + gk
+                } else {
+                    keysWithoutMembers
+                }
+                setTrayOrderLocked(nextKeys, group.isPrivate)
             }
         }
     }
@@ -352,6 +376,51 @@ object TabGroupStore {
                 anchorGroup = anchorGroup,
             )
             setTrayOrderLocked(trayList, isPrivate)
+        }
+    }
+
+    fun captureOrderSnapshot(tabId: String, isPrivate: Boolean): TabPositionSnapshot {
+        synchronized(lock) {
+            val orderList = if (isPrivate) _privateOrderFlow.value else _normalOrderFlow.value
+            val orderIdx = orderList.indexOf(tabId)
+            val grp = modeGroupsFor(isPrivate).firstOrNull { tabId in it.tabIds }
+            val trayKeys = trayKeysFor(isPrivate)
+            val trayIdx = if (grp != null) {
+                trayKeys.indexOf(groupKey(grp.id))
+            } else {
+                trayKeys.indexOf(tabKey(tabId))
+            }
+            val groupMemberIdx = grp?.tabIds?.indexOf(tabId) ?: -1
+            return TabPositionSnapshot(
+                orderIndex = orderIdx,
+                trayIndex = trayIdx,
+                groupMemberIndex = groupMemberIdx,
+            )
+        }
+    }
+
+    fun restoreTabAtPosition(
+        newTabId: String,
+        isPrivate: Boolean,
+        orderIndex: Int,
+        trayIndex: Int,
+    ) {
+        if (newTabId.isBlank()) return
+        synchronized(lock) {
+            if (orderIndex >= 0) {
+                val currentOrder = if (isPrivate) _privateOrderFlow.value else _normalOrderFlow.value
+                updateTabOrderLocked(
+                    TabGroupTrayOrderOps.insertAtExactIndex(currentOrder, newTabId, orderIndex),
+                    isPrivate,
+                )
+            }
+            if (trayIndex >= 0) {
+                val currentTray = trayKeysFor(isPrivate)
+                setTrayOrderLocked(
+                    TabGroupTrayOrderOps.insertAtExactIndex(currentTray, tabKey(newTabId), trayIndex),
+                    isPrivate,
+                )
+            }
         }
     }
 

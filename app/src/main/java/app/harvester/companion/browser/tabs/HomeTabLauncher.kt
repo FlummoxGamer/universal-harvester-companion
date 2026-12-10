@@ -82,4 +82,44 @@ object HomeTabLauncher {
             UHLog.throwable("ui_error", "Failed to navigate from Home to Browser for $url", e)
         }
     }
+
+    fun openContinueItemFromHome(
+        context: Context,
+        navController: NavController,
+        viewModel: BrowserViewModel,
+        url: String,
+        existingTabId: String? = null,
+        isPrivate: Boolean? = null,
+    ) {
+        if (!existingTabId.isNullOrBlank()) {
+            val app = context.applicationContext as? UHApp
+            val tabExists = app?.isCoreInitialized() == true &&
+                app.components.store.state.tabs.any { it.id == existingTabId && !it.content.private }
+            if (tabExists && app != null) {
+                viewModel.exitEditMode()
+                app.components.useCases.tabsUseCases.selectTab(existingTabId)
+                TabHistoryStore.recordTabAccess(existingTabId)
+                try {
+                    val currentDest = navController.currentDestination?.id
+                    if (currentDest != R.id.browserFragment) {
+                        if (currentDest == R.id.homeFragment) {
+                            navController.navigate(R.id.action_homeFragment_to_browserFragment)
+                        } else {
+                            navController.navigate(R.id.browserFragment)
+                        }
+                    }
+                } catch (e: Exception) {
+                    UHLog.throwable("ui_error", "Failed to resume existing tab $existingTabId", e)
+                }
+                return
+            }
+        }
+        openUrlFromHome(
+            context = context,
+            navController = navController,
+            viewModel = viewModel,
+            url = url,
+            isPrivate = isPrivate,
+        )
+    }
 }

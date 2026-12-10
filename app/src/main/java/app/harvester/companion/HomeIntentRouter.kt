@@ -1,12 +1,33 @@
 package app.harvester.companion
 
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.navigation.NavController
 import androidx.navigation.NavOptions
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.tabs.HomeTabLauncher
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 object HomeIntentRouter {
+
+    private const val EXTRA_INTERNAL_ROUTE_TOKEN = "app.harvester.companion.INTERNAL_ROUTE_TOKEN"
+    private val approvedInternalUrls = ConcurrentHashMap<String, String>()
+
+    fun createInternalUrlIntent(context: Context, url: String): Intent {
+        val intent = Intent(context, HomeActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(url)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        }
+        if (url.startsWith("moz-extension://", ignoreCase = true)) {
+            val token = UUID.randomUUID().toString()
+            approvedInternalUrls[token] = url
+            intent.putExtra(EXTRA_INTERNAL_ROUTE_TOKEN, token)
+        }
+        return intent
+    }
 
     fun navigateFromMenu(activity: HomeActivity, controller: NavController?, destinationId: Int) {
         activity.window?.decorView?.post {
@@ -46,8 +67,15 @@ object HomeIntentRouter {
         }
 
         val url = intent.data?.toString()?.trim() ?: return
+        val internalToken = intent.getStringExtra(EXTRA_INTERNAL_ROUTE_TOKEN)
+        intent.removeExtra(EXTRA_INTERNAL_ROUTE_TOKEN)
+        val approvedInternal = !internalToken.isNullOrBlank() &&
+            approvedInternalUrls.remove(internalToken) == url &&
+            url.startsWith("moz-extension://", ignoreCase = true)
+
         val isSupportedScheme = url.startsWith("http://", ignoreCase = true) ||
-            url.startsWith("https://", ignoreCase = true)
+            url.startsWith("https://", ignoreCase = true) ||
+            approvedInternal
         if (!isSupportedScheme) {
             UHLog.w("ui_warn", "Ignored unsupported intent URL: $url")
             return

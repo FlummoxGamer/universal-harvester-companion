@@ -2,21 +2,25 @@ package app.harvester.companion.browser.toolbar
 
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.browser.tabs.InBrowserPrivateLockOverlay
 import app.harvester.companion.browser.tabs.LandscapeTopTabStrip
 import app.harvester.companion.browser.tabs.PrivateLockManager
@@ -58,11 +62,22 @@ internal fun BoxScope.UhToolbarSystemChrome(
     onExitImmersiveFullscreen: () -> Unit,
 ) {
     val context = LocalContext.current
-    val statusBarBackingColor = if (isReaderActive) {
-        Color(readerBgColorInt)
+    val pageThemeState by GeckoWebExtensionBridge.pageThemeColor.collectAsState()
+    val matchedPageColorInt = if (isBrowser && !isReaderActive) {
+        GeckoWebExtensionBridge.resolveMatchedPageThemeColor(pageThemeState, selectedTab?.content?.url)
     } else {
-        MaterialTheme.colorScheme.background
+        null
     }
+    val targetBackingColor = when {
+        isReaderActive -> Color(readerBgColorInt)
+        matchedPageColorInt != null -> Color(matchedPageColorInt)
+        else -> MaterialTheme.colorScheme.background
+    }
+    val statusBarBackingColor by animateColorAsState(
+        targetValue = targetBackingColor,
+        animationSpec = tween(durationMillis = 220),
+        label = "status_bar_theme_color",
+    )
 
     if (showLandscapeStrip && isBarBottom && !isReaderActive) {
         LandscapeTopTabStrip(

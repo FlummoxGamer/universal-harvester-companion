@@ -65,7 +65,9 @@
                         B.tabUrlMap.set(details.tabId, details.url);
                         if (reqHost) B.activeMainHost = reqHost;
                     }
-                    const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0) ? (B.tabUrlMap.get(details.tabId) || "") : "";
+                    const tabUrl = (typeof details.tabId === "number" && details.tabId >= 0)
+                        ? (B.tabUrlMap.get(details.tabId) || details.documentUrl || details.originUrl || "")
+                        : (details.documentUrl || details.originUrl || "");
                     const pageHost = details.type === "main_frame" ? reqHost : (B.normalizeHost(tabUrl) || B.activeMainHost || reqHost);
                     const topSiteBase = pageHost ? B.getRegistrableBase(pageHost) : "local";
                     const isPaused = B.isTabPaused(typeof details.tabId === "number" ? details.tabId : -1, pageHost);
@@ -133,14 +135,13 @@
                         }
                         if (lname === "sec-gpc") hasGpc = true;
 
-                        // Strip cross-site Referer completely when Anti-Fingerprinting is active
-                        // (preserve same-site, CAPTCHA verification, and video/embed hotlink checks)
-                        if (lname === "referer" && (fpActive || shieldState.refererTrim) && !preserveReferer && reqBase && h.value) {
+                        // Strip cross-site Referer when Anti-Fingerprinting is active; trim preserved verification/embed Referer to origin only
+                        if (lname === "referer" && (fpActive || shieldState.refererTrim) && reqBase && h.value) {
                             try {
                                 const refUrl = new URL(h.value);
                                 const refHost = refUrl.hostname.toLowerCase().replace(/^www\./, "");
                                 if (refHost && B.getRegistrableBase(refHost) !== reqBase) {
-                                    if (fpActive) {
+                                    if (!preserveReferer && fpActive) {
                                         modified = true;
                                         continue;
                                     }

@@ -318,6 +318,7 @@ internal object UpdateRepository {
     }
 
     fun onReadyStateUpdated(state: UpdateDownloadState.ReadyToInstall) {
+        if (state.versionCode <= BuildConfig.VERSION_CODE) return
         _downloadState.value = state
         _updateBadgeVisible.value = true
         (appContext ?: PackageInstallerStager.currentForegroundActivity())?.let { refreshCacheSize(it) }

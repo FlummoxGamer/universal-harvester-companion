@@ -39,6 +39,7 @@ import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.webapp.WebAppStore
 import app.harvester.companion.privacy.UhShieldEngine
@@ -104,6 +105,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
         return ComposeView(requireContext()).apply {
             setContent {
                 UHTheme(applySystemBars = false) {
+                    TrackBrowserBlockingOverlay()
                     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
                     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
                     val browserState by components.store.stateFlow.collectAsState()

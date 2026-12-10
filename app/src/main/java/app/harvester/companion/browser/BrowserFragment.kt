@@ -81,7 +81,10 @@ class BrowserFragment : Fragment() {
         val engineView = components.engine.createView(context, null)
         engineViewRef = engineView
         val surface = BrowserSurfaceLifecycleHelper(engineView).also { surfaceHelper = it }
-        val scroller = BrowserScrollCoordinator(resources, viewModel).also { scrollCoordinator = it }
+        val scroller = BrowserScrollCoordinator(resources, viewModel).also {
+            scrollCoordinator = it
+            viewModel.attachScrollTouchListener(it)
+        }
         val engineAndroidView = engineView.asView()
         binding.swipeRefresh.addView(engineAndroidView)
         if (viewModel.isEditing.value || isHidden) {
@@ -361,6 +364,7 @@ class BrowserFragment : Fragment() {
         BrowserDynamicToolbarHelper.resetCache()
         surfaceHelper?.detach()
         surfaceHelper = null
+        scrollCoordinator?.let { viewModel.detachScrollTouchListener(it) }
         scrollCoordinator?.attachToSession(null)
         scrollCoordinator = null
         compositorHelper?.cancel()

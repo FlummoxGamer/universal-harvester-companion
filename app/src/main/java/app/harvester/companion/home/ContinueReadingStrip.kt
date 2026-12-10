@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,11 +48,14 @@ data class RecentVisitItem(
     val title: String,
     val siteName: String,
     val visitedAtMs: Long,
+    val openTabId: String? = null,
+    val readProgress: Float = 0f,
+    val isInProgressArticle: Boolean = false,
 )
 
 /**
- * Compact horizontal Continue Reading strip showing recent real browsing history
- * below Home shortcuts, with subtle frosted glass cards over wallpapers.
+ * Compact horizontal Continue Browsing strip combining active open tabs, in-progress reads,
+ * and recent meaningful sites below Home shortcuts.
  */
 @Composable
 fun ContinueReadingStrip(
@@ -61,24 +65,26 @@ fun ContinueReadingStrip(
     hasWallpaper: Boolean,
     compact: Boolean = false,
     onOpenUrl: (String) -> Unit,
+    onOpenItem: ((RecentVisitItem) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     if (items.isEmpty()) return
 
     val cardBg = if (hasWallpaper) {
-        MaterialTheme.colorScheme.surface.copy(alpha = 0.74f)
+        MaterialTheme.colorScheme.surface.copy(alpha = 0.78f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerLow
     }
     val cardBorder = if (hasWallpaper) {
-        Color.White.copy(alpha = 0.20f)
+        Color.White.copy(alpha = 0.22f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.44f)
     }
     val cardTitleColor = MaterialTheme.colorScheme.onSurface
     val cardSubColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val accentColor = MaterialTheme.colorScheme.primary
     val iconTileBg = if (hasWallpaper) {
-        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.82f)
+        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
     } else {
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
@@ -94,12 +100,12 @@ fun ContinueReadingStrip(
             Icon(
                 painter = painterResource(id = R.drawable.ic_history),
                 contentDescription = null,
-                tint = textColor.copy(alpha = 0.80f),
+                tint = textColor.copy(alpha = 0.82f),
                 modifier = Modifier.size(14.dp),
             )
             Text(
-                text = "Continue",
-                color = textColor.copy(alpha = 0.88f),
+                text = "Continue Browsing",
+                color = textColor.copy(alpha = 0.90f),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.2.sp,
@@ -135,63 +141,124 @@ fun ContinueReadingStrip(
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(items, key = { it.url }) { item ->
+            items(items, key = { "${it.openTabId ?: "h"}_${it.url}" }) { item ->
                 val shape = RoundedCornerShape(16.dp)
-                Row(
+                val statusLabel = when {
+                    item.readProgress >= 0.03f -> "${(item.readProgress * 100f).toInt()}% read"
+                    item.openTabId != null -> "Open tab"
+                    else -> null
+                }
+
+                Column(
                     modifier = Modifier
-                        .width(if (compact) 196.dp else 212.dp)
+                        .width(if (compact) 204.dp else 222.dp)
                         .clip(shape)
                         .background(cardBg)
                         .border(0.8.dp, cardBorder, shape)
-                        .clickable { onOpenUrl(item.url) }
-                        .padding(horizontal = 11.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .clickable {
+                            if (onOpenItem != null) {
+                                onOpenItem(item)
+                            } else {
+                                onOpenUrl(item.url)
+                            }
+                        },
                 ) {
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(iconTileBg),
-                        contentAlignment = Alignment.Center,
+                            .fillMaxWidth()
+                            .padding(horizontal = 11.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        ShortcutIcon(
-                            iconUrl = ShortcutStore.iconUrlFor(item.url),
-                            pageUrl = item.url,
-                            label = item.siteName,
-                            modifier = Modifier.fillMaxSize(),
+                        Box(modifier = Modifier.size(34.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(iconTileBg),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                ShortcutIcon(
+                                    iconUrl = ShortcutStore.iconUrlFor(item.url),
+                                    pageUrl = item.url,
+                                    label = item.siteName,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            if (item.openTabId != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                        .border(1.dp, cardBg, CircleShape),
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(10.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Text(
+                                    text = item.siteName,
+                                    color = cardSubColor,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (statusLabel != null) {
+                                    Text(
+                                        text = statusLabel,
+                                        color = accentColor,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(1.dp))
+                            Text(
+                                text = item.title.ifBlank { item.siteName },
+                                color = cardTitleColor,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(4.dp))
+
+                        Icon(
+                            painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
+                            contentDescription = null,
+                            tint = cardSubColor.copy(alpha = 0.65f),
+                            modifier = Modifier.size(15.dp),
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(10.dp))
-
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = item.siteName,
-                            color = cardSubColor,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.height(1.dp))
-                        Text(
-                            text = item.title.ifBlank { item.siteName },
-                            color = cardTitleColor,
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (item.readProgress >= 0.03f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.5.dp)
+                                .background(cardBorder.copy(alpha = 0.35f)),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(item.readProgress.coerceIn(0.03f, 1f))
+                                    .height(2.5.dp)
+                                    .background(accentColor),
+                            )
+                        }
                     }
-
-                    Spacer(modifier = Modifier.width(4.dp))
-
-                    Icon(
-                        painter = painterResource(id = R.drawable.uh_ic_chevron_right_24),
-                        contentDescription = null,
-                        tint = cardSubColor.copy(alpha = 0.65f),
-                        modifier = Modifier.size(15.dp),
-                    )
                 }
             }
         }

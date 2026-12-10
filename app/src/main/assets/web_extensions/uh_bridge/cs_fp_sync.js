@@ -32,7 +32,7 @@
         S.isVerificationChallengePage = isCaptchaFrame;
 
         const cfg = bootCfg || {};
-        if (isCaptchaFrame()) return;
+        const isChallenge = isCaptchaFrame();
 
         const utils = createPageUtils(window, false);
 
@@ -78,12 +78,16 @@
                 if (targetS.fpHardened) return;
                 targetS.fpHardened = true;
                 const targetUtils = targetWin === window ? utils : createPageUtils(targetWin, false);
-                installGraphicsGuard(fpState, targetUtils, selectWebGlProfile);
+                if (!isChallenge) {
+                    installGraphicsGuard(fpState, targetUtils, selectWebGlProfile);
+                }
                 installSensorsGuard(fpState, targetUtils);
                 installWorkersGuard(fpState, targetUtils, selectWebGlProfile);
                 installSurfaceGuard(fpState, targetUtils);
-                installAudioAndFontGuard(fpState, targetUtils);
-                installFontsGuard(fpState, targetUtils);
+                if (!isChallenge) {
+                    installAudioAndFontGuard(fpState, targetUtils);
+                    installFontsGuard(fpState, targetUtils);
+                }
                 installPluginsMediaGuard(fpState, targetUtils);
                 installIntlLocaleGuard(fpState, targetUtils);
                 installWebRtcGeoGuard(fpState, targetUtils);
@@ -177,7 +181,7 @@
             if (S) {
                 try { S.syncArmed = true; } catch (_e) {}
             }
-            if (typeof ns.isCaptchaFrame === "function" && ns.isCaptchaFrame()) return;
+            const isChallenge = typeof ns.isCaptchaFrame === "function" && ns.isCaptchaFrame();
 
             const resolveTopBase = () => {
                 if (cfg && cfg.topOriginBase) return String(cfg.topOriginBase).toLowerCase();
@@ -209,11 +213,15 @@
                 if (S) {
                     try { S.fpHardened = true; } catch (_e) {}
                 }
-                ns.installGraphicsGuard(xrayStateRef, utils, ns.selectWebGlProfile);
+                if (!isChallenge) {
+                    ns.installGraphicsGuard(xrayStateRef, utils, ns.selectWebGlProfile);
+                }
                 ns.installSensorsGuard(xrayStateRef, utils);
                 ns.installSurfaceGuard(xrayStateRef, utils);
-                ns.installAudioAndFontGuard(xrayStateRef, utils);
-                ns.installFontsGuard(xrayStateRef, utils);
+                if (!isChallenge) {
+                    ns.installAudioAndFontGuard(xrayStateRef, utils);
+                    ns.installFontsGuard(xrayStateRef, utils);
+                }
                 if (typeof ns.installPluginsMediaGuard === "function") ns.installPluginsMediaGuard(xrayStateRef, utils);
                 if (typeof ns.installIntlLocaleGuard === "function") ns.installIntlLocaleGuard(xrayStateRef, utils);
                 if (typeof ns.installWebRtcGeoGuard === "function") ns.installWebRtcGeoGuard(xrayStateRef, utils);
@@ -280,10 +288,6 @@
     const shouldInstallFp = !bootCfg.paused && bootCfg.antiFingerprint !== false;
     const shouldInstallPopups = !bootCfg.paused && bootCfg.blockPopups === true && (bootCfg.shieldLevel || 0) > 0;
     if (!shouldInstallFp && !shouldInstallPopups) {
-        return;
-    }
-
-    if (typeof ns.isCaptchaFrame === "function" && ns.isCaptchaFrame()) {
         return;
     }
 

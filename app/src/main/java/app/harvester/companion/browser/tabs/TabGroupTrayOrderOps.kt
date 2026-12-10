@@ -143,4 +143,31 @@ internal object TabGroupTrayOrderOps {
         }
         return trayList
     }
+
+    fun insertAtExactIndex(current: List<String>, item: String, targetIndex: Int): List<String> {
+        val next = current.filterNot { it == item }.toMutableList()
+        if (targetIndex in 0..next.size) {
+            next.add(targetIndex, item)
+        } else if (targetIndex > next.size) {
+            next.add(item)
+        } else {
+            next.add(item)
+        }
+        return next
+    }
+
+    fun mergeGroupMembersAtPositions(
+        existingIds: List<String>,
+        restoredPairs: List<Pair<Int, String>>,
+    ): List<String> {
+        val next = existingIds.filterNot { id -> restoredPairs.any { it.second == id } }.toMutableList()
+        for ((idx, newId) in restoredPairs.sortedBy { if (it.first >= 0) it.first else Int.MAX_VALUE }) {
+            if (idx in 0..next.size) {
+                next.add(idx, newId)
+            } else {
+                next.add(newId)
+            }
+        }
+        return next.distinct()
+    }
 }

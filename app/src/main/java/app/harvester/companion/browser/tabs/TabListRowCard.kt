@@ -80,7 +80,7 @@ internal fun TabListRow(
     }
     val rowShape = RoundedCornerShape(18.dp)
     val rowBgTint = if (isSelected) {
-        palette.accent.copy(alpha = if (palette.isDark) 0.11f else 0.06f)
+        palette.accent.copy(alpha = if (palette.isDark) 0.24f else 0.14f)
     } else {
         Color.Transparent
     }
@@ -89,7 +89,7 @@ internal fun TabListRow(
         Surface(
             shape = rowShape,
             color = palette.cardBg,
-            shadowElevation = if (isBeingDragged) 12.dp else if (isSelected) 4.dp else 1.dp,
+            shadowElevation = if (isBeingDragged) 12.dp else if (isSelected) 5.dp else 1.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .border(
@@ -105,6 +105,14 @@ internal fun TabListRow(
                     .fillMaxWidth()
                     .background(rowBgTint),
             ) {
+                if (isSelected) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.5.dp)
+                            .background(palette.accentStrong),
+                    )
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -131,12 +139,12 @@ internal fun TabListRow(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(6.dp))
-                                        .background(palette.accent.copy(alpha = 0.16f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        .background(palette.accentStrong)
+                                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
                                 ) {
                                     Text(
                                         text = "Active",
-                                        color = palette.accent,
+                                        color = palette.onAccent,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
                                     )

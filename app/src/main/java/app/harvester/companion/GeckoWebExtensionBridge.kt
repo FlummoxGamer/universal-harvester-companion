@@ -10,6 +10,7 @@ import app.harvester.companion.bridge.BridgeUserscriptDelegate
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
 import app.harvester.companion.media.UhMediaController
+import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -64,6 +65,14 @@ object GeckoWebExtensionBridge {
     private val _pageAtTop = MutableStateFlow(true)
     val pageAtTop: StateFlow<Boolean> = _pageAtTop.asStateFlow()
 
+    data class PageThemeColorState(
+        val colorInt: Int? = null,
+        val url: String = "",
+    )
+
+    private val _pageThemeColor = MutableStateFlow(PageThemeColorState())
+    val pageThemeColor: StateFlow<PageThemeColorState> = _pageThemeColor.asStateFlow()
+
     private val _spaNavigatedTick = MutableStateFlow(0L)
     val spaNavigatedTick: StateFlow<Long> = _spaNavigatedTick.asStateFlow()
 
@@ -71,6 +80,20 @@ object GeckoWebExtensionBridge {
         _pageScrollable.value = true
         _pageAtBottom.value = false
         _pageAtTop.value = true
+    }
+
+    fun resetPageThemeColor() {
+        _pageThemeColor.value = PageThemeColorState()
+    }
+
+    fun resolveMatchedPageThemeColor(state: PageThemeColorState, tabUrl: String?): Int? {
+        val color = state.colorInt ?: return null
+        val targetUrl = tabUrl.orEmpty()
+        if (targetUrl.isBlank() || targetUrl.equals("about:blank", ignoreCase = true)) return null
+        val stateHost = UhShieldEngine.normalizeHost(state.url)
+        val tabHost = UhShieldEngine.normalizeHost(targetUrl)
+        if (stateHost.isBlank() || tabHost.isBlank() || stateHost != tabHost) return null
+        return color
     }
 
     fun isBridgePortAlive(): Boolean = activeBridgePort != null
@@ -362,6 +385,13 @@ object GeckoWebExtensionBridge {
                 _pageScrollable.value = json.optBoolean("scrollable", true)
                 _pageAtBottom.value = json.optBoolean("atBottom", false)
                 _pageAtTop.value = json.optBoolean("atTop", true)
+                return GeckoResult.fromValue(true)
+            }
+            if (type == "PAGE_THEME_COLOR") {
+                val hasColor = json.optBoolean("hasColor", false)
+                val colorInt = if (hasColor) json.optInt("color", 0) else null
+                val url = json.optString("url", "")
+                _pageThemeColor.value = PageThemeColorState(colorInt = colorInt, url = url)
                 return GeckoResult.fromValue(true)
             }
             if (type == "PAGE_SPA_NAVIGATED") {
