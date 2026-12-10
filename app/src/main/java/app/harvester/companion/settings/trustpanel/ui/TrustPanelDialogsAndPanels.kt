@@ -44,12 +44,13 @@ fun ClearSiteDataDialog(
     onCancelClick: () -> Unit,
 ) {
     AlertDialog(
-        onDismissRequest = {},
+        onDismissRequest = onCancelClick,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(text = "Clear site data?") },
         text = { Text(text = "This will clear all cookies and site data for $baseDomain.") },
         confirmButton = {
             TextButton(onClick = { onClearSiteDataClick() }) {
-                Text("Clear")
+                Text("Clear", color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {

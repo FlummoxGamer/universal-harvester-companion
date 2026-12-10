@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Build
 import android.view.WindowManager
 import androidx.core.graphics.ColorUtils
+import java.net.URLEncoder
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -346,6 +347,12 @@ object WallpaperCatalog {
 
     fun isUnsplashUrl(url: String): Boolean = url.contains("images.unsplash.com", ignoreCase = true)
 
+    fun isRepoImageUrl(url: String): Boolean {
+        val base = url.substringBefore('?').lowercase()
+        val isRepo = url.startsWith(REPO_CDN_BASE) || url.startsWith(REPO_RAW_BASE)
+        return isRepo && !base.endsWith(".mp4") && !base.endsWith(".webm")
+    }
+
     fun fallbackMirrorUrl(rawUrl: String): String? {
         return when {
             rawUrl.startsWith(REPO_CDN_BASE) -> REPO_RAW_BASE + rawUrl.removePrefix(REPO_CDN_BASE)
@@ -360,12 +367,34 @@ object WallpaperCatalog {
     }
 
     /**
+     * Ordered thumbnail URL candidates for scrolling grids:
+     * - Unsplash: server-resized query variant.
+     * - GitHub-hosted images: edge-resized WebP via wsrv.nl (~20 KB), falling back to direct CDN and raw mirror.
+     */
+    fun thumbnailCandidates(rawUrl: String, widthPx: Int = 360): List<String> {
+        val clampedWidth = widthPx.coerceIn(240, 900)
+        if (isUnsplashUrl(rawUrl)) {
+            val base = rawUrl.substringBefore('?')
+            return listOf("$base?q=85&w=$clampedWidth&auto=format&fit=crop")
+        }
+        if (isRepoImageUrl(rawUrl)) {
+            val encoded = runCatching { URLEncoder.encode(rawUrl, "UTF-8") }.getOrNull()
+            val out = ArrayList<String>(3)
+            if (!encoded.isNullOrBlank()) {
+                out.add("https://wsrv.nl/?url=$encoded&w=$clampedWidth&output=webp&q=75")
+            }
+            out.add(rawUrl)
+            fallbackMirrorUrl(rawUrl)?.takeIf { it != rawUrl }?.let { out.add(it) }
+            return out
+        }
+        return candidateUrls(rawUrl)
+    }
+
+    /**
      * Lightweight crisp thumbnail URL for scrolling grids (fast loading, minimal bandwidth).
      */
     fun thumbnailUrl(rawUrl: String, widthPx: Int = 540): String {
-        if (!isUnsplashUrl(rawUrl)) return rawUrl
-        val base = rawUrl.substringBefore('?')
-        return "$base?q=85&w=${widthPx.coerceIn(320, 900)}&auto=format&fit=crop"
+        return thumbnailCandidates(rawUrl, widthPx).firstOrNull() ?: rawUrl
     }
 
     /**

@@ -166,6 +166,8 @@ class UHApp : Application(), coil.ImageLoaderFactory, Configuration.Provider {
             runCatching { UHLog.init(this@UHApp) }
             runCatching { SessionRecorder.init(this@UHApp) }
             movePendingCrashFile()
+            runCatching { app.harvester.companion.update.UpdateCacheManager.cleanStaleApkAfterUpgrade(this@UHApp) }
+            runCatching { app.harvester.companion.wallpaper.WallpaperMediaCache.sweepOrphanedTempFiles(this@UHApp) }
             UHLog.d("perf", "Async startup housekeeping finished: ${System.currentTimeMillis() - start}ms")
         }
 

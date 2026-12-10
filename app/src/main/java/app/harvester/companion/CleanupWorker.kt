@@ -6,6 +6,8 @@ import android.os.Environment
 import androidx.documentfile.provider.DocumentFile
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import app.harvester.companion.update.UpdateCacheManager
+import app.harvester.companion.wallpaper.WallpaperMediaCache
 import java.io.File
 
 class CleanupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
@@ -14,6 +16,8 @@ class CleanupWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
         return try {
             cleanupPrivateSessions(applicationContext)
             cleanupPublicSessions(applicationContext)
+            runCatching { UpdateCacheManager.cleanStaleApkAfterUpgrade(applicationContext) }
+            runCatching { WallpaperMediaCache.evictStaleCache(applicationContext) }
             Result.success()
         } catch (_: Exception) {
             Result.success()

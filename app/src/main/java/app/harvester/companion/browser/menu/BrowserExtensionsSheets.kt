@@ -57,6 +57,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.harvester.companion.R
+import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.settings.addons.BUILTIN_INTERNAL_EXTENSION_IDS
 import app.harvester.companion.settings.addons.ExtensionsActivity
@@ -278,6 +279,7 @@ fun ExtensionPopupSheet(
             }
         }
         popupSession.register(observer)
+        ThemePrefs.syncEngineColorScheme(context)
         try {
             engineView.render(popupSession)
         } catch (_: Exception) {}

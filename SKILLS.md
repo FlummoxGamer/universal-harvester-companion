@@ -15,12 +15,18 @@
    - **Brand Neutrality**: Never mention third-party browser or product brand names in UI copy, code comments, scripts, or release notes.
    - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
 
-## Mandatory Pre-Finish Kotlin Static Compile-Safety Gate
-Before finishing ANY batch (since local `./gradlew` builds are disabled in this sandbox), inspect EVERY modified file against these checks (load `kotlin-control-flow` + `android-review-checklist` + `verification-before-completion`):
+## Mandatory Automatic Pre-Finish Testing, Review & Release Gate (DO NOT SKIP)
+Before claiming ANY code batch complete—WITHOUT waiting for the user to ask—you MUST explicitly open (`view_file`) and execute ALL of these skills on every modified file:
+- `.agents/skills/android-testing-qa/SKILL.md` (8-point edge-case matrix: offline, split-screen/config changes, themes, Private isolation, process death/low RAM, rapid input & cancellation, Android 8–16 API guards, RTL/accessibility)
+- `.agents/skills/kotlin-control-flow/SKILL.md` (branch safety, LUB traps, smart casts, `CancellationException` rethrow in `suspend fun`)
+- `.agents/skills/android-review-checklist/SKILL.md` (end-to-end flow trace, caller self-attack, Compose `remember`/`Lazy*` key/dialog/loading-state audit)
+- `.agents/skills/release-regression-guard/SKILL.md` + `.agents/skills/verification-before-completion/SKILL.md` (fresh evidence-based static verification, zero external branding, version bump, dual release notes)
+
+Check EVERY modified file against these concrete compile-safety rules (since local `./gradlew` builds are disabled in this sandbox):
 1. **Expression-form `return try` / `return if` / `return when` LUB trap**: NEVER wrap a `while`/`for` loop inside expression-form `return try { ... } catch { ... }` — in Kotlin, loops ALWAYS have type `Unit` (even `while (true)`), causing `LUB(Unit, T) = Any` return-type mismatches. Use statement-form `try { ... } catch { ... }` followed by an explicit `return`.
-2. **Branch & lambda return-type audit**: Confirm every branch of every value-returning `try`, `if/else`, `when`, and inline lambda (`.use {}`, `.run {}`, `.let {}`) produces the exact declared return type (or `Nothing` via explicit `return`/`throw`).
+2. **Branch, coroutine & lambda return-type audit**: Confirm every branch of every value-returning `try`, `if/else`, `when`, and inline lambda (`.use {}`, `.run {}`, `.let {}`) produces the exact declared return type (or `Nothing` via explicit `return`/`throw`), and NEVER swallow `CancellationException` inside `suspend` functions.
 3. **Caller, override & library signature verification**: Grep existing usages in `app/src/main/java/` to verify exact method signatures, named parameter names, nullability (`String` vs `String?`), visibility (`internal`/`private`), and `override` signatures (e.g., `onNewIntent(intent: Intent)`).
-4. **Imports & unused/unreachable code check**: Verify every referenced class, extension function (e.g., `selectedTab`, `toRequestBody`, `toMediaTypeOrNull`), and `R.*` resource is imported and exists in the project; remove unused imports and unreachable code.
+4. **Imports, API-level guards & unused/unreachable code check**: Verify every referenced class, extension function (e.g., `selectedTab`, `toRequestBody`, `toMediaTypeOrNull`), and `R.*` resource is imported and exists in the project; verify every API 27–36 call is guarded for `minSdk = 26`; remove unused imports and unreachable code.
 5. **Non-Kotlin syntax check**: Run `node --check` on every modified `.js` file and verify XML well-formedness on every modified `.xml` file.
 
 ---

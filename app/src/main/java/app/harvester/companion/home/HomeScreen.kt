@@ -52,6 +52,9 @@ fun HomeScreen(
     isWallpaperPlaybackActive: Boolean = true,
     onShortcutOpen: (String) -> Unit,
     onContinueItemOpen: ((RecentVisitItem) -> Unit)? = null,
+    onContinueItemPin: ((RecentVisitItem) -> Unit)? = null,
+    onContinueItemOpenInNewTab: ((RecentVisitItem) -> Unit)? = null,
+    onContinueItemDismiss: ((RecentVisitItem) -> Unit)? = null,
     onMoveShortcut: (Int, Int) -> Unit,
     onAddShortcut: (Shortcut) -> Unit,
     onRemoveShortcut: (Shortcut) -> Unit,
@@ -209,6 +212,9 @@ fun HomeScreen(
                             compact = true,
                             onOpenUrl = onShortcutOpen,
                             onOpenItem = onContinueItemOpen,
+                            onPinItem = onContinueItemPin,
+                            onOpenInNewTab = onContinueItemOpenInNewTab,
+                            onDismissItem = onContinueItemDismiss,
                         )
                     }
                 }
@@ -294,6 +300,9 @@ fun HomeScreen(
                         compact = false,
                         onOpenUrl = onShortcutOpen,
                         onOpenItem = onContinueItemOpen,
+                        onPinItem = onContinueItemPin,
+                        onOpenInNewTab = onContinueItemOpenInNewTab,
+                        onDismissItem = onContinueItemDismiss,
                     )
                 }
 

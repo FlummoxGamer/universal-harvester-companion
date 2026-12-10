@@ -195,8 +195,10 @@ internal object BrowserLifecycleObservers {
         scrollCoordinator: BrowserScrollCoordinator,
         syncRootBackground: () -> Unit,
         captureCurrentTabPreview: ((android.graphics.Bitmap?) -> Unit) -> Unit,
+        isExitingProvider: () -> Boolean = { false },
     ) {
         fun syncDynamicToolbar() {
+            if (isExitingProvider()) return
             val b = bindingProvider() ?: return
             val isHtml5Fs = components.store.state.selectedTab?.content?.fullScreen == true
             BrowserDynamicToolbarHelper.applyDynamicToolbarMetrics(
@@ -256,6 +258,7 @@ internal object BrowserLifecycleObservers {
                 launch {
                     var wasEditing = viewModel.isEditing.value
                     viewModel.isEditing.collect { editing ->
+                        if (isExitingProvider()) return@collect
                         val tab = components.store.state.selectedTab
                         val ev = engineViewProvider()
                         val overlay = bindingProvider()?.tabPreviewOverlay
@@ -297,6 +300,7 @@ internal object BrowserLifecycleObservers {
                 }
                 launch {
                     viewModel.chromeExtraDp.collect {
+                        if (isExitingProvider()) return@collect
                         bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         syncDynamicToolbar()
                     }

@@ -19,16 +19,57 @@
             }
         };
 
+        const MOBILE_W_BUCKETS = [360, 390, 412, 430, 480];
+        const MOBILE_H_BUCKETS = [800, 844, 915, 932, 960];
+
+        const roundToBucket = (val, buckets, step) => {
+            const v = Math.ceil(Number(val) || 0);
+            for (let i = 0; i < buckets.length; i++) {
+                if (v <= buckets[i]) return buckets[i];
+            }
+            return Math.ceil(v / step) * step;
+        };
+
+        const origDprDescInit = Object.getOwnPropertyDescriptor(win, "devicePixelRatio");
+        const readRealDpr = () => {
+            try {
+                const raw = (origDprDescInit && typeof origDprDescInit.get === "function")
+                    ? origDprDescInit.get.call(win)
+                    : win.devicePixelRatio;
+                const n = Number(raw);
+                if (Number.isFinite(n) && n >= 1) {
+                    return Math.min(3, Math.max(1, Math.round(n)));
+                }
+            } catch (_e) {}
+            return 2;
+        };
+
         const getBucketDims = () => {
+            const iw = Math.ceil(Number(win.innerWidth) || 0);
+            const ih = Math.ceil(Number(win.innerHeight) || 0);
             if (isDesktopMode()) {
-                return { w: 1920, h: 1080, dpr: 1, desktop: true };
+                return {
+                    w: Math.max(1920, iw),
+                    h: Math.max(1080, ih),
+                    dpr: 1,
+                    desktop: true
+                };
             }
-            const iw = Number(win.innerWidth) || 0;
-            const ih = Number(win.innerHeight) || 0;
+            const dpr = Math.max(2, readRealDpr());
             if (iw > 0 && ih > 0 && iw > ih + 60) {
-                return { w: 800, h: 360, dpr: 2, desktop: false };
+                return {
+                    w: roundToBucket(iw, MOBILE_H_BUCKETS, 80),
+                    h: roundToBucket(ih, MOBILE_W_BUCKETS, 40),
+                    dpr,
+                    desktop: false
+                };
             }
-            return { w: 360, h: 800, dpr: 2, desktop: false };
+            return {
+                w: roundToBucket(iw, MOBILE_W_BUCKETS, 40),
+                h: roundToBucket(ih, MOBILE_H_BUCKETS, 80),
+                dpr,
+                desktop: false
+            };
         };
 
         // 1) Fixed Crowd Screen Bucket (360x800 DPR 2 mobile / 1920x1080 DPR 1 desktop)

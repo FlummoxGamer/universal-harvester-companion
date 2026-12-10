@@ -160,6 +160,8 @@ internal object WallpaperStorageManager {
                     url = resolvedUrl,
                 )
                 if (finalVideo != null) {
+                    // Remove duplicate temporary preview copy now that the video lives in filesDir/wallpapers.
+                    WallpaperMediaCache.deleteCachedVideo(ctx, resolvedUrl)
                     ensureVideoPoster(finalVideo.absolutePath)
                     WallpaperPrefsCodec.prependToRecentOrder(ctx, finalVideo.name)
                     cleanOldWallpapers(ctx)

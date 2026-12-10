@@ -45,6 +45,22 @@ class BrowserFragment : Fragment() {
     private var snapshotController: BrowserSnapshotTransitionController? = null
     private var scrollCoordinator: BrowserScrollCoordinator? = null
     private var surfaceHelper: BrowserSurfaceLifecycleHelper? = null
+    private var isExitingDestination = false
+
+    internal fun isTransitioningOut(): Boolean = isExitingDestination || isRemoving || isDetached
+
+    fun prepareForExitTransition() {
+        if (isExitingDestination) return
+        isExitingDestination = true
+        snapshotController?.clearImmediately(_binding?.tabPreviewOverlay)
+        val session = (context?.applicationContext as? UHApp)?.components?.store?.state?.selectedTab?.engineState?.engineSession
+        surfaceHelper?.setEngineViewportVisible(
+            visible = false,
+            compositor = compositorHelper,
+            engineSession = session,
+        )
+        _binding?.swipeRefresh?.visibility = View.INVISIBLE
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -180,6 +196,7 @@ class BrowserFragment : Fragment() {
             browserLayout = binding.browserLayout,
             viewModel = viewModel,
             components = components,
+            isExitingProvider = ::isTransitioningOut,
         )
 
         BrowserWindowController.installBackPressedCallback(
@@ -202,6 +219,7 @@ class BrowserFragment : Fragment() {
             scrollCoordinator = scroller,
             syncRootBackground = ::syncRootBackground,
             captureCurrentTabPreview = ::captureCurrentTabPreview,
+            isExitingProvider = ::isTransitioningOut,
         )
     }
 
@@ -294,6 +312,8 @@ class BrowserFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
+        isExitingDestination = false
+        _binding?.swipeRefresh?.visibility = View.VISIBLE
         app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
         val components = (context?.applicationContext as? UHApp)?.components
@@ -322,6 +342,10 @@ class BrowserFragment : Fragment() {
         BrowserWindowController.updateKeepScreenOn(activity, false)
         BrowserWindowController.updateReaderBrightness(activity, -1f)
         captureCurrentTabPreview()
+        val inPip = activity?.isInPictureInPictureMode == true
+        if (!inPip && (isRemoving || isHidden)) {
+            prepareForExitTransition()
+        }
         super.onPause()
     }
 

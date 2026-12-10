@@ -265,6 +265,7 @@ private fun ReleaseDetailDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(

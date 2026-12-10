@@ -33,14 +33,15 @@ object WallpaperMediaCache {
 
     private const val CACHE_DIR_NAME = "wallpaper_remote_cache"
     private const val THUMB_DIR_NAME = "wallpaper_thumbs"
-    private const val MAX_CACHE_BYTES = 180L * 1024L * 1024L // 180 MB cap for preview video cache
+    private const val MAX_CACHE_BYTES = 140L * 1024L * 1024L // 140 MB cap for preview video cache
+    private const val STALE_CACHE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L // 7-day stale eviction
     private const val VIDEO_DOWNLOAD_TIMEOUT_MS = 28_000L
-    private const val THUMB_EXTRACT_TIMEOUT_MS = 14_000L
+    private const val THUMB_EXTRACT_TIMEOUT_MS = 12_000L
 
     private val cacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight = ConcurrentHashMap<String, CompletableDeferred<File?>>()
     private val inFlightThumbs = ConcurrentHashMap<String, CompletableDeferred<File?>>()
-    private val thumbSemaphore = Semaphore(3)
+    private val thumbSemaphore = Semaphore(4)
 
     private val _downloadProgress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val downloadProgress: StateFlow<Map<String, Float>> = _downloadProgress.asStateFlow()
@@ -183,6 +184,26 @@ object WallpaperMediaCache {
         timeMs: Long,
     ): Bitmap? {
         val orderedMirrors = WallpaperMediaDownloadHelper.prioritizedMirrors(url)
+
+        // Primary path: random-access HTTP-Range MediaDataSource reads only MP4 atoms + 1 keyframe (~60-180 KB),
+        // working even when the moov atom sits at the end of the file without downloading the whole video.
+        for (candidate in orderedMirrors) {
+            val retriever = MediaMetadataRetriever()
+            val dataSource = WallpaperMediaDownloadHelper.createRangeMediaDataSource(candidate)
+            try {
+                retriever.setDataSource(dataSource)
+                val bmp = extractFrameScaled(retriever, timeMs)
+                if (bmp != null) return bmp
+            } catch (_: Exception) {
+                // Fall through to next mirror or compact head probe
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+                try { dataSource.close() } catch (_: Exception) {}
+            }
+        }
+
+        // Fallback path: compact 512 KB head-slice probe for servers/codecs that dislike chunked MediaDataSource.
+        // Never silently download the full multi-MB video just for a grid thumbnail.
         val headFile = File(cacheDir(ctx), "mhead_${hash}_${System.currentTimeMillis()}.tmp")
         try {
             for (candidate in orderedMirrors) {
@@ -196,17 +217,20 @@ object WallpaperMediaCache {
         } finally {
             headFile.delete()
         }
-
-        val localVideo = getOrDownloadVideo(ctx, url) ?: return null
-        return extractScaledVideoFrameFromFile(localVideo.absolutePath, timeMs)
+        return null
     }
 
     private fun extractFrameScaled(retriever: MediaMetadataRetriever, timeMs: Long): Bitmap? {
-        val raw = retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            ?: retriever.getFrameAtTime()
-            ?: return null
-        val maxSide = 640
+        val maxSide = 480
+        val raw = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O_MR1) {
+            retriever.getScaledFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxSide, maxSide)
+                ?: retriever.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, maxSide, maxSide)
+                ?: retriever.getFrameAtTime()
+        } else {
+            retriever.getFrameAtTime(timeMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime()
+        } ?: return null
         val largest = maxOf(raw.width, raw.height)
         if (largest <= maxSide) return raw
         val scale = maxSide.toFloat() / largest.toFloat()
@@ -350,6 +374,47 @@ object WallpaperMediaCache {
         callKey: String? = null,
         onProgress: ((Float) -> Unit)? = null,
     ): Boolean = WallpaperMediaDownloadHelper.downloadToFile(url, destFile, callKey, onProgress)
+
+    fun deleteCachedVideo(ctx: Context, url: String) {
+        try {
+            val hash = urlHash(url)
+            File(cacheDir(ctx), "vid_$hash.mp4").takeIf { it.exists() }?.delete()
+            File(cacheDir(ctx), "vid_$hash.mp4.part").takeIf { it.exists() }?.delete()
+        } catch (_: Exception) {}
+    }
+
+    fun evictStaleCache(ctx: Context, maxAgeMs: Long = STALE_CACHE_MAX_AGE_MS) {
+        try {
+            val cutoff = System.currentTimeMillis() - maxAgeMs
+            val dir = cacheDir(ctx)
+            dir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                val isTemp = file.name.endsWith(".part") || file.name.endsWith(".tmp")
+                val ageThreshold = if (isTemp) System.currentTimeMillis() - 2L * 60L * 60L * 1000L else cutoff
+                if (file.lastModified() < ageThreshold) {
+                    file.delete()
+                }
+            }
+            trimCacheIfNeeded(ctx)
+            sweepOrphanedTempFiles(ctx)
+        } catch (_: Exception) {}
+    }
+
+    fun sweepOrphanedTempFiles(ctx: Context) {
+        try {
+            val tempCutoff = System.currentTimeMillis() - 2L * 60L * 60L * 1000L
+            ctx.applicationContext.cacheDir.listFiles()?.forEach { file ->
+                if (!file.isFile) return@forEach
+                val name = file.name
+                val isOrphanTemp = (name.startsWith("wp_dl_") && name.endsWith(".tmp")) ||
+                    (name.startsWith("mhead_") && name.endsWith(".tmp")) ||
+                    (name.startsWith("wp_trim_") && name.endsWith(".mp4"))
+                if (isOrphanTemp && file.lastModified() < tempCutoff) {
+                    file.delete()
+                }
+            }
+        } catch (_: Exception) {}
+    }
 
     private fun trimCacheIfNeeded(ctx: Context) {
         try {

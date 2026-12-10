@@ -111,9 +111,18 @@
         return false;
     }
 
-    // Modern Android versions rotated per domain + highest-crowd Gecko ESR 140.0
+    // Modern Android versions rotated per domain + real engine Gecko version (prevents TLS/JS mismatch)
     const ANDROID_CROWD_VERSIONS = ["13", "14", "15"];
-    const GECKO_CROWD_VERSIONS = ["140.0"];
+    const FALLBACK_GECKO_VER = "154.0";
+
+    function extractRealGeckoVersion(rawUa) {
+        const m = String(rawUa || "").match(/(?:rv:|Firefox\/|Gecko\/)(\d{2,3}\.0)\b/i);
+        if (m && m[1]) {
+            const major = parseInt(m[1], 10);
+            if (major >= 100 && major < 300) return `${major}.0`;
+        }
+        return FALLBACK_GECKO_VER;
+    }
 
     function fnv1a(str) {
         let h = 0x811c9dc5;
@@ -142,7 +151,7 @@
             cleaned && /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(cleaned) && !/Android|Mobile/i.test(cleaned)
         );
         const domainKey = `${String(sessionSalt || "uh_session")}|${String(topSiteBase || "local")}`;
-        const geckoVer = GECKO_CROWD_VERSIONS[fnv1a(`ua_ver:${domainKey}`) % GECKO_CROWD_VERSIONS.length];
+        const geckoVer = extractRealGeckoVersion(cleaned);
         const androidVer = ANDROID_CROWD_VERSIONS[fnv1a(`android_ver:${domainKey}`) % ANDROID_CROWD_VERSIONS.length];
         if (isDesktop) {
             return {

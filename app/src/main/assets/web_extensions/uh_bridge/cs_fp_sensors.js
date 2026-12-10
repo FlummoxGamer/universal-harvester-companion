@@ -21,9 +21,6 @@
         };
 
         // 1) Prototype-Level Per-Domain Crowd Navigator Identity & Platform Parity
-        const LOCKED_LANG = "en-US";
-        const LOCKED_LANGS = ["en-US", "en"];
-        let cachedExportedLangs = null;
         let rawInitialUa = "";
         let cachedDesktop = false;
         let cachedIdentityKey = "";
@@ -57,12 +54,19 @@
                     });
                 }
 
-                fpState.baseDeviceLang = LOCKED_LANG;
-                fpState.baseDeviceLangs = LOCKED_LANGS;
+                const realLang = (() => {
+                    try { return String((win.navigator && win.navigator.language) || "en-US"); } catch (_e) { return "en-US"; }
+                })();
+                const realLangs = (() => {
+                    try {
+                        const arr = win.navigator && win.navigator.languages;
+                        return (arr && arr.length > 0) ? Array.from(arr) : [realLang];
+                    } catch (_e) { return [realLang]; }
+                })();
+                fpState.baseDeviceLang = realLang;
+                fpState.baseDeviceLangs = realLangs;
                 fpState.rawInitialUa = rawInitialUa;
 
-                const origLangDesc = Object.getOwnPropertyDescriptor(navProto, "language");
-                const origLangsDesc = Object.getOwnPropertyDescriptor(navProto, "languages");
                 const origDntDesc = Object.getOwnPropertyDescriptor(navProto, "doNotTrack");
                 const origPlatformDesc = Object.getOwnPropertyDescriptor(navProto, "platform");
                 const origOscpuDesc = Object.getOwnPropertyDescriptor(navProto, "oscpu");
@@ -107,19 +111,6 @@
                 defineProtoGetter(navProto, "webdriver", () => false, true);
                 defineProtoGetter(navProto, "maxTouchPoints", () => (getDomainIdentity().isDesktop ? 0 : 5), true);
                 defineProtoGetter(navProto, "pdfViewerEnabled", () => true, true);
-                defineProtoGetter(navProto, "language", function () {
-                    if (fpState.disabled && origLangDesc && origLangDesc.get) return origLangDesc.get.call(this);
-                    return LOCKED_LANG;
-                }, true);
-                defineProtoGetter(navProto, "languages", function () {
-                    if (fpState.disabled && origLangsDesc && origLangsDesc.get) return origLangsDesc.get.call(this);
-                    if (!cachedExportedLangs) {
-                        const exported = toPageVal(LOCKED_LANGS.slice());
-                        try { Object.freeze(exported); } catch (_e) {}
-                        cachedExportedLangs = exported;
-                    }
-                    return cachedExportedLangs;
-                }, true);
 
                 // 2) Hardware Peripheral API Lockdown (WebBluetooth, WebUSB, WebSerial, WebHID, WebNFC)
                 ["bluetooth", "usb", "serial", "hid", "nfc"].forEach((hwProp) => {

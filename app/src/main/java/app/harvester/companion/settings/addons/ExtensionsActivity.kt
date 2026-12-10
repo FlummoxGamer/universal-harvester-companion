@@ -61,6 +61,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import mozilla.components.browser.state.selector.selectedTab
+import app.harvester.companion.theme.UHTheme
 import app.harvester.companion.theme.UhIconId
 
 private enum class ExtensionsTab {
@@ -78,6 +79,7 @@ class ExtensionsActivity : AppCompatActivity() {
         )
 
         setContent {
+            UHTheme {
             val context = LocalContext.current
             val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
             val snackbarHostState = remember { SnackbarHostState() }
@@ -393,6 +395,7 @@ class ExtensionsActivity : AppCompatActivity() {
             val activePrompt = pendingPrompt
             if (activePrompt != null) {
                 ExtensionPermissionPromptSheet(prompt = activePrompt)
+            }
             }
         }
     }

@@ -1,5 +1,7 @@
 package app.harvester.companion.settings.appearance
 
+import android.os.CancellationSignal
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,23 +27,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.uhIconPainter
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
-import coil.request.videoFrameMillis
-import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun GalleryPermissionGate(
@@ -185,16 +192,6 @@ internal fun GalleryMediaCell(
     onClick: () -> Unit,
 ) {
     val context = LocalContext.current
-    val request = remember(item.uri, item.isVideo) {
-        ImageRequest.Builder(context)
-            .data(item.uri)
-            .size(360, 360)
-            .apply {
-                if (item.isVideo) videoFrameMillis(0L)
-            }
-            .crossfade(false)
-            .build()
-    }
 
     Box(
         modifier = Modifier
@@ -203,13 +200,57 @@ internal fun GalleryMediaCell(
             .clip(RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        AsyncImage(
-            model = request,
-            contentDescription = item.displayName,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
+        if (item.isVideo) {
+            var thumbBitmap by remember(item.uri) { mutableStateOf(LocalVideoThumbLoader.peek(item.uri)) }
+            val signal = remember(item.uri) { CancellationSignal() }
+
+            DisposableEffect(item.uri) {
+                onDispose { signal.cancel() }
+            }
+
+            LaunchedEffect(item.uri) {
+                if (thumbBitmap == null) {
+                    val loaded = LocalVideoThumbLoader.load(context, item, signal)
+                    if (loaded != null && !loaded.isRecycled) {
+                        thumbBitmap = loaded
+                    }
+                }
+            }
+
+            val readyBmp = thumbBitmap
+            if (readyBmp != null && !readyBmp.isRecycled) {
+                val imageBmp = remember(readyBmp) { readyBmp.asImageBitmap() }
+                Image(
+                    bitmap = imageBmp,
+                    contentDescription = item.displayName,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Icon(
+                    painter = uhIconPainter(id = UhIconId.UH_IC_VIDEO_24),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.42f),
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        } else {
+            val request = remember(item.uri) {
+                ImageRequest.Builder(context)
+                    .data(item.uri)
+                    .size(360, 360)
+                    .crossfade(false)
+                    .build()
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = item.displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
         if (item.isVideo) {
             Row(

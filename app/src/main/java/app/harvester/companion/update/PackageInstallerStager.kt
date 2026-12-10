@@ -10,8 +10,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import app.harvester.companion.DebugPrefs
 import app.harvester.companion.UHLog
 import kotlinx.coroutines.CoroutineScope
@@ -328,7 +328,7 @@ internal object PackageInstallerStager {
     private fun promptInstallPermission(activity: Activity, apk: File) {
         if (activity.isFinishing || activity.isDestroyed) return
         DebugPrefs.setPendingApk(activity, apk.absolutePath)
-        AlertDialog.Builder(activity)
+        MaterialAlertDialogBuilder(activity)
             .setTitle("Install Permission Needed")
             .setMessage(
                 "Allow this browser to install updates from this source. Once enabled, return to resume installation automatically."
@@ -354,7 +354,7 @@ internal object PackageInstallerStager {
             activity.startActivity(intent)
         } catch (e: Exception) {
             UHLog.throwable("update", "Installer launch failed", e)
-            AlertDialog.Builder(activity)
+            MaterialAlertDialogBuilder(activity)
                 .setTitle("Install Failed")
                 .setMessage(e.message ?: "Unable to launch package installer.")
                 .setPositiveButton("OK", null)

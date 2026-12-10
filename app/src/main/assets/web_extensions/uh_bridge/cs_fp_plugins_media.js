@@ -20,18 +20,7 @@
             "WebKit built-in PDF"
         ];
 
-        const DOMAIN_PDF_HELPERS = [
-            "Document PDF Handler",
-            "Standard PDF Reader",
-            "Portable PDF Engine",
-            "Inline PDF Renderer",
-            "Embedded PDF Handler",
-            "Native PDF Document Viewer",
-            "Universal PDF Reader",
-            "System PDF Renderer"
-        ];
-
-        // 1) Per-Domain Shuffled Standard PDF Plugins + 1 Realistic Per-Domain PDF Helper
+        // 1) Standard 5 HTML-Spec PDF Plugins (zero unique entropy, zero synthetic tampering artifacts)
         try {
             const navProto = (typeof win.Navigator !== "undefined" && win.Navigator.prototype) ||
                 (win.navigator && Object.getPrototypeOf(win.navigator));
@@ -39,18 +28,10 @@
                 const origPluginsDesc = Object.getOwnPropertyDescriptor(navProto, "plugins");
                 if (origPluginsDesc && typeof origPluginsDesc.get === "function") {
                     const origPluginsGet = origPluginsDesc.get;
-                    let cachedPluginSeed = null;
                     let cachedPluginArray = null;
 
-                    const buildPluginArray = (seed) => {
-                        const baseName = DOMAIN_PDF_HELPERS[fnv1a(`${seed}:pdf_helper_name`) % DOMAIN_PDF_HELPERS.length];
-                        const majorVer = 1 + (fnv1a(`${seed}:pdf_helper_maj`) % 4);
-                        const minorVer = fnv1a(`${seed}:pdf_helper_min`) % 10;
-                        const patchVer = fnv1a(`${seed}:pdf_helper_pat`) % 100;
-                        const perDomainName = `${baseName} ${majorVer}.${minorVer}.${patchVer}`;
-                        const perDomainFile = `internal-pdf-handler-${majorVer}${minorVer}.so`;
-
-                        const rawSpecs = STANDARD_PDF_NAMES.map((name) => ({
+                    const buildPluginArray = () => {
+                        const entries = STANDARD_PDF_NAMES.map((name) => ({
                             name,
                             filename: "internal-pdf-viewer",
                             description: "Portable Document Format",
@@ -58,16 +39,7 @@
                             mimeDesc: "Portable Document Format",
                             suffixes: "pdf"
                         }));
-                        rawSpecs.push({
-                            name: perDomainName,
-                            filename: perDomainFile,
-                            description: "Portable Document Format",
-                            mimeType: "application/pdf",
-                            mimeDesc: "Portable Document Format",
-                            suffixes: "pdf"
-                        });
 
-                        const entries = shuffleList(rawSpecs, seed, "plugins_order_v2");
                         const pluginProto = (win.Plugin && win.Plugin.prototype) || Object.prototype;
                         const mimeProto = (win.MimeType && win.MimeType.prototype) || Object.prototype;
                         const arrayProto = (win.PluginArray && win.PluginArray.prototype) || Object.prototype;
@@ -148,9 +120,8 @@
                     defineProtoGetter(navProto, "plugins", function () {
                         if (fpState.disabled) return origPluginsGet.call(this);
                         try {
-                            if (!cachedPluginArray || cachedPluginSeed !== fpState.seed) {
-                                cachedPluginSeed = fpState.seed;
-                                cachedPluginArray = buildPluginArray(fpState.seed);
+                            if (!cachedPluginArray) {
+                                cachedPluginArray = buildPluginArray();
                             }
                             return cachedPluginArray;
                         } catch (_e) {

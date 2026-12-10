@@ -24,7 +24,7 @@
     const ISLAND_BD_ATTR = "data-uh-dk-bd";
     const SVG_ATTR = "data-uh-dk-svg";
     const PROCESSED_SHEET_PROP = "__uhDarkProcessedSig";
-    const SHELL_HOLD_MAX_CAP_MS = 700;
+    const SHELL_HOLD_MAX_CAP_MS = 320;
 
     let enabled = false;
     let enhanceDark = false;
@@ -132,9 +132,9 @@
                     domSweeper.sweepDomLightIslands(document.body);
                 }
             };
-            if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 140 });
+            if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 90 });
             else requestAnimationFrame(run);
-        }, 140);
+        }, 60);
     }
 
     function observeDarkRoot(el) {
@@ -313,7 +313,7 @@
                     if (siteMode !== "native" || enhanceDark) sheetManager.analyzeAllStylesheets();
                     domSweeper.sweepVisibleOnly();
                 }
-            }, 220),
+            }, 90),
             setTimeout(() => {
                 if (enabled && !darkBypassed) {
                     evaluateAndApply(true);
@@ -365,6 +365,7 @@
                     enabled = true;
                     enhanceDark = cfg.enhanceDark === true;
                     darkBypassed = false;
+                    DD.saveBootDarkConfig(true, enhanceDark, false);
                     siteMode = DD.readOriginHint();
                     if (document.documentElement) {
                         document.documentElement.classList.add(ACTIVE_CLASS);

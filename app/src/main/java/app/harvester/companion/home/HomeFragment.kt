@@ -20,12 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
 import androidx.navigation.NavController
 import androidx.navigation.fragment.findNavController
 import app.harvester.companion.R
+import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.browser.BrowserViewModel
@@ -34,6 +36,7 @@ import app.harvester.companion.browser.tabs.PrivateSessionNotificationManager
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.search.PrivateSearchHistoryStore
 import app.harvester.companion.theme.UHTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -48,6 +51,8 @@ class HomeFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View = ComposeView(requireContext()).apply {
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        setBackgroundColor(ThemePrefs.resolveBackgroundColorInt(requireContext()))
         setContent {
             val app = requireActivity().application as UHApp
             val isCoreReady by app.coreReadyFlow.collectAsState()
@@ -165,6 +170,26 @@ class HomeFragment : Fragment() {
                                 isPrivate = isPrivateHome,
                             )
                         },
+                        onContinueItemPin = { item ->
+                            val added = homeViewModel.pinContinueItemToShortcuts(item)
+                            Toast.makeText(
+                                requireContext(),
+                                if (added) "Pinned ${item.siteName} to Shortcuts" else "Already pinned to Shortcuts",
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                        onContinueItemOpenInNewTab = { item ->
+                            HomeTabLauncher.openUrlFromHome(
+                                context = requireContext(),
+                                navController = findNavController(),
+                                viewModel = browserViewModel,
+                                url = item.url,
+                                isPrivate = isPrivateHome,
+                            )
+                        },
+                        onContinueItemDismiss = { item ->
+                            homeViewModel.dismissContinueItem(item)
+                        },
                         onMoveShortcut = { from, to -> homeViewModel.moveShortcut(from, to) },
                         onAddShortcut = { homeViewModel.addShortcut(it) },
                         onRemoveShortcut = { homeViewModel.removeShortcut(it) },
@@ -217,6 +242,8 @@ class HomeFragment : Fragment() {
             canvas.restore()
 
             TabPreviewCache.putHomeSnapshot(bmp)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (_: Exception) {
         }
     }

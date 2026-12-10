@@ -79,7 +79,16 @@
 
         // Must stay bit-for-bit identical to bg_rules.js resolveDomainIdentity for 100% HTTP/JS/Worker parity
         const ANDROID_CROWD_VERSIONS = ["13", "14", "15"];
-        const GECKO_CROWD_VERSIONS = ["140.0"];
+        const FALLBACK_GECKO_VER = "154.0";
+
+        const extractRealGeckoVersion = (rawUa) => {
+            const m = String(rawUa || "").match(/(?:rv:|Firefox\/|Gecko\/)(\d{2,3}\.0)\b/i);
+            if (m && m[1]) {
+                const major = parseInt(m[1], 10);
+                if (major >= 100 && major < 300) return `${major}.0`;
+            }
+            return FALLBACK_GECKO_VER;
+        };
 
         const resolveDomainIdentity = (sessionSalt, topSiteBase, rawUa) => {
             const cleaned = String(rawUa || "").replace(/;\s*wv\b/gi, "").replace(/\s{2,}/g, " ").trim();
@@ -87,7 +96,7 @@
                 cleaned && /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(cleaned) && !/Android|Mobile/i.test(cleaned)
             );
             const domainKey = `${String(sessionSalt || "uh_session")}|${String(topSiteBase || "local")}`;
-            const geckoVer = GECKO_CROWD_VERSIONS[fnv1a(`ua_ver:${domainKey}`) % GECKO_CROWD_VERSIONS.length];
+            const geckoVer = extractRealGeckoVersion(cleaned);
             const androidVer = ANDROID_CROWD_VERSIONS[fnv1a(`android_ver:${domainKey}`) % ANDROID_CROWD_VERSIONS.length];
             if (isDesktop) {
                 return {
@@ -191,7 +200,15 @@
             try { existing = Object.getOwnPropertyDescriptor(proto, prop); } catch (_e) {}
             if (onlyIfExisting === true && !existing) return;
             if (existing && existing.configurable === false) return;
-            const cloaked = cloak(getter, `get ${prop}`, 0);
+            const origGet = existing && typeof existing.get === "function" ? existing.get : null;
+            // Enforce authentic native WebIDL receiver brand check before returning guarded value
+            const brandSafeGetter = origGet
+                ? function () {
+                    origGet.call(this);
+                    return getter.call(this);
+                }
+                : getter;
+            const cloaked = cloak(brandSafeGetter, `get ${prop}`, 0);
             try {
                 Object.defineProperty(proto, prop, {
                     get: cloaked,

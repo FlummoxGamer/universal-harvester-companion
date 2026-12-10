@@ -39,8 +39,8 @@ android {
     //    - Add all new Compose-only icons to theme/UhIcons.kt (`UhIconId` + `uhIconPainter(...)`)
     //      instead of creating new single-icon XML drawables; use XML drawables ONLY for Android
     //      system APIs (Notifications, PiP, Launcher, Splash). Never add new XML layouts.
-    versionCode = 257
-    versionName = "2.4.187"
+    versionCode = 258
+    versionName = "2.4.188"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")
@@ -77,6 +77,7 @@ android {
 
     androidResources {
         noCompress += "ja"
+        localeFilters += listOf("en")
     }
 
     compileOptions {
@@ -98,7 +99,7 @@ android {
     packaging {
         jniLibs {
             pickFirsts += "**/libxul.so"
-            keepDebugSymbols += "**/*.so"
+            useLegacyPackaging = false
         }
         resources {
             excludes += setOf(
@@ -195,26 +196,18 @@ dependencies {
         exclude(group = "org.mozilla.telemetry", module = "glean-native")
     }
     implementation("org.mozilla.components:concept-toolbar:154.0.1")
-    implementation("org.mozilla.components:concept-awesomebar:154.0.1")
-    implementation("org.mozilla.components:feature-toolbar:154.0.1")
     implementation("org.mozilla.components:feature-search:154.0.1")
-    implementation("org.mozilla.components:feature-awesomebar:154.0.1")
     implementation("org.mozilla.components:feature-contextmenu:154.0.1")
     implementation("org.mozilla.components:feature-app-links:154.0.1")
     implementation("org.mozilla.components:feature-sitepermissions:154.0.1")
     implementation("org.mozilla.components:feature-privatemode:154.0.1")
     implementation("org.mozilla.components:feature-addons:154.0.1")
     implementation("org.mozilla.components:feature-media:154.0.1")
-    implementation("org.mozilla.components:browser-menu2:154.0.1")
     implementation("org.mozilla.components:browser-thumbnails:154.0.1")
     implementation("org.mozilla.components:browser-icons:154.0.1")
     implementation("org.mozilla.components:browser-session-storage:154.0.1")
     implementation("org.mozilla.components:compose-base:154.0.1")
-    implementation("org.mozilla.components:compose-browser-toolbar:154.0.1")
-    implementation("org.mozilla.components:compose-awesomebar:154.0.1")
-    implementation("org.mozilla.components:ui-icons:154.0.1")
     implementation("org.mozilla.components:ui-widgets:154.0.1")
-    implementation("org.mozilla.components:service-digitalassetlinks:154.0.1")
 
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation(platform("androidx.compose:compose-bom:2026.09.00"))
@@ -224,7 +217,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.fragment:fragment-ktx:1.8.2")
@@ -247,22 +239,14 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("androidx.palette:palette-ktx:1.0.0")
     implementation("com.google.mlkit:text-recognition:16.0.1")
-    implementation("com.google.mlkit:text-recognition-japanese:16.0.1")
-    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
-    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
-    implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
     implementation("com.google.mlkit:language-id:17.0.6")
-    implementation("com.google.mlkit:translate:17.0.3")
-    implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("io.coil-kt:coil:2.6.0")
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("io.coil-kt:coil-gif:2.6.0")
     implementation("androidx.media:media:1.7.0")
     implementation("androidx.media3:media3-exoplayer:1.2.1")
-    implementation("androidx.media3:media3-ui:1.2.1")
     implementation("io.coil-kt:coil-video:2.6.0")
-    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9")
-    implementation("sh.calvin.reorderable:reorderable:3.1.0")
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-min:8.1.9")
     implementation("androidx.camera:camera-core:1.4.2")
     implementation("androidx.camera:camera-camera2:1.4.2")
     implementation("androidx.camera:camera-lifecycle:1.4.2")

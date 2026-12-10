@@ -269,16 +269,15 @@ fun WallpaperGridTile(
                         }
                     }
                 } else {
-                    var useFallbackMirror by remember(tile.url) { mutableStateOf(false) }
-                    val fallbackUrl = remember(tile.url) { WallpaperCatalog.fallbackMirrorUrl(tile.url) }
-                    val displayUrl = remember(tile.url, useFallbackMirror) {
-                        val source = if (useFallbackMirror && fallbackUrl != null) fallbackUrl else tile.url
-                        WallpaperCatalog.thumbnailUrl(source)
+                    val candidates = remember(tile.url) {
+                        WallpaperCatalog.thumbnailCandidates(tile.url, widthPx = 360)
                     }
+                    var candidateIdx by remember(tile.url) { mutableStateOf(0) }
+                    val displayUrl = candidates.getOrElse(candidateIdx) { tile.url }
                     val req = remember(displayUrl) {
                         ImageRequest.Builder(context)
                             .data(displayUrl)
-                            .size(480, 720)
+                            .size(360, 540)
                             .crossfade(true)
                             .build()
                     }
@@ -287,8 +286,8 @@ fun WallpaperGridTile(
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         onError = {
-                            if (!useFallbackMirror && fallbackUrl != null) {
-                                useFallbackMirror = true
+                            if (candidateIdx + 1 < candidates.size) {
+                                candidateIdx += 1
                             }
                         },
                         error = uhIconPainter(id = UhIconId.UH_IC_APPEARANCE_24),

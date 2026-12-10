@@ -88,7 +88,6 @@
                     let hasDnt = false;
                     let hasGpc = false;
                     const reqBase = reqHost ? B.getRegistrableBase(reqHost) : "";
-                    const stripEtagTrackers = fpActive && !isCaptcha && !isSearchFlow && ETAG_TRACKING_TYPES.has(details.type);
 
                     for (let i = 0; i < rawHeaders.length; i++) {
                         const h = rawHeaders[i];
@@ -100,27 +99,11 @@
                             continue;
                         }
 
-                        // Prevent ETag / conditional-cache supercookie tracking on documents and script/XHR probes
-                        if (stripEtagTrackers && (lname === "if-none-match" || lname === "if-modified-since")) {
-                            modified = true;
-                            continue;
-                        }
-
                         // Synchronized per-domain crowd User-Agent (matches navigator.userAgent & Workers 100%)
                         if (lname === "user-agent" && fpActive && h.value) {
                             const cleanedUa = B.sanitizeUserAgent(h.value, topSiteBase, shieldState.fpSessionSalt);
                             if (cleanedUa && cleanedUa !== h.value) {
                                 headers.push({ name: h.name, value: cleanedUa });
-                                modified = true;
-                                continue;
-                            }
-                        }
-
-                        // Lock Accept-Language to crowd en-US to match navigator.languages and Intl.*
-                        if (lname === "accept-language" && fpActive && h.value) {
-                            const normalizedLang = "en-US,en;q=0.5";
-                            if (h.value !== normalizedLang) {
-                                headers.push({ name: h.name, value: normalizedLang });
                                 modified = true;
                                 continue;
                             }

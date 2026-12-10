@@ -229,35 +229,62 @@ object VpnNetworkMonitor {
     @Volatile
     private var lastYieldActive: Boolean = false
 
+    @Volatile
+    private var vpnCallback: ConnectivityManager.NetworkCallback? = null
+
+    @Volatile
+    private var defaultCallback: ConnectivityManager.NetworkCallback? = null
+
     fun init(ctx: Context) {
         if (!registered.compareAndSet(false, true)) return
         val appCtx = ctx.applicationContext
         lastYieldActive = isVpnOrPrivateDnsActive(appCtx)
 
+        val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm == null) {
+            registered.set(false)
+            return
+        }
+
+        val vpnCb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onNetworkChanged(appCtx)
+            override fun onLost(network: Network) = onNetworkChanged(appCtx)
+        }
+        val defCb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) = onNetworkChanged(appCtx)
+            override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
+                onNetworkChanged(appCtx)
+            override fun onLost(network: Network) = onNetworkChanged(appCtx)
+        }
+
         runCatching {
-            val cm = appCtx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
             val vpnRequest = NetworkRequest.Builder()
                 .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .build()
-            cm.registerNetworkCallback(
-                vpnRequest,
-                object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) = onNetworkChanged(appCtx)
-                    override fun onLost(network: Network) = onNetworkChanged(appCtx)
-                },
-            )
-            cm.registerDefaultNetworkCallback(
-                object : ConnectivityManager.NetworkCallback() {
-                    override fun onAvailable(network: Network) = onNetworkChanged(appCtx)
-                    override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) =
-                        onNetworkChanged(appCtx)
-                    override fun onLost(network: Network) = onNetworkChanged(appCtx)
-                },
-            )
+            cm.registerNetworkCallback(vpnRequest, vpnCb)
+            vpnCallback = vpnCb
+            cm.registerDefaultNetworkCallback(defCb)
+            defaultCallback = defCb
         }.onFailure { err ->
+            vpnCallback?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+            defaultCallback?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+            vpnCallback = null
+            defaultCallback = null
+            registered.set(false)
             UHLog.w("dns", "Network monitor callback unavailable: ${err.message}")
         }
+    }
+
+    fun unregister(ctx: Context) {
+        if (!registered.compareAndSet(true, false)) return
+        val cm = ctx.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm != null) {
+            vpnCallback?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+            defaultCallback?.let { cb -> runCatching { cm.unregisterNetworkCallback(cb) } }
+        }
+        vpnCallback = null
+        defaultCallback = null
     }
 
     private fun onNetworkChanged(appCtx: Context) {

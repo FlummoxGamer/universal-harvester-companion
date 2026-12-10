@@ -20,7 +20,7 @@ prefs:
   geo.enabled: false
   privacy.fingerprintingProtection: true
   privacy.fingerprintingProtection.pbmode: true
-  privacy.fingerprintingProtection.overrides: "+AllTargets,+CanvasRandomization,-CanvasImageExtractionPrompt,-CSSPrefersColorScheme,-HttpUserAgent,-MediaCapabilities,-WindowOuterSize,-ScreenRect"
+  privacy.fingerprintingProtection.overrides: "+AllTargets,+CanvasRandomization,-CanvasImageExtractionPrompt,-CSSPrefersColorScheme,-HttpUserAgent,-MediaCapabilities,-WindowOuterSize,-ScreenRect,-JSDateTimeUTC"
   privacy.resistFingerprinting.randomization.daily_reset.enabled: true
   privacy.resistFingerprinting.randomization.daily_reset.private.enabled: true
   privacy.partition.network_state: true

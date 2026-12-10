@@ -199,8 +199,12 @@ internal object BrowserWindowController {
         browserLayout: View,
         viewModel: BrowserViewModel,
         components: Components,
+        isExitingProvider: () -> Boolean = { false },
     ) {
         ViewCompat.setOnApplyWindowInsetsListener(browserLayout) { v, insets ->
+            if (isExitingProvider()) {
+                return@setOnApplyWindowInsetsListener insets
+            }
             val inPip = viewModel.isInPipMode.value
             val isHtml5VideoFullScreen = components.store.state.selectedTab?.content?.fullScreen == true
             if (inPip || isHtml5VideoFullScreen) {

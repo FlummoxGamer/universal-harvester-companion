@@ -166,3 +166,114 @@ internal fun formatMediaDuration(durationMs: Long): String {
         String.format(Locale.US, "%d:%02d", mins, secs)
     }
 }
+
+// --- Section: LocalVideoThumbLoader ---
+
+/**
+ * Loads local gallery video thumbnails near-instantly via Android's pre-cached MediaStore
+ * thumbnail provider with an in-memory LRU cache and bounded MediaMetadataRetriever fallback.
+ */
+internal object LocalVideoThumbLoader {
+    private const val TARGET_PX = 360
+
+    private val memoryCache = object : android.util.LruCache<String, android.graphics.Bitmap>(24 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
+
+    private val decodeSemaphore = kotlinx.coroutines.sync.Semaphore(4)
+
+    fun peek(uri: Uri): android.graphics.Bitmap? {
+        val bmp = memoryCache.get(uri.toString())
+        return if (bmp != null && !bmp.isRecycled) bmp else null
+    }
+
+    suspend fun load(
+        context: Context,
+        item: GalleryMediaItem,
+        signal: android.os.CancellationSignal,
+    ): android.graphics.Bitmap? {
+        peek(item.uri)?.let { return it }
+        val appCtx = context.applicationContext
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            decodeSemaphore.acquire()
+            try {
+                if (signal.isCanceled) return@withContext null
+                peek(item.uri)?.let { return@withContext it }
+
+                val decoded = loadFromMediaStore(appCtx, item, signal)
+                    ?: if (!signal.isCanceled) loadFromRetrieverFallback(appCtx, item.uri) else null
+
+                if (signal.isCanceled) {
+                    if (decoded != null && !decoded.isRecycled) decoded.recycle()
+                    return@withContext null
+                }
+                if (decoded != null && !decoded.isRecycled) {
+                    memoryCache.put(item.uri.toString(), decoded)
+                }
+                decoded
+            } finally {
+                decodeSemaphore.release()
+            }
+        }
+    }
+
+    private fun loadFromMediaStore(
+        context: Context,
+        item: GalleryMediaItem,
+        signal: android.os.CancellationSignal,
+    ): android.graphics.Bitmap? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.contentResolver.loadThumbnail(
+                    item.uri,
+                    android.util.Size(TARGET_PX, TARGET_PX),
+                    signal,
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                MediaStore.Video.Thumbnails.getThumbnail(
+                    context.contentResolver,
+                    item.id,
+                    MediaStore.Video.Thumbnails.MINI_KIND,
+                    null,
+                )
+            }
+        } catch (_: android.os.OperationCanceledException) {
+            null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun loadFromRetrieverFallback(context: Context, uri: Uri): android.graphics.Bitmap? {
+        val retriever = android.media.MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                retriever.getScaledFrameAtTime(
+                    0L,
+                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                    TARGET_PX,
+                    TARGET_PX,
+                ) ?: retriever.getFrameAtTime()
+            } else {
+                retriever.getFrameAtTime(0L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    ?: retriever.getFrameAtTime()
+            } ?: return null
+            val largest = maxOf(raw.width, raw.height)
+            if (largest <= TARGET_PX) return raw
+            val scale = TARGET_PX.toFloat() / largest.toFloat()
+            val w = (raw.width * scale).toInt().coerceAtLeast(1)
+            val h = (raw.height * scale).toInt().coerceAtLeast(1)
+            val scaled = android.graphics.Bitmap.createScaledBitmap(raw, w, h, true)
+            if (scaled !== raw) raw.recycle()
+            scaled
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+    }
+}

@@ -52,7 +52,31 @@
                 html.${ACTIVE_CLASS}.${READY_CLASS}:not(.uh-reader-active) > body {
                     opacity: 1 !important;
                     animation: none !important;
-                    transition: opacity 80ms ease-out !important;
+                    transition: opacity 45ms ease-out !important;
+                }
+            ` : "";
+
+            // Instant prepaint text & surface rules ensure legible dark-theme typography from frame 1
+            // while external CSSOM / DOM contrast sweeps complete; cleared automatically on READY_CLASS.
+            const textPrepaintCss = (forcePrepaint || !isNative) ? `
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) body,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) p,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) span,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) div,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) li,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) td,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) th,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h1,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h2,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h3,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h4,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h5,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h6,
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) label {
+                    color: ${pal.fgHex} !important;
+                }
+                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) a {
+                    color: ${pal.linkHex} !important;
                 }
             ` : "";
 
@@ -80,10 +104,12 @@
                 }
                 ${curtainCss}
                 ${surfacePrepaintCss}
+                ${textPrepaintCss}
             ` : `
                 html.${ACTIVE_CLASS} {
                     color-scheme: dark !important;
                 }
+                ${textPrepaintCss}
             `;
 
             if (isNative && !forcePrepaint) {

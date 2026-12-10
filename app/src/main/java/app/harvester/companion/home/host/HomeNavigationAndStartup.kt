@@ -32,12 +32,27 @@ internal class HomeActivityNavHelper(
 
     private val navDestinationListener =
         NavController.OnDestinationChangedListener { controller, destination, _ ->
+            if (destination.id != R.id.browserFragment) {
+                hideExitingBrowserSurface()
+            }
             val visible = destination.id == R.id.browserFragment && isBrowserFragmentAttachedAndVisible()
             onSnapshotChanged(destination.id, visible)
             if (controller !== attachedNavController) {
                 attachedNavController = controller
             }
         }
+
+    private fun hideExitingBrowserSurface() {
+        val fm = activity.supportFragmentManager
+        val navHost = fm.findFragmentById(R.id.nav_host_fragment)
+            ?: fm.findFragmentByTag(NAV_HOST_TAG)
+            ?: return
+        navHost.childFragmentManager.fragments.forEach { frag ->
+            if (frag is BrowserFragment && frag.isAdded) {
+                frag.prepareForExitTransition()
+            }
+        }
+    }
 
     private val fragmentVisibilityCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentStarted(fm: FragmentManager, f: Fragment) = syncSnapshot()

@@ -39,16 +39,18 @@
 }
 
 # Room Database, Entities, DAOs, and KSP-generated implementations
--keep class app.harvester.companion.data.** { *; }
--keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
--keep @androidx.room.Dao class *
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep @androidx.room.Entity class * { *; }
+-keep @androidx.room.Dao class * { *; }
+-keep class app.harvester.companion.data.**_Impl { *; }
 -dontwarn androidx.room.paging.**
 
-# GeckoView & Mozilla Android Components (heavy JNI, reflection, and JNA usage)
+# GeckoView & Mozilla Android Components (targeted JNI, reflection, and JNA keep rules)
 -keep class org.mozilla.geckoview.** { *; }
 -keep class org.mozilla.gecko.** { *; }
--keep class mozilla.components.** { *; }
+-keep class mozilla.components.browser.engine.gecko.** { *; }
+-keep class mozilla.components.feature.addons.** { *; }
+-keep class mozilla.components.support.webextensions.** { *; }
 -keep class mozilla.appservices.** { *; }
 -keep class com.sun.jna.** { *; }
 -keepclassmembers class * implements com.sun.jna.Structure {
@@ -72,9 +74,10 @@
 -keep class com.arthenica.ffmpegkit.** { *; }
 -dontwarn com.arthenica.ffmpegkit.**
 
-# ML Kit on-device OCR, Language ID, and Translate
--keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_** { *; }
+# ML Kit on-device Latin OCR and Language ID (supplements AAR consumer rules)
+-keep class com.google.mlkit.vision.text.** { *; }
+-keep class com.google.mlkit.nl.languageid.** { *; }
+-keep class com.google.mlkit.common.internal.** { *; }
 -dontwarn com.google.mlkit.**
 -dontwarn com.google.android.gms.**
 
@@ -88,8 +91,9 @@
 -dontwarn java.lang.invoke.**
 -dontwarn coil.**
 
-# Media3 / ExoPlayer
--keep class androidx.media3.** { *; }
+# Media3 / ExoPlayer (relies on Media3 consumer ProGuard rules + keeps core video renderer hooks)
+-keep class androidx.media3.exoplayer.video.** { <init>(...); }
+-keep class androidx.media3.exoplayer.mediacodec.** { <init>(...); }
 -dontwarn androidx.media3.**
 
 # Kotlin coroutines & Parcelables

@@ -287,6 +287,7 @@ internal fun ClearHistorySectionDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         title = { Text(title) },
         text = { Text(body) },
         confirmButton = {
