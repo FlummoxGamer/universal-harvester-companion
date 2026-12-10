@@ -1,4 +1,4 @@
-## v2.4.183 (Build 253)
+## v2.4.184 (Build 254)
 
 ### Improvements & Optimizations
-- **Leaner App Package & Faster Resource Loading**: Removed legacy unused screen layouts, deprecated helper code, and unreferenced icon assets to reduce APK size and keep resource resolution lean without altering any active browser features.
+- **Leaner App Package & Stability**: Continued under-the-hood packaging and startup hygiene improvements to keep the browser fast, reliable, and lightweight with all existing features preserved unchanged.

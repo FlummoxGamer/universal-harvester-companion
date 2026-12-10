@@ -1,7 +1,11 @@
 package app.harvester.companion.components.appstate.search
 
-import mozilla.components.browser.state.search.SearchEngine
+import app.harvester.companion.components.appstate.AppAction
+import app.harvester.companion.components.appstate.AppState
 import app.harvester.companion.components.appstate.MetricsUtils
+import mozilla.components.browser.state.search.SearchEngine
+
+// --- Section: SearchState ---
 
 data class SearchState(
     val isSearchActive: Boolean,
@@ -23,3 +27,30 @@ data class SelectedSearchEngine(
     val searchEngine: SearchEngine,
     val isUserSelected: Boolean,
 )
+
+// --- Section: SearchStateReducer ---
+
+object SearchStateReducer {
+    fun reduce(state: AppState, action: AppAction.SearchAction): AppState =
+        when (action) {
+            is AppAction.SearchAction.SearchStarted ->
+                state.copy(
+                    searchState = state.searchState.copy(
+                        isSearchActive = true,
+                        sourceTabId = action.tabId,
+                        searchAccessPoint = action.source,
+                    )
+                )
+            is AppAction.SearchAction.SearchEnded ->
+                state.copy(searchState = SearchState.EMPTY)
+            is AppAction.SearchAction.SearchEngineSelected ->
+                state.copy(
+                    searchState = state.searchState.copy(
+                        selectedSearchEngine = SelectedSearchEngine(
+                            searchEngine = action.searchEngine,
+                            isUserSelected = action.isUserSelected,
+                        )
+                    )
+                )
+        }
+}

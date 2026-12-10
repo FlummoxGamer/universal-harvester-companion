@@ -33,11 +33,11 @@ android {
     //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
     // 4. Anti-God-File & Modular Architecture Guardrail (MANDATORY ON EVERY BATCH):
     //    - NEVER create god files and NEVER append unrelated responsibilities to an existing file.
-    //    - Target <= 350 lines per file; split any touched or growing file > 400 lines into focused
-    //      feature modules wired cleanly through a slim host file.
-    //    - Keep new features and utilities in their own dedicated modular files.
-    versionCode = 253
-    versionName = "2.4.183"
+    //    - Target <= 500 lines per file with clear `// --- Section: ... ---` headers; split any
+    //      touched or growing file > 550 lines into focused feature modules wired cleanly through
+    //      a slim host file. Group tiny same-package siblings to stay well under workspace file limits.
+    versionCode = 254
+    versionName = "2.4.184"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")

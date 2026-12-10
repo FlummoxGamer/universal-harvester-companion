@@ -6,7 +6,7 @@
 3. **Never delete or break existing working features**: make surgical, verified changes and preserve all existing browser functionality.
 4. **Project Overrides** (always take precedence over generic upstream skill commands):
    - **Build Environment**: NEVER run local `./gradlew` or APK builds inside the editor sandbox; leave all compilation/packaging to GitHub Actions (`.github/workflows/build.yml`) and rely on static, syntax (`node --check`), XML, and import/signature verification instead.
-   - **Modular Architecture**: Keep files focused (`<= 350` lines target); never create god files—wire features cleanly through slim host files.
+   - **Modular Architecture**: Keep files focused (`<= 500` lines target) with clear `// --- Section: ... ---` headers for token-efficient navigation; never create god files—group closely related same-package siblings into cohesive feature modules instead of tiny single-class files.
    - **Brand Neutrality**: Never mention third-party browser or product brand names in UI copy, code comments, scripts, or release notes.
     - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
 

@@ -2,14 +2,101 @@ package app.harvester.companion.data.downloads
 
 import android.content.Context
 import android.os.Environment
+import androidx.annotation.VisibleForTesting
+import androidx.paging.DataSource
+import androidx.room.ColumnInfo
+import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Delete
+import androidx.room.Entity
+import androidx.room.Insert
+import androidx.room.PrimaryKey
+import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import mozilla.components.browser.state.state.content.DownloadState
+
+// --- Section: UhDownloadEntity ---
+
+@Entity(tableName = "downloads")
+internal data class UhDownloadEntity(
+    @PrimaryKey @ColumnInfo(name = "id") var id: String,
+    @ColumnInfo(name = "url") var url: String,
+    @ColumnInfo(name = "file_name") var fileName: String?,
+    @ColumnInfo(name = "content_type") var contentType: String?,
+    @ColumnInfo(name = "content_length") var contentLength: Long?,
+    @ColumnInfo(name = "status") var status: DownloadState.Status,
+    @ColumnInfo(name = "directory_path") var directoryPath: String,
+    @ColumnInfo(name = "created_at") var createdAt: Long,
+    @ColumnInfo(name = "etag") val etag: String?,
+) {
+
+    internal fun toDownloadState(): DownloadState {
+        return DownloadState(
+            url,
+            fileName,
+            contentType,
+            contentLength,
+            currentBytesCopied = 0,
+            status = status,
+            userAgent = null,
+            directoryPath = directoryPath,
+            referrerUrl = null,
+            skipConfirmation = false,
+            id = id,
+            sessionId = null,
+            createdTime = createdAt,
+            etag = etag,
+        )
+    }
+}
+
+internal fun DownloadState.toUhDownloadEntity(): UhDownloadEntity {
+    val isDataURL = url.startsWith("data:")
+    val sanitizedURL = if (isDataURL) "" else url
+
+    return UhDownloadEntity(
+        id,
+        sanitizedURL,
+        fileName,
+        contentType,
+        contentLength,
+        status = status,
+        directoryPath = directoryPath,
+        createdAt = createdTime,
+        etag = etag,
+    )
+}
+
+// --- Section: UhDownloadDao ---
+
+@Dao
+internal interface UhDownloadDao {
+
+    @Insert suspend fun insert(entity: UhDownloadEntity): Long
+
+    @Update suspend fun update(entity: UhDownloadEntity)
+
+    @Query("SELECT * FROM downloads ORDER BY created_at DESC") fun getDownloads(): Flow<List<UhDownloadEntity>>
+
+    @Query("SELECT * FROM downloads ORDER BY created_at DESC") suspend fun getDownloadsList(): List<UhDownloadEntity>
+
+    @Delete suspend fun delete(entity: UhDownloadEntity)
+
+    @Query("DELETE FROM downloads") suspend fun deleteAllDownloads()
+
+    @Query("SELECT * FROM downloads ORDER BY created_at DESC")
+    fun getDownloadsPaged(): DataSource.Factory<Int, UhDownloadEntity>
+}
+
+// --- Section: UhDownloadsDatabase ---
 
 @Database(entities = [UhDownloadEntity::class], version = 6)
 @TypeConverters(UhStatusConverter::class)
@@ -96,5 +183,55 @@ internal class UhStatusConverter {
     @TypeConverter
     fun toStatus(index: Int): DownloadState.Status? {
         return statusArray.find { it.id == index }
+    }
+}
+
+// --- Section: UhDownloadStorage ---
+
+class UhDownloadStorage(context: Context) {
+
+    @VisibleForTesting internal var database: Lazy<UhDownloadsDatabase> = lazy { UhDownloadsDatabase.get(context) }
+    private val downloadDao by lazy { database.value.downloadDao() }
+
+    suspend fun add(download: DownloadState) {
+        downloadDao.insert(download.toUhDownloadEntity())
+    }
+
+    fun getDownloads(): Flow<List<DownloadState>> {
+        return downloadDao.getDownloads().map { list ->
+            list.map { entity -> entity.toDownloadState() }
+        }
+    }
+
+    suspend fun getDownloadsList(): List<DownloadState> {
+        return downloadDao.getDownloadsList().map { entity -> entity.toDownloadState() }
+    }
+
+    fun getDownloadsPaged(): DataSource.Factory<Int, DownloadState> =
+        downloadDao.getDownloadsPaged().map { entity -> entity.toDownloadState() }
+
+    suspend fun remove(download: DownloadState) {
+        downloadDao.delete(download.toUhDownloadEntity())
+    }
+
+    suspend fun update(download: DownloadState) {
+        downloadDao.update(download.toUhDownloadEntity())
+    }
+
+    suspend fun removeAllDownloads() {
+        downloadDao.deleteAllDownloads()
+    }
+
+    companion object {
+        fun isSameDownload(first: DownloadState, second: DownloadState): Boolean {
+            return first.id == second.id &&
+                first.fileName == second.fileName &&
+                first.url == second.url &&
+                first.contentType == second.contentType &&
+                first.contentLength == second.contentLength &&
+                first.status == second.status &&
+                first.directoryPath == second.directoryPath &&
+                first.createdTime == second.createdTime
+        }
     }
 }
