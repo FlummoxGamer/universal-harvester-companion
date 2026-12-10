@@ -2,7 +2,7 @@
 
 ## Mandatory Agent Operating Rules
 1. **Read `SKILLS.md` first** before planning, debugging, or modifying any code in this repository.
-2. **Stay token-efficient**: ONLY open and apply the **2–3 specific `SKILL.md` files** under `.agents/skills/` that directly match the current task. Load sibling `references/*.md` files or extra skills ONLY if a complex task strictly requires them.
+2. **Stay token-efficient**: ONLY open and apply the **2–3 specific `SKILL.md` files** under `.agents/skills/` that directly match the current task. Read the main instructions at the top of each `SKILL.md` first, and read its `## Consolidated Reference Docs` section ONLY if a complex task strictly requires it.
 3. **Never delete or break existing working features**: make surgical, verified changes and preserve all existing browser functionality.
 4. **Project Overrides** (always take precedence over generic upstream skill commands):
    - **Build Environment**: NEVER run local `./gradlew` or APK builds inside the editor sandbox; leave all compilation/packaging to GitHub Actions (`.github/workflows/build.yml`) and rely on static, syntax (`node --check`), XML, and import/signature verification instead.

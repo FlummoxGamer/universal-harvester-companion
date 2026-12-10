@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="nav_host_fragment" type="id" />
+
     <style name="UhMenuRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">52dp</item>
