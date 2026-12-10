@@ -31,13 +31,16 @@ android {
     //      and packaging exclusively to GitHub Actions (.github/workflows/build.yml).
     //    - NEVER create or leave behind local build artifacts (debug.keystore, debug.keystore.base64,
     //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
-    // 4. Anti-God-File & Modular Architecture Guardrail (MANDATORY ON EVERY BATCH):
-    //    - NEVER create god files and NEVER append unrelated responsibilities to an existing file.
-    //    - Target <= 500 lines per file with clear `// --- Section: ... ---` headers; split any
-    //      touched or growing file > 550 lines into focused feature modules wired cleanly through
-    //      a slim host file. Group tiny same-package siblings to stay well under workspace file limits.
-    versionCode = 256
-    versionName = "2.4.186"
+    // 4. Compact Modular Architecture & File-Budget Guardrail (MANDATORY — see SKILLS.md):
+    //    - NEVER create god files (> 550 lines) AND NEVER spam tiny single-class files per feature.
+    //    - Default budget per new feature: 1–3 cohesive Kotlin files (Screen, State/Controller,
+    //      optional Components), targeting 200–500 lines each with `// --- Section: ... ---` headers
+    //      for token-efficient navigation.
+    //    - Add all new Compose-only icons to theme/UhIcons.kt (`UhIconId` + `uhIconPainter(...)`)
+    //      instead of creating new single-icon XML drawables; use XML drawables ONLY for Android
+    //      system APIs (Notifications, PiP, Launcher, Splash). Never add new XML layouts.
+    versionCode = 257
+    versionName = "2.4.187"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")

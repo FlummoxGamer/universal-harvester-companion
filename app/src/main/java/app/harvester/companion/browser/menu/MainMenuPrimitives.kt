@@ -304,7 +304,7 @@ internal fun MenuSettingsPillFooter(
                 Spacer(modifier = Modifier.width(8.dp))
             }
             Icon(
-                painter = uhIconPainter(id = R.drawable.ic_forward),
+                painter = uhIconPainter(id = UhIconId.IC_FORWARD),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(16.dp)

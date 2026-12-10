@@ -1,7 +1,6 @@
 package app.harvester.companion.browser.toolbar
 
 import android.content.Context
-import android.os.Bundle
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.navigation.NavController

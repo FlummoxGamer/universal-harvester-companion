@@ -43,7 +43,6 @@ import androidx.compose.ui.platform.LocalContext
 import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.settings.components.UhSettingsScaffold
 import app.harvester.companion.theme.UHTheme

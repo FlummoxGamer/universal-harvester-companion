@@ -7,8 +7,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import androidx.documentfile.provider.DocumentFile
-import app.harvester.companion.DebugPrefs
-import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UhUpdateNotification
 import app.harvester.companion.update.UpdatePrefs

@@ -64,6 +64,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.harvester.companion.R
 import app.harvester.companion.theme.UHTheme
+import app.harvester.companion.theme.UhIconId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -267,7 +268,7 @@ private fun QrScannerScreen(
                         )
                     }
                     ScannerActionTile(
-                        iconRes = R.drawable.uh_ic_camera_24,
+                        iconRes = UhIconId.UH_IC_CAMERA_24,
                         label = "Gallery",
                         active = false,
                         onClick = { galleryLauncher.launch("image/*") },

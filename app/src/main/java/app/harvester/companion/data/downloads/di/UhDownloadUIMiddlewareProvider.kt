@@ -8,7 +8,6 @@ import mozilla.components.support.utils.DefaultDownloadFileUtils
 import app.harvester.companion.UHApp
 import app.harvester.companion.core.downloads.DownloadLocationResolver
 import app.harvester.companion.core.downloads.UhDefaultFileSizeFormatter
-import app.harvester.companion.core.downloads.UhDownloadEstimator
 import app.harvester.companion.data.downloads.UhDownloadUIAction
 import app.harvester.companion.data.downloads.UhDownloadUIState
 import app.harvester.companion.data.downloads.middleware.UhDefaultFileItemDescriptionProvider
@@ -19,7 +18,6 @@ import app.harvester.companion.data.downloads.middleware.UhDownloadUIMapperMiddl
 import app.harvester.companion.data.downloads.middleware.UhDownloadUIRenameMiddleware
 import app.harvester.companion.data.downloads.middleware.UhDownloadUIShareMiddleware
 import app.harvester.companion.data.downloads.middleware.UhDownloadsServiceCommunicationMiddleware
-import mozilla.components.support.utils.DefaultDateTimeProvider
 
 object UhDownloadUIMiddlewareProvider {
 

@@ -16,6 +16,7 @@ import app.harvester.companion.startup.MlKitLazyInit
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -55,6 +56,8 @@ internal object ContextMenuMediaHelper {
                     Toast.makeText(context, "Image copied to clipboard", Toast.LENGTH_SHORT).show()
                 }
                 true
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 UHLog.e("context", "copyImageBitmapToClipboard failed: ${e.message}")
                 withContext(Dispatchers.Main) {
@@ -84,6 +87,8 @@ internal object ContextMenuMediaHelper {
                     context.startActivity(Intent.createChooser(intent, "Share image"))
                 }
                 true
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 UHLog.e("context", "shareImageFile failed: ${e.message}")
                 withContext(Dispatchers.Main) {
@@ -107,6 +112,8 @@ internal object ContextMenuMediaHelper {
                 } finally {
                     bitmap.recycle()
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 UHLog.e("context", "extractTextFromImage failed: ${e.message}")
                 Result.failure(e)

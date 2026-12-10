@@ -6,6 +6,7 @@ import androidx.work.WorkerParameters
 import app.harvester.companion.UHLog
 import java.net.URI
 import java.util.Locale
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -23,6 +24,8 @@ class UhShieldUpdateWorker(
             UhShieldEngine.init(applicationContext)
             val ok = UhShieldEngine.syncEnabledListsSuspend(applicationContext)
             if (ok) Result.success() else Result.retry()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             UHLog.w("shield", "UhShieldUpdateWorker failed: ${e.message}")
             Result.retry()

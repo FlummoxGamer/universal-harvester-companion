@@ -7,7 +7,6 @@ import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHLog
-import app.harvester.companion.components.Components
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

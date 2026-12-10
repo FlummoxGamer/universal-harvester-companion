@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import app.harvester.companion.UHLog
 import app.harvester.companion.core.network.UhHttpClient
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -125,6 +126,9 @@ internal class UhShieldListSyncManager(
                 )
             }
             return failedFeeds.isEmpty()
+        } catch (ce: CancellationException) {
+            stateFlow.update { it.copy(isSyncing = false) }
+            throw ce
         } catch (e: Exception) {
             UHLog.w("shield", "Filter list sync error: ${e.message}")
             stateFlow.update { it.copy(isSyncing = false, lastSyncError = e.message ?: "Sync failed") }

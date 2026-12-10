@@ -41,7 +41,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.components.PermissionStorage
@@ -102,7 +101,7 @@ class SiteSettingsActivity : AppCompatActivity() {
 
                 val defaultItems = remember {
                     listOf(
-                        DefaultPermItem(PhoneFeature.CAMERA, "Camera", R.drawable.uh_ic_camera_24),
+                        DefaultPermItem(PhoneFeature.CAMERA, "Camera", UhIconId.UH_IC_CAMERA_24),
                         DefaultPermItem(PhoneFeature.MICROPHONE, "Microphone", UhIconId.IC_MIC),
                         DefaultPermItem(PhoneFeature.LOCATION, "Location", UhIconId.IC_GLOBE),
                         DefaultPermItem(PhoneFeature.NOTIFICATION, "Notifications", UhIconId.UH_IC_INFO_24),

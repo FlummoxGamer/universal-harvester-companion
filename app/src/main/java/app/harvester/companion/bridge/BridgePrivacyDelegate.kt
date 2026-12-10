@@ -2,7 +2,6 @@ package app.harvester.companion.bridge
 
 import android.content.Context
 import android.os.Handler
-import android.os.Looper
 import android.widget.Toast
 import app.harvester.companion.UHLog
 import app.harvester.companion.privacy.IspBlockRecoveryState

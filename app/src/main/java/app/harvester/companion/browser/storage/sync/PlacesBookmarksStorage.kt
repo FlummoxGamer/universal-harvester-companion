@@ -2,7 +2,6 @@ package app.harvester.companion.browser.storage.sync
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
-import app.harvester.companion.utils.toWellFormed
 import java.nio.charset.MalformedInputException
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
@@ -13,7 +12,6 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import mozilla.appservices.places.PlacesApi
 import mozilla.appservices.places.PlacesReaderConnection
 import mozilla.appservices.places.PlacesWriterConnection
 import mozilla.appservices.places.uniffi.InternalException as UniffiInternalException

@@ -44,7 +44,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.ShortcutStore
 import mozilla.components.concept.engine.manifest.WebAppManifest
 import java.net.URI
 import app.harvester.companion.theme.UhIconId

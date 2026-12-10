@@ -25,7 +25,7 @@ enum class PhoneFeature(val androidPermissionsList: Array<String>) {
     @StringRes fun getLabelId(): Int = R.string.app_name
     fun getIconId(): Int {
         return when (this) {
-            CAMERA -> R.drawable.uh_ic_camera_24
+            CAMERA -> UhIconId.UH_IC_CAMERA_24
             LOCATION -> UhIconId.UH_IC_LOCATION_24
             MICROPHONE -> UhIconId.UH_IC_MICROPHONE_24
             NOTIFICATION -> UhIconId.UH_IC_NOTIFICATION_24

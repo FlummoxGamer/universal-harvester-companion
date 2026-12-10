@@ -9,7 +9,6 @@ import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.DownloadHelper
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
-import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserDownloadAlertState
 import app.harvester.companion.browser.BrowserRenameDownloadState
 import app.harvester.companion.components.appstate.AppAction

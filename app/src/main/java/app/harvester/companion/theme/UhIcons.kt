@@ -133,6 +133,8 @@ object UhIconId {
     const val UH_IC_VOLUME_ON_24 = -1114
     const val UH_IC_WAITING_NETWORK_24 = -1115
     const val UH_IC_ZOOM_24 = -1116
+    const val IC_FORWARD = -1117
+    const val UH_IC_CAMERA_24 = -1118
 }
 
 // --- Section: UhIconPainter ---

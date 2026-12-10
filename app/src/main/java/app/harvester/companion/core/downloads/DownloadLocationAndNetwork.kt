@@ -19,6 +19,7 @@ import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHLog
 import app.harvester.companion.settings.downloads.DefaultAndroidFileUtils
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import mozilla.components.browser.state.action.DownloadAction
 import mozilla.components.browser.state.state.content.DownloadState
@@ -174,6 +175,7 @@ class DownloadNetworkCoordinator(
     private val deferredNetworkResumeIds = mutableSetOf<String>()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var debouncedResumeRunnable: Runnable? = null
+    private val registered = AtomicBoolean(false)
 
     val waitingForNetworkIds = MutableStateFlow<Set<String>>(emptySet())
 
@@ -201,8 +203,10 @@ class DownloadNetworkCoordinator(
     }
 
     fun register(browserStore: BrowserStore) {
+        if (!registered.compareAndSet(false, true)) return
         val connectivityManager = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (connectivityManager == null) {
+            registered.set(false)
             UHLog.w("download_warn", "ConnectivityManager unavailable; network download auto-resume disabled.")
             return
         }

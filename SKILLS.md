@@ -6,9 +6,14 @@
 3. **Never delete or break existing working features**: make surgical, verified changes and preserve all existing browser functionality.
 4. **Project Overrides** (always take precedence over generic upstream skill commands):
    - **Build Environment**: NEVER run local `./gradlew` or APK builds inside the editor sandbox; leave all compilation/packaging to GitHub Actions (`.github/workflows/build.yml`) and rely on static, syntax (`node --check`), XML, and import/signature verification instead.
-   - **Modular Architecture**: Keep files focused (`<= 500` lines target) with clear `// --- Section: ... ---` headers for token-efficient navigation; never create god files—group closely related same-package siblings into cohesive feature modules instead of tiny single-class files. For Compose-only vector icons, prefer `UhIconId` + `uhIconPainter(...)` in `theme/UhIcons.kt` instead of adding new single-icon XML drawables.
+   - **Compact Modular Architecture & File-Budget Discipline (MANDATORY — see `compact-modular-architecture`)**:
+     - Keep the repository cleanly under the 1,000-file AI workspace budget (currently ~537 files).
+     - **Default feature budget = 1–3 Kotlin files** (`FeatureScreen.kt`, `FeatureState.kt` / `FeatureController.kt`, optional `FeatureComponents.kt`). NEVER spam 6–12 tiny single-class files for one feature, and NEVER create god files (> 550 lines).
+     - Target **200–500 lines per cohesive file** organized with explicit `// --- Section: ... ---` headers so future sessions can navigate and edit token-efficiently with surgical line reads.
+     - Group closely related same-package helpers, sealed states, and UI primitives together rather than splitting 25–80 line micro-files.
+     - **Icons & UI**: ALL new UI must be Jetpack Compose (no new XML layouts). ALL new Compose-only vector icons MUST be added to `UhIconId` + `UhIconSpecsPart1/2.kt` and rendered via `uhIconPainter(...)` — ONLY add XML drawables when required by Android system APIs (Notifications, PiP `Icon.createWithResource`, Launcher, Splash).
    - **Brand Neutrality**: Never mention third-party browser or product brand names in UI copy, code comments, scripts, or release notes.
-    - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
+   - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
 
 ## Mandatory Pre-Finish Kotlin Static Compile-Safety Gate
 Before finishing ANY batch (since local `./gradlew` builds are disabled in this sandbox), inspect EVERY modified file against these checks (load `kotlin-control-flow` + `android-review-checklist` + `verification-before-completion`):
@@ -54,15 +59,23 @@ All skills below are sourced directly from maintained open-source GitHub reposit
 | **Android Working Discipline** | `.agents/skills/android-working-discipline/SKILL.md` | `revanthkumarJ/android-skills` | Enforcing clean, surgical Android refactors without breaking existing screens or architecture boundaries. |
 | **Android Coroutines & Flow** | `.agents/skills/android-coroutines-flow/SKILL.md` | `revanthkumarJ/android-skills` | Writing lifecycle-safe `StateFlow`/`SharedFlow` collectors, structured concurrency, and cancellation-safe background work. |
 | **Android Gotchas** | `.agents/skills/android-gotchas/SKILL.md` | `revanthkumarJ/android-skills` | Avoiding subtle Android/Compose/Fragment lifecycle, configuration-change, and state-restoration pitfalls. |
+| **Compact Modular Architecture** | `.agents/skills/compact-modular-architecture/SKILL.md` | Project Process Skill | Designing ANY new feature or refactor: 1–3 files per feature, 200–500L target, `// --- Section: ---` headers, `UhIconId` icon registry, anti-file-spam & anti-god-file rules. |
+| **Android Testing & QA** | `.agents/skills/android-testing-qa/SKILL.md` | Project Process Skill | Building static verification checks, feature test matrices, Compose/lifecycle edge-case checklists, and device smoke-test scripts after GitHub Actions builds. |
+| **Bug Hunting Audit** | `.agents/skills/bug-hunting-audit/SKILL.md` | Project Process Skill | Running deep 5-pass static bug, leak, concurrency, Compose, and security audits across the full codebase or after major rewrites/merges. |
+| **GeckoView Bridge Safety** | `.agents/skills/geckoview-bridge-safety/SKILL.md` | Project Process Skill | Modifying GeckoView sessions, WebExtension ports, content scripts (`assets/`), dark mode/shield/userscript messaging, or tab lifecycle bindings. |
+| **Release Regression Guard** | `.agents/skills/release-regression-guard/SKILL.md` | Project Process Skill | Final release gate before version bump: verifying manifest/nav/resource parity, R8 keep rules, brand neutrality, file budget, and zero regressions. |
 
 ---
 
 ## Quick Task Routing Examples
+- **Any new feature (architecture & file budget)**: `compact-modular-architecture` + `compose-state-and-effects` + `android-testing-qa`
+- **Full-project audit / post-refactor bug hunt**: `bug-hunting-audit` + `android-testing-qa` + `release-regression-guard`
 - **Pre-finish batch review / Kotlin safety**: `kotlin-control-flow` + `android-review-checklist` + `verification-before-completion`
 - **Bug fix / build error**: `systematic-debugging` + `kotlin-control-flow` + `android-gotchas`
-- **New Compose screen, adaptive layout, or toolbar UI**: `compose-state-and-effects` + `adaptive` + `edge-to-edge` / `android-accessibility`
+- **GeckoView / WebExtension / userscripts / shield bridge**: `geckoview-bridge-safety` + `android-security-audit` + `android-coroutines-flow`
+- **New Compose screen, adaptive layout, or toolbar UI**: `compact-modular-architecture` + `compose-state-and-effects` + `adaptive` / `edge-to-edge` / `android-accessibility`
 - **QR scanner / camera / back navigation**: `camerax` + `navigation-event` + `edge-to-edge`
 - **Smoothness / lag / low-RAM / R8 release fix**: `jetpack-compose-performance` + `anr-audit-and-fix` + `android-profiler` / `r8-analyzer`
 - **Security / privacy / permissions / intents / userscript guard**: `android-permissions-security` + `android-intent-security` + `android-security-audit`
 - **Async state / observers / downloads / storage**: `android-coroutines-flow` + `android-room-offline-cache` + `android-working-discipline`
-- **Modularization / Java-to-Kotlin migration**: `kotlin-api-design` + `kotlin-tooling-java-to-kotlin` + `android-working-discipline`
+- **Modularization / Java-to-Kotlin migration**: `compact-modular-architecture` + `kotlin-api-design` + `kotlin-tooling-java-to-kotlin`

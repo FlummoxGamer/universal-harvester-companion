@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.search.model.SearchHeaderClearKind
 import app.harvester.companion.search.model.SuggestionType
 import app.harvester.companion.search.model.UhSearchListItem as Model
@@ -245,7 +244,7 @@ fun UhSearchListItem(
                             .padding(start = 16.dp, end = 8.dp)
                     )
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.ic_forward),
+                        painter = uhIconPainter(id = UhIconId.IC_FORWARD),
                         contentDescription = "Fill query",
                         modifier = Modifier
                             .size(26.dp)
@@ -312,7 +311,7 @@ fun UhSearchListItem(
                         )
                     }
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.ic_forward),
+                        painter = uhIconPainter(id = UhIconId.IC_FORWARD),
                         contentDescription = "Edit URL",
                         modifier = Modifier
                             .size(26.dp)

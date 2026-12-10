@@ -269,6 +269,8 @@ internal object UhSearchHistoryRepository {
                 }
                 else -> Unit
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             UHLog.e("search_error", "Failed deleting search history item: ${e.message}")
         }
@@ -305,6 +307,8 @@ internal object UhSearchHistoryRepository {
                 }
                 SearchHeaderClearKind.NONE -> Unit
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             UHLog.e("search_error", "Failed clearing search section $kind: ${e.message}")
         }

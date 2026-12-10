@@ -19,6 +19,7 @@ import app.harvester.companion.browser.tabs.TabPreviewCache
 import app.harvester.companion.components.Components
 import coil.Coil
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -429,6 +430,8 @@ internal class SessionSnapshotManager(
             )
             sessionStorage.save(normalOnlyState)
             TabGroupStore.cleanupOrphanedTabs(normalTabs.map { it.id }.toSet())
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             UHLog.w("lifecycle_warn", "Session snapshot save skipped: ${e.message}")
         }

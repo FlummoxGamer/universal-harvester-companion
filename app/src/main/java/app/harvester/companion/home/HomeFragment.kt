@@ -27,7 +27,6 @@ import androidx.navigation.NavController
 import androidx.navigation.fragment.findNavController
 import app.harvester.companion.R
 import app.harvester.companion.UHApp
-import app.harvester.companion.UHLog
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.tabs.HomeTabLauncher

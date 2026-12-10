@@ -6,7 +6,6 @@ import androidx.core.net.toUri
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.WorkManager
 import kotlinx.coroutines.withContext
-import mozilla.appservices.places.PlacesApi
 import mozilla.appservices.places.PlacesReaderConnection
 import mozilla.appservices.places.uniffi.VisitObservation
 import mozilla.components.concept.base.crash.CrashReporting
@@ -31,7 +30,6 @@ import mozilla.components.concept.sync.SyncableStore
 import mozilla.components.concept.toolbar.AutocompleteProvider
 import mozilla.components.concept.toolbar.AutocompleteResult
 import mozilla.components.support.base.log.logger.Logger
-import app.harvester.companion.utils.toWellFormed
 import mozilla.components.support.utils.segmentAwareDomainMatch
 
 private const val AUTOCOMPLETE_SOURCE_NAME = "placesHistory"
