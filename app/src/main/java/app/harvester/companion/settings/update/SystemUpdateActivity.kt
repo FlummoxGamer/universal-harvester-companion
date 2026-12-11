@@ -1,11 +1,15 @@
 package app.harvester.companion.settings.update
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -86,8 +90,18 @@ class SystemUpdateActivity : AppCompatActivity() {
                 }
 
                 var selectedHistoryItem by remember { mutableStateOf<ReleaseHistoryItem?>(null) }
+                val notifPermLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission(),
+                    onResult = {},
+                )
 
                 LaunchedEffect(Unit) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        UpdateRepository.needsNotificationPermissionPrompt(this@SystemUpdateActivity)
+                    ) {
+                        UpdatePrefs.setPromptedNotificationPermission(this@SystemUpdateActivity, true)
+                        notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                     if (intent?.getBooleanExtra(EXTRA_TRIGGER_INSTALL, false) == true) {
                         PackageInstallerStager.resumePendingInstallIfPossible(
                             activity = this@SystemUpdateActivity,

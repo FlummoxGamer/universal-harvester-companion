@@ -1,10 +1,10 @@
 // -----------------------------------------------------------------------------
-// UH Next-Gen Web Dark Engine — Module 3: Viewport Media Guard & Site Fixes
-// Uses IntersectionObserver (rootMargin: 200px) so offscreen media uses 0 CPU.
-// Samples a 16x16 offscreen canvas in OKLCH space: only inverts icons/wordmarks
-// when BOTH low chroma (maxChroma <= 0.12) AND dark (meanL < 0.35), while
-// gently dimming photos/logos. Also fixes CSS background-image icons, inline
-// dark <svg> fills/strokes, and built-in per-site rules (Wikipedia, Search).
+// UH Dynamic Web Dark Engine — Module 3: Viewport Media Guard & Site Fixes
+// Uses IntersectionObserver (rootMargin: 160% 0px) to pre-buffer media
+// classification ahead of fast scrolls with 0 offscreen CPU. Samples a 16x16
+// canvas in OKLCH space to invert dark monochrome icons/wordmarks and dim
+// bright photos, fixes background-image icons/inline SVGs, and supplies
+// clean-room per-site fixes for Search engines, encyclopedias, and web apps.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.darkCompiler) return;
@@ -34,8 +34,6 @@
         return sampleCtx;
     }
 
-    // Analyzes a drawn 16x16 RGBA pixel buffer in OKLCH space.
-    // Returns "invert" | "dim" | "keep"
     function classifyDrawnPixels(imgData, w, h, isIconSized) {
         const data = imgData.data;
         let opaqueCount = 0;
@@ -58,15 +56,12 @@
         if (opaqueCount === 0) return "keep";
         const meanL = lumSum / opaqueCount;
 
-        // Monochrome dark icon/wordmark/diagram -> crisp white inversion
         if (maxChroma <= MAX_CHROMA_FOR_INVERT && meanL < MAX_LUM_FOR_INVERT) {
-            // Only invert icons, wordmarks, transparent graphics, or small/medium line art
             const hasTransparency = transparentCount > (SAMPLE_SIZE * SAMPLE_SIZE * 0.08);
             if (isIconSized || hasTransparency || (w <= 360 && h <= 160)) {
                 return "invert";
             }
         }
-        // Bright photographic/rich-color images -> subtle brightness dim (0.90 DARK / 0.82 AMOLED)
         if (!isIconSized && meanL >= 0.42) {
             return "dim";
         }
@@ -131,8 +126,8 @@
     function analyzeImgElement(img, isActive) {
         if (!img || !img.isConnected || !isActive()) return;
         if (img.hasAttribute("data-uh-dk-img")) return;
-        const w = img.clientWidth || img.naturalWidth || 0;
-        const h = img.clientHeight || img.naturalHeight || 0;
+        const w = img.naturalWidth || img.clientWidth || parseInt(img.getAttribute("width") || "0", 10) || 0;
+        const h = img.naturalHeight || img.clientHeight || parseInt(img.getAttribute("height") || "0", 10) || 0;
         if (w < 8 || h < 8) return;
 
         const src = img.currentSrc || img.getAttribute("src") || "";
@@ -141,11 +136,7 @@
 
         const applyVerdict = (verdict) => {
             if (!isActive() || !img.isConnected) return;
-            if (verdict === "invert" || verdict === "dim") {
-                img.setAttribute("data-uh-dk-img", verdict);
-            } else {
-                img.setAttribute("data-uh-dk-img", "keep");
-            }
+            img.setAttribute("data-uh-dk-img", (verdict === "invert" || verdict === "dim") ? verdict : "keep");
         };
 
         if (IMG_VERDICT_CACHE.has(src)) {
@@ -153,7 +144,6 @@
             return;
         }
 
-        // Fast path: direct same-origin / data-URI 16x16 canvas read
         if (img.complete && img.naturalWidth > 0) {
             const direct = sampleDrawableSource(img, w, h, isIconSized);
             if (direct) {
@@ -163,7 +153,6 @@
             }
         }
 
-        // CORS fallback: only proxy icon/logo/diagram candidates (photos >= 220px just get gentle dim!)
         if (isIconSized || (w <= 380 && h <= 220 && /\.svg(\?|$)|wordmark|logo|icon|latex|math|formula/i.test(src))) {
             sampleUrlViaProxy(src, w, h, isIconSized, applyVerdict);
         } else if (w >= 120 && h >= 80) {
@@ -188,8 +177,6 @@
         if (!m || !m[1]) return;
         const url = m[1];
         if (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("data:")) return;
-
-        // Avoid inverting container backgrounds that hold readable child text
         if (el.textContent && el.textContent.trim().length > 16) return;
 
         const applyBgVerdict = (verdict) => {
@@ -209,8 +196,8 @@
     function analyzeInlineSvg(svg, isActive) {
         if (!svg || !svg.isConnected || !isActive()) return;
         if (svg.hasAttribute("data-uh-dk-svg")) return;
-        const w = svg.clientWidth || 0;
-        const h = svg.clientHeight || 0;
+        const w = svg.clientWidth || parseInt(svg.getAttribute("width") || "0", 10) || 0;
+        const h = svg.clientHeight || parseInt(svg.getAttribute("height") || "0", 10) || 0;
         if (w < 8 || h < 8 || w > 340 || h > 160) return;
 
         let darkShapeCount = 0;
@@ -242,27 +229,22 @@
             }
         } catch (_e) {}
 
-        if (darkShapeCount > 0 && colorfulShapeCount === 0) {
-            svg.setAttribute("data-uh-dk-svg", "1");
-        } else {
-            svg.setAttribute("data-uh-dk-svg", "0");
-        }
+        svg.setAttribute("data-uh-dk-svg", (darkShapeCount > 0 && colorfulShapeCount === 0) ? "1" : "0");
     }
 
     // -------------------------------------------------------------------------
-    // Built-in Per-Site Fixes (Wikipedia, Search Highlights, Media Embeds)
+    // Built-In Per-Site Fixes (Search Engines, Encyclopedia, Developer & Media)
     // -------------------------------------------------------------------------
     function buildPerSiteFixCss(hostname) {
         const h = String(hostname || "").toLowerCase().replace(/^www\./, "");
         const rules = [
-            // Universal search/article <mark> highlights & semantic callouts
             `html.uh-dark-dyn:not(.uh-reader-active) mark { background-color: #3a3110 !important; color: #f6e7a8 !important; border-radius: 2px; }`,
-            // Keep video players & embedded iframes crisp and uninverted
             `html.uh-dark-dyn:not(.uh-reader-active) video, html.uh-dark-dyn:not(.uh-reader-active) iframe { color-scheme: dark; }`
         ];
 
         if (h.endsWith("wikipedia.org") || h.endsWith("wikimedia.org") || h.endsWith("wiktionary.org")) {
             rules.push(
+                `html.uh-dark-dyn { --background-color-base: var(--uh-dk-bg) !important; --background-color-neutral-subtle: var(--uh-dk-card) !important; --background-color-neutral: var(--uh-dk-elev) !important; --color-base: var(--uh-dk-fg) !important; --color-subtle: var(--uh-dk-fg-muted) !important; --color-progressive: var(--uh-dk-link) !important; --border-color-base: var(--uh-dk-border) !important; }`,
                 `html.uh-dark-dyn .mw-logo-wordmark, html.uh-dark-dyn .mw-logo-tagline, html.uh-dark-dyn .branding-box img, html.uh-dark-dyn img.mwe-math-fallback-image-inline, html.uh-dark-dyn img.mwe-math-fallback-image-display { filter: invert(0.92) hue-rotate(180deg) !important; }`,
                 `html.uh-dark-dyn .infobox, html.uh-dark-dyn .wikitable, html.uh-dark-dyn .navbox, html.uh-dark-dyn .toc, html.uh-dark-dyn .thumbinner, html.uh-dark-dyn .ambox, html.uh-dark-dyn .tmbox, html.uh-dark-dyn .ombox, html.uh-dark-dyn .ext-related-articles-card-list .ext-related-articles-card { background-color: var(--uh-dk-card) !important; color: var(--uh-dk-fg) !important; border-color: var(--uh-dk-border) !important; }`,
                 `html.uh-dark-dyn .infobox th, html.uh-dark-dyn .wikitable th, html.uh-dark-dyn .navbox-title { background-color: var(--uh-dk-elev) !important; color: var(--uh-dk-fg) !important; }`,
@@ -271,19 +253,29 @@
             );
         } else if (/(^|\.)google\.[a-z.]+$/.test(h)) {
             rules.push(
+                `html.uh-dark-dyn body, html.uh-dark-dyn #main, html.uh-dark-dyn #cnt, html.uh-dark-dyn #rcnt, html.uh-dark-dyn #center_col, html.uh-dark-dyn #searchform, html.uh-dark-dyn .sfbg, html.uh-dark-dyn #hdtbSum, html.uh-dark-dyn .appbar { background-color: var(--uh-dk-bg) !important; color: var(--uh-dk-fg) !important; }`,
+                `html.uh-dark-dyn .RNNXgb, html.uh-dark-dyn .aajZCb, html.uh-dark-dyn .g, html.uh-dark-dyn .MjjYud, html.uh-dark-dyn .Ww4FFb, html.uh-dark-dyn [data-attrid], html.uh-dark-dyn .kp-wholepage, html.uh-dark-dyn [role='dialog'] { background-color: var(--uh-dk-card) !important; color: var(--uh-dk-fg) !important; border-color: var(--uh-dk-border) !important; }`,
+                `html.uh-dark-dyn a h3, html.uh-dark-dyn [role='heading'] { color: var(--uh-dk-link) !important; }`,
+                `html.uh-dark-dyn input, html.uh-dark-dyn textarea, html.uh-dark-dyn .gLFyf { color: var(--uh-dk-fg) !important; background-color: transparent !important; }`,
                 `html.uh-dark-dyn mark, html.uh-dark-dyn .hgKElc b, html.uh-dark-dyn [data-attrid] mark { background-color: #1c3152 !important; color: #dbeafe !important; }`,
                 `html.uh-dark-dyn img[alt='Google'][src*='logo'], html.uh-dark-dyn #hplogo { filter: brightness(0.95) !important; }`,
                 `html.uh-dark-amoled-clamp body, html.uh-dark-amoled-clamp #searchform, html.uh-dark-amoled-clamp #cnt, html.uh-dark-amoled-clamp .sfbg, html.uh-dark-amoled-clamp .appbar { background-color: #000000 !important; }`,
-                `html.uh-dark-amoled-clamp .g, html.uh-dark-amoled-clamp .MjjYud, html.uh-dark-amoled-clamp [data-attrid], html.uh-dark-amoled-clamp .kp-wholepage { background-color: #0a0b0e !important; border-color: #20232b !important; }`
+                `html.uh-dark-amoled-clamp .g, html.uh-dark-amoled-clamp .MjjYud, html.uh-dark-amoled-clamp .RNNXgb, html.uh-dark-amoled-clamp [data-attrid], html.uh-dark-amoled-clamp .kp-wholepage { background-color: #0a0b0e !important; border-color: #20232b !important; }`
+            );
+        } else if (h === "bing.com" || h.endsWith(".bing.com")) {
+            rules.push(
+                `html.uh-dark-dyn body, html.uh-dark-dyn #b_header, html.uh-dark-dyn #b_content, html.uh-dark-dyn #b_results { background-color: var(--uh-dk-bg) !important; color: var(--uh-dk-fg) !important; }`,
+                `html.uh-dark-dyn .b_algo, html.uh-dark-dyn .b_ans, html.uh-dark-dyn .b_searchboxForm { background-color: var(--uh-dk-card) !important; color: var(--uh-dk-fg) !important; border-color: var(--uh-dk-border) !important; }`
             );
         } else if (h === "duckduckgo.com" || h.endsWith(".duckduckgo.com")) {
             rules.push(
-                `html.uh-dark-dyn b, html.uh-dark-dyn mark, html.uh-dark-dyn .result__snippet b { color: var(--uh-dk-fg) !important; }`,
-                `html.uh-dark-amoled-clamp body, html.uh-dark-amoled-clamp .site-wrapper, html.uh-dark-amoled-clamp .header-wrap { background-color: #000000 !important; }`
+                `html.uh-dark-dyn body, html.uh-dark-dyn .site-wrapper, html.uh-dark-dyn .header-wrap { background-color: var(--uh-dk-bg) !important; color: var(--uh-dk-fg) !important; }`,
+                `html.uh-dark-dyn .result, html.uh-dark-dyn [data-testid='result'], html.uh-dark-dyn .search--header { background-color: var(--uh-dk-card) !important; border-color: var(--uh-dk-border) !important; }`,
+                `html.uh-dark-dyn b, html.uh-dark-dyn mark, html.uh-dark-dyn .result__snippet b { color: var(--uh-dk-fg) !important; }`
             );
         } else if (h === "github.com" || h.endsWith(".github.com")) {
             rules.push(
-                `html.uh-dark-amoled-clamp body, html.uh-dark-amoled-clamp .application-main, html.uh-dark-amoled-clamp .AppHeader { background-color: #000000 !important; }`,
+                `html.uh-dark-amoled-clamp body, html.uh-dark-amoled-clamp .application-main, html.uh-dark-amoled-clamp .AppHeader { --bgColor-default: #000000 !important; background-color: #000000 !important; }`,
                 `html.uh-dark-amoled-clamp .Box, html.uh-dark-amoled-clamp .markdown-body pre, html.uh-dark-amoled-clamp .Header { background-color: #0b0c10 !important; border-color: #21262d !important; }`
             );
         } else if (h === "youtube.com" || h === "m.youtube.com" || h.endsWith(".youtube.com")) {
@@ -294,13 +286,18 @@
             rules.push(
                 `html.uh-dark-amoled-clamp body, html.uh-dark-amoled-clamp shreddit-app { --color-neutral-background: #000000 !important; --color-neutral-background-weak: #0b0c0f !important; background-color: #000000 !important; }`
             );
+        } else if (h === "stackoverflow.com" || h.endsWith(".stackexchange.com")) {
+            rules.push(
+                `html.uh-dark-dyn { --theme-body-background-color: var(--uh-dk-bg) !important; --theme-content-background-color: var(--uh-dk-bg) !important; --white: var(--uh-dk-card) !important; }`,
+                `html.uh-dark-dyn pre, html.uh-dark-dyn code { background-color: var(--uh-dk-elev) !important; color: var(--uh-dk-fg) !important; }`
+            );
         }
 
         return rules.join("\n");
     }
 
     // -------------------------------------------------------------------------
-    // Viewport Media Observer Controller (0 RAM/CPU for offscreen media)
+    // Viewport Media Observer Controller (160% pre-buffer, 0 offscreen CPU)
     // -------------------------------------------------------------------------
     function createViewportMediaGuard(isActiveFn) {
         let io = null;
@@ -329,7 +326,7 @@
                         analyzeBgImageIcon(el, isActiveFn);
                     }
                 }
-            }, { rootMargin: "200px 0px" });
+            }, { rootMargin: "160% 0px 160% 0px" });
             return io;
         }
 
@@ -340,7 +337,6 @@
             if (obs) {
                 try { obs.observe(el); } catch (_e) {}
             } else {
-                // Fallback if IntersectionObserver unavailable
                 if (el.tagName === "IMG") analyzeImgElement(el, isActiveFn);
                 else if (el.tagName === "SVG" || el.tagName === "svg") analyzeInlineSvg(el, isActiveFn);
                 else analyzeBgImageIcon(el, isActiveFn);

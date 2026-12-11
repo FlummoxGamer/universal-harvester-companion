@@ -399,8 +399,10 @@ internal object BrowserLifecycleObservers {
                         val readerActive = ReaderModeManager.state.value.isActive
                         val inPip = viewModel.isInPipMode.value
                         val atTop = GeckoWebExtensionBridge.pageAtTop.value
-                        val baseAllowed = pullEnabled && !inPip && !readerActive
-                        sr.isEnabled = baseAllowed && (atTop || sr.isRefreshing)
+                        val target = pullEnabled && !inPip && !readerActive && (atTop || sr.isRefreshing)
+                        if (sr.isEnabled != target) {
+                            sr.isEnabled = target
+                        }
                     }
                 }
                 syncSwipeRefreshEnabled()

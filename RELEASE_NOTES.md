@@ -1,11 +1,10 @@
-## v2.4.194 (Build 264)
+## v2.4.195 (Build 265)
 
 ### What's New
-- **Brand-new Webpage Dark & AMOLED Engine**: Rebuilt webpage Dark Mode and Pure Black AMOLED Mode from scratch for much cleaner colors, instant switching between Dark and Pure Black without reloading, smarter handling of photos and dark site logos, and automatic respect for websites that already have a built-in dark theme (while still turning dark-gray backgrounds pure black in AMOLED Mode).
-- **Cleaner GitHub download pages**: Every release now lists only the clean app installers so picking the right download is effortless, while the in-app updater silently fetches smaller patch updates behind the scenes.
-- **Optional blur reducer for smoother scrolling**: Added a new "Reduce Heavy Blur Effects" switch under Advanced settings if you want even smoother scrolling on heavy frosted-glass websites.
+- **All-New Website Dark & Pure Black Engine**: Completely rebuilt webpage Dark Mode and Pure Black AMOLED Mode so search results darken on the very first load without needing a refresh, colors and site buttons stay crisp and balanced, dark icons and logos stay easy to see, and built-in dark websites are respected while still turning pure black in AMOLED Mode.
 
 ### Improvements & Fixes
-- **Faster page loading & smoother scrolling on heavy websites**: Pages skip loading unused background scripts when Dark Mode or custom scripts are off, decode images faster, scroll more smoothly with less touch interference when scrolled down, and avoid sudden text-size jumps on complex sites—all with zero loss in privacy or ad-blocking.
-- **True Pure Black startup in AMOLED Mode**: Fixed brief dark-gray flashes on cold starts and page loads when Pure Black AMOLED Mode is turned on.
-- **Better stability on Android 12–16**: Fixed rare background crashes during updates, media playback, and Read Aloud, and prevented memory leaks when canceling image text scanning or closing screens mid-load.
+- **Natural smooth webpage scrolling**: Restored fast, responsive swipe momentum when scrolling up and down webpages.
+- **Faster & cleaner in-app updates**: Update checks on startup now fall back automatically if a server is slow, downloads start right away using the fastest mirror, and you will only see one clean system install prompt per update instead of duplicate popups.
+- **Working update & download notifications on Android 8 to 16**: Fixed missing update, download, Read Aloud, media, and Private tab notifications across all supported Android versions, and added a one-time notification permission prompt when starting an update on Android 13+.
+- **Simpler GitHub release downloads**: Small update patch files now live neatly below the main app installers inside each release instead of in a separate release page.

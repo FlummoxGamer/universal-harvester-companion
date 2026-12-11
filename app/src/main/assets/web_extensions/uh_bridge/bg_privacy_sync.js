@@ -237,7 +237,7 @@
             const root=document.documentElement;
             if(root&&cfg.forceDarkWeb&&!cfg.darkBypassed&&document.readyState==='loading'&&!root.classList.contains('uh-dark-ready')){
                 root.classList.add('uh-dark-prepaint');
-                setTimeout(()=>{try{if(!globalThis.__uhDarkEngineBooted){root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}}catch(_e){}},500);
+                setTimeout(()=>{try{if(!globalThis.__uhDarkEngineBooted){root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}}catch(_e){}},260);
             }
             if(typeof globalThis.__uhDarkOnDynamicBoot==='function'){try{globalThis.__uhDarkOnDynamicBoot(cfg);}catch(_e){}}
         })();`;
@@ -258,7 +258,7 @@
             allFrames: true,
             matchAboutBlank: true,
             runAt: "document_start",
-            js: [{ code: jsBootCode }].concat(DARK_ENGINE_FILES.map((f) => ({ file: f }))),
+            js: [{ code: jsBootCode }],
             css: [{
                 code: [
                     `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok) { color-scheme: dark !important; background-color: ${bgHex} !important; color: ${fgHex}; }`,

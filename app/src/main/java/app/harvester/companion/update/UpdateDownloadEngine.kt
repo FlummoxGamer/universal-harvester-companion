@@ -50,9 +50,9 @@ internal class UpdateDownloadEngine(
 
     private val downloadClient by lazy {
         UhHttpClient.client.newBuilder()
-            .connectTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
             .callTimeout(0, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -83,7 +83,8 @@ internal class UpdateDownloadEngine(
         isAutoDownload: Boolean,
         requireZipHeader: Boolean,
     ): DownloadOutcome {
-        val candidates = UpdateMirrorResolver.apkCandidateUrls(url)
+        val preferredPrefix = UpdatePrefs.getLastGoodMirrorPrefix(context)
+        val candidates = UpdateMirrorResolver.apkCandidateUrls(url, preferredPrefix)
         if (candidates.isEmpty()) {
             return DownloadOutcome.Failed("No update download URL available")
         }
@@ -122,6 +123,10 @@ internal class UpdateDownloadEngine(
                     if (targetFile.exists()) targetFile.delete()
                     if (partFile.renameTo(targetFile)) {
                         runCatching { metaFile.delete() }
+                        UpdatePrefs.setLastGoodMirrorPrefix(
+                            context,
+                            UpdateMirrorResolver.proxyPrefixForUrl(candidate),
+                        )
                         succeeded = true
                         break@mirrorLoop
                     } else {
@@ -143,7 +148,7 @@ internal class UpdateDownloadEngine(
                         break
                     }
                     if (attempt < MAX_RETRIES_PER_MIRROR) {
-                        delay(1000L * attempt)
+                        delay(200L * attempt)
                     }
                 }
             }
@@ -229,8 +234,9 @@ internal class UpdateDownloadEngine(
 
                 val appendMode = isPartial && existingBytes > 0L
                 var copied = if (appendMode) existingBytes else 0L
-                var lastUiAt = 0L
-                val buf = ByteArray(32 * 1024)
+                onProgress(copied, totalBytes, null, null, mirrorLabel, startedAtMs)
+                var lastUiAt = System.currentTimeMillis()
+                val buf = ByteArray(128 * 1024)
 
                 body.byteStream().use { input ->
                     FileOutputStream(part, appendMode).use { output ->

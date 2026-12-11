@@ -355,7 +355,7 @@ class ReaderTtsMediaService : Service() {
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(this, UhIconId.UH_IC_READER_MODE_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_READER_MODE_24))
             .setContentTitle(title)
             .setContentText(subtitle)
             .setSubText("Read Aloud · $speedLabel")

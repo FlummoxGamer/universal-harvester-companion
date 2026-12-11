@@ -196,10 +196,11 @@
             localStorage.setItem("__uh_boot_cfg_v2", bootSnapshot);
         } catch (_e) {}
         try {
-            localStorage.setItem("__uh_dk_global_v3", JSON.stringify({
+            localStorage.setItem("__uh_dk_global_v4", JSON.stringify({
                 forceDarkWeb: cfg.forceDarkWeb === true,
                 enhanceDark: cfg.enhanceDark === true,
-                darkBypassed: cfg.darkBypassed === true
+                darkBypassed: cfg.darkBypassed === true,
+                themeMode: cfg.themeMode
             }));
         } catch (_e) {}
         if (typeof globalThis.__uhFpOnDynamicBoot === "function") {

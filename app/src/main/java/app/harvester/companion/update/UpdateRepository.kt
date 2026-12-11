@@ -2,12 +2,15 @@ package app.harvester.companion.update
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
+import android.os.Build
 import app.harvester.companion.BuildConfig
 import app.harvester.companion.UHLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -65,6 +68,21 @@ internal object UpdateRepository {
         if (_installedFingerprint.value.isBlank()) {
             _installedFingerprint.value = UpdateIntegrityVerifier.getInstalledSigningFingerprint(appCtx)
         }
+        val prevKnownCode = UpdatePrefs.getLastKnownVersionCode(appCtx)
+        val prevNotifiedUpgradeCode = UpdatePrefs.getLastUpgradeNotifiedCode(appCtx)
+        if (prevKnownCode == 0 && prevNotifiedUpgradeCode == 0) {
+            UpdatePrefs.setLastUpgradeNotifiedCode(appCtx, BuildConfig.VERSION_CODE)
+        } else if (
+            prevKnownCode in 1 until BuildConfig.VERSION_CODE ||
+            (prevNotifiedUpgradeCode in 1 until BuildConfig.VERSION_CODE)
+        ) {
+            UpdatePrefs.setLastUpgradeNotifiedCode(appCtx, BuildConfig.VERSION_CODE)
+            UhUpdateNotification.safeNotify(
+                appCtx,
+                UhUpdateNotification.UPDATED_NOTIFICATION_ID,
+                UhUpdateNotification.createUpdatedNotification(appCtx, BuildConfig.VERSION_NAME),
+            )
+        }
         UpdateCacheManager.cleanStaleApkAfterUpgrade(appCtx)
         refreshCacheSize(appCtx)
         val cur = _downloadState.value
@@ -79,6 +97,12 @@ internal object UpdateRepository {
                 _updateBadgeVisible.value = true
             }
         }
+    }
+
+    fun needsNotificationPermissionPrompt(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
+        return !UhUpdateNotification.canPostNotifications(context) &&
+            !UpdatePrefs.hasPromptedNotificationPermission(context)
     }
 
     fun checkForUpdatesOnLaunch(context: Context) {
@@ -116,12 +140,21 @@ internal object UpdateRepository {
 
         scope.launch {
             try {
-                val fetchedReleases = UpdateManifestClient.fetchReleaseHistory(appCtx)
+                val (fetchedReleases, rawManifest) = coroutineScope {
+                    val releasesDeferred = async { UpdateManifestClient.fetchReleaseHistory(appCtx) }
+                    val manifestDeferred = async { UpdateManifestClient.fetchManifest(channel) }
+                    releasesDeferred.await() to manifestDeferred.await()
+                }
                 if (fetchedReleases.isNotEmpty()) {
                     _releaseHistory.value = fetchedReleases
                 }
 
-                var fetchedManifest = UpdateManifestClient.fetchManifest(channel)
+                val releaseFallback = UpdateManifestClient.synthesizeManifestFromReleases(channel, fetchedReleases)
+                var fetchedManifest = when {
+                    rawManifest == null -> releaseFallback
+                    releaseFallback != null && releaseFallback.versionCode > rawManifest.versionCode -> releaseFallback
+                    else -> rawManifest
+                }
                 if (fetchedManifest != null) {
                     fetchedManifest = UpdateManifestClient.enrichManifestFromReleases(fetchedManifest, fetchedReleases)
                     if (fetchedManifest.apkSizeBytes <= 0L && fetchedManifest.selectedApkUrl.isNotBlank()) {
@@ -139,6 +172,8 @@ internal object UpdateRepository {
 
                 recomputeBadge(appCtx, fetchedManifest)
                 handlePostCheckState(appCtx, fetchedManifest, channel, userInitiated, isDownloadBusy)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 UHLog.throwable("update", "Update check error", e)
                 if (!isDownloadBusy && _downloadState.value !is UpdateDownloadState.ReadyToInstall) {
@@ -260,6 +295,18 @@ internal object UpdateRepository {
         if (isBusy || !releaseDownloadStarting.compareAndSet(false, true)) return
 
         val appCtx = context.applicationContext
+        val releaseVersionName = item.versionName.ifBlank { item.tagName }
+        _downloadState.value = UpdateDownloadState.Downloading(
+            versionName = releaseVersionName,
+            versionCode = item.versionCode,
+            bytesDownloaded = UpdateCacheManager.partialBytesForVersion(appCtx, releaseVersionName),
+            totalBytes = item.apkSizeBytes.takeIf { it > 0L } ?: -1L,
+            speedBps = null,
+            etaSeconds = null,
+            mirrorLabel = "Connecting…",
+            isAutoDownload = false,
+            isDelta = false,
+        )
         scope.launch {
             try {
                 val channel = if (item.isPrerelease) UpdateChannel.DEV else UpdateChannel.STABLE
@@ -356,7 +403,8 @@ internal object UpdateRepository {
                     reason = blocked,
                     waitingForPolicy = true,
                 )
-                UhUpdateNotification.ensureChannels(appCtx).notify(
+                UhUpdateNotification.safeNotify(
+                    appCtx,
                     UhUpdateNotification.NOTIFICATION_ID,
                     UhUpdateNotification.createPausedNotification(
                         context = appCtx,
@@ -381,6 +429,18 @@ internal object UpdateRepository {
             deltaSha256 = delta?.patchSha256.orEmpty(),
             deltaFromSha256 = delta?.fromSha256.orEmpty(),
             deltaSizeBytes = delta?.patchSizeBytes ?: 0L,
+        )
+
+        _downloadState.value = UpdateDownloadState.Downloading(
+            versionName = info.versionName,
+            versionCode = info.versionCode,
+            bytesDownloaded = UpdateCacheManager.partialBytesForVersion(appCtx, info.versionName),
+            totalBytes = plannedSize,
+            speedBps = null,
+            etaSeconds = null,
+            mirrorLabel = "Connecting…",
+            isAutoDownload = isAutoDownload,
+            isDelta = delta != null,
         )
 
         val intent = Intent(appCtx, UhUpdateService::class.java).apply {
@@ -496,7 +556,8 @@ internal object UpdateRepository {
 
     fun onInstallError(context: Context, message: String) {
         _downloadState.value = UpdateDownloadState.Error(message = message, canRetry = true)
-        UhUpdateNotification.ensureChannels(context).notify(
+        UhUpdateNotification.safeNotify(
+            context,
             UhUpdateNotification.READY_NOTIFICATION_ID,
             UhUpdateNotification.createFailedNotification(context, message),
         )

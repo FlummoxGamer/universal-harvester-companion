@@ -1,15 +1,19 @@
 package app.harvester.companion.update
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.getSystemService
 import app.harvester.companion.R
+import app.harvester.companion.UHLog
 import app.harvester.companion.core.downloads.UhDefaultFileSizeFormatter
 import app.harvester.companion.core.downloads.formatShortEta
 import app.harvester.companion.settings.update.SystemUpdateActivity
@@ -61,6 +65,25 @@ internal object UhUpdateNotification {
         return nm
     }
 
+    fun canPostNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return true
+    }
+
+    fun safeNotify(context: Context, id: Int, notification: Notification) {
+        if (!canPostNotifications(context)) return
+        runCatching {
+            ensureChannels(context).notify(id, notification)
+        }.onFailure { e ->
+            UHLog.w("update", "Failed posting notification $id: ${e.message}")
+        }
+    }
+
     fun createProgressNotification(
         context: Context,
         versionName: String,
@@ -96,7 +119,7 @@ internal object UhUpdateNotification {
                     .bigText(summary)
                     .setSummaryText(if (hasTotal) "$pct% downloaded" else "Downloading"),
             )
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(summary)
@@ -134,7 +157,7 @@ internal object UhUpdateNotification {
         val title = "Update Paused (v$versionName)"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body).setSummaryText("Paused"))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_FILE_DOWNLOAD_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_FILE_DOWNLOAD_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -159,7 +182,7 @@ internal object UhUpdateNotification {
         val body = "Rebuilding verified update package locally ($pct%)…"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -177,7 +200,7 @@ internal object UhUpdateNotification {
         val body = "Checking APK SHA-256 checksum and signing certificate…"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -204,7 +227,7 @@ internal object UhUpdateNotification {
         }
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_UPDATE_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_UPDATE_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -224,7 +247,7 @@ internal object UhUpdateNotification {
         val body = "Verified SHA-256 & signature. Tap to finish installing update."
         return NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body).setSummaryText("Ready to install"))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -253,7 +276,7 @@ internal object UhUpdateNotification {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(body)
@@ -262,7 +285,7 @@ internal object UhUpdateNotification {
             .setContentIntent(openPi)
             .setAutoCancel(true)
             .setOngoing(false)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
     }
 
@@ -271,7 +294,7 @@ internal object UhUpdateNotification {
         val title = "System Update Failed"
         return NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(reason))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_FAILED_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_FAILED_24))
             .setColor(ContextCompat.getColor(context, R.color.accent))
             .setContentTitle(title)
             .setContentText(reason)

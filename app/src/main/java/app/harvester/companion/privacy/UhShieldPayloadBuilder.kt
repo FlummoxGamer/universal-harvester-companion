@@ -347,7 +347,7 @@ internal object UhShieldPayloadBuilder {
             put("enhanceDark", amoledActive)
             put("themeMode", if (!darkActive) "LIGHT" else if (amoledActive) "AMOLED" else "DARK")
             put("disableBackdropFilter", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER, false))
-            put("darkBypassed", false)
+            put("darkBypassed", UhPrivacyController.isSiteDarkBypassed(ctx, pageUrl))
         }
     }
 }

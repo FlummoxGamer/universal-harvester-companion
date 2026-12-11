@@ -26,6 +26,11 @@ internal object UpdatePrefs {
     private const val K_ACTIVE_DELTA_FROM_SHA256 = "update_active_delta_from_sha256"
     private const val K_ACTIVE_DELTA_SIZE = "update_active_delta_size"
     private const val K_LAST_KNOWN_VERSION_CODE = "update_last_known_version_code"
+    private const val K_LAST_UPGRADE_NOTIFIED_CODE = "update_last_upgrade_notified_code"
+    private const val K_NOTIF_PROMPTED = "update_notif_permission_prompted"
+    private const val K_CACHED_BASE_APK_KEY = "update_cached_base_apk_key"
+    private const val K_CACHED_BASE_APK_SHA256 = "update_cached_base_apk_sha256"
+    private const val K_LAST_GOOD_MIRROR = "update_last_good_mirror_prefix"
 
     private val _channelFlow = MutableStateFlow<UpdateChannel?>(null)
     private val _autoCheckFlow = MutableStateFlow<Boolean?>(null)
@@ -190,5 +195,38 @@ internal object UpdatePrefs {
     fun getLastKnownVersionCode(ctx: Context): Int = SettingsPrefs.getInt(ctx, K_LAST_KNOWN_VERSION_CODE, 0)
     fun setLastKnownVersionCode(ctx: Context, code: Int) {
         SettingsPrefs.setInt(ctx, K_LAST_KNOWN_VERSION_CODE, code)
+    }
+
+    fun getLastUpgradeNotifiedCode(ctx: Context): Int = SettingsPrefs.getInt(ctx, K_LAST_UPGRADE_NOTIFIED_CODE, 0)
+    fun setLastUpgradeNotifiedCode(ctx: Context, code: Int) {
+        SettingsPrefs.setInt(ctx, K_LAST_UPGRADE_NOTIFIED_CODE, code)
+    }
+
+    fun hasPromptedNotificationPermission(ctx: Context): Boolean =
+        SettingsPrefs.getBool(ctx, K_NOTIF_PROMPTED, false)
+
+    fun setPromptedNotificationPermission(ctx: Context, prompted: Boolean) {
+        SettingsPrefs.setBool(ctx, K_NOTIF_PROMPTED, prompted)
+    }
+
+    fun getCachedBaseApkSha256(ctx: Context, baseApkKey: String): String {
+        if (baseApkKey.isBlank()) return ""
+        val storedKey = SettingsPrefs.getString(ctx, K_CACHED_BASE_APK_KEY, "")
+        if (storedKey != baseApkKey) return ""
+        val sha = SettingsPrefs.getString(ctx, K_CACHED_BASE_APK_SHA256, "")
+        return if (sha.length == 64) sha else ""
+    }
+
+    fun setCachedBaseApkSha256(ctx: Context, baseApkKey: String, sha256: String) {
+        if (baseApkKey.isBlank() || sha256.length != 64) return
+        SettingsPrefs.setString(ctx, K_CACHED_BASE_APK_KEY, baseApkKey)
+        SettingsPrefs.setString(ctx, K_CACHED_BASE_APK_SHA256, sha256)
+    }
+
+    fun getLastGoodMirrorPrefix(ctx: Context): String =
+        SettingsPrefs.getString(ctx, K_LAST_GOOD_MIRROR, "")
+
+    fun setLastGoodMirrorPrefix(ctx: Context, prefix: String) {
+        SettingsPrefs.setString(ctx, K_LAST_GOOD_MIRROR, prefix)
     }
 }

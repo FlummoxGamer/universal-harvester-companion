@@ -304,8 +304,7 @@ class UhMediaSessionService : Service() {
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(
-                UhSystemIconHelper.notificationIcon(
-                    this,
+                UhSystemIconHelper.notificationSmallIconRes(
                     if (snapshot.isPlaying) UhIconId.UH_IC_MEDIA_PLAY_24 else UhIconId.UH_IC_MEDIA_PAUSE_24,
                 )
             )

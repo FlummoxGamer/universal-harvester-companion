@@ -47,7 +47,7 @@ internal object UhDownloadNotification {
         val summaryLine2 = if (summaryList.size > 1) summaryList[1] else ""
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, iconId))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(iconId))
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(summaryList.joinToString("\n"))
@@ -84,7 +84,7 @@ internal object UhDownloadNotification {
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(fileName).bigText(progressSummary))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
             .setContentTitle(fileName)
             .setContentText(progressSummary)
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
@@ -119,7 +119,7 @@ internal object UhDownloadNotification {
         }
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_FILE_DOWNLOAD_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_FILE_DOWNLOAD_24))
             .setContentTitle(fileName)
             .setContentText(statusText)
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
@@ -144,7 +144,7 @@ internal object UhDownloadNotification {
         val fileName = downloadState.fileName?.truncateMiddle(MAX_FILENAME_LENGTH).orEmpty()
 
         val builder = NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
             .setContentTitle(fileName)
             .setWhen(createdTime)
             .setOnlyAlertOnce(true)
@@ -169,7 +169,7 @@ internal object UhDownloadNotification {
         val fileName = downloadState.fileName?.truncateMiddle(MAX_FILENAME_LENGTH).orEmpty()
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_FAILED_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_DOWNLOAD_FAILED_24))
             .setContentTitle(fileName)
             .setContentText(context.getString(R.string.mozac_feature_downloads_failed_notification_text2))
             .setColor(ContextCompat.getColor(context, notificationAccentColor))

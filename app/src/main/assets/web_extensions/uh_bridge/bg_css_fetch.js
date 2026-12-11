@@ -7,7 +7,7 @@
 (function (B) {
     if (!B) return;
 
-    const ENGINE_HASH = "uhdk_v5_oklch_1";
+    const ENGINE_HASH = "uhdk_v6_dyn_1";
     const IDB_NAME = "uh_dark_engine_cache_v1";
     const IDB_STORE = "entries";
     const IDB_MAX_ENTRIES = 500;
@@ -160,23 +160,28 @@
         });
     }
 
-    async function fetchSingleCssRaw(rawUrl) {
+    function looksLikeHtmlOrBinary(text, ct) {
+        if (ct && (ct.includes("html") || ct.includes("json") || ct.startsWith("image/") || ct.startsWith("video/") || ct.startsWith("audio/"))) {
+            return true;
+        }
+        const head = text.slice(0, 120).trimStart().toLowerCase();
+        return head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<head") || head.startsWith("<body");
+    }
+
+    async function fetchCssAttempt(rawUrl, credMode) {
         const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
         const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
         try {
             const resp = await fetch(rawUrl, {
                 method: "GET",
-                credentials: "omit",
-                cache: "force-cache",
+                credentials: credMode,
+                cache: "default",
                 signal: controller ? controller.signal : undefined
             });
             if (!resp || !resp.ok) return null;
             const ct = (resp.headers.get("content-type") || "").toLowerCase();
-            if (ct && !ct.includes("css") && !ct.includes("text/plain") && !ct.includes("octet-stream")) {
-                return null;
-            }
             let text = await resp.text();
-            if (!text) return null;
+            if (!text || looksLikeHtmlOrBinary(text, ct)) return null;
             if (text.length > CSS_MAX_BYTES) text = text.slice(0, CSS_MAX_BYTES);
             return { css: text, finalUrl: resp.url || rawUrl };
         } catch (_e) {
@@ -184,6 +189,12 @@
         } finally {
             if (timer) clearTimeout(timer);
         }
+    }
+
+    async function fetchSingleCssRaw(rawUrl) {
+        const anonHit = await fetchCssAttempt(rawUrl, "omit");
+        if (anonHit) return anonHit;
+        return fetchCssAttempt(rawUrl, "include");
     }
 
     const IMPORT_RE = /@import\s+(?:url\(\s*(['"]?)([^)'"]+)\1\s*\)|(['"])([^'"]+)\3)([^;]*);/gi;

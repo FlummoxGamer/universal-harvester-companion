@@ -125,7 +125,7 @@ object PrivateSessionNotificationManager {
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_PRIVATE_MODE_24))
+            .setSmallIcon(UhSystemIconHelper.notificationSmallIconRes(UhIconId.UH_IC_PRIVATE_MODE_24))
             .setContentTitle(title)
             .setContentText("Tap to close all private tabs & wipe session")
             .setColor(0xFF7C3AED.toInt())

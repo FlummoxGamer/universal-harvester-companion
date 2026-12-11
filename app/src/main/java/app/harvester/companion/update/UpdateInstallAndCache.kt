@@ -50,6 +50,7 @@ class UpdateInstallStatusReceiver : BroadcastReceiver() {
             }
 
             PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                PackageInstallerStager.onSessionAbortedOrFailed()
                 UhUpdateNotification.cancelProgress(appCtx)
                 UHLog.w("update", "Update install cancelled by user")
                 val file = apkPath.takeIf { it.isNotBlank() }?.let { File(it) }
@@ -79,6 +80,7 @@ class UpdateInstallStatusReceiver : BroadcastReceiver() {
             }
 
             else -> {
+                PackageInstallerStager.onSessionAbortedOrFailed()
                 UhUpdateNotification.cancelProgress(appCtx)
                 UHLog.w("update", "PackageInstaller failed ($status): $statusMessage")
                 val err = statusMessage.ifBlank { "Package installation failed (code $status)" }

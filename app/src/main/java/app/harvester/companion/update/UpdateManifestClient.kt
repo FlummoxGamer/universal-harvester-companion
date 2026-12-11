@@ -3,10 +3,18 @@ package app.harvester.companion.update
 import android.content.Context
 import app.harvester.companion.UHLog
 import app.harvester.companion.core.network.UhHttpClient
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.IOException
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Fetches channel update manifests with mirror failover, ETag-cached release history
@@ -23,63 +31,102 @@ internal object UpdateManifestClient {
     }
 
     fun fetchManifest(channel: UpdateChannel): UpdateManifestInfo? {
-        for (url in UpdateMirrorResolver.manifestCandidateUrls(channel)) {
-            try {
-                val req = Request.Builder()
-                    .url(url)
-                    .header("User-Agent", "UH-Browser-Updater/2.1 (Android)")
-                    .header("Cache-Control", "no-cache")
-                    .build()
-                apiClient.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use
-                    val body = resp.body?.string().orEmpty().trim()
-                    if (!body.startsWith("{")) return@use
-                    val o = JSONObject(body)
-                    val vc = o.optInt("versionCode", 0)
-                    val vn = o.optString("versionName", "")
-                    val arm64 = o.optString("apkUrlArm64", "")
-                    val arm32 = o.optString("apkUrlArm32", "")
-                    val fallback = o.optString("apkUrl", "")
-                    val selected = UpdateMirrorResolver.selectAbiApkUrl(arm64, arm32, fallback)
-                    val isArm32Selected = arm32.isNotBlank() && selected == arm32
-                    val selectedSha256 = if (isArm32Selected) {
-                        o.optString("sha256Arm32", "")
-                    } else {
-                        o.optString("sha256", "")
+        val urls = UpdateMirrorResolver.manifestCandidateUrls(channel)
+        if (urls.isEmpty()) return null
+
+        val completeLatch = CountDownLatch(1)
+        val remaining = AtomicInteger(urls.size)
+        val winner = AtomicReference<UpdateManifestInfo?>(null)
+        val calls = CopyOnWriteArrayList<Call>()
+
+        for (url in urls) {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "UH-Browser-Updater/2.1 (Android)")
+                .header("Cache-Control", "no-cache, no-store, max-age=0")
+                .build()
+            val call = apiClient.newCall(req)
+            calls.add(call)
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (!call.isCanceled()) {
+                        UHLog.w("update", "Manifest mirror failed ($url): ${e.message}")
                     }
-                    val selectedSize = if (isArm32Selected) {
-                        o.optLong("apkSizeBytesArm32", 0L).takeIf { it > 0L } ?: o.optLong("apkSizeBytes", 0L)
-                    } else {
-                        o.optLong("apkSizeBytes", 0L)
-                    }
-                    val deltaObj = if (isArm32Selected) {
-                        o.optJSONObject("deltaPatchArm32")
-                    } else {
-                        o.optJSONObject("deltaPatchArm64")
-                    }
-                    val deltaInfo = parseDeltaPatch(deltaObj)
-                    if (vc > 0 && selected.isNotBlank()) {
-                        return UpdateManifestInfo(
-                            versionCode = vc,
-                            versionName = vn,
-                            apkUrlArm64 = arm64,
-                            apkUrlArm32 = arm32,
-                            apkUrl = fallback,
-                            selectedApkUrl = selected,
-                            sha256 = selectedSha256,
-                            changelog = o.optString("changelog", ""),
-                            builtAt = o.optString("builtAt", ""),
-                            apkSizeBytes = selectedSize,
-                            channel = channel,
-                            deltaPatch = deltaInfo,
-                        )
+                    if (remaining.decrementAndGet() == 0) {
+                        completeLatch.countDown()
                     }
                 }
-            } catch (e: Exception) {
-                UHLog.w("update", "Manifest mirror failed ($url): ${e.message}")
-            }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val parsed = response.use { resp ->
+                        if (!resp.isSuccessful) return@use null
+                        val body = resp.body?.string().orEmpty().trim()
+                        if (!body.startsWith("{")) return@use null
+                        parseManifestJson(body, channel)
+                    }
+                    if (parsed != null && winner.compareAndSet(null, parsed)) {
+                        completeLatch.countDown()
+                        calls.forEach { other -> if (other !== call) other.cancel() }
+                    } else if (remaining.decrementAndGet() == 0) {
+                        completeLatch.countDown()
+                    }
+                }
+            })
         }
-        return null
+
+        runCatching { completeLatch.await(16, TimeUnit.SECONDS) }
+        val result = winner.get()
+        if (result == null) {
+            calls.forEach { it.cancel() }
+        }
+        return result
+    }
+
+    private fun parseManifestJson(body: String, channel: UpdateChannel): UpdateManifestInfo? {
+        return runCatching {
+            val o = JSONObject(body)
+            val vc = o.optInt("versionCode", 0)
+            val vn = o.optString("versionName", "")
+            val arm64 = o.optString("apkUrlArm64", "")
+            val arm32 = o.optString("apkUrlArm32", "")
+            val fallback = o.optString("apkUrl", "")
+            val selected = UpdateMirrorResolver.selectAbiApkUrl(arm64, arm32, fallback)
+            val isArm32Selected = arm32.isNotBlank() && selected == arm32
+            val selectedSha256 = if (isArm32Selected) {
+                o.optString("sha256Arm32", "")
+            } else {
+                o.optString("sha256", "")
+            }
+            val selectedSize = if (isArm32Selected) {
+                o.optLong("apkSizeBytesArm32", 0L).takeIf { it > 0L } ?: o.optLong("apkSizeBytes", 0L)
+            } else {
+                o.optLong("apkSizeBytes", 0L)
+            }
+            val deltaObj = if (isArm32Selected) {
+                o.optJSONObject("deltaPatchArm32")
+            } else {
+                o.optJSONObject("deltaPatchArm64")
+            }
+            val deltaInfo = parseDeltaPatch(deltaObj)
+            if (vc > 0 && selected.isNotBlank()) {
+                UpdateManifestInfo(
+                    versionCode = vc,
+                    versionName = vn,
+                    apkUrlArm64 = arm64,
+                    apkUrlArm32 = arm32,
+                    apkUrl = fallback,
+                    selectedApkUrl = selected,
+                    sha256 = selectedSha256,
+                    changelog = o.optString("changelog", ""),
+                    builtAt = o.optString("builtAt", ""),
+                    apkSizeBytes = selectedSize,
+                    channel = channel,
+                    deltaPatch = deltaInfo,
+                )
+            } else {
+                null
+            }
+        }.getOrNull()
     }
 
     private fun parseDeltaPatch(obj: JSONObject?): UpdateDeltaPatchInfo? {
@@ -132,20 +179,7 @@ internal object UpdateManifestClient {
                 collectReleasesAndStorage(page2Body, merged, storageDeltas)
             }
 
-            if (storageDeltas.isEmpty()) {
-                val storageBody = UpdateReleaseCache.fetchWithEtag(
-                    context = context,
-                    client = apiClient,
-                    cacheKey = "releases_delta_storage",
-                    url = UpdateMirrorResolver.releaseByTagApiUrl(UpdateMirrorResolver.DELTA_STORAGE_TAG),
-                )
-                val trimmed = storageBody.orEmpty().trim()
-                if (trimmed.startsWith("{")) {
-                    runCatching { JSONObject(trimmed) }.getOrNull()?.let { obj ->
-                        extractDeltaStorageAssets(obj, storageDeltas)
-                    }
-                }
-            }
+            // Retain legacy delta-storage fallback extraction only if present in page responses; never issue extra network calls.
         } catch (e: Exception) {
             UHLog.w("update", "Release history fetch failed: ${e.message}")
         }
@@ -155,6 +189,67 @@ internal object UpdateManifestClient {
                 compareByDescending<ReleaseHistoryItem> { it.publishedAt }
                     .thenByDescending { it.versionCode },
             )
+    }
+
+    fun synthesizeManifestFromReleases(
+        channel: UpdateChannel,
+        releases: List<ReleaseHistoryItem>,
+    ): UpdateManifestInfo? {
+        val wantPrerelease = channel == UpdateChannel.DEV
+        val newest = releases
+            .filter { it.isPrerelease == wantPrerelease && it.versionCode > 0 && it.hasDownloadableApk() }
+            .maxByOrNull { it.versionCode }
+            ?: return null
+
+        val selected = UpdateMirrorResolver.selectAbiApkUrl(
+            apkUrlArm64 = newest.apkUrlArm64,
+            apkUrlArm32 = newest.apkUrlArm32,
+            fallbackApkUrl = newest.apkUrlUniversal.ifBlank { newest.apkUrlArm64.ifBlank { newest.apkUrlArm32 } },
+        )
+        if (selected.isBlank()) return null
+
+        val prefersArm64 = UpdateMirrorResolver.primaryAbi().startsWith("arm64", ignoreCase = true)
+        val deltaUrl = if (prefersArm64) newest.deltaUrlArm64 else newest.deltaUrlArm32
+        val baseRelease = if (newest.deltaFromVersionCode > 0 && deltaUrl.isNotBlank()) {
+            releases.firstOrNull {
+                it.versionCode == newest.deltaFromVersionCode &&
+                    it.isPrerelease == wantPrerelease &&
+                    it.sha256.length == 64
+            }
+        } else {
+            null
+        }
+        val synthesizedDelta = if (
+            baseRelease != null &&
+            deltaUrl.isNotBlank() &&
+            newest.deltaSha256.length == 64 &&
+            newest.deltaSizeBytes > 0L
+        ) {
+            UpdateDeltaPatchInfo(
+                fromVersionCode = newest.deltaFromVersionCode,
+                fromSha256 = baseRelease.sha256,
+                patchUrl = deltaUrl,
+                patchSizeBytes = newest.deltaSizeBytes,
+                patchSha256 = newest.deltaSha256,
+            )
+        } else {
+            null
+        }
+
+        return UpdateManifestInfo(
+            versionCode = newest.versionCode,
+            versionName = newest.versionName.ifBlank { newest.tagName },
+            apkUrlArm64 = newest.apkUrlArm64,
+            apkUrlArm32 = newest.apkUrlArm32,
+            apkUrl = newest.apkUrlUniversal.ifBlank { selected },
+            selectedApkUrl = selected,
+            sha256 = newest.sha256,
+            changelog = newest.notes,
+            builtAt = newest.publishedAt,
+            apkSizeBytes = newest.apkSizeBytes,
+            channel = channel,
+            deltaPatch = synthesizedDelta,
+        )
     }
 
     fun enrichManifestFromReleases(

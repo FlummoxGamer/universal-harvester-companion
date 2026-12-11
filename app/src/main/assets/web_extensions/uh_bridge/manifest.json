@@ -49,6 +49,11 @@
                 "cs_fp_sync.js",
                 "cs_cosmetics.js",
                 "cs_ad_collapse.js",
+                "cs_dark_compiler.js",
+                "cs_dark_ast.js",
+                "cs_dark_media.js",
+                "cs_dark_hooks.js",
+                "cs_dark_engine.js",
                 "cs_cookie_dark.js",
                 "content.js"
             ],

@@ -361,20 +361,39 @@ internal object UpdateMirrorResolver {
         }
     }
 
-    fun apkCandidateUrls(rawOrProxiedUrl: String): List<String> {
+    fun apkCandidateUrls(
+        rawOrProxiedUrl: String,
+        preferredPrefix: String = "",
+    ): List<String> {
         val trimmed = rawOrProxiedUrl.trim()
         if (trimmed.isBlank()) return emptyList()
         val canonical = stripKnownProxyPrefix(trimmed)
+        val isGitHubAsset = canonical.startsWith("https://github.com/") ||
+            canonical.startsWith("https://raw.githubusercontent.com/")
         val candidates = linkedSetOf<String>()
+
+        if (isGitHubAsset && preferredPrefix.isNotBlank() && preferredPrefix in KNOWN_PROXY_PREFIXES) {
+            candidates.add("$preferredPrefix$canonical")
+        }
         candidates.add(canonical)
-        if (canonical.startsWith("https://github.com/") || canonical.startsWith("https://raw.githubusercontent.com/")) {
+        if (isGitHubAsset) {
             candidates.add("https://gh-proxy.com/$canonical")
             candidates.add("https://ghfast.top/$canonical")
+            candidates.add("https://mirror.ghproxy.com/$canonical")
         }
         if (trimmed != canonical) {
             candidates.add(trimmed)
         }
         return candidates.toList()
+    }
+
+    fun proxyPrefixForUrl(url: String): String {
+        for (prefix in KNOWN_PROXY_PREFIXES) {
+            if (url.startsWith(prefix, ignoreCase = true)) {
+                return prefix
+            }
+        }
+        return ""
     }
 
     fun mirrorLabelForUrl(url: String): String = when {

@@ -1,9 +1,9 @@
 // -----------------------------------------------------------------------------
-// UH Next-Gen Web Dark Engine — Module 2: CSS AST Engine & Filter+ Circuit Breaker
-// Parses <style>, <link> (with privileged CORS @import fetch), inline style=""
-// mutations, and live CSS-in-JS insertRule() injections while preserving @layer,
-// @media, @supports, and @container specificity blocks intact. Enforces a strict
-// <100ms parse time budget with seamless SVG <feColorMatrix> Filter+ fallback.
+// UH Dynamic Web Dark Engine — Module 2: CSS AST Compiler & Filter+ Breaker
+// Compiles <style>, <link> (with privileged CORS+credentials proxy), CSS
+// Nesting, @layer, @media, @supports, @container, @scope, @starting-style,
+// adoptedStyleSheets, live insertRule(), and inline style="" mutations while
+// enforcing a strict 100ms parse budget with Filter+ fallback & base shield.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.darkCompiler) return;
@@ -12,16 +12,20 @@
     const DC = C.darkCompiler;
 
     const PARSE_BUDGET_MS = 100.0;
-    const MAX_COMPILED_CSS_CHARS = 380000;
+    const MAX_COMPILED_CSS_CHARS = 420000;
     const FILTER_SVG_ID = "uh-dark-filter-svg";
     const FILTER_STYLE_ID = "uh-dark-filter-style";
 
     const BG_PROPS = new Set(["background", "background-color", "background-image"]);
-    const FG_PROPS = new Set(["color", "caret-color", "text-decoration-color", "fill", "stroke"]);
+    const FG_PROPS = new Set([
+        "color", "caret-color", "text-decoration-color", "accent-color",
+        "-webkit-text-fill-color", "fill", "stroke"
+    ]);
     const BORDER_PROPS = new Set([
         "border", "border-color", "border-top", "border-right", "border-bottom", "border-left",
         "border-top-color", "border-right-color", "border-bottom-color", "border-left-color",
-        "border-block-color", "border-inline-color", "outline", "outline-color", "column-rule-color"
+        "border-block", "border-block-color", "border-inline", "border-inline-color",
+        "outline", "outline-color", "column-rule", "column-rule-color"
     ]);
     const SHADOW_PROPS = new Set(["box-shadow", "text-shadow"]);
 
@@ -35,28 +39,26 @@
         return null;
     }
 
-    function compileDeclaration(prop, val, important) {
+    function compileDeclaration(prop, val, important, mode) {
         const role = classifyPropRole(prop);
         if (!role) return null;
 
-        let effectiveRole = role;
         if (role === "var") {
-            effectiveRole = DC.inferCustomPropRole(prop, val);
-            if (!effectiveRole) return null;
+            const lines = DC.compileCustomPropDeclarations(prop, val, important, mode);
+            return lines ? lines.join(" ") : null;
         }
 
-        // Preserve non-gradient url() background-images untouched (handled by viewport media guard)
-        if (prop.toLowerCase() === "background-image" && !/gradient\s*\(/i.test(val)) {
+        // Non-gradient url() background-images are handled carefully by the viewport media guard
+        if (prop.toLowerCase() === "background-image" && !/gradient\s*\(/i.test(val) && val.indexOf("var(") === -1) {
             return null;
         }
 
-        const rewritten = DC.rewriteCssValueColors(val, effectiveRole);
+        const rewritten = DC.rewriteCssValueColors(val, role, mode);
         if (!rewritten) return null;
         return `${prop}: ${rewritten}${important ? " !important" : ""};`;
     }
 
-    // Parse a CSSStyleDeclaration via CSSOM without regex fragility
-    function compileCssStyleDecl(styleDecl) {
+    function compileCssStyleDecl(styleDecl, mode) {
         if (!styleDecl || !styleDecl.length) return "";
         const out = [];
         for (let i = 0; i < styleDecl.length; i++) {
@@ -65,14 +67,13 @@
             const val = styleDecl.getPropertyValue(prop);
             if (!val) continue;
             const imp = styleDecl.getPropertyPriority(prop) === "important";
-            const compiled = compileDeclaration(prop, val, imp);
+            const compiled = compileDeclaration(prop, val, imp, mode);
             if (compiled) out.push(compiled);
         }
         return out.join(" ");
     }
 
-    // Recursively compile CSSRuleList preserving @layer, @media, @supports, @container, @scope
-    function compileRuleList(rules, budget, depth) {
+    function compileRuleList(rules, budget, depth, mode) {
         if (!rules || !rules.length || depth > 8) return "";
         const chunks = [];
         const len = rules.length;
@@ -86,51 +87,68 @@
             const type = r.type;
 
             if (type === 1 && r.selectorText && r.style) {
-                // CSSStyleRule
-                const decls = compileCssStyleDecl(r.style);
-                if (decls) {
+                const decls = compileCssStyleDecl(r.style, mode);
+                let nestedCss = "";
+                if (r.cssRules && r.cssRules.length > 0) {
+                    nestedCss = compileRuleList(r.cssRules, budget, depth + 1, mode);
+                    if (budget.tripped) return "";
+                }
+                if (decls && nestedCss) {
+                    chunks.push(`${r.selectorText} { ${decls}\n${nestedCss}\n}`);
+                } else if (decls) {
                     chunks.push(`${r.selectorText} { ${decls} }`);
+                } else if (nestedCss) {
+                    chunks.push(`${r.selectorText} {\n${nestedCss}\n}`);
                 }
             } else if (type === 4 && r.cssRules) {
-                // CSSMediaRule
                 const cond = (r.conditionText || (r.media && r.media.mediaText) || "").trim();
                 if (cond && /\bprint\b/i.test(cond) && !/\bscreen\b/i.test(cond)) continue;
-                // Skip explicit prefers-color-scheme: light blocks
                 if (cond && /prefers-color-scheme\s*:\s*light/i.test(cond)) continue;
-                const inner = compileRuleList(r.cssRules, budget, depth + 1);
+                const inner = compileRuleList(r.cssRules, budget, depth + 1, mode);
                 if (budget.tripped) return "";
-                if (inner) chunks.push(`@media ${cond} {\n${inner}\n}`);
+                if (inner) {
+                    if (/^\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/i.test(cond)) {
+                        chunks.push(inner);
+                    } else {
+                        chunks.push(`@media ${cond} {\n${inner}\n}`);
+                    }
+                }
             } else if (type === 12 && r.cssRules) {
-                // CSSSupportsRule
-                const inner = compileRuleList(r.cssRules, budget, depth + 1);
+                const inner = compileRuleList(r.cssRules, budget, depth + 1, mode);
                 if (budget.tripped) return "";
                 if (inner) chunks.push(`@supports ${r.conditionText} {\n${inner}\n}`);
             } else if (r.cssRules && typeof r.name === "string" && r.constructor && r.constructor.name === "CSSLayerBlockRule") {
-                // CSSLayerBlockRule (@layer foo { ... })
-                const inner = compileRuleList(r.cssRules, budget, depth + 1);
+                const inner = compileRuleList(r.cssRules, budget, depth + 1, mode);
                 if (budget.tripped) return "";
                 if (inner) {
                     const layerHead = r.name ? `@layer ${r.name}` : "@layer";
                     chunks.push(`${layerHead} {\n${inner}\n}`);
                 }
             } else if (r.cssRules && r.conditionText && r.constructor && r.constructor.name === "CSSContainerRule") {
-                // CSSContainerRule (@container ...)
-                const inner = compileRuleList(r.cssRules, budget, depth + 1);
+                const inner = compileRuleList(r.cssRules, budget, depth + 1, mode);
                 if (budget.tripped) return "";
                 if (inner) chunks.push(`@container ${r.conditionText} {\n${inner}\n}`);
             } else if (r.cssRules && r.cssRules.length > 0 && type !== 7 && type !== 8) {
-                // Generic nested grouping rule (@scope, etc.)
-                const inner = compileRuleList(r.cssRules, budget, depth + 1);
+                const inner = compileRuleList(r.cssRules, budget, depth + 1, mode);
                 if (budget.tripped) return "";
-                if (inner) chunks.push(inner);
+                if (inner) {
+                    const cname = r.constructor && r.constructor.name;
+                    if (cname === "CSSStartingStyleRule") {
+                        chunks.push(`@starting-style {\n${inner}\n}`);
+                    } else if (cname === "CSSScopeRule" && (r.start || r.end)) {
+                        const s = r.start ? `(${r.start})` : "";
+                        const e = r.end ? ` to (${r.end})` : "";
+                        chunks.push(`@scope ${s}${e} {\n${inner}\n}`);
+                    } else {
+                        chunks.push(inner);
+                    }
+                }
             }
         }
         return chunks.join("\n");
     }
 
-    // Parse raw fetched CSS text using Gecko's native offscreen CSSStyleSheet parser
-    // (10x faster and 100% spec-compliant for @layer, @media, @supports, CSS nesting)
-    function compileRawCssText(cssText, budget) {
+    function compileRawCssText(cssText, budget, mode) {
         if (!cssText || typeof cssText !== "string") return "";
         if (performance.now() >= budget.deadline) {
             budget.tripped = true;
@@ -139,14 +157,13 @@
         try {
             const parserSheet = new CSSStyleSheet();
             parserSheet.replaceSync(cssText);
-            return compileRuleList(parserSheet.cssRules, budget, 0);
+            return compileRuleList(parserSheet.cssRules, budget, 0, mode);
         } catch (_e) {
-            // Fallback lightweight block parser if constructable stylesheet fails on malformed CSS
-            return compileCssTextFallback(cssText, budget);
+            return compileCssTextFallback(cssText, budget, mode);
         }
     }
 
-    function compileCssTextFallback(cssText, budget) {
+    function compileCssTextFallback(cssText, budget, mode) {
         const clean = cssText.replace(/\/\*[\s\S]*?\*\//g, "");
         const out = [];
         const ruleRe = /([^{}@;]+)\{([^{}]+)\}/g;
@@ -172,7 +189,7 @@
                     imp = true;
                     val = val.replace(/!important\s*$/i, "").trim();
                 }
-                const c = compileDeclaration(prop, val, imp);
+                const c = compileDeclaration(prop, val, imp, mode);
                 if (c) compiled.push(c);
             }
             if (compiled.length > 0) {
@@ -182,16 +199,34 @@
         return out.join("\n");
     }
 
-    function compileSingleRuleText(ruleText) {
+    function compileSingleRuleText(ruleText, mode) {
         if (!ruleText || typeof ruleText !== "string") return "";
         const budget = { deadline: performance.now() + 8.0, tripped: false };
-        return compileRawCssText(ruleText, budget);
+        return compileRawCssText(ruleText, budget, mode || "DARK");
     }
 
-    // Rewrite inline style="" attribute safely while preserving non-color properties
-    function compileInlineStyleAttr(el) {
-        if (!el || el.nodeType !== 1 || !el.style || !el.style.length) return false;
-        if (el.getAttribute("data-uh-dk-inl") === el.getAttribute("style")) return false;
+    function compileInlineStyleAttr(el, mode) {
+        if (!el || el.nodeType !== 1) return false;
+        const m = mode || "DARK";
+        // Legacy HTML attributes (<body bgcolor>, <table bgcolor>, <font color>)
+        try {
+            if (el.hasAttribute("bgcolor") && !el.hasAttribute("data-uh-dk-bgc")) {
+                el.setAttribute("data-uh-dk-bgc", "1");
+                const rawBg = el.getAttribute("bgcolor");
+                const cBg = DC.compileColorToken(rawBg, "bg", m);
+                if (cBg) el.style.setProperty("background-color", cBg, "important");
+            }
+            if (el.tagName === "FONT" && el.hasAttribute("color") && !el.hasAttribute("data-uh-dk-fnt")) {
+                el.setAttribute("data-uh-dk-fnt", "1");
+                const cFg = DC.compileColorToken(el.getAttribute("color"), "fg", m);
+                if (cFg) el.style.setProperty("color", cFg, "important");
+            }
+        } catch (_e) {}
+
+        if (!el.style || !el.style.length) return false;
+        const curStyleAttr = el.getAttribute("style") || "";
+        if (el.getAttribute("data-uh-dk-inl") === curStyleAttr) return false;
+
         let mutated = false;
         const st = el.style;
         const propsToCheck = [];
@@ -203,13 +238,33 @@
             const p = propsToCheck[i];
             const val = st.getPropertyValue(p);
             if (!val) continue;
+            const prio = st.getPropertyPriority(p);
             const role = classifyPropRole(p);
-            const effectiveRole = role === "var" ? DC.inferCustomPropRole(p, val) : role;
-            if (!effectiveRole) continue;
-            if (p === "background-image" && !/gradient\s*\(/i.test(val)) continue;
-            const rewritten = DC.rewriteCssValueColors(val, effectiveRole);
+            if (role === "var") {
+                const baseKey = p.slice(2);
+                const triple = /^\s*\d{1,3}\s*[,\s]\s*\d{1,3}\s*[,\s]\s*\d{1,3}\s*$/.test(val);
+                if (!p.startsWith("--uh-") && !triple) {
+                    const bgV = DC.rewriteCssValueColors(val, "bg", m);
+                    const fgV = DC.rewriteCssValueColors(val, "fg", m);
+                    const bdV = DC.rewriteCssValueColors(val, "border", m);
+                    try {
+                        if (bgV) { st.setProperty(`--uh-bg--${baseKey}`, bgV, prio); mutated = true; }
+                        if (fgV) { st.setProperty(`--uh-fg--${baseKey}`, fgV, prio); mutated = true; }
+                        if (bdV) { st.setProperty(`--uh-border--${baseKey}`, bdV, prio); mutated = true; }
+                    } catch (_e) {}
+                }
+                const semRole = DC.inferCustomPropRole(p, val);
+                if (semRole) {
+                    const rw = DC.rewriteCssValueColors(val, semRole, m);
+                    if (rw && rw !== val) {
+                        try { st.setProperty(p, rw, prio); mutated = true; } catch (_e) {}
+                    }
+                }
+                continue;
+            }
+            if (p === "background-image" && !/gradient\s*\(/i.test(val) && val.indexOf("var(") === -1) continue;
+            const rewritten = DC.rewriteCssValueColors(val, role, m);
             if (rewritten && rewritten !== val) {
-                const prio = st.getPropertyPriority(p);
                 try {
                     st.setProperty(p, rewritten, prio);
                     mutated = true;
@@ -222,9 +277,6 @@
         return mutated;
     }
 
-    // -------------------------------------------------------------------------
-    // Filter+ Circuit Breaker (<feColorMatrix> SVG fallback when parse > 100ms)
-    // -------------------------------------------------------------------------
     function activateFilterPlusFallback(mode) {
         const html = document.documentElement;
         if (!html) return;
@@ -241,7 +293,6 @@
                 const filter = document.createElementNS(ns, "filter");
                 filter.id = "uh-dark-filter-matrix";
                 filter.setAttribute("color-interpolation-filters", "sRGB");
-                // Luminance-inverting hue-preserving Filter+ color matrix
                 const mat = document.createElementNS(ns, "feColorMatrix");
                 mat.setAttribute("type", "matrix");
                 mat.setAttribute(
@@ -291,9 +342,6 @@
         if (st) st.remove();
     }
 
-    // -------------------------------------------------------------------------
-    // Stylesheet Pipeline Controller
-    // -------------------------------------------------------------------------
     function createAstPipeline(opts) {
         const OWN_IDS = new Set([
             opts.VARS_STYLE_ID,
@@ -305,20 +353,29 @@
         ]);
 
         const compiledByKey = new Map();
+        const remoteCssTextByHref = new Map();
+        const rawDynamicRules = [];
+        const compiledDynamicChunks = [];
         const inFlightHrefs = new Set();
-        const dynamicRulesChunks = [];
+        let blockedExternalCount = 0;
+        let lastCompiledMode = "DARK";
         let cumulativeParseMs = 0;
         let circuitTripped = false;
         let flushTimer = 0;
 
         function reset() {
             compiledByKey.clear();
+            remoteCssTextByHref.clear();
+            rawDynamicRules.length = 0;
+            compiledDynamicChunks.length = 0;
             inFlightHrefs.clear();
-            dynamicRulesChunks.length = 0;
+            blockedExternalCount = 0;
             cumulativeParseMs = 0;
             circuitTripped = false;
             if (flushTimer) { clearTimeout(flushTimer); flushTimer = 0; }
             deactivateFilterPlusFallback();
+            const html = document.documentElement;
+            if (html) html.classList.remove("uh-dark-base-shield");
         }
 
         function getOrCreateStyleEl(id) {
@@ -353,17 +410,18 @@
         }
 
         function appendDynamicRule(ruleText) {
-            if (circuitTripped) return;
-            const compiled = compileSingleRuleText(ruleText);
+            if (circuitTripped || !ruleText) return;
+            const st = opts.getState();
+            const compiled = compileSingleRuleText(ruleText, st.mode);
             if (!compiled) return;
-            dynamicRulesChunks.push(compiled);
-            if (dynamicRulesChunks.length > 600) {
-                dynamicRulesChunks.splice(0, 100);
+            rawDynamicRules.push(ruleText);
+            compiledDynamicChunks.push(compiled);
+            if (rawDynamicRules.length > 500) {
+                rawDynamicRules.splice(0, 100);
+                compiledDynamicChunks.splice(0, 100);
             }
             const el = getOrCreateStyleEl(opts.DYNAMIC_STYLE_ID);
-            if (el) {
-                el.textContent = dynamicRulesChunks.join("\n");
-            }
+            if (el) el.textContent = compiledDynamicChunks.join("\n");
         }
 
         function tripCircuitBreaker() {
@@ -386,13 +444,17 @@
                 const st = opts.getState();
                 if (!st.enabled || st.bypassed || circuitTripped) return;
                 if (!res || !res.ok || !res.css) {
+                    blockedExternalCount++;
+                    const html = document.documentElement;
+                    if (html) html.classList.add("uh-dark-base-shield");
                     if (typeof opts.onSheetSettled === "function") opts.onSheetSettled();
                     return;
                 }
+                remoteCssTextByHref.set(href, res.css);
                 const remaining = Math.max(4, PARSE_BUDGET_MS - cumulativeParseMs);
                 const t0 = performance.now();
                 const budget = { deadline: t0 + remaining, tripped: false };
-                const compiled = compileRawCssText(res.css, budget);
+                const compiled = compileRawCssText(res.css, budget, st.mode);
                 cumulativeParseMs += (performance.now() - t0);
                 if (budget.tripped || cumulativeParseMs > PARSE_BUDGET_MS) {
                     tripCircuitBreaker();
@@ -405,6 +467,9 @@
                 if (typeof opts.onSheetSettled === "function") opts.onSheetSettled();
             }).catch(() => {
                 inFlightHrefs.delete(href);
+                blockedExternalCount++;
+                const html = document.documentElement;
+                if (html) html.classList.add("uh-dark-base-shield");
                 if (typeof opts.onSheetSettled === "function") opts.onSheetSettled();
             });
         }
@@ -412,11 +477,18 @@
         function scanAllStylesheets() {
             const st = opts.getState();
             if (!st.enabled || st.bypassed || circuitTripped) return "";
+            const modeChanged = lastCompiledMode !== st.mode;
+            if (modeChanged) {
+                lastCompiledMode = st.mode;
+                compiledByKey.clear();
+                compiledDynamicChunks.length = 0;
+                cumulativeParseMs = 0;
+            }
 
             const t0 = performance.now();
             const remaining = Math.max(4, PARSE_BUDGET_MS - cumulativeParseMs);
             const budget = { deadline: t0 + remaining, tripped: false };
-            let anyUpdated = false;
+            let anyUpdated = modeChanged;
 
             const sheets = document.styleSheets;
             if (sheets) {
@@ -432,9 +504,16 @@
                     if (href) {
                         const key = "href:" + href;
                         if (compiledByKey.has(key)) continue;
+                        if (remoteCssTextByHref.has(href)) {
+                            const compiled = compileRawCssText(remoteCssTextByHref.get(href), budget, st.mode);
+                            if (budget.tripped) break;
+                            compiledByKey.set(key, compiled);
+                            anyUpdated = true;
+                            continue;
+                        }
                         try {
                             const rules = sheet.cssRules;
-                            const compiled = compileRuleList(rules, budget, 0);
+                            const compiled = compileRuleList(rules, budget, 0, st.mode);
                             if (budget.tripped) break;
                             compiledByKey.set(key, compiled);
                             anyUpdated = true;
@@ -447,7 +526,7 @@
                         if (compiledByKey.has(sig)) continue;
                         try {
                             const rules = sheet.cssRules;
-                            const compiled = compileRuleList(rules, budget, 0);
+                            const compiled = compileRuleList(rules, budget, 0, st.mode);
                             if (budget.tripped) break;
                             compiledByKey.set(sig, compiled);
                             anyUpdated = true;
@@ -456,7 +535,6 @@
                 }
             }
 
-            // Also inspect document.adoptedStyleSheets (Lit / Web Components / modern frameworks)
             try {
                 const adopted = document.adoptedStyleSheets;
                 if (adopted && adopted.length) {
@@ -465,13 +543,22 @@
                         if (!sheet || sheet.__uhDarkOwn) continue;
                         const key = `adopted:${i}:${sheet.cssRules ? sheet.cssRules.length : 0}`;
                         if (compiledByKey.has(key)) continue;
-                        const compiled = compileRuleList(sheet.cssRules, budget, 0);
+                        const compiled = compileRuleList(sheet.cssRules, budget, 0, st.mode);
                         if (budget.tripped) break;
                         compiledByKey.set(key, compiled);
                         anyUpdated = true;
                     }
                 }
             } catch (_e) {}
+
+            if (modeChanged && !budget.tripped && rawDynamicRules.length > 0) {
+                for (let i = 0; i < rawDynamicRules.length; i++) {
+                    const c = compileSingleRuleText(rawDynamicRules[i], st.mode);
+                    if (c) compiledDynamicChunks.push(c);
+                }
+                const dEl = getOrCreateStyleEl(opts.DYNAMIC_STYLE_ID);
+                if (dEl) dEl.textContent = compiledDynamicChunks.join("\n");
+            }
 
             cumulativeParseMs += (performance.now() - t0);
             if (budget.tripped || cumulativeParseMs > PARSE_BUDGET_MS) {
@@ -491,15 +578,16 @@
             flushTimer = setTimeout(() => {
                 flushTimer = 0;
                 scanAllStylesheets();
-            }, typeof delayMs === "number" ? delayMs : 40);
+            }, typeof delayMs === "number" ? delayMs : 30);
         }
 
         return {
             scanAllStylesheets,
             scheduleScan,
             appendDynamicRule,
-            compileInlineStyleAttr,
+            compileInlineStyleAttr: (el) => compileInlineStyleAttr(el, opts.getState().mode),
             hasInFlight: () => inFlightHrefs.size > 0,
+            hasBlockedExternal: () => blockedExternalCount > 0,
             isCircuitTripped: () => circuitTripped,
             syncFilterFallbackMode: (mode) => {
                 if (circuitTripped) activateFilterPlusFallback(mode);

@@ -29,11 +29,11 @@ internal object UpdateDeltaPatcher {
     private const val MAGIC = 0x55485031 // "UHP1"
     private const val OP_COPY_FROM_OLD = 1
     private const val OP_GZIP_LITERAL = 2
-    private const val COPY_BUF_SIZE = 64 * 1024
+    private const val COPY_BUF_SIZE = 256 * 1024
     private const val MAX_ALLOWED_APK_BYTES = 512L * 1024L * 1024L
 
     @Volatile
-    private var cachedInstalledPath: String = ""
+    private var cachedInstalledKey: String = ""
 
     @Volatile
     private var cachedInstalledSha256: String = ""
@@ -47,14 +47,21 @@ internal object UpdateDeltaPatcher {
 
     fun getInstalledApkSha256(context: Context): String {
         val baseApk = getInstalledBaseApk(context) ?: return ""
-        val path = baseApk.absolutePath
-        if (path == cachedInstalledPath && cachedInstalledSha256.length == 64) {
+        val key = "${baseApk.absolutePath}|${baseApk.length()}|${baseApk.lastModified()}"
+        if (key == cachedInstalledKey && cachedInstalledSha256.length == 64) {
             return cachedInstalledSha256
+        }
+        val persisted = UpdatePrefs.getCachedBaseApkSha256(context, key)
+        if (persisted.length == 64) {
+            cachedInstalledKey = key
+            cachedInstalledSha256 = persisted
+            return persisted
         }
         val computed = runCatching { UpdateIntegrityVerifier.computeSha256(baseApk) }.getOrDefault("")
         if (computed.length == 64) {
-            cachedInstalledPath = path
+            cachedInstalledKey = key
             cachedInstalledSha256 = computed
+            UpdatePrefs.setCachedBaseApkSha256(context, key, computed)
         }
         return computed
     }

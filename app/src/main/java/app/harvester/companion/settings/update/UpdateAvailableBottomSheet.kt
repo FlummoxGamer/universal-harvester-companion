@@ -1,7 +1,11 @@
 package app.harvester.companion.settings.update
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -52,6 +56,7 @@ import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UpdateDownloadState
 import app.harvester.companion.update.UpdateManifestInfo
+import app.harvester.companion.update.UpdatePrefs
 import app.harvester.companion.update.UpdateRepository
 import java.io.File
 import app.harvester.companion.theme.UhIconId
@@ -68,6 +73,18 @@ internal fun UpdateAvailableBottomSheet(
     val context = LocalContext.current
     val activity = context as? Activity
     val appIcon = rememberAppIconBitmap()
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+        onResult = {},
+    )
+    fun maybeRequestUpdateNotifPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            UpdateRepository.needsNotificationPermissionPrompt(context)
+        ) {
+            UpdatePrefs.setPromptedNotificationPermission(context, true)
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     val effectiveState = when (downloadState) {
         is UpdateDownloadState.Downloading ->
@@ -307,6 +324,7 @@ internal fun UpdateAvailableBottomSheet(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Button(
                                     onClick = {
+                                        maybeRequestUpdateNotifPermission()
                                         UpdateRepository.resumeDownload(context, ignoreNetworkPolicy = true)
                                     },
                                     shape = RoundedCornerShape(14.dp),
@@ -420,6 +438,7 @@ internal fun UpdateAvailableBottomSheet(
                             }
                             Button(
                                 onClick = {
+                                    maybeRequestUpdateNotifPermission()
                                     UpdateRepository.startDownload(
                                         context = context,
                                         info = manifest,

@@ -120,7 +120,8 @@ class UhUpdateService : Service() {
                             reason = "Paused by user",
                         )
                     )
-                    UhUpdateNotification.ensureChannels(this).notify(
+                    UhUpdateNotification.safeNotify(
+                        this,
                         UhUpdateNotification.NOTIFICATION_ID,
                         UhUpdateNotification.createPausedNotification(this, vName, copied, -1L, "Paused by user"),
                     )
@@ -288,7 +289,8 @@ class UhUpdateService : Service() {
                 UpdateRepository.onProgressUpdate(
                     UpdateDownloadState.Patching(req.versionName, req.versionCode, 0f)
                 )
-                UhUpdateNotification.ensureChannels(this).notify(
+                UhUpdateNotification.safeNotify(
+                    this,
                     UhUpdateNotification.NOTIFICATION_ID,
                     UhUpdateNotification.createPatchingNotification(this, req.versionName, 0),
                 )
@@ -302,7 +304,8 @@ class UhUpdateService : Service() {
                         UpdateRepository.onProgressUpdate(
                             UpdateDownloadState.Patching(req.versionName, req.versionCode, frac)
                         )
-                        UhUpdateNotification.ensureChannels(this).notify(
+                        UhUpdateNotification.safeNotify(
+                            this,
                             UhUpdateNotification.NOTIFICATION_ID,
                             UhUpdateNotification.createPatchingNotification(
                                 this,
@@ -374,7 +377,8 @@ class UhUpdateService : Service() {
             )
         )
         stopForegroundSafely(removeNotification = false)
-        UhUpdateNotification.ensureChannels(this).notify(
+        UhUpdateNotification.safeNotify(
+            this,
             UhUpdateNotification.NOTIFICATION_ID,
             UhUpdateNotification.createPausedNotification(
                 this,
@@ -394,7 +398,8 @@ class UhUpdateService : Service() {
         allowFullFallback: Boolean,
     ) {
         UpdateRepository.onProgressUpdate(UpdateDownloadState.Verifying(req.versionName, req.versionCode))
-        UhUpdateNotification.ensureChannels(this).notify(
+        UhUpdateNotification.safeNotify(
+            this,
             UhUpdateNotification.NOTIFICATION_ID,
             UhUpdateNotification.createVerifyingNotification(this, req.versionName),
         )
@@ -455,7 +460,8 @@ class UhUpdateService : Service() {
                 isDelta = isDelta,
             )
         )
-        UhUpdateNotification.ensureChannels(this).notify(
+        UhUpdateNotification.safeNotify(
+            this,
             UhUpdateNotification.NOTIFICATION_ID,
             UhUpdateNotification.createProgressNotification(
                 context = this,
@@ -474,7 +480,8 @@ class UhUpdateService : Service() {
     private fun finishWithError(reason: String) {
         UpdateRepository.onProgressUpdate(UpdateDownloadState.Error(reason, canRetry = true))
         stopForegroundSafely(removeNotification = false)
-        UhUpdateNotification.ensureChannels(this).notify(
+        UhUpdateNotification.safeNotify(
+            this,
             UhUpdateNotification.NOTIFICATION_ID,
             UhUpdateNotification.createFailedNotification(this, reason),
         )
@@ -535,18 +542,17 @@ class UhUpdateService : Service() {
                     reason = "Paused due to system background time limit",
                 )
             )
-            runCatching {
-                UhUpdateNotification.ensureChannels(this).notify(
-                    UhUpdateNotification.NOTIFICATION_ID,
-                    UhUpdateNotification.createPausedNotification(
-                        this,
-                        vName,
-                        copied,
-                        -1L,
-                        "Tap to resume update",
-                    ),
-                )
-            }
+            UhUpdateNotification.safeNotify(
+                this,
+                UhUpdateNotification.NOTIFICATION_ID,
+                UhUpdateNotification.createPausedNotification(
+                    this,
+                    vName,
+                    copied,
+                    -1L,
+                    "Tap to resume update",
+                ),
+            )
         }
         stopForegroundSafely(removeNotification = false)
         stopSelf(startId)
