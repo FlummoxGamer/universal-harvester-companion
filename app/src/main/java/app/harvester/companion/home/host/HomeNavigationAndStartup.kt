@@ -1,8 +1,13 @@
 package app.harvester.companion.home.host
 
 import android.content.Intent
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.navigation.NavController
@@ -13,58 +18,85 @@ import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserFragment
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.home.HomeFragment
 import app.harvester.companion.safemode.SafeModeActivity
 import app.harvester.companion.startup.StartupSessionState
 import app.harvester.companion.utils.CrashChecker
 
+// --- Section: HostRouteAnchorFragment ---
+
+/**
+ * Lightweight zero-UI route anchor used by [nav_graph.xml] for `homeFragment` and
+ * `browserFragment` destinations so the real [HomeFragment] and [BrowserFragment]
+ * remain persistently mounted in dedicated sibling containers with zero teardown.
+ */
+class HostRouteAnchorFragment : Fragment() {
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?,
+    ): View = View(requireContext()).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        isClickable = false
+        isFocusable = false
+    }
+}
+
 // --- Section: HomeActivityNavHelper ---
 
 /**
- * Isolates NavHostFragment lifecycle attachment, destination snapshots,
- * and BrowserFragment visibility checks away from HomeActivity.
+ * Coordinates the persistent zero-teardown [HomeFragment] and [BrowserFragment] layers
+ * alongside the overlay [NavHostFragment] for Library destinations so Web <-> Home
+ * switches happen atomically in a single frame with zero flash or SurfaceView teardown.
  */
 internal class HomeActivityNavHelper(
     private val activity: AppCompatActivity,
+    private val browserViewModel: BrowserViewModel,
     private val onSnapshotChanged: (trackedDestId: Int?, isBrowserVisible: Boolean) -> Unit,
 ) {
     private var attachedNavController: NavController? = null
     private var registered = false
+    private var lastConsumedBrowserEntryId: String? = null
 
     private val navDestinationListener =
-        NavController.OnDestinationChangedListener { controller, destination, _ ->
-            if (destination.id != R.id.browserFragment) {
-                hideExitingBrowserSurface()
-            }
-            val visible = destination.id == R.id.browserFragment && isBrowserFragmentAttachedAndVisible()
-            onSnapshotChanged(destination.id, visible)
+        NavController.OnDestinationChangedListener { controller, destination, arguments ->
             if (controller !== attachedNavController) {
                 attachedNavController = controller
             }
+            val entryId = controller.currentBackStackEntry?.id
+            val argUrl = arguments?.getString("url")
+            syncPersistentHostLayers(
+                destId = destination.id,
+                browserArgUrl = argUrl,
+                entryId = entryId,
+            )
         }
-
-    private fun hideExitingBrowserSurface() {
-        val fm = activity.supportFragmentManager
-        val navHost = fm.findFragmentById(R.id.nav_host_fragment)
-            ?: fm.findFragmentByTag(NAV_HOST_TAG)
-            ?: return
-        navHost.childFragmentManager.fragments.forEach { frag ->
-            if (frag is BrowserFragment && frag.isAdded) {
-                frag.prepareForExitTransition()
-            }
-        }
-    }
 
     private val fragmentVisibilityCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
-        override fun onFragmentStarted(fm: FragmentManager, f: Fragment) = syncSnapshot()
-        override fun onFragmentResumed(fm: FragmentManager, f: Fragment) = syncSnapshot()
-        override fun onFragmentStopped(fm: FragmentManager, f: Fragment) = syncSnapshot()
-        override fun onFragmentDestroyed(fm: FragmentManager, f: Fragment) = syncSnapshot()
+        override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
+            if (f is BrowserFragment || f is HomeFragment) syncSnapshot()
+        }
+
+        override fun onFragmentResumed(fm: FragmentManager, f: Fragment) {
+            if (f is BrowserFragment || f is HomeFragment) syncSnapshot()
+        }
+
+        override fun onFragmentStopped(fm: FragmentManager, f: Fragment) {
+            if (f is BrowserFragment || f is HomeFragment) syncSnapshot()
+        }
+
+        override fun onFragmentDestroyed(fm: FragmentManager, f: Fragment) {
+            if (f is BrowserFragment || f is HomeFragment) syncSnapshot()
+        }
     }
 
     fun register() {
         if (!registered) {
             registered = true
-            activity.supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentVisibilityCallbacks, true)
+            activity.supportFragmentManager.registerFragmentLifecycleCallbacks(fragmentVisibilityCallbacks, false)
         }
     }
 
@@ -77,20 +109,125 @@ internal class HomeActivityNavHelper(
         }
     }
 
-    fun isBrowserFragmentAttachedAndVisible(): Boolean {
+    fun findPersistentBrowserFragment(): BrowserFragment? {
         val fm = activity.supportFragmentManager
-        val navHost = fm.findFragmentById(R.id.nav_host_fragment)
-            ?: fm.findFragmentByTag(NAV_HOST_TAG)
-            ?: return false
-        return navHost.childFragmentManager.fragments.any { frag ->
-            frag is BrowserFragment && frag.isAdded && !frag.isHidden && !frag.isRemoving && frag.isResumed
+        return (fm.findFragmentById(R.id.persistent_browser_container) as? BrowserFragment)
+            ?: (fm.findFragmentByTag(PERSISTENT_BROWSER_TAG) as? BrowserFragment)
+    }
+
+    fun isBrowserFragmentAttachedAndVisible(): Boolean {
+        val frag = findPersistentBrowserFragment() ?: return false
+        return frag.isHostLayerVisible()
+    }
+
+    fun ensurePersistentHomeCreated() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val container = activity.findViewById<View>(R.id.persistent_home_container) ?: return
+        val fm = activity.supportFragmentManager
+        if (fm.isStateSaved) return
+        val existing = fm.findFragmentById(R.id.persistent_home_container)
+            ?: fm.findFragmentByTag(PERSISTENT_HOME_TAG)
+        if (existing == null) {
+            runCatching {
+                fm.beginTransaction()
+                    .replace(R.id.persistent_home_container, HomeFragment(), PERSISTENT_HOME_TAG)
+                    .commitNowAllowingStateLoss()
+            }.onFailure { e ->
+                UHLog.throwable("ui_error", "Failed to mount persistent HomeFragment", e)
+            }
+        }
+        val destId = attachedNavController?.currentDestination?.id
+        if (destId == null || destId == R.id.homeFragment) {
+            container.visibility = View.VISIBLE
+        }
+    }
+
+    private fun ensurePersistentBrowserCreated(initialUrl: String?): BrowserFragment? {
+        if (activity.isFinishing || activity.isDestroyed) return null
+        activity.findViewById<View>(R.id.persistent_browser_container) ?: return null
+        val fm = activity.supportFragmentManager
+        val existing = findPersistentBrowserFragment()
+        if (existing != null) return existing
+        if (fm.isStateSaved) return null
+        return runCatching {
+            val created = BrowserFragment().apply {
+                arguments = bundleOf(
+                    "url" to initialUrl,
+                    BrowserFragment.KEY_START_VISIBLE to true,
+                )
+            }
+            fm.beginTransaction()
+                .replace(R.id.persistent_browser_container, created, PERSISTENT_BROWSER_TAG)
+                .commitNowAllowingStateLoss()
+            created
+        }.onFailure { e ->
+            UHLog.throwable("ui_error", "Failed to mount persistent BrowserFragment", e)
+        }.getOrNull()
+    }
+
+    /**
+     * Atomically updates visibility across the 3 stacked host layers on the same UI frame:
+     * 1. `persistent_browser_container` (bottom, hardware SurfaceView)
+     * 2. `persistent_home_container` (middle, warm Compose Home)
+     * 3. `nav_host_fragment` (top, GONE on Home/Browser, VISIBLE on Library destinations)
+     */
+    fun syncPersistentHostLayers(
+        destId: Int?,
+        browserArgUrl: String? = null,
+        entryId: String? = null,
+    ) {
+        val homeContainer = activity.findViewById<View>(R.id.persistent_home_container)
+        val browserContainer = activity.findViewById<View>(R.id.persistent_browser_container)
+        val navContainer = activity.findViewById<View>(R.id.nav_host_fragment)
+
+        val effectiveDest = destId ?: R.id.homeFragment
+        when (effectiveDest) {
+            R.id.homeFragment -> {
+                ensurePersistentHomeCreated()
+                // Reveal warm Home layer FIRST before hiding SurfaceView so zero frame is empty or distorted.
+                homeContainer?.visibility = View.VISIBLE
+                browserViewModel.setHomeLayerActive(true)
+                findPersistentBrowserFragment()?.setHostVisible(false)
+                browserContainer?.visibility = View.INVISIBLE
+                navContainer?.visibility = View.GONE
+                onSnapshotChanged(R.id.homeFragment, false)
+            }
+
+            R.id.browserFragment -> {
+                val existedBefore = findPersistentBrowserFragment() != null
+                val browser = ensurePersistentBrowserCreated(initialUrl = browserArgUrl)
+                val cleanUrl = browserArgUrl?.trim().orEmpty()
+                if (cleanUrl.isNotBlank() && entryId != null && entryId != lastConsumedBrowserEntryId) {
+                    lastConsumedBrowserEntryId = entryId
+                    if (existedBefore) {
+                        browser?.loadExternalNavigationUrl(cleanUrl)
+                    }
+                }
+                // Arm snapshot + reveal Browser container before hiding Home so Web transition is instant.
+                browserContainer?.visibility = View.VISIBLE
+                browser?.setHostVisible(true)
+                homeContainer?.visibility = View.INVISIBLE
+                navContainer?.visibility = View.GONE
+                browserViewModel.setHomeLayerActive(false)
+                onSnapshotChanged(R.id.browserFragment, browser != null)
+            }
+
+            else -> {
+                // Library / overlay NavHost destinations (History, Bookmarks, Downloads, Download Settings)
+                navContainer?.visibility = View.VISIBLE
+                browserViewModel.setHomeLayerActive(false)
+                findPersistentBrowserFragment()?.setHostVisible(false)
+                browserContainer?.visibility = View.INVISIBLE
+                homeContainer?.visibility = View.INVISIBLE
+                onSnapshotChanged(effectiveDest, false)
+            }
         }
     }
 
     fun syncSnapshot(controller: NavController? = attachedNavController) {
         val destId = controller?.currentDestination?.id
         val visible = if (destId != null) {
-            destId == R.id.browserFragment
+            destId == R.id.browserFragment && isBrowserFragmentAttachedAndVisible()
         } else {
             isBrowserFragmentAttachedAndVisible()
         }
@@ -103,7 +240,12 @@ internal class HomeActivityNavHelper(
             controller.addOnDestinationChangedListener(navDestinationListener)
             attachedNavController = controller
         }
-        syncSnapshot(controller)
+        val entry = controller.currentBackStackEntry
+        syncPersistentHostLayers(
+            destId = controller.currentDestination?.id,
+            browserArgUrl = entry?.arguments?.getString("url"),
+            entryId = entry?.id,
+        )
     }
 
     fun resolveNavController(): NavController? {
@@ -135,6 +277,8 @@ internal class HomeActivityNavHelper(
 
     companion object {
         const val NAV_HOST_TAG = "uh_nav_host"
+        const val PERSISTENT_HOME_TAG = "uh_persistent_home"
+        const val PERSISTENT_BROWSER_TAG = "uh_persistent_browser"
     }
 }
 
@@ -147,6 +291,7 @@ internal class HomeBackNavigator(
     private val activity: HomeActivity,
     private val browserViewModel: BrowserViewModel,
     private val navControllerProvider: () -> NavController?,
+    private val persistentBrowserProvider: () -> BrowserFragment?,
 ) {
     fun register() {
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
@@ -171,10 +316,12 @@ internal class HomeBackNavigator(
                     browserViewModel.closeZoomBar()
                     return
                 }
-                val navHost = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)
-                    ?: activity.supportFragmentManager.findFragmentByTag("uh_nav_host")
-                val activeBrowser = navHost?.childFragmentManager?.fragments
-                    ?.firstOrNull { it is BrowserFragment && it.isAdded && !it.isHidden } as? BrowserFragment
+                val isOnBrowser = controller?.currentDestination?.id == R.id.browserFragment
+                val activeBrowser = if (isOnBrowser) {
+                    persistentBrowserProvider()?.takeIf { it.isHostLayerVisible() }
+                } else {
+                    null
+                }
                 if (activeBrowser != null) {
                     if (activeBrowser.onBackPressed()) return
                     if (controller != null && controller.currentDestination?.id != R.id.homeFragment) {

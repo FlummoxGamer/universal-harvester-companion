@@ -13,7 +13,11 @@
     const CONTAINER_PSEUDO_TAGS = new Set([
         "DIV", "SECTION", "ARTICLE", "MAIN", "ASIDE", "HEADER", "FOOTER", "NAV"
     ]);
-    const SLICE_BUDGET_MS = 4.2;
+    const AMOLED_SURFACE_TAGS = new Set([
+        "BODY", "HTML", "DIV", "SECTION", "ARTICLE", "MAIN", "ASIDE", "HEADER", "FOOTER", "NAV", "FORM", "UL", "OL", "TABLE", "DIALOG"
+    ]);
+    const SLICE_BUDGET_MS = 3.2;
+    const INITIAL_PAINT_BUDGET_MS = 8.0;
 
     function createDarkDomSweeper(ctx) {
         const processedShadowRoots = new WeakSet();
@@ -114,40 +118,42 @@
                 }
             }
 
-            // Read phase: single getComputedStyle without interleaving writes
+            // Read phase: single getComputedStyle, zero getBoundingClientRect reflows
             try {
                 const cs = getComputedStyle(el);
                 if (!cs) return;
 
-                if (!el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
-                    const bg = ctx.parseColorToken(cs.backgroundColor);
+                const rawBgStr = cs.backgroundColor;
+                const hasOpaqueBg = rawBgStr && rawBgStr !== "rgba(0, 0, 0, 0)" && rawBgStr !== "transparent";
+                const rawBgi = cs.backgroundImage;
+                const hasGrad = rawBgi && rawBgi !== "none" && rawBgi.indexOf("gradient") !== -1;
+
+                if (hasOpaqueBg && !el.hasAttribute(ctx.ISLAND_BG_ATTR)) {
+                    const bg = ctx.parseColorToken(rawBgStr);
                     if (bg && bg[3] >= 0.25) {
                         const lum = ctx.perceivedLum(bg);
                         const hsl = ctx.rgbToHsl(bg[0], bg[1], bg[2]);
                         const isLightIsland = state.enhanceDark
                             ? lum >= 0.40
                             : (lum >= 0.33 || (lum >= 0.24 && hsl[1] < 0.22 && bg[3] >= 0.55));
-                        const isAmoledGraySurface = state.enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24;
+                        const isAmoledGraySurface = state.enhanceDark && bg[3] >= 0.45 && lum > 0.008 && lum <= 0.20 && hsl[1] < 0.24 &&
+                            el.tagName && AMOLED_SURFACE_TAGS.has(el.tagName);
                         if (isLightIsland || isAmoledGraySurface) {
-                            const rect = el.getBoundingClientRect();
-                            if ((isLightIsland && rect.width >= 16 && rect.height >= 14) ||
-                                (isAmoledGraySurface && rect.width >= 64 && rect.height >= 28)) {
-                                const remappedBg = ctx.remapRgba(bg, "bg");
-                                if (remappedBg) {
-                                    const prev = el.style.getPropertyValue("background-color") || "";
-                                    writes.push(() => {
-                                        el.setAttribute(ctx.ISLAND_BG_ATTR, "1");
-                                        el.setAttribute("data-uh-orig-inline-bg", prev);
-                                        el.style.setProperty("background-color", remappedBg, "important");
-                                    });
-                                }
+                            const remappedBg = ctx.remapRgba(bg, "bg");
+                            if (remappedBg) {
+                                const prev = el.style.getPropertyValue("background-color") || "";
+                                writes.push(() => {
+                                    el.setAttribute(ctx.ISLAND_BG_ATTR, "1");
+                                    el.setAttribute("data-uh-orig-inline-bg", prev);
+                                    el.style.setProperty("background-color", remappedBg, "important");
+                                });
                             }
                         }
                     }
                 }
 
-                if (cs.backgroundImage && cs.backgroundImage.indexOf("gradient") !== -1 && !el.hasAttribute("data-uh-dk-grad")) {
-                    const remappedGrad = ctx.rewriteColorsInValue(cs.backgroundImage, "bg");
+                if (hasGrad && !el.hasAttribute("data-uh-dk-grad")) {
+                    const remappedGrad = ctx.rewriteColorsInValue(rawBgi, "bg");
                     if (remappedGrad) {
                         const prev = el.style.getPropertyValue("background-image") || "";
                         writes.push(() => {
@@ -186,8 +192,10 @@
                 if (!el.hasAttribute(ctx.ISLAND_FG_ATTR) && tag !== "svg" && tag !== "path") {
                     const fg = ctx.parseColorToken(cs.color);
                     if (fg && fg[3] >= 0.35) {
-                        let remappedFg = ctx.perceivedLum(fg) < (state.enhanceDark ? 0.32 : 0.36) ? ctx.remapRgba(fg, "text") : null;
-                        if (!remappedFg && !state.enhanceDark && ctx.resolveEffectiveBgRgba && ctx.contrastRatio && ctx.liftTextToMinContrast) {
+                        const fgLum = ctx.perceivedLum(fg);
+                        let remappedFg = fgLum < (state.enhanceDark ? 0.34 : 0.38) ? ctx.remapRgba(fg, "text") : null;
+                        // Skip ancestor walk when text is already bright high-contrast light (>= 0.56 lum)
+                        if (!remappedFg && fgLum < 0.56 && !state.enhanceDark && ctx.resolveEffectiveBgRgba && ctx.contrastRatio && ctx.liftTextToMinContrast) {
                             const effBg = ctx.resolveEffectiveBgRgba(el);
                             if (effBg && ctx.perceivedLum(effBg) < 0.35 && ctx.contrastRatio(fg, effBg) < 4.55) {
                                 remappedFg = ctx.liftTextToMinContrast(fg, effBg, 4.6);
@@ -242,6 +250,7 @@
         function ensureIntersectionObserver() {
             if (intersectionObserver || typeof IntersectionObserver === "undefined") return intersectionObserver;
             try {
+                // Ahead-of-scroll 160% pre-buffer converts upcoming elements BEFORE they enter the viewport
                 intersectionObserver = new IntersectionObserver((entries) => {
                     const st = ctx.getState();
                     if (!st.enabled || st.darkBypassed) return;
@@ -261,11 +270,6 @@
                             queuedVisible.clear();
                             return;
                         }
-                        if (C.isUserScrolling && C.isUserScrolling()) {
-                            visibleFlushScheduled = true;
-                            setTimeout(() => requestAnimationFrame(flushVisible), 180);
-                            return;
-                        }
                         const writes = [];
                         const sliceStart = performance.now();
                         let processed = 0;
@@ -273,7 +277,7 @@
                             queuedVisible.delete(el);
                             collectElementWrites(el, cur, true, writes);
                             processed++;
-                            if (processed >= 40 || (performance.now() - sliceStart) > 3.5) break;
+                            if (processed >= 120 || ((processed & 15) === 0 && (performance.now() - sliceStart) >= SLICE_BUDGET_MS)) break;
                         }
                         applyWriteBatch(writes);
                         if (queuedVisible.size > 0 && !visibleFlushScheduled) {
@@ -285,7 +289,7 @@
                         visibleFlushScheduled = true;
                         requestAnimationFrame(flushVisible);
                     }
-                }, { rootMargin: "320px 0px" });
+                }, { rootMargin: "160% 0px 160% 0px" });
             } catch (_e) {
                 intersectionObserver = null;
             }
@@ -373,7 +377,7 @@
                 const io = ensureIntersectionObserver();
                 const deferred = [];
                 const immediateStart = performance.now();
-                const immediateMax = Math.min(total, 260);
+                const immediateMax = Math.min(total, 900);
                 let i = 0;
 
                 for (; i < immediateMax; i++) {
@@ -381,7 +385,7 @@
                     if (!el || SKIP_SWEEP_TAGS.has(el.tagName)) continue;
                     if (!forceRecheck && checkedElements.has(el)) continue;
                     collectElementWrites(el, st, true, writes);
-                    if ((i & 31) === 31 && performance.now() - immediateStart >= SLICE_BUDGET_MS) {
+                    if ((i & 31) === 31 && performance.now() - immediateStart >= INITIAL_PAINT_BUDGET_MS) {
                         i++;
                         break;
                     }

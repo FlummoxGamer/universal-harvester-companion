@@ -113,13 +113,7 @@ fun UhGlobalToolbar(
     }
     val currentDestinationId = backStackEntry?.destination?.id ?: listenerDestId
     val hasVisibleBrowserFragment = remember(backStackEntry, listenerDestId, isHostResumed) {
-        val activity = context as? AppCompatActivity
-        val navHost = activity?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment)
-            ?: activity?.supportFragmentManager?.findFragmentByTag("uh_nav_host")
-        navHost?.childFragmentManager?.fragments?.any { frag ->
-            frag is app.harvester.companion.browser.BrowserFragment &&
-                frag.isAdded && !frag.isHidden && !frag.isRemoving && frag.isResumed
-        } == true
+        (context as? app.harvester.companion.HomeActivity)?.isPersistentBrowserVisible() == true
     }
     val effectiveDestinationId = currentDestinationId
         ?: if (hasVisibleBrowserFragment) R.id.browserFragment else R.id.homeFragment

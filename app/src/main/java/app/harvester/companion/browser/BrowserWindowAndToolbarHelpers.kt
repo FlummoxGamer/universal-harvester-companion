@@ -268,11 +268,9 @@ internal object BrowserWindowController {
                 if (onHandlePageBack()) {
                     return
                 }
-                val nav = try {
-                    NavHostFragment.findNavController(fragment)
-                } catch (_: Exception) {
-                    null
-                }
+                val nav = (fragment.activity as? app.harvester.companion.HomeActivity)
+                    ?.resolveActivityNavController()
+                    ?: runCatching { NavHostFragment.findNavController(fragment) }.getOrNull()
                 if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
                     if (!nav.popBackStack(R.id.homeFragment, false)) {
                         runCatching { nav.navigate(R.id.homeFragment) }

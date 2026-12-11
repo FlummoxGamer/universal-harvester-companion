@@ -27,10 +27,12 @@ android {
     //    - NEVER include internal engineering details (file splits, refactors, CI tweaks)
     //      and NEVER mention third-party browser or product brand names in notes, UI, or comments.
     // 3. Build Environment Guardrail (DO NOT VIOLATE):
-    //    - NEVER run local Gradle/APK builds inside the editor sandbox; leave all APK compilation
-    //      and packaging exclusively to GitHub Actions (.github/workflows/build.yml).
+    //    - NEVER run APK packaging (:app:assemble* / :app:bundle*) locally inside the editor sandbox;
+    //      leave APK packaging exclusively to GitHub Actions (.github/workflows/build.yml).
+    //    - Out-of-tree Kotlin compile checks (:app:compileDevDebugKotlin) may run ONLY when caches
+    //      and build outputs are redirected strictly to /tmp/uh-* with zero files written to the repo.
     //    - NEVER create or leave behind local build artifacts (debug.keystore, debug.keystore.base64,
-    //      .gradle/, .kotlin/, .env, package.json, or local keystore fallbacks in Gradle scripts).
+    //      .gradle/, .kotlin/, build/, .env, package.json, or local keystore fallbacks in Gradle scripts).
     // 4. Compact Modular Architecture & File-Budget Guardrail (MANDATORY — see SKILLS.md):
     //    - NEVER create god files (> 550 lines) AND NEVER spam tiny single-class files per feature.
     //    - Default budget per new feature: 1–3 cohesive Kotlin files (Screen, State/Controller,
@@ -39,8 +41,8 @@ android {
     //    - Add all new Compose-only icons to theme/UhIcons.kt (`UhIconId` + `uhIconPainter(...)`)
     //      instead of creating new single-icon XML drawables; use XML drawables ONLY for Android
     //      system APIs (Notifications, PiP, Launcher, Splash). Never add new XML layouts.
-    versionCode = 258
-    versionName = "2.4.188"
+    versionCode = 259
+    versionName = "2.4.189"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")
@@ -69,7 +71,7 @@ android {
     }
 
     buildFeatures {
-        viewBinding = true
+        viewBinding = false
         buildConfig = true
         compose = true
         resValues = true

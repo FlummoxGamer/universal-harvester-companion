@@ -50,14 +50,24 @@ prefs:
   gfx.webrender.all: true
   gfx.webrender.precache-shaders: true
   gfx.webrender.max-partial-present-rects: 4
+  gfx.webrender.batched-texture-uploads: true
+  gfx.canvas.accelerated: true
+  gfx.canvas.accelerated.cache-items: 4096
+  gfx.canvas.accelerated.cache-size: 256
   media.hardware-video-decoding.enabled: true
   image.decode-immediately.enabled: false
   image.mem.discardable: true
   image.mem.decode_bytes_at_a_time: 262144
   image.mem.surfacecache.max_size_kb: 262144
   layout.css.content-visibility.enabled: true
+  layout.frame_rate: -1
+  dom.image-lazy-loading.enabled: true
   dom.event.coalesce_mouse_move: true
+  dom.event.coalesce_touch_move: true
   general.smoothScroll: true
   layers.async-pan-zoom.enabled: true
+  apz.frame_delay.enabled: false
+  apz.android.chrome_fling_physics.enabled: true
+  apz.touch_start_tolerance: "0.06"
   apz.overscroll.enabled: true
   apz.allow_zooming: true

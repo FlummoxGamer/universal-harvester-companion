@@ -103,17 +103,21 @@
         for (let i = 0; i < container.children.length; i++) {
             const ch = container.children[i];
             if (ch.dataset && ch.dataset.uhCollapsed === "1") continue;
-            if (ch.tagName === "SCRIPT" || ch.tagName === "STYLE" || ch.tagName === "NOSCRIPT" || ch.tagName === "TEMPLATE") continue;
+            if (ch.hidden) continue;
+            const tag = ch.tagName;
+            if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEMPLATE") continue;
+            if (ch.hasAttribute("style")) {
+                const st = ch.style;
+                if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") continue;
+            }
             const chText = (ch.textContent || "").trim();
             if (chText.length > 0 && ORPHAN_AD_LABEL_RE.test(chText) && !ch.querySelector("img, video, a[href], button")) continue;
             if (chText.length > 36 && !ORPHAN_AD_LABEL_RE.test(chText)) return true;
+            const hasRealMedia = !!ch.querySelector("img[src]:not([data-uh-collapsed='1']), video, picture, svg, a[href], button");
+            if (chText.length === 0 && !hasRealMedia) continue;
             try {
                 const cs = getComputedStyle(ch);
                 if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity) === 0) continue;
-                const rect = ch.getBoundingClientRect();
-                if (rect.width <= 4 || rect.height <= 4) continue;
-                const hasRealMedia = !!ch.querySelector("img[src]:not([data-uh-collapsed='1']), video, picture, svg, a[href], button");
-                if (chText.length === 0 && !hasRealMedia) continue;
                 return true;
             } catch (_e) {}
         }
@@ -284,7 +288,7 @@
                 scheduleCollapseSweep();
                 return;
             }
-            collapseRaf = requestAnimationFrame(() => {
+            const runSweep = () => {
                 collapseRaf = 0;
                 if (C.isCompatOrPaused() || isUserScrolling()) return;
                 lastSweepAt = performance.now();
@@ -294,7 +298,12 @@
                     if (C.bustInterstitialAdWalls) C.bustInterstitialAdWalls();
                     if (C.runAnnoyanceKillers) C.runAnnoyanceKillers();
                 }
-            });
+            };
+            if (typeof requestIdleCallback === "function") {
+                collapseRaf = requestIdleCallback(runSweep, { timeout: 600 });
+            } else {
+                collapseRaf = requestAnimationFrame(runSweep);
+            }
         }, waitMs);
     }
 

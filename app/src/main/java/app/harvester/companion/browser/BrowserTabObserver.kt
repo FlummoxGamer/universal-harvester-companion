@@ -48,6 +48,7 @@ internal object BrowserTabObserver {
         scrollCoordinator: BrowserScrollCoordinator? = null,
         surfaceHelper: BrowserSurfaceLifecycleHelper? = null,
         schedulePreviewCapture: (Long) -> Unit,
+        isHostVisibleProvider: () -> Boolean = { true },
     ) {
         var lastTabId: String? = null
         var lastNormalizedHost: String? = null
@@ -117,11 +118,9 @@ internal object BrowserTabObserver {
                                     runCatching { engineViewProvider()?.release() }
                                     if (!navigatedHomeOnEmpty && fragment.isAdded) {
                                         navigatedHomeOnEmpty = true
-                                        val nav = try {
-                                            NavHostFragment.findNavController(fragment)
-                                        } catch (_: Exception) {
-                                            null
-                                        }
+                                        val nav = (fragment.activity as? app.harvester.companion.HomeActivity)
+                                            ?.resolveActivityNavController()
+                                            ?: runCatching { NavHostFragment.findNavController(fragment) }.getOrNull()
                                         if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
                                             if (!nav.popBackStack(R.id.homeFragment, false)) {
                                                 nav.navigate(R.id.homeFragment)
@@ -199,7 +198,7 @@ internal object BrowserTabObserver {
                             val isSwitchBetweenTabs = tabChanged && lastTabId != null
                             if (isSwitchBetweenTabs) {
                                 UhNavigationCompatState.clearLiveNavigationTarget()
-                                if (!viewModel.isEditing.value && !fragment.isHidden) {
+                                if (!viewModel.isEditing.value && !fragment.isHidden && isHostVisibleProvider()) {
                                     snapshotController?.holdSnapshot(
                                         overlay = previewOverlayProvider(),
                                         tabId = tab.id,
@@ -251,8 +250,9 @@ internal object BrowserTabObserver {
                                     }
                                 }
                                 if (tabChanged) {
-                                    compositorHelper.setSessionActive(currentSession, true)
-                                    if (isSwitchBetweenTabs) {
+                                    val visibleNow = isHostVisibleProvider() && !fragment.isHidden && !viewModel.isEditing.value
+                                    compositorHelper.setSessionActive(currentSession, visibleNow)
+                                    if (isSwitchBetweenTabs && visibleNow) {
                                         snapshotController?.releaseAfterFirstPaint(
                                             overlay = previewOverlayProvider(),
                                             engineView = engineViewProvider(),
@@ -260,7 +260,9 @@ internal object BrowserTabObserver {
                                         )
                                     }
                                 }
-                                if (tabChanged && !content.loading && content.url.isNotBlank() && content.url != "about:blank") {
+                                if (tabChanged && isHostVisibleProvider() && !content.loading &&
+                                    content.url.isNotBlank() && content.url != "about:blank"
+                                ) {
                                     schedulePreviewCapture(350L)
                                 }
                             }

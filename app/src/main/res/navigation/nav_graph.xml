@@ -7,7 +7,7 @@
 
     <fragment
         android:id="@+id/homeFragment"
-        android:name="app.harvester.companion.home.HomeFragment">
+        android:name="app.harvester.companion.home.host.HostRouteAnchorFragment">
         <action
             android:id="@+id/action_homeFragment_to_browserFragment"
             app:destination="@id/browserFragment" />
@@ -15,8 +15,7 @@
 
     <fragment
         android:id="@+id/browserFragment"
-        android:name="app.harvester.companion.browser.BrowserFragment"
-        tools:layout="@layout/fragment_browser">
+        android:name="app.harvester.companion.home.host.HostRouteAnchorFragment">
         <argument
             android:name="url"
             app:argType="string"

@@ -108,21 +108,9 @@
             return kept.length > 0 ? kept.join(", ") : "sans-serif";
         };
 
-        const measureWithSanitizedFont = (el, readFn) => {
-            const st = el && el.style;
-            const rawFam = st && st.fontFamily;
-            if (!rawFam) return readFn.call(el);
-            const safeFam = sanitizeFontFamilyList(rawFam);
-            if (!safeFam) return readFn.call(el);
-            let prevPriority = "";
-            try { prevPriority = st.getPropertyPriority("font-family") || ""; } catch (_e) {}
-            try {
-                st.setProperty("font-family", safeFam, prevPriority);
-                return readFn.call(el);
-            } finally {
-                try { st.setProperty("font-family", rawFam, prevPriority); } catch (_e) {}
-            }
-        };
+        // Native Gecko C++ layout.css.font-visibility.* = 1 + C++ FPP already isolate
+        // system fonts before layout runs—never mutate el.style.fontFamily inside layout
+        // getters (which forces 2x full-page reflows per measurement on button clusters).
 
         let cachedSeed = "";
         let cachedRectJitter = 0;
@@ -136,7 +124,7 @@
             return cachedRectJitter;
         };
         const getTagJitter = (tag) => {
-            let j = getRectJitter();
+            const j = getRectJitter();
             if (!tag) return j;
             let extra = tagJitterCache.get(tag);
             if (extra === undefined) {
@@ -165,47 +153,28 @@
             }
         } catch (_e) {}
 
-        // Channel 2) HTMLElement.prototype.offsetWidth / offsetHeight
-        try {
-            if (typeof win.HTMLElement !== "undefined" && win.HTMLElement.prototype) {
-                const htmlProto = win.HTMLElement.prototype;
-                const origOwDesc = Object.getOwnPropertyDescriptor(htmlProto, "offsetWidth");
-                const origOhDesc = Object.getOwnPropertyDescriptor(htmlProto, "offsetHeight");
+        // Channel 2) offsetWidth / offsetHeight run natively in C++ with
+        // layout.css.font-visibility.* = 1 (zero JS wrapper overhead, zero reflows).
 
-                if (origOwDesc && typeof origOwDesc.get === "function") {
-                    const origOw = origOwDesc.get;
-                    defineProtoGetter(htmlProto, "offsetWidth", function () {
-                        if (fpState.disabled) return origOw.call(this);
-                        try {
-                            return measureWithSanitizedFont(this, origOw);
-                        } catch (_e) {
-                            return origOw.call(this);
-                        }
-                    });
-                }
-                if (origOhDesc && typeof origOhDesc.get === "function") {
-                    const origOh = origOhDesc.get;
-                    defineProtoGetter(htmlProto, "offsetHeight", function () {
-                        if (fpState.disabled) return origOh.call(this);
-                        try {
-                            return measureWithSanitizedFont(this, origOh);
-                        } catch (_e) {
-                            return origOh.call(this);
-                        }
-                    });
-                }
-            }
-        } catch (_e) {}
-
-        // Channel 3) Element.prototype.getBoundingClientRect / getClientRects
+        // Channel 3) Element.prototype.getBoundingClientRect / getClientRects (zero-reflow fast path)
         try {
             if (typeof win.Element !== "undefined" && win.Element.prototype) {
                 const elProto = win.Element.prototype;
-                const farbleRect = (r, tag) => {
-                    if (!r || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) return r;
+                const DOMRectCtor = win.DOMRect;
+                const hasAttrFn = elProto.hasAttribute;
+
+                const readInlineFontTag = (el) => {
+                    if (!el || typeof hasAttrFn !== "function" || !hasAttrFn.call(el, "style")) return "";
+                    const rawFam = el.style && el.style.fontFamily;
+                    if (!rawFam) return "";
+                    const commaIdx = rawFam.indexOf(",");
+                    return cleanFamilyToken(commaIdx === -1 ? rawFam : rawFam.slice(0, commaIdx));
+                };
+
+                const farbleRect = (r, j) => {
+                    if (!r || !DOMRectCtor || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) return r;
                     try {
-                        const j = getTagJitter(tag);
-                        return new win.DOMRect(r.x + j, r.y + j, r.width + j, r.height + j);
+                        return new DOMRectCtor(r.x + j, r.y + j, r.width + j, r.height + j);
                     } catch (_e) {
                         return r;
                     }
@@ -214,13 +183,13 @@
                 if (typeof elProto.getBoundingClientRect === "function") {
                     const origElBcr = elProto.getBoundingClientRect;
                     elProto.getBoundingClientRect = cloak(function getBoundingClientRect() {
-                        if (fpState.disabled) return origElBcr.apply(this, arguments);
+                        const rect = origElBcr.apply(this, arguments);
+                        if (fpState.disabled || !rect) return rect;
                         try {
-                            const rawFam = this && this.style && this.style.fontFamily;
-                            const rect = rawFam ? measureWithSanitizedFont(this, origElBcr) : origElBcr.apply(this, arguments);
-                            return rawFam ? farbleRect(rect, cleanFamilyToken(rawFam.split(",")[0])) : farbleRect(rect, "");
+                            const tag = readInlineFontTag(this);
+                            return farbleRect(rect, tag ? getTagJitter(tag) : getRectJitter());
                         } catch (_e) {
-                            return origElBcr.apply(this, arguments);
+                            return rect;
                         }
                     }, "getBoundingClientRect", 0);
                 }
@@ -228,14 +197,13 @@
                 if (typeof elProto.getClientRects === "function") {
                     const origElRects = elProto.getClientRects;
                     elProto.getClientRects = cloak(function getClientRects() {
-                        if (fpState.disabled) return origElRects.apply(this, arguments);
+                        const list = origElRects.apply(this, arguments);
+                        if (fpState.disabled || !list || list.length === 0) return list;
                         try {
-                            const rawFam = this && this.style && this.style.fontFamily;
-                            const list = rawFam ? measureWithSanitizedFont(this, origElRects) : origElRects.apply(this, arguments);
-                            if (!list || list.length === 0) return list;
-                            const tag = rawFam ? cleanFamilyToken(rawFam.split(",")[0]) : "";
-                            const arr = [];
-                            for (let i = 0; i < list.length; i++) arr.push(farbleRect(list[i], tag));
+                            const tag = readInlineFontTag(this);
+                            const j = tag ? getTagJitter(tag) : getRectJitter();
+                            const arr = new Array(list.length);
+                            for (let i = 0; i < list.length; i++) arr[i] = farbleRect(list[i], j);
                             const out = toPageVal(arr);
                             try {
                                 Object.defineProperty(out, "item", {
@@ -245,7 +213,7 @@
                             } catch (_e) {}
                             return out;
                         } catch (_e) {
-                            return origElRects.apply(this, arguments);
+                            return list;
                         }
                     }, "getClientRects", 0);
                 }

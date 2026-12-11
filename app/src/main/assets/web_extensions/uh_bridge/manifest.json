@@ -66,7 +66,6 @@
                 "cs_userscript_page_client.js",
                 "cs_userscript_page_bridge.js",
                 "cs_userscript_env.js",
-                "cs_userscript_install.js",
                 "content.js"
             ],
             "run_at": "document_start",
@@ -76,6 +75,7 @@
         {
             "matches": ["<all_urls>"],
             "js": [
+                "cs_userscript_install.js",
                 "cs_annoyances.js",
                 "cs_translate_dom.js",
                 "cs_translate_transport.js",

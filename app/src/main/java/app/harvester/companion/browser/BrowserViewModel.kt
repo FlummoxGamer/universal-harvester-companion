@@ -93,6 +93,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode: StateFlow<Boolean> = _isInPipMode.asStateFlow()
 
+    private val _isHomeLayerActive = MutableStateFlow(true)
+    val isHomeLayerActive: StateFlow<Boolean> = _isHomeLayerActive.asStateFlow()
+
     val isBarBottom: StateFlow<Boolean> = SettingsPrefs.addressBarBottomFlow(context)
     val isAutoHideBarEnabled: StateFlow<Boolean> = SettingsPrefs.autoHideBarFlow(context)
     val isSwipeFullscreenEnabled: StateFlow<Boolean> = SettingsPrefs.swipeFullscreenFlow(context)
@@ -220,6 +223,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setPendingUrl(url: String) { _pendingUrl.value = url }
     fun clearPendingUrl() { _pendingUrl.value = "" }
     fun setPipMode(inPip: Boolean) { _isInPipMode.value = inPip }
+    fun setHomeLayerActive(active: Boolean) { _isHomeLayerActive.value = active }
 
     fun enterEditMode(currentUrl: String) {
         toolbarMotion.setImmersiveFullscreen(false)

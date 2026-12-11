@@ -60,11 +60,24 @@
         return false;
     }
 
+    function hasDualColorSchemeMeta() {
+        try {
+            const metas = document.querySelectorAll("meta[name='color-scheme'], meta[name='supported-color-schemes']");
+            for (let i = 0; i < metas.length; i++) {
+                const c = (metas[i].getAttribute("content") || "").toLowerCase().trim();
+                if (/\bdark\b/.test(c)) return true;
+            }
+        } catch (_e) {}
+        return false;
+    }
+
     function detectNativeDarkWithoutFlash(baseStyleId, rulesStyleId, islandBgAttr) {
         try {
             const hasExplicitDarkOnlyMeta = hasExplicitDarkMeta();
+            const prefersDarkActive = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+            const hasDualDarkMeta = prefersDarkActive && hasDualColorSchemeMeta();
 
-            let nativeDarkBgScore = 0;
+            let nativeDarkBgScore = hasDualDarkMeta ? 2 : 0;
             let nativeLightBgScore = 0;
             let nativeLightText = false;
 
@@ -94,15 +107,49 @@
                 const mid = middleContainers[i];
                 if (!mid || mid.id === "uh-reader-overlay-root" || mid.hasAttribute(islandBgAttr)) continue;
                 try {
-                    const mRect = mid.getBoundingClientRect();
-                    if (mRect.width < 90 || mRect.height < 36) continue;
                     const mBg = DC.parseColorToken(getComputedStyle(mid).backgroundColor);
-                    if (mBg && mBg[3] >= 0.35 && DC.perceivedLum(mBg) >= 0.45) {
-                        nativeLightBgScore += 3;
-                        break;
-                    }
+                    if (!mBg || mBg[3] < 0.35 || DC.perceivedLum(mBg) < 0.45) continue;
+                    if ((mid.clientWidth || 0) < 90 || (mid.clientHeight || 0) < 36) continue;
+                    nativeLightBgScore += 3;
+                    break;
                 } catch (_e) {}
             }
+
+            const inspectRules = (rules, depth) => {
+                if (!rules || depth > 3) return;
+                const maxR = Math.min(rules.length, 320);
+                for (let rIdx = 0; rIdx < maxR; rIdx++) {
+                    const r = rules[rIdx];
+                    if (!r) continue;
+                    if (r.type === 1 && r.selectorText) {
+                        const sel = r.selectorText.trim();
+                        const isRootSel = /^(html|body|:root)(\s*,\s*(html|body|:root))*$/i.test(sel);
+                        const isMidSel = /^(main|article|#main|#content|\.content|\.main-content|\.page|#page|#app|#root|#__next)$/i.test(sel);
+                        if (isRootSel || isMidSel) {
+                            const bgc = r.style && (r.style.backgroundColor || r.style.background);
+                            const p = DC.parseColorToken(bgc);
+                            if (p && p[3] >= 0.35) {
+                                const lum = DC.perceivedLum(p);
+                                if (isRootSel && lum < 0.24) nativeDarkBgScore += 2;
+                                else if (lum > 0.52) nativeLightBgScore += (isMidSel ? 3 : 2);
+                            }
+                            if (isRootSel) {
+                                const col = r.style && r.style.color;
+                                const pc = DC.parseColorToken(col);
+                                if (pc && pc[3] >= 0.4 && DC.perceivedLum(pc) > 0.65) {
+                                    nativeLightText = true;
+                                }
+                            }
+                        }
+                    } else if (r.type === 4 && r.conditionText && /prefers-color-scheme\s*:\s*dark/i.test(r.conditionText)) {
+                        if (prefersDarkActive && r.cssRules && r.cssRules.length > 0) {
+                            nativeDarkBgScore += 2;
+                        }
+                    } else if (r.cssRules && r.cssRules.length > 0 && r.type !== 4) {
+                        inspectRules(r.cssRules, depth + 1);
+                    }
+                }
+            };
 
             if (document.styleSheets) {
                 const maxSheets = Math.min(document.styleSheets.length, 24);
@@ -112,44 +159,7 @@
                     const id = sheet.ownerNode.id || "";
                     if (id === baseStyleId || id === rulesStyleId) continue;
                     try {
-                        const rules = sheet.cssRules;
-                        if (!rules) continue;
-                        const maxR = Math.min(rules.length, 300);
-                        for (let rIdx = 0; rIdx < maxR; rIdx++) {
-                            const r = rules[rIdx];
-                            if (r.type === 1 && r.selectorText) {
-                                const sel = r.selectorText.trim();
-                                const isRootSel = /^(html|body|:root)(\s*,\s*(html|body|:root))*$/i.test(sel);
-                                const isMidSel = /^(main|article|#main|#content|\.content|\.main-content|\.page|#page|#app|#root|#__next)$/i.test(sel);
-                                if (isRootSel || isMidSel) {
-                                    const bgc = r.style && (r.style.backgroundColor || r.style.background);
-                                    const p = DC.parseColorToken(bgc);
-                                    if (p && p[3] >= 0.35) {
-                                        const lum = DC.perceivedLum(p);
-                                        if (isRootSel && lum < 0.24) nativeDarkBgScore += 2;
-                                        else if (lum > 0.52) nativeLightBgScore += (isMidSel ? 3 : 2);
-                                    }
-                                    if (isRootSel) {
-                                        const col = r.style && r.style.color;
-                                        const pc = DC.parseColorToken(col);
-                                        if (pc && pc[3] >= 0.4 && DC.perceivedLum(pc) > 0.65) {
-                                            nativeLightText = true;
-                                        }
-                                    }
-                                }
-                            } else if (r.type === 4 && r.conditionText && /prefers-color-scheme\s*:\s*dark/i.test(r.conditionText)) {
-                                const inner = r.cssRules;
-                                if (inner) {
-                                    for (let j = 0; j < Math.min(inner.length, 40); j++) {
-                                        const ir = inner[j];
-                                        if (ir.type === 1 && ir.selectorText && /\b(html|body|:root)\b/i.test(ir.selectorText)) {
-                                            nativeDarkBgScore += 2;
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        if (sheet.cssRules) inspectRules(sheet.cssRules, 0);
                     } catch (_e) {}
                 }
             }

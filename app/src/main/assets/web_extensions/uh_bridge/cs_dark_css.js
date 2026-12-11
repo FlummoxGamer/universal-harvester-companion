@@ -46,22 +46,115 @@
         return res;
     }
 
+    // Page-wide custom-property usage role index: maps `--obfuscatedVar` -> "text" | "svg" | "border" | "shadow" | "bg"
+    // based on actual property consumption (`color: var(--YLNNHc)`), solving obfuscated search-engine variables.
+    const varRoleIndex = new Map();
+    const VAR_REF_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/g;
+    const ROLE_PRIORITY = { bg: 1, shadow: 2, border: 3, svg: 4, text: 5 };
+
+    function recordVarRole(varName, role) {
+        if (!varName || !role) return false;
+        const prev = varRoleIndex.get(varName);
+        if (!prev || (ROLE_PRIORITY[role] || 0) > (ROLE_PRIORITY[prev] || 0)) {
+            varRoleIndex.set(varName, role);
+            return prev !== role;
+        }
+        return false;
+    }
+
+    function roleForPropertyName(propLower) {
+        if (propLower === "color" || propLower === "caret-color" || propLower === "text-decoration-color") return "text";
+        if (propLower === "fill" || propLower === "stroke") return "svg";
+        if (
+            propLower === "border-color" || propLower === "border-top-color" || propLower === "border-right-color" ||
+            propLower === "border-bottom-color" || propLower === "border-left-color" || propLower === "border" ||
+            propLower === "border-top" || propLower === "border-right" || propLower === "border-bottom" ||
+            propLower === "border-left" || propLower === "outline-color" || propLower === "outline" ||
+            propLower === "column-rule-color"
+        ) return "border";
+        if (propLower === "box-shadow") return "shadow";
+        if (propLower === "background-color" || propLower === "background" || propLower === "background-image") return "bg";
+        return "";
+    }
+
+    function indexVarsInDeclaration(rawProp, rawVal) {
+        if (!rawProp || !rawVal || rawVal.indexOf("var(") === -1) return false;
+        const propLower = rawProp.trim().toLowerCase();
+        if (propLower.startsWith("--")) return false;
+        const role = roleForPropertyName(propLower);
+        if (!role) return false;
+        let updated = false;
+        VAR_REF_RE.lastIndex = 0;
+        let m;
+        while ((m = VAR_REF_RE.exec(rawVal)) !== null) {
+            if (recordVarRole(m[1], role)) updated = true;
+        }
+        return updated;
+    }
+
+    function indexRuleListVarRoles(rules) {
+        if (!rules) return false;
+        let updated = false;
+        const max = Math.min(rules.length, 25000);
+        for (let i = 0; i < max; i++) {
+            const rule = rules[i];
+            if (!rule) continue;
+            if (rule.type === 1 && rule.style) {
+                const st = rule.style;
+                const len = st.length || 0;
+                for (let j = 0; j < len; j++) {
+                    const p = st.item(j);
+                    if (!p || p.charCodeAt(0) === 45) continue; // skip --custom props
+                    const v = st.getPropertyValue(p);
+                    if (v && v.indexOf("var(") !== -1 && indexVarsInDeclaration(p, v)) {
+                        updated = true;
+                    }
+                }
+            }
+            if (rule.cssRules && rule.cssRules.length > 0) {
+                if (rule.type === 4 && /prefers-color-scheme\s*:\s*light/i.test(rule.conditionText || "")) continue;
+                if (indexRuleListVarRoles(rule.cssRules)) updated = true;
+            }
+        }
+        return updated;
+    }
+
+    function indexRawCssVarRoles(rawCss) {
+        if (!rawCss || rawCss.indexOf("var(") === -1) return false;
+        let updated = false;
+        const declRe = /([a-z-]+)\s*:\s*([^;{}]*var\(\s*--[^;{}]*)/gi;
+        let m;
+        while ((m = declRe.exec(rawCss)) !== null) {
+            if (indexVarsInDeclaration(m[1], m[2])) updated = true;
+        }
+        return updated;
+    }
+
+    function resetVarRoleIndex() {
+        varRoleIndex.clear();
+    }
+
     function processPropValue(rawProp, rawVal, outProps, enhanceDark, siteMode) {
-        const prop = rawProp.trim().toLowerCase();
+        const trimmedProp = rawProp.trim();
+        const prop = trimmedProp.toLowerCase();
         const val = rawVal.replace(/\s*!important\s*$/i, "").trim();
         if (!val) return;
 
-        if (rawProp.trim().startsWith("--")) {
-            let role = "bg";
-            if (/text|fg|foreground|ink|font|label|title|heading|muted|subtext/i.test(prop)) {
-                role = "text";
-            } else if (/border|divider|outline|hairline|stroke|line/i.test(prop)) {
-                role = "border";
-            } else if (/shadow/i.test(prop)) {
-                role = "shadow";
+        if (trimmedProp.startsWith("--")) {
+            let role = varRoleIndex.get(trimmedProp) || "";
+            if (!role) {
+                if (/text|fg|foreground|ink|font|label|title|heading|muted|subtext|link|anchor|caption|placeholder|icon/i.test(prop)) {
+                    role = "text";
+                } else if (/border|divider|outline|hairline|stroke|line|separator/i.test(prop)) {
+                    role = "border";
+                } else if (/shadow/i.test(prop)) {
+                    role = "shadow";
+                } else {
+                    role = "bg";
+                }
             }
             const nextVar = DC.rewriteColorsInValue(val, role, enhanceDark, siteMode);
-            if (nextVar) outProps.push(rawProp.trim() + ": " + nextVar);
+            if (nextVar) outProps.push(trimmedProp + ": " + nextVar);
             return;
         }
 
@@ -155,31 +248,67 @@
         return scoped.join(", ");
     }
 
-    function processCssRuleList(rules, outCssParts, enhanceDark, siteMode, activeClass) {
+    function resolveGroupingHeader(rule) {
+        if (!rule) return "";
+        const ctor = (rule.constructor && rule.constructor.name) || "";
+        if (rule.type === 4 || ctor === "CSSMediaRule") {
+            const cond = rule.conditionText || "";
+            if (/prefers-color-scheme\s*:\s*light/i.test(cond)) return "__SKIP__";
+            return cond ? ("@media " + cond) : "";
+        }
+        if (rule.type === 12 || ctor === "CSSSupportsRule") {
+            return "@supports " + (rule.conditionText || "");
+        }
+        if (ctor === "CSSContainerRule") {
+            const prefix = rule.containerName ? (rule.containerName + " ") : "";
+            const cond = rule.containerQuery || rule.conditionText || "";
+            return cond ? ("@container " + prefix + cond) : "";
+        }
+        if (ctor === "CSSLayerBlockRule") {
+            // Unwrap @layer so our transformed rules win cascade cleanly regardless of layer order
+            return "";
+        }
+        if (ctor === "CSSScopeRule") {
+            const start = rule.start ? ("(" + rule.start + ")") : "";
+            const end = rule.end ? (" to (" + rule.end + ")") : "";
+            return (start || end) ? ("@scope " + start + end).trim() : "";
+        }
+        if (ctor === "CSSStartingStyleRule") {
+            return "@starting-style";
+        }
+        return "";
+    }
+
+    function processCssRuleList(rules, outCssParts, enhanceDark, siteMode, activeClass, isNestedInStyle) {
         if (!rules) return;
-        const max = Math.min(rules.length, 2400);
+        const max = Math.min(rules.length, 25000);
         for (let i = 0; i < max; i++) {
             const rule = rules[i];
             if (!rule) continue;
             if (rule.type === 1) {
                 const decl = transformDeclarationBlock(rule.style, true, enhanceDark, siteMode);
-                if (decl) {
-                    const sel = scopeSelector(rule.selectorText, activeClass);
-                    if (sel) outCssParts.push(sel + " { " + decl + "; }");
+                const nestedParts = [];
+                if (rule.cssRules && rule.cssRules.length > 0) {
+                    processCssRuleList(rule.cssRules, nestedParts, enhanceDark, siteMode, activeClass, true);
                 }
-            } else if (rule.type === 4) {
-                const cond = rule.conditionText || "";
-                if (/prefers-color-scheme\s*:\s*light/i.test(cond)) continue;
-                const innerParts = [];
-                processCssRuleList(rule.cssRules, innerParts, enhanceDark, siteMode, activeClass);
-                if (innerParts.length > 0) {
-                    outCssParts.push("@media " + cond + " {\n" + innerParts.join("\n") + "\n}");
+                if (decl || nestedParts.length > 0) {
+                    const sel = isNestedInStyle ? (rule.selectorText || "") : scopeSelector(rule.selectorText, activeClass);
+                    if (sel) {
+                        const body = (decl ? (decl + ";") : "") + (nestedParts.length > 0 ? ("\n" + nestedParts.join("\n")) : "");
+                        outCssParts.push(sel + " { " + body + " }");
+                    }
                 }
-            } else if (rule.type === 12) {
+            } else if (rule.cssRules && rule.cssRules.length > 0) {
+                const header = resolveGroupingHeader(rule);
+                if (header === "__SKIP__") continue;
                 const innerParts = [];
-                processCssRuleList(rule.cssRules, innerParts, enhanceDark, siteMode, activeClass);
+                processCssRuleList(rule.cssRules, innerParts, enhanceDark, siteMode, activeClass, isNestedInStyle);
                 if (innerParts.length > 0) {
-                    outCssParts.push("@supports " + (rule.conditionText || "") + " {\n" + innerParts.join("\n") + "\n}");
+                    if (header) {
+                        outCssParts.push(header + " {\n" + innerParts.join("\n") + "\n}");
+                    } else {
+                        for (let k = 0; k < innerParts.length; k++) outCssParts.push(innerParts[k]);
+                    }
                 }
             }
         }
@@ -211,6 +340,7 @@
     function transformRawCssText(rawCss, enhanceDark, siteMode, activeClass) {
         if (!rawCss || rawCss.length < 4) return "";
         const css = stripCssComments(rawCss);
+        indexRawCssVarRoles(css);
         const out = [];
         const n = css.length;
 
@@ -232,7 +362,9 @@
                     const header = buf.trim();
                     buf = "";
                     idx++;
-                    if (header.startsWith("@media") || header.startsWith("@supports") || header.startsWith("@layer")) {
+                    const isGroupAtRule = header.startsWith("@media") || header.startsWith("@supports") ||
+                        header.startsWith("@layer") || header.startsWith("@container") || header.startsWith("@scope");
+                    if (isGroupAtRule) {
                         if (header.startsWith("@media") && /prefers-color-scheme\s*:\s*light/i.test(header)) {
                             idx = Math.min(n, findClosingBrace(css, idx) + 1);
                             continue;
@@ -240,7 +372,13 @@
                         const nestedStart = out.length;
                         idx = parseBlock(idx, "}").next;
                         const nested = out.splice(nestedStart);
-                        if (nested.length > 0) out.push(header + " {\n" + nested.join("\n") + "\n}");
+                        if (nested.length > 0) {
+                            if (header.startsWith("@layer")) {
+                                for (let k = 0; k < nested.length; k++) out.push(nested[k]);
+                            } else {
+                                out.push(header + " {\n" + nested.join("\n") + "\n}");
+                            }
+                        }
                         continue;
                     }
                     if (header.startsWith("@")) {
@@ -274,6 +412,9 @@
         scopeSelector,
         transformDeclarationBlock,
         processCssRuleList,
-        transformRawCssText
+        transformRawCssText,
+        indexRuleListVarRoles,
+        indexRawCssVarRoles,
+        resetVarRoleIndex
     });
 })(globalThis.__uhCs);

@@ -128,21 +128,35 @@
         }, 250);
     }
 
+    let mediaProgressInterval = 0;
+
+    function syncMediaProgressTimer() {
+        const playing = Boolean(activeMediaEl && activeMediaEl.isConnected && !activeMediaEl.paused && !activeMediaEl.ended);
+        if (playing && !mediaProgressInterval) {
+            mediaProgressInterval = setInterval(() => {
+                if (!activeMediaEl || !activeMediaEl.isConnected || activeMediaEl.paused || activeMediaEl.ended) {
+                    clearInterval(mediaProgressInterval);
+                    mediaProgressInterval = 0;
+                    return;
+                }
+                reportMediaStateNow();
+            }, 2000);
+        } else if (!playing && mediaProgressInterval) {
+            clearInterval(mediaProgressInterval);
+            mediaProgressInterval = 0;
+        }
+    }
+
     ["play", "playing", "pause", "ended", "loadedmetadata", "durationchange", "seeked"].forEach((evt) => {
         document.addEventListener(evt, (e) => {
             const t = e && e.target;
             if (t && (t.tagName === "VIDEO" || t.tagName === "AUDIO")) {
                 activeMediaEl = t;
+                syncMediaProgressTimer();
                 scheduleMediaReport();
             }
         }, true);
     });
-
-    setInterval(() => {
-        if (activeMediaEl && !activeMediaEl.paused && !activeMediaEl.ended) {
-            reportMediaStateNow();
-        }
-    }, 2000);
 
     function handleMediaControlAction(msg) {
         const el = activeMediaEl || findPrimaryMediaElement();

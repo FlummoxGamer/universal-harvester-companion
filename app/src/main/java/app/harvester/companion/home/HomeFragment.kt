@@ -11,13 +11,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.ViewCompositionStrategy
@@ -26,7 +23,7 @@ import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
 import androidx.navigation.NavController
 import androidx.navigation.fragment.findNavController
-import app.harvester.companion.R
+import app.harvester.companion.HomeActivity
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.WallpaperStore
@@ -84,25 +81,8 @@ class HomeFragment : Fragment() {
                 else -> wallpaperState.isBottomDark?.let { !it }
             }
 
-            // Track whether HomeFragment is the active top destination so motion video pauses off Home
-            var isHomeDestination by remember { mutableStateOf(true) }
-            DisposableEffect(this@HomeFragment) {
-                val navController = try {
-                    findNavController()
-                } catch (_: Exception) {
-                    null
-                }
-                val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
-                    isHomeDestination = destination.id == R.id.homeFragment
-                }
-                navController?.let {
-                    isHomeDestination = it.currentDestination?.id == R.id.homeFragment
-                    it.addOnDestinationChangedListener(listener)
-                }
-                onDispose {
-                    navController?.removeOnDestinationChangedListener(listener)
-                }
-            }
+            // Persistent Home layer active state driven synchronously by HomeActivityNavHelper
+            val isHomeDestination by browserViewModel.isHomeLayerActive.collectAsState()
 
             LaunchedEffect(isHomeDestination, browserState?.tabs?.size, selectedTab?.content?.url) {
                 if (isHomeDestination) {
@@ -152,18 +132,20 @@ class HomeFragment : Fragment() {
                         wallpaperState = wallpaperState,
                         isWallpaperPlaybackActive = isHomeDestination && !isEditing,
                         onShortcutOpen = { url ->
+                            val nav = resolveNavController() ?: return@HomeScreen
                             HomeTabLauncher.openUrlFromHome(
                                 context = requireContext(),
-                                navController = findNavController(),
+                                navController = nav,
                                 viewModel = browserViewModel,
                                 url = url,
                                 isPrivate = isPrivateHome,
                             )
                         },
                         onContinueItemOpen = { item ->
+                            val nav = resolveNavController() ?: return@HomeScreen
                             HomeTabLauncher.openContinueItemFromHome(
                                 context = requireContext(),
-                                navController = findNavController(),
+                                navController = nav,
                                 viewModel = browserViewModel,
                                 url = item.url,
                                 existingTabId = item.openTabId,
@@ -179,9 +161,10 @@ class HomeFragment : Fragment() {
                             ).show()
                         },
                         onContinueItemOpenInNewTab = { item ->
+                            val nav = resolveNavController() ?: return@HomeScreen
                             HomeTabLauncher.openUrlFromHome(
                                 context = requireContext(),
-                                navController = findNavController(),
+                                navController = nav,
                                 viewModel = browserViewModel,
                                 url = item.url,
                                 isPrivate = isPrivateHome,
@@ -199,6 +182,10 @@ class HomeFragment : Fragment() {
             }
         }
     }
+
+    private fun resolveNavController(): NavController? =
+        (activity as? HomeActivity)?.resolveActivityNavController()
+            ?: runCatching { findNavController() }.getOrNull()
 
     private var cachedVideoFramePath: String? = null
     private var cachedVideoFrameBitmap: Bitmap? = null

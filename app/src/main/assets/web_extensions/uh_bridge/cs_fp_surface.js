@@ -10,10 +10,16 @@
         const win = utils.win || window;
         const { cloak, defineProtoGetter, toPageVal } = utils;
 
+        let cachedUaStr = "";
+        let cachedDesktopFlag = false;
         const isDesktopMode = () => {
             try {
                 const ua = String((win.navigator && win.navigator.userAgent) || "");
-                return /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(ua) && !/Android|Mobile/i.test(ua);
+                if (ua !== cachedUaStr) {
+                    cachedUaStr = ua;
+                    cachedDesktopFlag = /X11;\s*Linux|Windows\s+NT|Macintosh/i.test(ua) && !/Android|Mobile/i.test(ua);
+                }
+                return cachedDesktopFlag;
             } catch (_e) {
                 return false;
             }
@@ -440,13 +446,25 @@
                         : null;
                 };
 
+                const elHasAttr = typeof win.Element !== "undefined" && win.Element.prototype && win.Element.prototype.hasAttribute;
+
                 win.getComputedStyle = cloak(function getComputedStyle(el) {
                     const styleDecl = origGetComputedStyle.apply(this, arguments);
-                    if (fpState.disabled || !styleDecl || !el || !el.style) return styleDecl;
+                    if (fpState.disabled || !styleDecl || !el) return styleDecl;
+                    // Fast O(1) bitflag check avoids lazily allocating CSSStyleDeclaration on 95%+ of calls
+                    if (typeof elHasAttr === "function") {
+                        try {
+                            if (!elHasAttr.call(el, "style")) return styleDecl;
+                        } catch (_e) {
+                            return styleDecl;
+                        }
+                    }
+                    const inlineSt = el.style;
+                    if (!inlineSt) return styleDecl;
                     try {
-                        const colorSub = lookupSysColor(el.style.color);
-                        const bgSub = lookupSysColor(el.style.backgroundColor);
-                        const borderSub = lookupSysColor(el.style.borderColor);
+                        const colorSub = lookupSysColor(inlineSt.color);
+                        const bgSub = lookupSysColor(inlineSt.backgroundColor);
+                        const borderSub = lookupSysColor(inlineSt.borderColor);
                         if (!colorSub && !bgSub && !borderSub) return styleDecl;
 
                         const overrides = {};

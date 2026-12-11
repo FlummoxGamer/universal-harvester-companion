@@ -5,11 +5,13 @@ import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.os.Bundle
 import android.view.MotionEvent
+import android.view.View
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
@@ -18,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentContainerView
@@ -78,7 +81,10 @@ class HomeActivity : AppCompatActivity() {
         splashScreen.setKeepOnScreenCondition { false }
         splashScreen.setOnExitAnimationListener { provider -> provider.remove() }
 
-        navHelper = HomeActivityNavHelper(this) { destId, browserVisible ->
+        navHelper = HomeActivityNavHelper(
+            activity = this,
+            browserViewModel = browserViewModel,
+        ) { destId, browserVisible ->
             if (destId != null) trackedDestinationId = destId
             isBrowserFragmentVisible = browserVisible
         }.also { it.register() }
@@ -131,7 +137,12 @@ class HomeActivity : AppCompatActivity() {
         }
 
         windowController.observeImmersiveFullscreen(lifecycleScope)
-        HomeBackNavigator(this, browserViewModel) { navControllerState }.register()
+        HomeBackNavigator(
+            activity = this,
+            browserViewModel = browserViewModel,
+            navControllerProvider = { navControllerState ?: navHelper.resolveNavController() },
+            persistentBrowserProvider = { navHelper.findPersistentBrowserFragment() },
+        ).register()
 
         setContent {
             val controller = navControllerState
@@ -150,9 +161,14 @@ class HomeActivity : AppCompatActivity() {
                 isEditing = isEditing,
             )
 
-            LaunchedEffect(controller) {
+            LaunchedEffect(controller, backStackEntry?.id, currentDestId) {
                 if (controller != null) {
                     navHelper.attachNavController(controller)
+                    navHelper.syncPersistentHostLayers(
+                        destId = currentDestId,
+                        browserArgUrl = backStackEntry?.arguments?.getString("url"),
+                        entryId = backStackEntry?.id,
+                    )
                     warmupCoordinator.markHomeVisuallyReady()
                 }
             }
@@ -180,11 +196,44 @@ class HomeActivity : AppCompatActivity() {
                 lightStatusBarOverride = barOverrides.lightStatusBar,
                 lightNavigationBarOverride = barOverrides.lightNavigationBar,
             ) {
-                Box(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(ThemePrefs.resolveBackgroundColorInt(this@HomeActivity))),
+                ) {
                     if (mountNavHost) {
+                        // Layer 1 (Bottom): Persistent hardware SurfaceView BrowserFragment host
                         AndroidView(
                             factory = { context ->
-                                FragmentContainerView(context).apply { id = R.id.nav_host_fragment }
+                                FragmentContainerView(context).apply {
+                                    id = R.id.persistent_browser_container
+                                    visibility = View.INVISIBLE
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        // Layer 2 (Middle): Persistent Compose HomeFragment host (zero teardown)
+                        AndroidView(
+                            factory = { context ->
+                                FragmentContainerView(context).apply {
+                                    id = R.id.persistent_home_container
+                                    visibility = View.VISIBLE
+                                }
+                            },
+                            modifier = Modifier.fillMaxSize(),
+                            update = {
+                                navHelper.ensurePersistentHomeCreated()
+                            },
+                        )
+
+                        // Layer 3 (Top): NavHostFragment routing anchor + Library overlay destinations
+                        AndroidView(
+                            factory = { context ->
+                                FragmentContainerView(context).apply {
+                                    id = R.id.nav_host_fragment
+                                    visibility = View.GONE
+                                }
                             },
                             modifier = Modifier.fillMaxSize(),
                             update = {
@@ -268,8 +317,14 @@ class HomeActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    fun resolveActivityNavController(): NavController? =
+        navControllerState ?: if (::navHelper.isInitialized) navHelper.resolveNavController() else null
+
+    fun isPersistentBrowserVisible(): Boolean =
+        if (::navHelper.isInitialized) navHelper.isBrowserFragmentAttachedAndVisible() else isBrowserFragmentVisible
+
     fun navigateFromMenu(destinationId: Int) {
-        val controller = navControllerState ?: if (::navHelper.isInitialized) navHelper.resolveNavController() else null
+        val controller = resolveActivityNavController()
         HomeIntentRouter.navigateFromMenu(this, controller, destinationId)
     }
 

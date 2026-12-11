@@ -2,17 +2,23 @@
 
 ## Mandatory Agent Operating Rules
 1. **Read `SKILLS.md` first** before planning, debugging, or modifying any code in this repository.
-2. **Stay token-efficient**: ONLY open and apply the **2–3 specific `SKILL.md` files** under `.agents/skills/` that directly match the current task. Read the main instructions at the top of each `SKILL.md` first, and read its `## Consolidated Reference Docs` section ONLY if a complex task strictly requires it.
-3. **Never delete or break existing working features**: make surgical, verified changes and preserve all existing browser functionality.
+2. **Dynamic Phase-Based Skill Switching & Token Efficiency**:
+   - Never load all skills at once; load only the **1–3 specific `SKILL.md` files** needed for the **current phase** (`Diagnose` → `Plan` → `Implement` → `Review & QA` → `Compile Gate`).
+   - When executing multi-workstream tasks (e.g., GeckoView JS performance → Compose host architecture → Kotlin migration → QA & release), **switch skills dynamically per workstream and per phase**—open the exact skill for the active phase/domain, apply it, then switch to testing/review/release skills before finishing.
+   - Read the core instructions at the top of each `SKILL.md` first; read any `## Consolidated Reference Docs` section ONLY when a complex edge case strictly requires it.
+3. **Never delete or degrade existing working features**: make surgical, verified changes and preserve 100% of existing privacy, anti-fingerprinting, dark mode, UI, and browser functionality.
 4. **Project Overrides** (always take precedence over generic upstream skill commands):
-   - **Build Environment**: NEVER run local `./gradlew` or APK builds inside the editor sandbox; leave all compilation/packaging to GitHub Actions (`.github/workflows/build.yml`) and rely on static, syntax (`node --check`), XML, and import/signature verification instead.
+   - **Out-of-Tree Kotlin Compile Verification (NEVER Package APKs Locally)**:
+     - **DO NOT** run `:app:assemble*`, `:app:bundle*`, or package APKs inside the editor sandbox, and **NEVER** write `.gradle/`, `.kotlin/`, `build/`, or `.apk` artifacts into the repository workspace.
+     - **DO** run out-of-tree Kotlin compile verification (`:app:compileDevDebugKotlin`) with `GRADLE_USER_HOME`, `--project-cache-dir`, `-Pkotlin.project.persistent.dir`, and an `--init-script` redirecting `layout.buildDirectory` strictly into `/tmp/uh-*` before finalizing any Kotlin batch (and verify `git status` shows zero build artifacts in the repo). If a sandbox server timeout blocks Gradle, fall back to full static verification and report it clearly.
+     - Always run `node --check` on every modified `.js` file and verify XML well-formedness on every modified `.xml` file.
    - **Compact Modular Architecture & File-Budget Discipline (MANDATORY — see `compact-modular-architecture`)**:
-     - Keep the repository cleanly under the 1,000-file AI workspace budget (currently ~537 files).
+     - Keep the repository cleanly under the 1,000-file AI workspace budget (currently ~535 files).
      - **Default feature budget = 1–3 Kotlin files** (`FeatureScreen.kt`, `FeatureState.kt` / `FeatureController.kt`, optional `FeatureComponents.kt`). NEVER spam 6–12 tiny single-class files for one feature, and NEVER create god files (> 550 lines).
      - Target **200–500 lines per cohesive file** organized with explicit `// --- Section: ... ---` headers so future sessions can navigate and edit token-efficiently with surgical line reads.
      - Group closely related same-package helpers, sealed states, and UI primitives together rather than splitting 25–80 line micro-files.
-     - **Icons & UI**: ALL new UI must be Jetpack Compose (no new XML layouts). ALL new Compose-only vector icons MUST be added to `UhIconId` + `UhIconSpecsPart1/2.kt` and rendered via `uhIconPainter(...)` — ONLY add XML drawables when required by Android system APIs (Notifications, PiP `Icon.createWithResource`, Launcher, Splash).
-   - **Brand Neutrality**: Never mention third-party browser or product brand names in UI copy, code comments, scripts, or release notes.
+     - **100% Kotlin + Jetpack Compose**: ZERO `.java` source files and ZERO XML screen layouts (`res/layout/`). ALL new Compose-only vector icons MUST be added to `UhIconId` + `UhIconSpecsPart1/2.kt` and rendered via `uhIconPainter(...)` — ONLY add XML drawables when required by Android system APIs (Notifications, PiP `Icon.createWithResource`, Launcher, Splash).
+   - **Brand Neutrality**: Never mention third-party browser or product brand names in UI copy, code comments, scripts, skills, or release notes.
    - **Release Hygiene**: On every shipped batch, bump `versionCode` (+1) and `versionName` in `app/build.gradle.kts`, rewrite `RELEASE_NOTES.md`, and cumulatively update `STABLE_RELEASE_NOTES.md` in place.
 
 ## Mandatory Automatic Pre-Finish Testing, Review & Release Gate (DO NOT SKIP)
@@ -22,7 +28,7 @@ Before claiming ANY code batch complete—WITHOUT waiting for the user to ask—
 - `.agents/skills/android-review-checklist/SKILL.md` (end-to-end flow trace, caller self-attack, Compose `remember`/`Lazy*` key/dialog/loading-state audit)
 - `.agents/skills/release-regression-guard/SKILL.md` + `.agents/skills/verification-before-completion/SKILL.md` (fresh evidence-based static verification, zero external branding, version bump, dual release notes)
 
-Check EVERY modified file against these concrete compile-safety rules (since local `./gradlew` builds are disabled in this sandbox):
+Check EVERY modified file against these concrete compile-safety rules alongside the out-of-tree `:app:compileDevDebugKotlin` gate:
 1. **Expression-form `return try` / `return if` / `return when` LUB trap**: NEVER wrap a `while`/`for` loop inside expression-form `return try { ... } catch { ... }` — in Kotlin, loops ALWAYS have type `Unit` (even `while (true)`), causing `LUB(Unit, T) = Any` return-type mismatches. Use statement-form `try { ... } catch { ... }` followed by an explicit `return`.
 2. **Branch, coroutine & lambda return-type audit**: Confirm every branch of every value-returning `try`, `if/else`, `when`, and inline lambda (`.use {}`, `.run {}`, `.let {}`) produces the exact declared return type (or `Nothing` via explicit `return`/`throw`), and NEVER swallow `CancellationException` inside `suspend` functions.
 3. **Caller, override & library signature verification**: Grep existing usages in `app/src/main/java/` to verify exact method signatures, named parameter names, nullability (`String` vs `String?`), visibility (`internal`/`private`), and `override` signatures (e.g., `onNewIntent(intent: Intent)`).
@@ -33,7 +39,7 @@ Check EVERY modified file against these concrete compile-safety rules (since loc
 
 ## Installed Open-Source Skills (`.agents/skills/`)
 
-All skills below are sourced directly from maintained open-source GitHub repositories and tailored for this **Kotlin + Jetpack Compose + GeckoView + Legacy XML + Room** Android browser.
+All skills below are sourced directly from maintained open-source GitHub repositories and tailored for this **100% Kotlin + Jetpack Compose + GeckoView + Room** Android browser.
 
 | Skill | Path | Upstream Source | Load When |
 | :--- | :--- | :--- | :--- |

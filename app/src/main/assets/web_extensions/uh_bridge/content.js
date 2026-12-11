@@ -6,6 +6,7 @@
     const isTopFrame = C.isTopFrame;
 
     let devToolsScriptsLoaded = false;
+    let injectScriptLoaded = false;
 
     function loadPageScript(relPath) {
         return new Promise((resolve) => {
@@ -21,8 +22,15 @@
         });
     }
 
+    async function ensureInjectScript() {
+        if (injectScriptLoaded) return true;
+        injectScriptLoaded = true;
+        return loadPageScript("inject.js");
+    }
+
     async function ensureAndToggleDevTools(darkTheme) {
         if (!isTopFrame) return;
+        await ensureInjectScript();
         if (!devToolsScriptsLoaded) {
             const files = [
                 "devtools/eruda.min.js",
@@ -73,7 +81,9 @@
             if (typeof C.runMenuCommand === "function" && C.runMenuCommand(msg.commandId)) {
                 return;
             }
-            window.postMessage({ type: "UH_RUN_MENU_COMMAND", commandId: msg.commandId }, "*");
+            ensureInjectScript().then(() => {
+                window.postMessage({ type: "UH_RUN_MENU_COMMAND", commandId: msg.commandId }, "*");
+            });
         } else if (msg.action === "RELOAD_SCRIPTS") {
             if (typeof C.reloadUserscripts === "function") {
                 C.reloadUserscripts();
@@ -81,7 +91,9 @@
         } else if (msg.action === "TOGGLE_DEVTOOLS") {
             ensureAndToggleDevTools(msg.darkTheme !== false);
         } else if (msg.action === "APPLY_GLOBAL_ZOOM" && isTopFrame) {
-            window.postMessage({ type: "UH_APPLY_GLOBAL_ZOOM", percent: msg.percent || 100 }, "*");
+            ensureInjectScript().then(() => {
+                window.postMessage({ type: "UH_APPLY_GLOBAL_ZOOM", percent: msg.percent || 100 }, "*");
+            });
         } else if (msg.action === "ONLINE_TRANSLATE_PAGE" && isTopFrame) {
             if (C.runOnlinePageTranslation) {
                 C.runOnlinePageTranslation(
@@ -131,66 +143,64 @@
         }
     });
 
-    let skipInjectForPaused = false;
-    try {
-        const cached = sessionStorage.getItem("__uh_boot_cfg") || localStorage.getItem("__uh_boot_cfg_v2");
-        if (cached) {
-            const parsed = JSON.parse(cached);
-            if (parsed && parsed.paused === true) {
-                skipInjectForPaused = true;
-            }
-        }
-    } catch (_e) {}
-
-    if (!skipInjectForPaused) {
-        const injectScript = document.createElement("script");
-        injectScript.src = api.runtime.getURL("inject.js");
-        (document.head || document.documentElement).appendChild(injectScript);
-        injectScript.remove();
-    }
+    // inject.js is loaded lazily on demand (DevTools / Zoom / Menu fallback) so normal pages
+    // and sub-iframes pay zero eager page-world script fetch/eval overhead at document_start.
 
     if (isTopFrame) {
         let lastSentKey = "";
         let lastHref = window.location.href;
         let scrollCheckTimer = 0;
+        let pendingScrollTarget = null;
         let lastScrolledOverlayEl = null;
         let lastReportTs = 0;
+        const modalCheckCache = new WeakMap();
 
         const isInsideModalOrSheet = (el) => {
             try {
                 if (!el || el.nodeType !== 1) return false;
-                if (el.closest("[role='dialog'], [aria-modal='true'], dialog")) return true;
-                let cur = el;
-                for (let step = 0; cur && cur !== document.body && cur !== document.documentElement && step < 10; step++) {
-                    const cls = typeof cur.className === "string" ? cur.className : "";
-                    if (/bottom[-_ ]?sheet|modal[-_ ]?(overlay|backdrop|content|sheet)|drawer[-_ ]?panel/i.test(cls)) {
-                        return true;
-                    }
-                    const st = window.getComputedStyle(cur);
-                    if (st && st.position === "fixed") {
-                        const rect = cur.getBoundingClientRect();
-                        const viewH = window.innerHeight || 0;
-                        if (viewH > 0 && rect.height < viewH * 0.92 && rect.height > 80) {
-                            return true;
+                const now = Date.now();
+                const cached = modalCheckCache.get(el);
+                if (cached && (now - cached.ts) < 1500) return cached.val;
+
+                let result = false;
+                if (el.closest("[role='dialog'], [aria-modal='true'], dialog")) {
+                    result = true;
+                } else {
+                    const viewH = window.innerHeight || 0;
+                    let cur = el;
+                    for (let step = 0; cur && cur !== document.body && cur !== document.documentElement && step < 8; step++) {
+                        const cls = typeof cur.className === "string" ? cur.className : "";
+                        if (cls && /bottom[-_ ]?sheet|modal[-_ ]?(overlay|backdrop|content|sheet)|drawer[-_ ]?panel/i.test(cls)) {
+                            result = true;
+                            break;
                         }
+                        const st = window.getComputedStyle(cur);
+                        if (st && st.position === "fixed") {
+                            const h = cur.clientHeight || 0;
+                            if (viewH > 0 && h < viewH * 0.92 && h > 80) {
+                                result = true;
+                                break;
+                            }
+                        }
+                        cur = cur.parentElement;
                     }
-                    cur = cur.parentElement;
                 }
+                modalCheckCache.set(el, { val: result, ts: now });
+                return result;
             } catch (_e) {}
             return false;
         };
 
+        // Strictly O(1) zero-reflow scroll handler: never call getComputedStyle/getBoundingClientRect here.
         const onCapturedScroll = (ev) => {
-            C.lastScrollTs = Date.now();
+            const now = Date.now();
+            C.lastScrollTs = now;
             const t = ev && ev.target;
             if (t && t.nodeType === 1 && t !== document.documentElement && t !== document.body) {
-                lastScrolledOverlayEl = isInsideModalOrSheet(t) ? null : t;
+                pendingScrollTarget = t;
             }
-            const now = C.lastScrollTs;
-            if (!scrollCheckTimer && (now - lastReportTs) >= 180) {
-                scrollCheckTimer = setTimeout(reportScrollability, 90);
-            } else if (!scrollCheckTimer) {
-                scrollCheckTimer = setTimeout(reportScrollability, 190);
+            if (!scrollCheckTimer) {
+                scrollCheckTimer = setTimeout(reportScrollability, (now - lastReportTs) >= 180 ? 110 : 210);
             }
         };
 
@@ -198,6 +208,14 @@
             const docEl = document.documentElement;
             const body = document.body;
             const viewH = window.innerHeight || (docEl ? docEl.clientHeight : 0) || 0;
+
+            if (pendingScrollTarget) {
+                const candidate = pendingScrollTarget;
+                pendingScrollTarget = null;
+                if (candidate.isConnected) {
+                    lastScrolledOverlayEl = isInsideModalOrSheet(candidate) ? null : candidate;
+                }
+            }
 
             if (lastScrolledOverlayEl && lastScrolledOverlayEl.isConnected && !isInsideModalOrSheet(lastScrolledOverlayEl)) {
                 const lsh = lastScrolledOverlayEl.scrollHeight || 0;

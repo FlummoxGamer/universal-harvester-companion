@@ -1,14 +1,8 @@
-## v2.4.188 (Build 258)
+## v2.4.189 (Build 259)
 
-### Privacy & Browsing
-- **Fewer Search Engine Verification Prompts with Full Anti-Fingerprinting**: Eliminated browser-identity, header, screen-dimension, and timezone/locale contradictions that triggered automated bot checks on search engines while keeping strict anti-fingerprinting protections intact.
-
-### Features & Improvements
-- **Domain-Grouped Continue Browsing**: Collapsed Continue Browsing on Home to one clean card per website with active open tabs prioritized, filtering out search pages, redirects, and sign-in bounces, and added relative timestamps plus long-press actions (Pin to Shortcuts, Open in New Tab, Dismiss).
-- **Near-Instant Wallpaper & Gallery Video Thumbnails**: Accelerated Anime and Motion wallpaper grid thumbnails so previews load almost immediately without waiting for full-file downloads, and upgraded the custom wallpaper picker to load local device video thumbnails near-instantly.
-- **Smaller Download, Installed Size & Cleaner Storage**: Reduced APK and installed storage footprint, fixed hardware-accelerated Seamless Fade and Boomerang video loop encoding, removed duplicate storage when applying remote motion wallpapers, and automated stale preview and post-update cache cleanup.
+### Performance & Browsing
+- **Buttery 120fps Scrolling on Button-Heavy & Interactive Webpages**: Eliminated forced synchronous layout reflows during scrolling and dense UI rendering, added fast-path style and geometry guards while keeping full anti-fingerprinting and iframe protections intact, moved idle media polling to on-demand playback monitoring, and enabled GPU-accelerated canvas and compositor smoothness tuning.
+- **Instant Modern Dark Mode on Search Results & Complex Sites**: Upgraded webpage dark styling to rewrite modern CSS layers, container/scope rules, CSS nesting, adopted stylesheets, and obfuscated design-system variables on first paint, pre-buffer below-the-fold elements ahead of scrolling without scroll pauses, and preserve native dark search layouts with optional AMOLED contrast boost.
 
 ### Bug Fixes
-- **No More Web-to-Home Split-Screen Flash**: Fixed brief split-screen and layout flashes when switching between webpages, tabs, and the Home screen.
-- **Consistent App-Wide Themes & Faster Dark Webpage Text**: Fixed extension settings sheets, popups, dialogs, and update prompts to follow Light, Dark, and AMOLED themes consistently, and eliminated delayed text color transitions on dark-themed webpages.
-- **Improved Network & VPN Monitor Reliability**: Hardened VPN/Private DNS change detection against callback registration failures.
+- **Zero-Flash Web-to-Home Transitions**: Rebuilt Home and Browser into a persistent, zero-teardown Compose host that switches cleanly in a single frame without screen flashes, surface distortion, or layout flicker while keeping hardware-accelerated scrolling at peak smoothness.

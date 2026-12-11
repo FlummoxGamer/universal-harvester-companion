@@ -255,10 +255,15 @@
                     return;
                 }
                 const st = getState();
+                const discoveredNewVarRoles = DC.indexRawCssVarRoles ? DC.indexRawCssVarRoles(resp.css) : false;
                 const transformed = DC.transformRawCssText(resp.css, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
                 fetchedCssCache.set(href, transformed);
                 if (st.enabled && !st.darkBypassed && (st.siteMode !== "native" || st.enhanceDark)) {
                     setChunkOutput(chunkKey, transformed);
+                    if (discoveredNewVarRoles) {
+                        // Re-emit inline/same-origin sheets once so :root custom vars use newly discovered text roles
+                        reprocessAccessibleSheets();
+                    }
                 }
                 if (inFlightCssUrls.size === 0) onAllSheetsSettled();
             }).catch(() => {
@@ -268,35 +273,100 @@
             });
         }
 
+        function reprocessAccessibleSheets() {
+            try {
+                if (document.styleSheets) {
+                    for (let i = 0; i < document.styleSheets.length; i++) {
+                        const sh = document.styleSheets[i];
+                        if (sh && !sh.href) delete sh[PROCESSED_SHEET_PROP];
+                    }
+                }
+                if (document.adoptedStyleSheets) {
+                    for (let i = 0; i < document.adoptedStyleSheets.length; i++) {
+                        if (document.adoptedStyleSheets[i]) delete document.adoptedStyleSheets[i][PROCESSED_SHEET_PROP];
+                    }
+                }
+                analyzeAllStylesheets();
+            } catch (_e) {}
+        }
+
         function analyzeAllStylesheets() {
             const st = getState();
             if (!st.enabled || st.darkBypassed || (st.siteMode === "native" && !st.enhanceDark)) return;
+
             const sheets = document.styleSheets;
-            if (!sheets) return;
+            const adopted = document.adoptedStyleSheets;
 
-            for (let i = 0; i < sheets.length; i++) {
-                const sheet = sheets[i];
-                if (!sheet) continue;
-                const owner = sheet.ownerNode;
-                if (owner && (owner.id === BASE_STYLE_ID || owner.id === RULES_STYLE_ID)) continue;
-
-                const href = sheet.href || ("inline_" + i);
-                const sig = href + "|" + (owner && owner.textContent ? owner.textContent.length : 0);
-                if (sheet[PROCESSED_SHEET_PROP] === sig) continue;
-
-                try {
-                    const rules = sheet.cssRules;
-                    sheet[PROCESSED_SHEET_PROP] = sig;
-                    const parts = [];
-                    DC.processCssRuleList(rules, parts, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
-                    if (parts.length > 0) {
-                        setChunkOutput("css_" + i + "_" + href, parts.join("\n"));
+            // Pass 0: Index custom-property usage roles across ALL accessible sheets before rewriting
+            let newRolesFound = false;
+            if (DC.indexRuleListVarRoles) {
+                if (sheets) {
+                    for (let i = 0; i < sheets.length; i++) {
+                        const sh = sheets[i];
+                        if (!sh) continue;
+                        const owner = sh.ownerNode;
+                        if (owner && (owner.id === BASE_STYLE_ID || owner.id === RULES_STYLE_ID)) continue;
+                        try {
+                            if (sh.cssRules && DC.indexRuleListVarRoles(sh.cssRules)) newRolesFound = true;
+                        } catch (_e) {}
                     }
-                } catch (_corsErr) {
-                    if (sheet.href && (sheet.href.startsWith("http://") || sheet.href.startsWith("https://"))) {
+                }
+                if (adopted && adopted.length > 0) {
+                    for (let i = 0; i < adopted.length; i++) {
+                        try {
+                            if (adopted[i] && adopted[i].cssRules && DC.indexRuleListVarRoles(adopted[i].cssRules)) {
+                                newRolesFound = true;
+                            }
+                        } catch (_e) {}
+                    }
+                }
+            }
+
+            // Pass 1: Transform document.styleSheets (re-emitting inline sheets if new var roles were discovered)
+            if (sheets) {
+                for (let i = 0; i < sheets.length; i++) {
+                    const sheet = sheets[i];
+                    if (!sheet) continue;
+                    const owner = sheet.ownerNode;
+                    if (owner && (owner.id === BASE_STYLE_ID || owner.id === RULES_STYLE_ID)) continue;
+
+                    const href = sheet.href || ("inline_" + i);
+                    const sig = href + "|" + (owner && owner.textContent ? owner.textContent.length : 0);
+                    if (!newRolesFound && sheet[PROCESSED_SHEET_PROP] === sig) continue;
+
+                    try {
+                        const rules = sheet.cssRules;
                         sheet[PROCESSED_SHEET_PROP] = sig;
-                        fetchExternalStylesheet(sheet.href, "css_cors_" + sheet.href);
+                        const parts = [];
+                        DC.processCssRuleList(rules, parts, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
+                        if (parts.length > 0) {
+                            setChunkOutput("css_" + i + "_" + href, parts.join("\n"));
+                        }
+                    } catch (_corsErr) {
+                        if (sheet.href && (sheet.href.startsWith("http://") || sheet.href.startsWith("https://"))) {
+                            sheet[PROCESSED_SHEET_PROP] = sig;
+                            fetchExternalStylesheet(sheet.href, "css_cors_" + sheet.href);
+                        }
                     }
+                }
+            }
+
+            // Pass 2: Transform Constructable Stylesheets (document.adoptedStyleSheets)
+            if (adopted && adopted.length > 0) {
+                for (let i = 0; i < adopted.length; i++) {
+                    const sheet = adopted[i];
+                    if (!sheet) continue;
+                    try {
+                        const rules = sheet.cssRules;
+                        const sig = "adopted_" + i + "|" + (rules ? rules.length : 0);
+                        if (!newRolesFound && sheet[PROCESSED_SHEET_PROP] === sig) continue;
+                        sheet[PROCESSED_SHEET_PROP] = sig;
+                        const parts = [];
+                        DC.processCssRuleList(rules, parts, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
+                        if (parts.length > 0) {
+                            setChunkOutput("css_adopted_" + i, parts.join("\n"));
+                        }
+                    } catch (_e) {}
                 }
             }
         }
@@ -320,10 +390,16 @@
                 clearTimeout(rulesUpdateTimer);
                 rulesUpdateTimer = null;
             }
+            if (DC.resetVarRoleIndex) DC.resetVarRoleIndex();
             try {
                 if (document.styleSheets) {
                     for (let i = 0; i < document.styleSheets.length; i++) {
                         delete document.styleSheets[i][PROCESSED_SHEET_PROP];
+                    }
+                }
+                if (document.adoptedStyleSheets) {
+                    for (let i = 0; i < document.adoptedStyleSheets.length; i++) {
+                        if (document.adoptedStyleSheets[i]) delete document.adoptedStyleSheets[i][PROCESSED_SHEET_PROP];
                     }
                 }
             } catch (_e) {}

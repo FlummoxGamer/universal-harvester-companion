@@ -5,6 +5,9 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
@@ -15,12 +18,65 @@ import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
-import app.harvester.companion.databinding.FragmentBrowserBinding
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.selector.selectedTab
 import mozilla.components.concept.engine.EngineSession
 import mozilla.components.concept.engine.EngineView
+import mozilla.components.ui.widgets.VerticalSwipeRefreshLayout
+
+// --- Section: BrowserViewportViews ---
+
+/**
+ * Pure Kotlin/Compose-compatible browser viewport container hierarchy hosting
+ * the hardware SurfaceView-backed GeckoView inside pull-to-refresh plus a
+ * zero-flash snapshot overlay for instant tab and Home-to-Web transitions.
+ */
+internal class BrowserViewportViews(
+    val root: FrameLayout,
+    val browserLayout: CoordinatorLayout,
+    val swipeRefresh: VerticalSwipeRefreshLayout,
+    val tabPreviewOverlay: ImageView,
+)
+
+internal fun createBrowserViewportViews(context: Context): BrowserViewportViews {
+    val root = FrameLayout(context).apply {
+        layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+    }
+    val browserLayout = CoordinatorLayout(context).apply {
+        layoutParams = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+    }
+    val swipeRefresh = VerticalSwipeRefreshLayout(context).apply {
+        layoutParams = CoordinatorLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+    }
+    val tabPreviewOverlay = ImageView(context).apply {
+        layoutParams = CoordinatorLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        contentDescription = null
+        scaleType = ImageView.ScaleType.FIT_XY
+        visibility = View.GONE
+    }
+    browserLayout.addView(swipeRefresh)
+    browserLayout.addView(tabPreviewOverlay)
+    root.addView(browserLayout)
+    return BrowserViewportViews(
+        root = root,
+        browserLayout = browserLayout,
+        swipeRefresh = swipeRefresh,
+        tabPreviewOverlay = tabPreviewOverlay,
+    )
+}
 
 // --- Section: BrowserSurfaceLifecycleHelper ---
 
@@ -187,7 +243,7 @@ internal object BrowserLifecycleObservers {
         context: Context,
         components: Components,
         viewModel: BrowserViewModel,
-        bindingProvider: () -> FragmentBrowserBinding?,
+        viewportProvider: () -> BrowserViewportViews?,
         engineViewProvider: () -> EngineView?,
         compositor: BrowserGeckoCompositorHelper,
         snapshotController: BrowserSnapshotTransitionController,
@@ -196,14 +252,15 @@ internal object BrowserLifecycleObservers {
         syncRootBackground: () -> Unit,
         captureCurrentTabPreview: ((android.graphics.Bitmap?) -> Unit) -> Unit,
         isExitingProvider: () -> Boolean = { false },
+        isHostVisibleProvider: () -> Boolean = { true },
     ) {
         fun syncDynamicToolbar() {
-            if (isExitingProvider()) return
-            val b = bindingProvider() ?: return
+            if (isExitingProvider() || !isHostVisibleProvider()) return
+            val vp = viewportProvider() ?: return
             val isHtml5Fs = components.store.state.selectedTab?.content?.fullScreen == true
             BrowserDynamicToolbarHelper.applyDynamicToolbarMetrics(
                 engineView = engineViewProvider(),
-                swipeRefresh = b.swipeRefresh,
+                swipeRefresh = vp.swipeRefresh,
                 viewModel = viewModel,
                 isHtml5Fullscreen = isHtml5Fs,
             )
@@ -214,14 +271,16 @@ internal object BrowserLifecycleObservers {
             fragment.viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.isBarBottom.collect {
-                        bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        if (!isHostVisibleProvider()) return@collect
+                        viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         syncDynamicToolbar()
                     }
                 }
                 launch {
                     viewModel.isAutoHideBarEnabled.collect { enabled ->
                         if (!enabled) viewModel.snapToolbarProgress(hide = false, animate = false)
-                        bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        if (!isHostVisibleProvider()) return@collect
+                        viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         syncDynamicToolbar()
                     }
                 }
@@ -232,8 +291,9 @@ internal object BrowserLifecycleObservers {
                 }
                 launch {
                     viewModel.measuredToolbarHeightPx.collect {
+                        if (!isHostVisibleProvider()) return@collect
                         if (!viewModel.isAutoHideBarEnabled.value) {
-                            bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                            viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         }
                         syncDynamicToolbar()
                     }
@@ -258,10 +318,13 @@ internal object BrowserLifecycleObservers {
                 launch {
                     var wasEditing = viewModel.isEditing.value
                     viewModel.isEditing.collect { editing ->
-                        if (isExitingProvider()) return@collect
+                        if (isExitingProvider() || !isHostVisibleProvider()) {
+                            wasEditing = editing
+                            return@collect
+                        }
                         val tab = components.store.state.selectedTab
                         val ev = engineViewProvider()
-                        val overlay = bindingProvider()?.tabPreviewOverlay
+                        val overlay = viewportProvider()?.tabPreviewOverlay
                         if (editing) {
                             snapshotController.clearImmediately(overlay)
                         } else if (wasEditing && !fragment.isHidden && tab != null) {
@@ -275,11 +338,11 @@ internal object BrowserLifecycleObservers {
                         wasEditing = editing
 
                         surfaceHelper.setEngineViewportVisible(
-                            visible = !editing && !fragment.isHidden,
+                            visible = !editing && !fragment.isHidden && isHostVisibleProvider(),
                             compositor = compositor,
                             engineSession = tab?.engineState?.engineSession,
                         )
-                        if (!editing && !fragment.isHidden && ev != null) {
+                        if (!editing && !fragment.isHidden && isHostVisibleProvider() && ev != null) {
                             compositor.ensureSessionActiveAndRendered(
                                 context = context,
                                 components = components,
@@ -289,7 +352,7 @@ internal object BrowserLifecycleObservers {
                                 forceRender = true,
                                 onFrameRendered = { session ->
                                     snapshotController.releaseAfterFirstPaint(
-                                        overlay = bindingProvider()?.tabPreviewOverlay,
+                                        overlay = viewportProvider()?.tabPreviewOverlay,
                                         engineView = engineViewProvider(),
                                         engineSession = session,
                                     )
@@ -300,8 +363,8 @@ internal object BrowserLifecycleObservers {
                 }
                 launch {
                     viewModel.chromeExtraDp.collect {
-                        if (isExitingProvider()) return@collect
-                        bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        if (isExitingProvider() || !isHostVisibleProvider()) return@collect
+                        viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         syncDynamicToolbar()
                     }
                 }
@@ -312,6 +375,7 @@ internal object BrowserLifecycleObservers {
                 }
                 launch {
                     viewModel.geckoCoverSignal.collect {
+                        if (!isHostVisibleProvider()) return@collect
                         compositor.applyNativeCover(
                             context = context,
                             selectedTab = components.store.state.selectedTab,
@@ -321,33 +385,39 @@ internal object BrowserLifecycleObservers {
                 }
                 launch {
                     viewModel.isImmersiveFullscreen.collect {
-                        bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                        if (!isHostVisibleProvider()) return@collect
+                        viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                         syncDynamicToolbar()
                     }
                 }
                 launch {
                     ReaderModeManager.state.collect { readerState ->
+                        val activeVisible = isHostVisibleProvider()
                         BrowserWindowController.updateKeepScreenOn(
                             activity = fragment.activity,
-                            keepOn = readerState.isActive || readerState.ttsPlaying,
+                            keepOn = activeVisible && (readerState.isActive || readerState.ttsPlaying),
                         )
                         BrowserWindowController.updateReaderBrightness(
                             activity = fragment.activity,
-                            brightness = if (readerState.isActive) readerState.prefs.brightness else -1f,
+                            brightness = if (activeVisible && readerState.isActive) readerState.prefs.brightness else -1f,
                         )
                         syncRootBackground()
-                        bindingProvider()?.swipeRefresh?.isEnabled =
+                        viewportProvider()?.swipeRefresh?.isEnabled =
                             !viewModel.isInPipMode.value && !readerState.isActive
-                        bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
+                        if (activeVisible) {
+                            viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                            syncDynamicToolbar()
+                        }
                     }
                 }
                 launch {
                     viewModel.isInPipMode.collect { inPip ->
                         val readerActive = ReaderModeManager.state.value.isActive
-                        bindingProvider()?.swipeRefresh?.isEnabled = !inPip && !readerActive
-                        bindingProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
-                        syncDynamicToolbar()
+                        viewportProvider()?.swipeRefresh?.isEnabled = !inPip && !readerActive
+                        if (isHostVisibleProvider()) {
+                            viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
+                            syncDynamicToolbar()
+                        }
                     }
                 }
                 launch {

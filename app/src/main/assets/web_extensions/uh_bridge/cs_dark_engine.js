@@ -34,8 +34,6 @@
     let mutationObserver = null;
     let stylesheetScanTimer = null;
     let domSweepTimer = null;
-    let scrollDarkTimer = null;
-    let scrollDarkBound = false;
     let darkIntersectionObserver = null;
     let curtainFailSafeTimer = null;
     let verifyTimers = [];
@@ -115,13 +113,9 @@
                 pendingSweepRoots.clear();
                 return;
             }
-            if (typeof C.isUserScrolling === "function" && C.isUserScrolling()) {
-                scheduleDomSweep(null);
-                return;
-            }
             const run = () => {
                 if (!enabled || darkBypassed || (siteMode === "native" && !enhanceDark)) return;
-                if (pendingSweepRoots.size > 0 && pendingSweepRoots.size <= 16) {
+                if (pendingSweepRoots.size > 0 && pendingSweepRoots.size <= 24) {
                     const roots = Array.from(pendingSweepRoots);
                     pendingSweepRoots.clear();
                     for (let i = 0; i < roots.length; i++) {
@@ -132,27 +126,14 @@
                     domSweeper.sweepDomLightIslands(document.body);
                 }
             };
-            if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 90 });
-            else requestAnimationFrame(run);
-        }, 60);
+            requestAnimationFrame(run);
+        }, 24);
     }
 
     function observeDarkRoot(el) {
         if (!darkIntersectionObserver || !el || el.nodeType !== 1 || observedIntersectRoots.has(el)) return;
         observedIntersectRoots.add(el);
         try { darkIntersectionObserver.observe(el); } catch (_e) {}
-    }
-
-    function onDarkScrollSettle() {
-        if (!enabled || darkBypassed) return;
-        if (scrollDarkTimer) clearTimeout(scrollDarkTimer);
-        scrollDarkTimer = setTimeout(() => {
-            scrollDarkTimer = null;
-            if (!enabled || darkBypassed || !document.body) return;
-            const run = () => { if (enabled && !darkBypassed) domSweeper.sweepVisibleOnly(); };
-            if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 200 });
-            else requestAnimationFrame(run);
-        }, 420);
     }
 
     function stopObservers() {
@@ -162,11 +143,6 @@
         if (darkIntersectionObserver) { try { darkIntersectionObserver.disconnect(); } catch (_e) {} darkIntersectionObserver = null; }
         if (stylesheetScanTimer) { clearTimeout(stylesheetScanTimer); stylesheetScanTimer = null; }
         if (domSweepTimer) { clearTimeout(domSweepTimer); domSweepTimer = null; }
-        if (scrollDarkTimer) { clearTimeout(scrollDarkTimer); scrollDarkTimer = null; }
-        if (scrollDarkBound) {
-            try { window.removeEventListener("scroll", onDarkScrollSettle, true); } catch (_e) {}
-            scrollDarkBound = false;
-        }
         if (curtainFailSafeTimer) { clearTimeout(curtainFailSafeTimer); curtainFailSafeTimer = null; }
         LS.cancelLightResetCheck();
         for (let i = 0; i < verifyTimers.length; i++) clearTimeout(verifyTimers[i]);
@@ -206,7 +182,7 @@
                         if (tgt && tgt.isConnected) { pendingSweepRoots.add(tgt); found = true; }
                     }
                     if (found) scheduleDomSweep(null);
-                }, { rootMargin: "220px 0px" });
+                }, { rootMargin: "160% 0px 160% 0px" });
             }
 
             mutationObserver = new MutationObserver((mutations) => {
@@ -230,8 +206,6 @@
                 if (addedDom) scheduleDomSweep(null);
             });
             mutationObserver.observe(document.documentElement, { childList: true, subtree: true });
-            window.addEventListener("scroll", onDarkScrollSettle, { passive: true, capture: true });
-            scrollDarkBound = true;
         } catch (_e) {}
     }
 
