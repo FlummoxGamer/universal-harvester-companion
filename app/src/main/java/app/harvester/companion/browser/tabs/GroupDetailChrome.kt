@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.theme.UhIconId
 
 @Composable
@@ -144,7 +143,7 @@ internal fun GroupDetailHeader(
             }
             IconButton(onClick = onDismiss) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                     contentDescription = "Close group sheet",
                     tint = sheetPalette.onSurfaceSubtle,
                     modifier = Modifier.size(20.dp)
@@ -226,7 +225,7 @@ internal fun GroupDetailBottomDragDock(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                     contentDescription = null,
                     tint = ungroupTint,
                     modifier = Modifier.size(16.dp)

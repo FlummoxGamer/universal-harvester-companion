@@ -253,7 +253,7 @@ internal fun UpdateAvailableBottomSheet(
                                         .testTag("update_sheet_cancel_btn"),
                                 ) {
                                     Icon(
-                                        painter = uhIconPainter(R.drawable.uh_ic_close_24),
+                                        painter = uhIconPainter(UhIconId.UH_IC_CLOSE_24),
                                         contentDescription = "Cancel update download",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

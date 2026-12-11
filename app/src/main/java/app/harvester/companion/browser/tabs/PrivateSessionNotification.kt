@@ -14,13 +14,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.harvester.companion.BuildConfig
-import app.harvester.companion.R
 import app.harvester.companion.SessionService
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.components.Components
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.search.PrivateSearchHistoryStore
+import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.UhSystemIconHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -124,7 +125,7 @@ object PrivateSessionNotificationManager {
         }
 
         return NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.uh_ic_private_vibe_24)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_PRIVATE_MODE_24))
             .setContentTitle(title)
             .setContentText("Tap to close all private tabs & wipe session")
             .setColor(0xFF7C3AED.toInt())

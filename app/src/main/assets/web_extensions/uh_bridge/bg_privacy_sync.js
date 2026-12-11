@@ -77,6 +77,7 @@
                 }).catch(() => {});
             }
         } catch (_e) {}
+        if (typeof B.clearWebRequestCache === "function") B.clearWebRequestCache();
         syncDarkPrepaintBoot();
         syncFpBootScript();
     }
@@ -181,7 +182,7 @@
             const root=document.documentElement;
             if(root&&cfg.forceDarkWeb&&!cfg.darkBypassed&&document.readyState==='loading'&&!root.classList.contains('uh-dark-ready')){
                 root.classList.add('uh-dark-prepaint');
-                setTimeout(()=>{try{root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}catch(_e){}},170);
+                setTimeout(()=>{try{if(!globalThis.__uhDarkEngineBooted){root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}}catch(_e){}},950);
             }
             if(typeof globalThis.__uhDarkOnDynamicBoot==='function'){try{globalThis.__uhDarkOnDynamicBoot(cfg);}catch(_e){}}
         })();`;

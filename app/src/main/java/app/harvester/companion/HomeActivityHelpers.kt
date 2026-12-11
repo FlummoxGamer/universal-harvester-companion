@@ -7,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -17,6 +16,8 @@ import app.harvester.companion.browser.tabs.HomeTabLauncher
 import app.harvester.companion.home.host.UhAppRouter
 import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.media.UhMediaController
+import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.UhSystemIconHelper
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
@@ -213,22 +214,22 @@ class HomePipController(
 
     private fun buildPipParams(isPlaying: Boolean): PictureInPictureParams {
         val replayAction = RemoteAction(
-            Icon.createWithResource(activity, R.drawable.uh_ic_media_replay10_24),
+            UhSystemIconHelper.platformIcon(activity, UhIconId.UH_IC_MEDIA_REPLAY10_24),
             "Rewind 10s",
             "Rewind 10 seconds",
             pipPendingIntent(ACTION_PIP_REPLAY_10, 201),
         )
         val playPauseAction = RemoteAction(
-            Icon.createWithResource(
+            UhSystemIconHelper.platformIcon(
                 activity,
-                if (isPlaying) R.drawable.uh_ic_media_pause_24 else R.drawable.uh_ic_media_play_24,
+                if (isPlaying) UhIconId.UH_IC_MEDIA_PAUSE_24 else UhIconId.UH_IC_MEDIA_PLAY_24,
             ),
             if (isPlaying) "Pause" else "Play",
             if (isPlaying) "Pause playback" else "Resume playback",
             pipPendingIntent(ACTION_PIP_TOGGLE_PLAY, 202),
         )
         val forwardAction = RemoteAction(
-            Icon.createWithResource(activity, R.drawable.uh_ic_media_forward10_24),
+            UhSystemIconHelper.platformIcon(activity, UhIconId.UH_IC_MEDIA_FORWARD10_24),
             "Forward 10s",
             "Forward 10 seconds",
             pipPendingIntent(ACTION_PIP_FORWARD_10, 203),

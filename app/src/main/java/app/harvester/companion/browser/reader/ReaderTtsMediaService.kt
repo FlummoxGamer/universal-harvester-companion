@@ -21,9 +21,10 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import app.harvester.companion.HomeActivity
-import app.harvester.companion.R
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
+import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.UhSystemIconHelper
 import mozilla.components.browser.state.selector.selectedTab
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -321,34 +322,39 @@ class ReaderTtsMediaService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val prevAction = NotificationCompat.Action(
-            R.drawable.uh_ic_media_prev_24,
+        val prevAction = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_MEDIA_PREV_24,
             "Previous sentence",
             serviceActionIntent(ACTION_PREV, 201),
         )
-        val playPauseAction = NotificationCompat.Action(
-            if (state.ttsPlaying) R.drawable.uh_ic_media_pause_24 else R.drawable.uh_ic_media_play_24,
+        val playPauseAction = UhSystemIconHelper.notificationAction(
+            this,
+            if (state.ttsPlaying) UhIconId.UH_IC_MEDIA_PAUSE_24 else UhIconId.UH_IC_MEDIA_PLAY_24,
             if (state.ttsPlaying) "Pause" else "Resume",
             serviceActionIntent(ACTION_PLAY_PAUSE, 202),
         )
-        val nextAction = NotificationCompat.Action(
-            R.drawable.uh_ic_media_next_24,
+        val nextAction = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_MEDIA_NEXT_24,
             "Next sentence",
             serviceActionIntent(ACTION_NEXT, 203),
         )
-        val speedAction = NotificationCompat.Action(
-            R.drawable.uh_ic_lightning_24,
+        val speedAction = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_LIGHTNING_24,
             "Speed $speedLabel",
             serviceActionIntent(ACTION_CYCLE_SPEED, 204),
         )
-        val stopAction = NotificationCompat.Action(
-            R.drawable.uh_ic_close_24,
+        val stopAction = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_CLOSE_24,
             "Stop Read Aloud",
             serviceActionIntent(ACTION_STOP, 205),
         )
 
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.uh_ic_reader_mode_24)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(this, UhIconId.UH_IC_READER_MODE_24))
             .setContentTitle(title)
             .setContentText(subtitle)
             .setSubText("Read Aloud · $speedLabel")

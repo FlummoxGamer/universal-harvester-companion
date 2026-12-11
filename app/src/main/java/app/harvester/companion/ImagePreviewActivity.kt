@@ -215,7 +215,7 @@ class ImagePreviewActivity : AppCompatActivity() {
                                     .background(Color.White.copy(alpha = 0.14f)),
                             ) {
                                 Icon(
-                                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                     contentDescription = "Close",
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp),

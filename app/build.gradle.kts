@@ -23,7 +23,10 @@ android {
     //      overlapping topics so only current final user-facing behavior remains.
     //    - After a PR from dev merges to main, reset /STABLE_RELEASE_NOTES.md on the next
     //      batch and update its `since_stable_code` marker to the released stable versionCode.
-    //    - Include ONLY direct user-facing changes (features, UX, fixes, privacy, perf).
+    //    - Write in simple, casual everyday English so any non-technical user immediately
+    //      understands what changed (short, clear sentences — zero dev jargon like CSSOM,
+    //      APZ, FOUC, WCAG, SHA-256, PackageInstaller, WeakSet, Shadow DOM, WebRender, etc.).
+    //    - Include ONLY direct user-facing changes (features, UX, fixes, privacy, speed).
     //    - NEVER include internal engineering details (file splits, refactors, CI tweaks)
     //      and NEVER mention third-party browser or product brand names in notes, UI, or comments.
     // 3. Build Environment Guardrail (DO NOT VIOLATE):
@@ -38,11 +41,18 @@ android {
     //    - Default budget per new feature: 1–3 cohesive Kotlin files (Screen, State/Controller,
     //      optional Components), targeting 200–500 lines each with `// --- Section: ... ---` headers
     //      for token-efficient navigation.
-    //    - Add all new Compose-only icons to theme/UhIcons.kt (`UhIconId` + `uhIconPainter(...)`)
-    //      instead of creating new single-icon XML drawables; use XML drawables ONLY for Android
-    //      system APIs (Notifications, PiP, Launcher, Splash). Never add new XML layouts.
-    versionCode = 262
-    versionName = "2.4.192"
+    //    - Add ALL new UI, notification, and PiP icons to theme/UhIcons.kt (`UhIconId` +
+    //      `uhIconPainter(...)` / `UhSystemIconHelper`) instead of XML drawables; keep XML files
+    //      strictly limited to Android OS requirements (Manifest, Launcher, Splash, FileProvider, Themes).
+    // 5. Mandatory Automatic Skills & Pre-Finish QA Gate (DO NOT SKIP — see SKILLS.md):
+    //    - ALWAYS read /SKILLS.md first and open the matching domain SKILL.md files before editing.
+    //    - ALWAYS reserve a final "Run QA, review, and release skill gate" step so compaction never skips it.
+    //    - AUTOMATICALLY run bug-hunting-audit, android-testing-qa, kotlin-control-flow,
+    //      android-review-checklist, release-regression-guard, and verification-before-completion
+    //      plus fresh JS/XML + out-of-tree /tmp/uh-* Kotlin compile verification on EVERY batch
+    //      without waiting for the user to ask.
+    versionCode = 263
+    versionName = "2.4.193"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")
@@ -66,6 +76,9 @@ android {
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
             resValue("string", "app_name", "UH Dev")
+            resValue("bool", "leak_canary_watcher_auto_install", "false")
+            resValue("bool", "leak_canary_allow_in_non_debuggable_build", "true")
+            resValue("bool", "leak_canary_add_launcher_icon", "false")
             buildConfigField("boolean", "ENABLE_DEV_DIAGNOSTICS", "true")
         }
     }

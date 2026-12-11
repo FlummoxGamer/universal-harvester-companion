@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.harvester.companion.R
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.settings.addons.BUILTIN_INTERNAL_EXTENSION_IDS
@@ -359,7 +358,7 @@ fun ExtensionPopupSheet(
                             modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
-                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                 contentDescription = "Close extension popup",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(19.dp)

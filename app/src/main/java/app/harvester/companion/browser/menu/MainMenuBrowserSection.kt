@@ -22,7 +22,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.theme.UhIconId
 
 @Composable
@@ -192,7 +191,7 @@ internal fun MainMenuBrowserContent(
                 )
                 MenuFooterDivider()
                 MenuFooterActionButton(
-                    iconRes = R.drawable.uh_ic_reader_mode_24,
+                    iconRes = UhIconId.UH_IC_READER_MODE_24,
                     label = if (isReaderActive) "Exit Reader" else "UH Reader",
                     tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
@@ -243,14 +242,14 @@ internal fun MainMenuBrowserContent(
                     modifier = Modifier.weight(1f)
                 )
                 MenuNavIconBtn(
-                    iconRes = if (isLoading) R.drawable.uh_ic_close_24 else UhIconId.UH_IC_RELOAD_24,
+                    iconRes = if (isLoading) UhIconId.UH_IC_CLOSE_24 else UhIconId.UH_IC_RELOAD_24,
                     contentDesc = if (isLoading) "Stop" else "Reload",
                     enabled = true,
                     onClick = onReloadOrStop,
                     modifier = Modifier.weight(1f)
                 )
                 MenuNavIconBtn(
-                    iconRes = if (isBookmarked) UhIconId.UH_IC_BOOKMARK_FILL_24 else UhIconId.UH_IC_BOOKMARK_24,
+                    iconRes = if (isBookmarked) UhIconId.UH_IC_BOOKMARK_FILL_24 else UhIconId.UH_IC_BOOKMARK_ADD_24,
                     contentDesc = if (isBookmarked) "Remove Bookmark" else "Bookmark",
                     enabled = true,
                     tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,

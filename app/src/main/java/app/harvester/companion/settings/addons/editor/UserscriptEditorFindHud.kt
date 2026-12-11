@@ -31,7 +31,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
+import app.harvester.companion.theme.UhIconId
 
 internal fun findAllMatches(text: String, query: String, matchCase: Boolean): List<IntRange> {
     if (query.isEmpty() || text.isEmpty()) return emptyList()
@@ -117,7 +117,7 @@ internal fun UserscriptEditorFindHud(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = uhIconPainter(R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(UhIconId.UH_IC_CLOSE_24),
                     contentDescription = "Close find bar",
                     tint = palette.textMuted,
                     modifier = Modifier.size(14.dp),

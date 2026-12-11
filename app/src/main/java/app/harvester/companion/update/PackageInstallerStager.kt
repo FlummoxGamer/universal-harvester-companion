@@ -1,15 +1,21 @@
 package app.harvester.companion.update
 
+import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import app.harvester.companion.BuildConfig
 import app.harvester.companion.DebugPrefs
@@ -30,13 +36,16 @@ import java.lang.ref.WeakReference
  * - Android 8-11 (API 26-30) and initial migration installs: commits directly through the native
  *   [PackageInstaller] session so Android shows a single direct system Update dialog with ZERO
  *   third-party "Select installer" chooser drawer.
- * - Background completion: installs silently when OS permits, otherwise posts a high-priority
- *   "Update Ready" notification without interrupting the user.
+ * - Background completion: maintains an ongoing "Installing Update" notification via
+ *   [PackageInstaller.SessionCallback] across both silent and user-confirmed installs until complete.
  */
 internal object PackageInstallerStager {
 
     @Volatile
     private var callbacksRegistered = false
+
+    @Volatile
+    private var sessionCallbackRegistered = false
 
     @Volatile
     private var resumedActivityRef: WeakReference<Activity>? = null
@@ -50,11 +59,21 @@ internal object PackageInstallerStager {
     @Volatile
     private var pendingVersionName: String = ""
 
+    @Volatile
+    private var activeInstallSessionId: Int = -1
+
+    @Volatile
+    private var activeInstallVersionName: String = ""
+
+    @Volatile
+    private var lastReportedInstallPct: Int = -1
+
     private val stagingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun registerLifecycle(app: Application) {
         if (callbacksRegistered) return
         callbacksRegistered = true
+        ensureSessionCallbackRegistered(app)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 resumedActivityRef = WeakReference(activity)
@@ -72,6 +91,63 @@ internal object PackageInstallerStager {
             override fun onActivitySaveInstanceState(a: Activity, out: Bundle) = Unit
             override fun onActivityDestroyed(a: Activity) = Unit
         })
+    }
+
+    private fun ensureSessionCallbackRegistered(context: Context) {
+        if (sessionCallbackRegistered) return
+        val appCtx = context.applicationContext
+        runCatching {
+            val installer = appCtx.packageManager.packageInstaller
+            installer.registerSessionCallback(
+                object : PackageInstaller.SessionCallback() {
+                    override fun onCreated(sessionId: Int) = Unit
+
+                    override fun onBadgingChanged(sessionId: Int) = Unit
+
+                    override fun onActiveChanged(sessionId: Int, active: Boolean) {
+                        if (sessionId != activeInstallSessionId || !active) return
+                        val label = activeInstallVersionName.ifBlank { pendingVersionName }
+                        if (label.isBlank()) return
+                        val pct = lastReportedInstallPct.takeIf { it in 0..99 } ?: -1
+                        UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(label))
+                        runCatching { UhUpdateNotification.ensureChannels(appCtx).cancel(UhUpdateNotification.READY_NOTIFICATION_ID) }
+                        safeNotify(
+                            appCtx,
+                            UhUpdateNotification.NOTIFICATION_ID,
+                            UhUpdateNotification.createInstallingNotification(appCtx, label, pct),
+                        )
+                    }
+
+                    override fun onProgressChanged(sessionId: Int, progress: Float) {
+                        if (sessionId != activeInstallSessionId) return
+                        val label = activeInstallVersionName.ifBlank { pendingVersionName }
+                        if (label.isBlank()) return
+                        val pct = (progress * 100f).toInt().coerceIn(0, 99)
+                        if (pct != lastReportedInstallPct && (pct - lastReportedInstallPct >= 4 || lastReportedInstallPct < 0)) {
+                            lastReportedInstallPct = pct
+                            UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(label))
+                            runCatching { UhUpdateNotification.ensureChannels(appCtx).cancel(UhUpdateNotification.READY_NOTIFICATION_ID) }
+                            safeNotify(
+                                appCtx,
+                                UhUpdateNotification.NOTIFICATION_ID,
+                                UhUpdateNotification.createInstallingNotification(appCtx, label, pct),
+                            )
+                        }
+                    }
+
+                    override fun onFinished(sessionId: Int, success: Boolean) {
+                        if (sessionId != activeInstallSessionId) return
+                        activeInstallSessionId = -1
+                        lastReportedInstallPct = -1
+                        if (!success) {
+                            UhUpdateNotification.cancelProgress(appCtx)
+                        }
+                    }
+                },
+                Handler(Looper.getMainLooper()),
+            )
+            sessionCallbackRegistered = true
+        }
     }
 
     fun currentForegroundActivity(): Activity? =
@@ -120,6 +196,7 @@ internal object PackageInstallerStager {
         userInitiatedInstall: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
+        ensureSessionCallbackRegistered(appCtx)
         pendingApkFile = apkFile
         pendingVersionName = versionName
         DebugPrefs.setPendingApk(appCtx, apkFile.absolutePath)
@@ -138,7 +215,8 @@ internal object PackageInstallerStager {
                     stagedSessionId = null,
                 )
             )
-            UhUpdateNotification.ensureChannels(appCtx).notify(
+            safeNotify(
+                appCtx,
                 UhUpdateNotification.READY_NOTIFICATION_ID,
                 UhUpdateNotification.createReadyNotification(appCtx, versionName),
             )
@@ -160,7 +238,8 @@ internal object PackageInstallerStager {
                     stagedSessionId = null,
                 )
             )
-            UhUpdateNotification.ensureChannels(appCtx).notify(
+            safeNotify(
+                appCtx,
                 UhUpdateNotification.READY_NOTIFICATION_ID,
                 UhUpdateNotification.createReadyNotification(appCtx, versionName),
             )
@@ -171,9 +250,11 @@ internal object PackageInstallerStager {
         }
 
         UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(versionName))
-        UhUpdateNotification.ensureChannels(appCtx).notify(
+        runCatching { UhUpdateNotification.ensureChannels(appCtx).cancel(UhUpdateNotification.READY_NOTIFICATION_ID) }
+        safeNotify(
+            appCtx,
             UhUpdateNotification.NOTIFICATION_ID,
-            UhUpdateNotification.createInstallingNotification(appCtx, versionName),
+            UhUpdateNotification.createInstallingNotification(appCtx, versionName, progressPct = 0),
         )
 
         var session: PackageInstaller.Session? = null
@@ -181,8 +262,9 @@ internal object PackageInstallerStager {
             val installer = appCtx.packageManager.packageInstaller
             abandonStaleSessions(installer)
 
+            val totalBytes = apkFile.length().coerceAtLeast(1L)
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                setSize(apkFile.length())
+                setSize(totalBytes)
                 setAppPackageName(appCtx.packageName)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     val mode = if (autoInstall || userInitiatedInstall) {
@@ -194,25 +276,43 @@ internal object PackageInstallerStager {
                 }
             }
             val sessionId = installer.createSession(params)
+            activeInstallSessionId = sessionId
+            activeInstallVersionName = versionName
+            lastReportedInstallPct = 0
             session = installer.openSession(sessionId)
 
-            session.openWrite("base.apk", 0L, apkFile.length()).use { out ->
+            val buf = ByteArray(64 * 1024)
+            var written = 0L
+            var lastStagePct = -1
+            session.openWrite("base.apk", 0L, totalBytes).use { out ->
                 apkFile.inputStream().use { input ->
-                    input.copyTo(out, 64 * 1024)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                        written += read
+                        val stageFrac = (written.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                        val stagePct = (stageFrac * 50f).toInt().coerceIn(0, 50)
+                        if (stagePct - lastStagePct >= 5) {
+                            lastStagePct = stagePct
+                            lastReportedInstallPct = stagePct
+                            runCatching { session.setStagingProgress(stageFrac * 0.5f) }
+                            safeNotify(
+                                appCtx,
+                                UhUpdateNotification.NOTIFICATION_ID,
+                                UhUpdateNotification.createInstallingNotification(appCtx, versionName, stagePct),
+                            )
+                        }
+                    }
                 }
                 session.fsync(out)
             }
 
-            UpdateRepository.onReadyStateUpdated(
-                UpdateDownloadState.ReadyToInstall(
-                    versionName = versionName,
-                    versionCode = versionCode,
-                    apkPath = apkFile.absolutePath,
-                    sha256Verified = sha256Verified,
-                    sha256Digest = sha256Digest,
-                    signatureVerified = signatureVerified,
-                    stagedSessionId = sessionId,
-                )
+            lastReportedInstallPct = 55
+            safeNotify(
+                appCtx,
+                UhUpdateNotification.NOTIFICATION_ID,
+                UhUpdateNotification.createInstallingNotification(appCtx, versionName, progressPct = 55),
             )
 
             val callbackIntent = Intent(appCtx, UpdateInstallStatusReceiver::class.java).apply {
@@ -226,6 +326,8 @@ internal object PackageInstallerStager {
             session.close()
         } catch (e: Exception) {
             runCatching { session?.abandon() }
+            activeInstallSessionId = -1
+            lastReportedInstallPct = -1
             UHLog.throwable("update", "PackageInstaller session commit failed", e)
             UhUpdateNotification.cancelProgress(appCtx)
             UpdateRepository.onReadyStateUpdated(
@@ -239,7 +341,8 @@ internal object PackageInstallerStager {
                     stagedSessionId = null,
                 )
             )
-            UhUpdateNotification.ensureChannels(appCtx).notify(
+            safeNotify(
+                appCtx,
                 UhUpdateNotification.READY_NOTIFICATION_ID,
                 UhUpdateNotification.createReadyNotification(appCtx, versionName),
             )
@@ -248,28 +351,35 @@ internal object PackageInstallerStager {
 
     fun onPendingUserAction(context: Context, confirmIntent: Intent?, versionName: String, apkPath: String?) {
         val appCtx = context.applicationContext
-        UhUpdateNotification.cancelProgress(appCtx)
+        ensureSessionCallbackRegistered(appCtx)
         pendingConfirmIntent = confirmIntent
         if (!apkPath.isNullOrBlank()) {
             pendingApkFile = File(apkPath)
         }
         val label = versionName.ifBlank { pendingVersionName }
+        activeInstallVersionName = label
+        // Reset last reported pct so the very next SessionCallback progress tick after user approval posts the notification.
+        lastReportedInstallPct = -1
         val activeHost = currentForegroundActivity()
         if (activeHost != null && confirmIntent != null) {
             pendingConfirmIntent = null
+            UhUpdateNotification.cancelProgress(appCtx)
             activeHost.runOnUiThread {
                 runCatching {
                     activeHost.startActivity(confirmIntent)
                 }.onFailure { e ->
                     UHLog.w("update", "Direct PackageInstaller confirmation failed (${e.message})")
-                    UhUpdateNotification.ensureChannels(appCtx).notify(
+                    safeNotify(
+                        appCtx,
                         UhUpdateNotification.READY_NOTIFICATION_ID,
                         UhUpdateNotification.createReadyNotification(appCtx, label),
                     )
                 }
             }
         } else {
-            UhUpdateNotification.ensureChannels(appCtx).notify(
+            UhUpdateNotification.cancelProgress(appCtx)
+            safeNotify(
+                appCtx,
                 UhUpdateNotification.READY_NOTIFICATION_ID,
                 UhUpdateNotification.createReadyNotification(appCtx, label),
             )
@@ -413,5 +523,16 @@ internal object PackageInstallerStager {
             }
             .setNegativeButton("Later", null)
             .show()
+    }
+
+    private fun safeNotify(context: Context, notificationId: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching {
+            UhUpdateNotification.ensureChannels(context).notify(notificationId, notification)
+        }
     }
 }

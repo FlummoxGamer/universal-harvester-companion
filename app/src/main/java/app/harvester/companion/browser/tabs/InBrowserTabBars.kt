@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
 import app.harvester.companion.theme.UhIconId
 
@@ -182,7 +181,7 @@ fun InBrowserGroupTabStrip(
                                         modifier = Modifier.size(19.dp)
                                     ) {
                                         Icon(
-                                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                            painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                             contentDescription = "Close tab",
                                             tint = subBarColor,
                                             modifier = Modifier.size(10.dp)
@@ -285,7 +284,7 @@ fun LandscapeTopTabStrip(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                             contentDescription = "Private",
                             tint = PrivateAccentColor,
                             modifier = Modifier.size(13.dp)
@@ -354,7 +353,7 @@ fun LandscapeTopTabStrip(
                                     modifier = Modifier.size(20.dp)
                                 ) {
                                     Icon(
-                                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                        painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                         contentDescription = "Close tab",
                                         tint = subBarColor,
                                         modifier = Modifier.size(10.dp)
@@ -428,7 +427,7 @@ fun InBrowserPrivateLockOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                         contentDescription = "Private tabs locked",
                         tint = PrivateAccentColor,
                         modifier = Modifier.size(36.dp)

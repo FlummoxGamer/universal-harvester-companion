@@ -35,6 +35,7 @@ import app.harvester.companion.home.host.HomeStartupController
 import app.harvester.companion.home.host.HomeToolbarGestureTracker
 import app.harvester.companion.home.host.HomeWindowController
 import app.harvester.companion.home.host.UhAppRouter
+import app.harvester.companion.home.host.UhHostViewIds
 import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.home.host.resolveHomeSystemBarOverrides
 import app.harvester.companion.library.bookmarks.BookmarksScreen
@@ -87,6 +88,13 @@ class HomeActivity : AppCompatActivity() {
         splashScreen.setKeepOnScreenCondition { false }
         splashScreen.setOnExitAnimationListener { provider -> provider.remove() }
 
+        val lastKnownCode = app.harvester.companion.update.UpdatePrefs.getLastKnownVersionCode(this)
+        val upgradedColdStart = lastKnownCode in 1 until BuildConfig.VERSION_CODE
+        val effectiveSavedState = if (upgradedColdStart) null else savedInstanceState
+        if (upgradedColdStart) {
+            app.harvester.companion.utils.CrashChecker.resetOnPackageUpgrade(this)
+        }
+
         navHelper = HomeActivityNavHelper(
             activity = this,
             router = appRouter,
@@ -96,7 +104,7 @@ class HomeActivity : AppCompatActivity() {
             isBrowserFragmentVisible = browserVisible
         }.also { it.register() }
 
-        super.onCreate(savedInstanceState)
+        super.onCreate(effectiveSavedState)
 
         if (HomeStartupController.shouldRedirectToSafeMode(this)) {
             HomeStartupController.redirectToSafeMode(this)
@@ -110,7 +118,7 @@ class HomeActivity : AppCompatActivity() {
 
         val app = application as? UHApp
         isCoreReady = app?.isCoreInitialized() == true
-        showComposeSplash = savedInstanceState == null && HomeStartupController.shouldShowColdSplash(app, intent)
+        showComposeSplash = effectiveSavedState == null && HomeStartupController.shouldShowColdSplash(app, intent)
         mountHostLayers = !showComposeSplash
         pendingStartupIntent = intent
 
@@ -181,6 +189,13 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
 
+            LaunchedEffect(isCoreReady, mountHostLayers, showComposeSplash) {
+                if (isCoreReady && mountHostLayers && !showComposeSplash && appRouter.currentRoute is UhRoute.Home) {
+                    kotlinx.coroutines.delay(450L)
+                    navHelper.prewarmHiddenBrowserIfNeeded()
+                }
+            }
+
             LaunchedEffect(isCoreReady, mountHostLayers, pendingStartupIntent) {
                 val pending = pendingStartupIntent
                 if (isCoreReady && mountHostLayers && pending != null) {
@@ -207,7 +222,7 @@ class HomeActivity : AppCompatActivity() {
                         AndroidView(
                             factory = { context ->
                                 FragmentContainerView(context).apply {
-                                    id = R.id.persistent_browser_container
+                                    id = UhHostViewIds.PERSISTENT_BROWSER_CONTAINER
                                     visibility = View.INVISIBLE
                                 }
                             },
@@ -218,7 +233,7 @@ class HomeActivity : AppCompatActivity() {
                         AndroidView(
                             factory = { context ->
                                 FragmentContainerView(context).apply {
-                                    id = R.id.persistent_home_container
+                                    id = UhHostViewIds.PERSISTENT_HOME_CONTAINER
                                     visibility = View.VISIBLE
                                 }
                             },

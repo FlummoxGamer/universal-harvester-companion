@@ -217,7 +217,7 @@ fun UHTheme(
                 if (lightStatusBarOverride == null && lightNavigationBarOverride == null) {
                     window.decorView.setBackgroundColor(bgArgb)
                 }
-                val controller = WindowCompat.getInsetsController(window, view)
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = useLightStatus
                 controller.isAppearanceLightNavigationBars = useLightNav
             }

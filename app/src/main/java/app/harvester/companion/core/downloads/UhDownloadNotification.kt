@@ -19,6 +19,8 @@ import mozilla.components.feature.downloads.AbstractFetchDownloadService.Compani
 import mozilla.components.feature.downloads.AbstractFetchDownloadService.Companion.ACTION_TRY_AGAIN
 import app.harvester.companion.R
 import app.harvester.companion.UHApp
+import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.UhSystemIconHelper
 import app.harvester.companion.utils.truncateMiddle
 
 internal object UhDownloadNotification {
@@ -38,14 +40,14 @@ internal object UhDownloadNotification {
         notificationAccentColor: Int,
     ): Notification {
         val allDownloadsHaveFinished = notifications.all { it.status != DownloadState.Status.DOWNLOADING }
-        val icon = if (allDownloadsHaveFinished) R.drawable.ic_uh_download_complete else R.drawable.ic_uh_download_ongoing
+        val iconId = if (allDownloadsHaveFinished) UhIconId.UH_IC_DOWNLOAD_COMPLETE_24 else UhIconId.UH_IC_DOWNLOAD_ONGOING_24
 
         val summaryList = getSummaryList(context, fileSizeFormatter, notifications)
         val summaryLine1 = summaryList.firstOrNull() ?: ""
         val summaryLine2 = if (summaryList.size > 1) summaryList[1] else ""
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(icon)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, iconId))
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
             .setContentTitle(context.getString(R.string.app_name))
             .setContentText(summaryList.joinToString("\n"))
@@ -82,7 +84,7 @@ internal object UhDownloadNotification {
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(fileName).bigText(progressSummary))
-            .setSmallIcon(R.drawable.ic_uh_download_ongoing)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_ONGOING_24))
             .setContentTitle(fileName)
             .setContentText(progressSummary)
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
@@ -91,8 +93,8 @@ internal object UhDownloadNotification {
             .setOngoing(true)
             .setWhen(downloadState.createdTime)
             .setOnlyAlertOnce(true)
-            .addAction(R.drawable.ic_uh_media_pause, "Pause", getAction(context, ACTION_PAUSE, downloadState.id))
-            .addAction(R.drawable.ic_uh_close, "Cancel", getAction(context, ACTION_CANCEL, downloadState.id))
+            .addAction(UhSystemIconHelper.notificationAction(context, UhIconId.UH_IC_MEDIA_PAUSE_24, "Pause", getAction(context, ACTION_PAUSE, downloadState.id)))
+            .addAction(UhSystemIconHelper.notificationAction(context, UhIconId.IC_CLOSE, "Cancel", getAction(context, ACTION_CANCEL, downloadState.id)))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setGroup(NOTIFICATION_GROUP_KEY)
             .build()
@@ -117,7 +119,7 @@ internal object UhDownloadNotification {
         }
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(R.drawable.ic_uh_file_download)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_FILE_DOWNLOAD_24))
             .setContentTitle(fileName)
             .setContentText(statusText)
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
@@ -125,8 +127,8 @@ internal object UhDownloadNotification {
             .setOngoing(false)
             .setWhen(createdTime)
             .setOnlyAlertOnce(true)
-            .addAction(R.drawable.ic_uh_media_play, "Resume", getAction(context, ACTION_RESUME, downloadState.id))
-            .addAction(R.drawable.ic_uh_close, "Cancel", getAction(context, ACTION_CANCEL, downloadState.id))
+            .addAction(UhSystemIconHelper.notificationAction(context, UhIconId.UH_IC_MEDIA_PLAY_24, "Resume", getAction(context, ACTION_RESUME, downloadState.id)))
+            .addAction(UhSystemIconHelper.notificationAction(context, UhIconId.IC_CLOSE, "Cancel", getAction(context, ACTION_CANCEL, downloadState.id)))
             .setDeleteIntent(createDismissPendingIntent(context, downloadState.id))
             .setGroup(NOTIFICATION_GROUP_KEY)
             .build()
@@ -142,7 +144,7 @@ internal object UhDownloadNotification {
         val fileName = downloadState.fileName?.truncateMiddle(MAX_FILENAME_LENGTH).orEmpty()
 
         val builder = NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(R.drawable.ic_uh_download_complete)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_COMPLETE_24))
             .setContentTitle(fileName)
             .setWhen(createdTime)
             .setOnlyAlertOnce(true)
@@ -167,13 +169,13 @@ internal object UhDownloadNotification {
         val fileName = downloadState.fileName?.truncateMiddle(MAX_FILENAME_LENGTH).orEmpty()
 
         return NotificationCompat.Builder(context, ensureChannelExists(context))
-            .setSmallIcon(R.drawable.ic_uh_download_failed)
+            .setSmallIcon(UhSystemIconHelper.notificationIcon(context, UhIconId.UH_IC_DOWNLOAD_FAILED_24))
             .setContentTitle(fileName)
             .setContentText(context.getString(R.string.mozac_feature_downloads_failed_notification_text2))
             .setColor(ContextCompat.getColor(context, notificationAccentColor))
             .setCategory(NotificationCompat.CATEGORY_ERROR)
-            .addAction(R.drawable.ic_uh_retry, "Try Again", getAction(context, ACTION_TRY_AGAIN, downloadState.id))
-            .addAction(R.drawable.ic_uh_close, "Cancel", getAction(context, ACTION_CANCEL, downloadState.id))
+            .addAction(UhSystemIconHelper.notificationAction(context, UhIconId.AC_IC_ARROW_COUNTER_CLOCKWISE_24, "Try Again", getAction(context, ACTION_TRY_AGAIN, downloadState.id)))
+            .addAction(UhSystemIconHelper.notificationAction(context, UhIconId.IC_CLOSE, "Cancel", getAction(context, ACTION_CANCEL, downloadState.id)))
             .setWhen(createdTime)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

@@ -45,7 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.DownloadHelper
-import app.harvester.companion.R
 import app.harvester.companion.SessionService
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.core.downloads.UhDownloadService
@@ -301,7 +300,7 @@ private fun SafeModeScreen(
                     modifier = Modifier.weight(1f)
                 )
                 SafeModeActionCard(
-                    iconRes = R.drawable.ic_uh_file_download,
+                    iconRes = UhIconId.UH_IC_FILE_DOWNLOAD_24,
                     title = "Save Log",
                     subtitle = "Export to Downloads",
                     isPrimary = false,

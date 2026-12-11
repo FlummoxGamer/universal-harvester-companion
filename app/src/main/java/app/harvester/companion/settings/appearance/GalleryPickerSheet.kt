@@ -49,7 +49,6 @@ import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import app.harvester.companion.theme.UhIconId
@@ -188,7 +187,7 @@ fun GalleryPickerSheet(
                         modifier = Modifier.size(48.dp),
                     ) {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                             contentDescription = "Close",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),

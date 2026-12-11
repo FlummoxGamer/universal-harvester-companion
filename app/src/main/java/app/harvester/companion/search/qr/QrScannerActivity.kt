@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import app.harvester.companion.R
 import app.harvester.companion.theme.UHTheme
 import app.harvester.companion.theme.UhIconId
 import kotlinx.coroutines.Dispatchers
@@ -219,7 +218,7 @@ private fun QrScannerScreen(
             ) {
                 IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                         contentDescription = "Close scanner",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp),
@@ -257,7 +256,7 @@ private fun QrScannerScreen(
                 ) {
                     if (hasFlashUnit) {
                         ScannerActionTile(
-                            iconRes = R.drawable.uh_ic_lightning_24,
+                            iconRes = UhIconId.UH_IC_LIGHTNING_24,
                             label = if (torchEnabled) "Flash On" else "Flash",
                             active = torchEnabled,
                             onClick = {

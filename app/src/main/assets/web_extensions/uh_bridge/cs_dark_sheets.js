@@ -218,6 +218,12 @@
             ${scope} [data-uh-dk-fg="1"] {
                 color: ${pal.fgHex} !important;
             }
+            ${scope} [data-uh-dk-fg="link"] {
+                color: ${pal.linkHex} !important;
+            }
+            ${scope} [data-uh-dk-logo="1"] {
+                filter: invert(1) hue-rotate(180deg) brightness(1.08) !important;
+            }
         `;
     }
 
@@ -404,21 +410,30 @@
                 if (modeKey !== lastModeKey) return;
                 if (!res || !res.ok || !res.css) {
                     remoteCssByUrl.set(href, { sig: modeKey, css: "" });
-                    return;
+                } else {
+                    const rules = parseCssTextOffDom(res.css);
+                    const rewritten = rules
+                        ? rewriteRuleList(rules, ACTIVE_CLASS, enhanceDark, siteMode, 0, { remaining: MAX_RULES_PER_SHEET })
+                        : "";
+                    remoteCssByUrl.set(href, { sig: modeKey, css: rewritten });
+                    if (rewritten) {
+                        if (inFlightUrls.size === 0) flushRulesNow();
+                        else scheduleFlush();
+                    }
                 }
-                const rules = parseCssTextOffDom(res.css);
-                const rewritten = rules
-                    ? rewriteRuleList(rules, ACTIVE_CLASS, enhanceDark, siteMode, 0, { remaining: MAX_RULES_PER_SHEET })
-                    : "";
-                remoteCssByUrl.set(href, { sig: modeKey, css: rewritten });
-                if (rewritten) scheduleFlush();
+                if (inFlightUrls.size === 0 && typeof opts.onRemoteSheetSettled === "function") {
+                    try { opts.onRemoteSheetSettled(); } catch (_e) {}
+                }
             }).catch(() => {
                 inFlightUrls.delete(href);
+                if (inFlightUrls.size === 0 && typeof opts.onRemoteSheetSettled === "function") {
+                    try { opts.onRemoteSheetSettled(); } catch (_e) {}
+                }
             });
         }
 
         function collectRewrittenFromSheet(sheet, modeKey, enhanceDark, siteMode, scopeClass) {
-            if (!sheet || sheet.disabled) return "";
+            if (!sheet || sheet.disabled || sheet.__uhOwnSheet) return "";
             const owner = sheet.ownerNode;
             if (owner) {
                 const oid = owner.id || "";

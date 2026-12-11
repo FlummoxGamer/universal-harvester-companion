@@ -23,7 +23,6 @@ import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SearchEnginePrefs
 import coil.compose.AsyncImage
 import app.harvester.companion.theme.UhIconId
@@ -190,7 +189,7 @@ internal fun UhAddressBarTrailingActions(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_reader_mode_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_READER_MODE_24),
                             contentDescription = if (isReaderActive) "Exit Reader Mode" else "Enter Reader Mode",
                             tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(18.dp),
@@ -204,7 +203,7 @@ internal fun UhAddressBarTrailingActions(
                 modifier = Modifier.size(width = 36.dp, height = 48.dp),
             ) {
                 Icon(
-                    painter = uhIconPainter(id = if (isLoading) R.drawable.uh_ic_close_24 else UhIconId.UH_IC_RELOAD_24),
+                    painter = uhIconPainter(id = if (isLoading) UhIconId.UH_IC_CLOSE_24 else UhIconId.UH_IC_RELOAD_24),
                     contentDescription = if (isLoading) "Stop" else "Reload",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp),

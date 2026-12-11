@@ -36,8 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 /**
  * Material 3 UH Reader Controls Sheet host delegating voice controls, themes/typography,
@@ -81,7 +81,7 @@ fun ReaderControlsSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_reader_mode_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_READER_MODE_24),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)

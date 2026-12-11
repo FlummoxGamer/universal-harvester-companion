@@ -68,10 +68,14 @@ prefs:
   general.smoothScroll: true
   layers.acceleration.force-enabled: true
   layers.async-pan-zoom.enabled: true
-  apz.frame_delay.enabled: false
+  apz.frame_delay.enabled: true
   apz.android.chrome_fling_physics.enabled: true
   apz.touch_start_tolerance: "0.06"
   apz.touch_move_tolerance: "0.03"
   apz.fling_min_velocity_threshold: "0.5"
   apz.overscroll.enabled: true
   apz.allow_zooming: true
+  nglayout.initialpaint.delay: 120
+  nglayout.initialpaint.delay_in_oopif: 120
+  content.notify.interval: 120000
+  browser.display.background_color.dark: "#121418"

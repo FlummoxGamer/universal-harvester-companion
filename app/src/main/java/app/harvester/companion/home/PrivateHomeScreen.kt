@@ -42,8 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
+import app.harvester.companion.theme.UhIconId
 
 // --- Section: PrivateHomeIcons ---
 
@@ -236,7 +236,7 @@ fun PrivateHomeScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                     contentDescription = "Private Browsing",
                     tint = Color.White,
                     modifier = Modifier.size(38.dp),

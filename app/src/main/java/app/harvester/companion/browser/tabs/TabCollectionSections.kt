@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
 import app.harvester.companion.theme.UhIconId
 
@@ -68,7 +67,7 @@ internal fun PrivateLockGate(
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                     contentDescription = null,
                     tint = PrivateAccentColor,
                     modifier = Modifier.size(34.dp)
@@ -150,7 +149,7 @@ internal fun EmptyTabsState(
             ) {
                 Icon(
                     painter = uhIconPainter(
-                        id = if (isPrivate) R.drawable.uh_ic_private_vibe_24 else UhIconId.UH_IC_TAB_MODERN_24
+                        id = if (isPrivate) UhIconId.UH_IC_PRIVATE_MODE_24 else UhIconId.UH_IC_TAB_MODERN_24
                     ),
                     contentDescription = null,
                     tint = palette.accent,
@@ -250,7 +249,7 @@ internal fun PinnedTabsStrip(
                             )
                         }
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                             contentDescription = "Close pinned tab",
                             tint = palette.onSurfaceSubtle,
                             modifier = Modifier
@@ -356,7 +355,7 @@ internal fun InactiveTabsAccordion(
                                 }
                             }
                             Icon(
-                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                 contentDescription = "Close inactive tab",
                                 tint = palette.onSurfaceSubtle,
                                 modifier = Modifier

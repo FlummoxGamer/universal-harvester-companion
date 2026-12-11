@@ -30,7 +30,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.theme.UhIconId
 import app.harvester.companion.theme.uhIconPainter
 
@@ -111,7 +110,7 @@ internal fun MenuQuickStripRow(
         )
         MenuQuickActionItem(
             label = "Private",
-            iconRes = R.drawable.uh_ic_private_vibe_24,
+            iconRes = UhIconId.UH_IC_PRIVATE_MODE_24,
             modifier = Modifier.weight(1f),
             onClick = onNewPrivateTab
         )

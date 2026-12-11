@@ -194,6 +194,11 @@ internal object UpdateManifestClient {
         return parseReleaseObject(obj)
     }
 
+    private val DELTA_ASSET_RE = Regex(
+        """from-b?(\d+)-(arm64-v8a|armeabi-v7a)\.uhp1$""",
+        RegexOption.IGNORE_CASE,
+    )
+
     private fun parseReleaseObject(obj: JSONObject): ReleaseHistoryItem? {
         if (obj.optBoolean("draft", false)) return null
         val tag = obj.optString("tag_name", "").trim()
@@ -205,16 +210,46 @@ internal object UpdateManifestClient {
         var universalUrl = ""
         var apkSize = 0L
         var sha = ""
+        var deltaArm64Url = ""
+        var deltaArm32Url = ""
+        var deltaFromVc = 0
+        var deltaSize = 0L
+        var deltaSha = ""
         val prefersArm64 = UpdateMirrorResolver.primaryAbi().startsWith("arm64", ignoreCase = true)
 
         if (assets != null) {
             for (j in 0 until assets.length()) {
                 val asset = assets.optJSONObject(j) ?: continue
                 val assetName = asset.optString("name", "")
-                if (!assetName.endsWith(".apk", ignoreCase = true)) continue
                 val dlUrl = asset.optString("browser_download_url", "")
                 val sz = asset.optLong("size", 0L)
                 val digest = asset.optString("digest", "").removePrefix("sha256:")
+
+                if (assetName.endsWith(".uhp1", ignoreCase = true)) {
+                    val m = DELTA_ASSET_RE.find(assetName)
+                    if (m != null) {
+                        val fromCode = m.groupValues[1].toIntOrNull() ?: 0
+                        val abi = m.groupValues[2].lowercase()
+                        if (abi == "arm64-v8a") {
+                            deltaArm64Url = dlUrl
+                            if (prefersArm64) {
+                                deltaFromVc = fromCode
+                                deltaSize = sz
+                                if (digest.length == 64) deltaSha = digest
+                            }
+                        } else if (abi == "armeabi-v7a") {
+                            deltaArm32Url = dlUrl
+                            if (!prefersArm64) {
+                                deltaFromVc = fromCode
+                                deltaSize = sz
+                                if (digest.length == 64) deltaSha = digest
+                            }
+                        }
+                    }
+                    continue
+                }
+
+                if (!assetName.endsWith(".apk", ignoreCase = true)) continue
                 when {
                     assetName.contains("arm64-v8a", ignoreCase = true) -> {
                         arm64Url = dlUrl
@@ -253,6 +288,11 @@ internal object UpdateManifestClient {
             apkUrlUniversal = universalUrl,
             apkSizeBytes = apkSize,
             sha256 = sha,
+            deltaUrlArm64 = deltaArm64Url,
+            deltaUrlArm32 = deltaArm32Url,
+            deltaFromVersionCode = deltaFromVc,
+            deltaSizeBytes = deltaSize,
+            deltaSha256 = deltaSha,
         )
     }
 

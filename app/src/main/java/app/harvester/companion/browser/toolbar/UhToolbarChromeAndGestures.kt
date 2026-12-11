@@ -142,19 +142,24 @@ internal fun BoxScope.UhToolbarSystemChrome(
 ) {
     val context = LocalContext.current
     val pageThemeState by GeckoWebExtensionBridge.pageThemeColor.collectAsState()
-    val matchedPageColorInt = if (isBrowser && !isReaderActive) {
-        GeckoWebExtensionBridge.resolveMatchedPageThemeColor(pageThemeState, selectedTab?.content?.url)
+    val fallbackBgInt = app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(context)
+    val resolvedBrowserBarColorInt = if (isBrowser && !isReaderActive) {
+        app.harvester.companion.home.host.resolveBrowserStatusBarColorInt(
+            pageThemeState = pageThemeState,
+            tabUrl = selectedTab?.content?.url,
+            fallbackBgColorInt = fallbackBgInt,
+        )
     } else {
-        null
+        fallbackBgInt
     }
     val targetBackingColor = when {
         isReaderActive -> Color(readerBgColorInt)
-        matchedPageColorInt != null -> Color(matchedPageColorInt)
+        isBrowser -> Color(resolvedBrowserBarColorInt)
         else -> MaterialTheme.colorScheme.background
     }
     val statusBarBackingColor by animateColorAsState(
         targetValue = targetBackingColor,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = tween(durationMillis = 180),
         label = "status_bar_theme_color",
     )
 

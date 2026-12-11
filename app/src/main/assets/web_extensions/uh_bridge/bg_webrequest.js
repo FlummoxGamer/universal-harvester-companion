@@ -7,6 +7,28 @@
     const api = B.api;
     const shieldState = B.shieldState;
 
+    // Bounded LRU cache for verified-allowed static subresources (stylesheets, fonts, images, media)
+    // to eliminate per-request webRequest stalls and prevent FOUC on heavy multi-asset sites.
+    const MAX_DECISION_CACHE = 2048;
+    const allowDecisionCache = new Map();
+
+    function clearWebRequestCache() {
+        allowDecisionCache.clear();
+    }
+    B.clearWebRequestCache = clearWebRequestCache;
+
+    function isStaticCacheableType(type) {
+        return type === "stylesheet" || type === "font" || type === "image" || type === "media";
+    }
+
+    function putAllowCache(key) {
+        if (allowDecisionCache.size >= MAX_DECISION_CACHE) {
+            const firstKey = allowDecisionCache.keys().next().value;
+            if (firstKey !== undefined) allowDecisionCache.delete(firstKey);
+        }
+        allowDecisionCache.set(key, 1);
+    }
+
     if (api.webRequest && api.webRequest.onBeforeRequest) {
         api.webRequest.onBeforeRequest.addListener(
             (details) => {
@@ -98,6 +120,16 @@
                     if (isPaused) return {};
 
                     const typeBit = B.mapDetailsTypeToBit(details.type);
+                    const cacheableStatic = isStaticCacheableType(details.type);
+                    let staticCacheKey = "";
+                    if (cacheableStatic) {
+                        const qIdx = details.url.indexOf("?");
+                        const baseKeyUrl = qIdx > 0 ? details.url.slice(0, qIdx) : details.url;
+                        staticCacheKey = shieldState.shieldLevel + "|" + pageHost + "|" + details.type + "|" + baseKeyUrl;
+                        if (allowDecisionCache.has(staticCacheKey)) {
+                            return {};
+                        }
+                    }
 
                     // Never block verification challenge assets
                     if (B.isCaptchaOrChallengeUrl(details.url, reqHost)) {
@@ -312,6 +344,14 @@
                         }
                     }
 
+                    const unresolvedFirstPartySub = shieldState.cnameUnmask &&
+                        !isThirdParty &&
+                        reqHost !== pageHost &&
+                        reqHost.split(".").length >= 3 &&
+                        !B.cnameBlockedHosts.has(reqHost);
+                    if (cacheableStatic && staticCacheKey && !unresolvedFirstPartySub) {
+                        putAllowCache(staticCacheKey);
+                    }
                     if (isThirdParty || details.type === "script" || details.type === "xmlhttprequest" || details.type === "fetch" || details.type === "sub_frame") {
                         B.queueRequestLog(pageHost, reqHost, details.url, details.type, "ALLOWED", isThirdParty ? "3P" : "1P");
                     }

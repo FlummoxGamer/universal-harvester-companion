@@ -401,13 +401,22 @@ jobs:
 
               changelog_text = "\n\n".join(sections_out)
 
+          download_guide = (
+              "---\n"
+              "### Download Guide (Which file should I install?)\n"
+              "• **Modern Android phones (Recommended):** Download the **`arm64-v8a.apk`** file.\n"
+              "• **Older 32-bit Android phones:** Download the **`armeabi-v7a.apk`** file.\n"
+              "• **⚠️ Do NOT download `.uhp1` files (`IN-APP-UPDATER-ONLY-DO-NOT-DOWNLOAD-...`)** — "
+              "those are automatic patch files used only by UH Browser's built-in updater and cannot be installed manually."
+          )
+
           with open("/tmp/changelog_bullets.txt", "w", encoding="utf-8") as f:
               f.write(changelog_text + "\n")
           with open("/tmp/release_notes.txt", "w", encoding="utf-8") as f:
               if banner:
-                  f.write(banner + "\n\n" + changelog_text + "\n")
+                  f.write(banner + "\n\n" + changelog_text + "\n\n" + download_guide + "\n")
               else:
-                  f.write(changelog_text + "\n")
+                  f.write(changelog_text + "\n\n" + download_guide + "\n")
           PYEOF
 
           VN="${{ steps.ver.outputs.name }}"
@@ -700,7 +709,7 @@ jobs:
               if not os.path.isfile(new_apk) or not prev_apk:
                   print(f"Skipping Smart Delta for {abi}: missing base or target APK")
                   continue
-              patch_name = f"uh-browser-{vn}-from-{prev_vc}-{abi}.uhp1"
+              patch_name = f"IN-APP-UPDATER-ONLY-DO-NOT-DOWNLOAD-uh-delta-v{vn}-from-b{prev_vc}-{abi}.uhp1"
               patch_path = os.path.join("out", patch_name)
               try:
                   from_sha = sha256_file(prev_apk)

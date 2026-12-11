@@ -16,7 +16,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import app.harvester.companion.R
 import app.harvester.companion.data.downloads.ui.UhDownloadSettingsScreen
 import app.harvester.companion.settings.accessibility.AccessibilityActivity
 import app.harvester.companion.settings.addons.ExtensionsActivity
@@ -170,7 +169,7 @@ class SettingsActivity : AppCompatActivity() {
                             SettingsRow(
                                 title = "System Update",
                                 subtitle = systemUpdateSubtitle,
-                                iconRes = R.drawable.uh_ic_update_24,
+                                iconRes = UhIconId.UH_IC_UPDATE_24,
                                 showChevron = true,
                                 showBadgeDot = updateBadgeVisible,
                                 insideCard = true,

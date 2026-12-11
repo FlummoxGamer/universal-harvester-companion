@@ -52,7 +52,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -236,7 +235,7 @@ internal fun TabsUndoSnackbar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                 contentDescription = "Dismiss",
                                 tint = Color.White.copy(alpha = 0.62f),
                                 modifier = Modifier.size(14.dp),

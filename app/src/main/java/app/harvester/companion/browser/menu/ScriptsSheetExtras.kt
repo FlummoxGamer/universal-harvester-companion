@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.MenuCommandStore
-import app.harvester.companion.R
 import app.harvester.companion.settings.addons.editor.UnifiedUserscriptEditorDialog
 import app.harvester.companion.userscript.SensitiveSiteDecision
 import app.harvester.companion.theme.UhIconId
@@ -311,7 +310,7 @@ fun ScriptCommandsModal(
                             Icon(
                                 painter = uhIconPainter(
                                     id = if (isToggle) UhIconId.UH_IC_SCRIPT_COMMANDS_24
-                                    else R.drawable.uh_ic_lightning_24
+                                    else UhIconId.UH_IC_LIGHTNING_24
                                 ),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,

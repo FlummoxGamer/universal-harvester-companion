@@ -45,7 +45,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.theme.UhIconId
 
 /**
@@ -96,7 +95,7 @@ internal fun TabsTrayTopHeader(
                     onClick = { onSelectSection(TraySection.NORMAL) }
                 )
                 CompactIconSectionPill(
-                    iconRes = R.drawable.uh_ic_private_vibe_24,
+                    iconRes = UhIconId.UH_IC_PRIVATE_MODE_24,
                     contentDesc = "Private tabs",
                     count = privateCount,
                     selected = activeSection == TraySection.PRIVATE,
@@ -257,7 +256,7 @@ internal fun TabsSearchTopBar(
                     modifier = Modifier.size(width = 40.dp, height = 44.dp)
                 ) {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                         contentDescription = "Clear search",
                         tint = palette.onSurfaceSubtle,
                         modifier = Modifier.size(16.dp)

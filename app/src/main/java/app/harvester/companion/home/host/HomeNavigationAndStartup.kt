@@ -9,12 +9,12 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.lifecycleScope
 import app.harvester.companion.HomeActivity
-import app.harvester.companion.R
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserFragment
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.browser.tabs.TabMetaStore
 import app.harvester.companion.home.HomeFragment
 import app.harvester.companion.safemode.SafeModeActivity
 import app.harvester.companion.startup.StartupSessionState
@@ -46,6 +46,15 @@ sealed interface UhRoute {
     data object DownloadSettings : UhRoute
     data object History : UhRoute
     data object Bookmarks : UhRoute
+}
+
+/**
+ * Stable pure-Kotlin View IDs inside Android's valid dynamic ID space (1..0x00FFFFFF),
+ * replacing legacy res/values/styles.xml `<item type="id"/>` declarations.
+ */
+object UhHostViewIds {
+    const val PERSISTENT_HOME_CONTAINER: Int = 0x00F01001
+    const val PERSISTENT_BROWSER_CONTAINER: Int = 0x00F01002
 }
 
 /**
@@ -125,6 +134,7 @@ internal class HomeActivityNavHelper(
 
     private var firstPaintWaitJob: Job? = null
     private var firstPaintFailsafeJob: Job? = null
+    private var firstPaintHoldToken: Long = 0L
     private var observedFcpSession: EngineSession? = null
     private var observedFcpObserver: EngineSession.Observer? = null
 
@@ -149,6 +159,7 @@ internal class HomeActivityNavHelper(
     }
 
     private fun cancelFirstPaintHold(resetFlag: Boolean = true) {
+        firstPaintHoldToken++
         firstPaintWaitJob?.cancel()
         firstPaintWaitJob = null
         firstPaintFailsafeJob?.cancel()
@@ -195,7 +206,7 @@ internal class HomeActivityNavHelper(
 
     fun findPersistentBrowserFragment(): BrowserFragment? {
         val fm = activity.supportFragmentManager
-        return (fm.findFragmentById(R.id.persistent_browser_container) as? BrowserFragment)
+        return (fm.findFragmentById(UhHostViewIds.PERSISTENT_BROWSER_CONTAINER) as? BrowserFragment)
             ?: (fm.findFragmentByTag(PERSISTENT_BROWSER_TAG) as? BrowserFragment)
     }
 
@@ -206,15 +217,15 @@ internal class HomeActivityNavHelper(
 
     fun ensurePersistentHomeCreated() {
         if (activity.isFinishing || activity.isDestroyed) return
-        val container = activity.findViewById<View>(R.id.persistent_home_container) ?: return
+        val container = activity.findViewById<View>(UhHostViewIds.PERSISTENT_HOME_CONTAINER) ?: return
         val fm = activity.supportFragmentManager
         if (fm.isStateSaved) return
-        val existing = fm.findFragmentById(R.id.persistent_home_container)
+        val existing = fm.findFragmentById(UhHostViewIds.PERSISTENT_HOME_CONTAINER)
             ?: fm.findFragmentByTag(PERSISTENT_HOME_TAG)
         if (existing == null) {
             runCatching {
                 fm.beginTransaction()
-                    .replace(R.id.persistent_home_container, HomeFragment(), PERSISTENT_HOME_TAG)
+                    .replace(UhHostViewIds.PERSISTENT_HOME_CONTAINER, HomeFragment(), PERSISTENT_HOME_TAG)
                     .commitNowAllowingStateLoss()
             }.onFailure { e ->
                 UHLog.throwable("ui_error", "Failed to mount persistent HomeFragment", e)
@@ -226,9 +237,34 @@ internal class HomeActivityNavHelper(
         }
     }
 
+    fun prewarmHiddenBrowserIfNeeded() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (router.currentRoute !is UhRoute.Home) return
+        if (findPersistentBrowserFragment() != null) return
+        val app = activity.application as? UHApp ?: return
+        if (!app.isCoreInitialized()) return
+        val browserContainer = activity.findViewById<View>(UhHostViewIds.PERSISTENT_BROWSER_CONTAINER) ?: return
+        val fm = activity.supportFragmentManager
+        if (fm.isStateSaved) return
+        runCatching {
+            val prewarmed = BrowserFragment().apply {
+                arguments = bundleOf(
+                    "url" to null,
+                    BrowserFragment.KEY_START_VISIBLE to false,
+                )
+            }
+            browserContainer.visibility = View.INVISIBLE
+            fm.beginTransaction()
+                .replace(UhHostViewIds.PERSISTENT_BROWSER_CONTAINER, prewarmed, PERSISTENT_BROWSER_TAG)
+                .commitNowAllowingStateLoss()
+        }.onFailure { e ->
+            UHLog.w("perf", "Hidden BrowserFragment prewarm skipped: ${e.message}")
+        }
+    }
+
     private fun ensurePersistentBrowserCreated(initialUrl: String?): BrowserFragment? {
         if (activity.isFinishing || activity.isDestroyed) return null
-        activity.findViewById<View>(R.id.persistent_browser_container) ?: return null
+        activity.findViewById<View>(UhHostViewIds.PERSISTENT_BROWSER_CONTAINER) ?: return null
         val fm = activity.supportFragmentManager
         val existing = findPersistentBrowserFragment()
         if (existing != null) return existing
@@ -241,7 +277,7 @@ internal class HomeActivityNavHelper(
                 )
             }
             fm.beginTransaction()
-                .replace(R.id.persistent_browser_container, created, PERSISTENT_BROWSER_TAG)
+                .replace(UhHostViewIds.PERSISTENT_BROWSER_CONTAINER, created, PERSISTENT_BROWSER_TAG)
                 .commitNowAllowingStateLoss()
             created
         }.onFailure { e ->
@@ -259,8 +295,8 @@ internal class HomeActivityNavHelper(
      * visible while GeckoView warms and paints Frame 1 behind it, eliminating black screens.
      */
     fun syncPersistentHostLayers(route: UhRoute) {
-        val homeContainer = activity.findViewById<View>(R.id.persistent_home_container)
-        val browserContainer = activity.findViewById<View>(R.id.persistent_browser_container)
+        val homeContainer = activity.findViewById<View>(UhHostViewIds.PERSISTENT_HOME_CONTAINER)
+        val browserContainer = activity.findViewById<View>(UhHostViewIds.PERSISTENT_BROWSER_CONTAINER)
 
         when (route) {
             is UhRoute.Home -> {
@@ -352,19 +388,22 @@ internal class HomeActivityNavHelper(
         browser: BrowserFragment?,
     ) {
         cancelFirstPaintHold(resetFlag = false)
+        val holdToken = ++firstPaintHoldToken
         browserViewModel.setHoldingHomeForFirstPaint(true)
         browserViewModel.setHomeLayerActive(true)
         homeContainer.visibility = View.VISIBLE
         onSnapshotChanged(route, false)
 
         val revealBrowserNow = {
-            if (!activity.isFinishing && !activity.isDestroyed && router.currentRoute is UhRoute.Browser) {
-                cancelFirstPaintHold(resetFlag = true)
-                homeContainer.visibility = View.INVISIBLE
-                browserViewModel.setHomeLayerActive(false)
-                onSnapshotChanged(router.currentRoute, browser != null)
-            } else {
-                cancelFirstPaintHold(resetFlag = true)
+            if (holdToken == firstPaintHoldToken) {
+                if (!activity.isFinishing && !activity.isDestroyed && router.currentRoute is UhRoute.Browser) {
+                    cancelFirstPaintHold(resetFlag = true)
+                    homeContainer.visibility = View.INVISIBLE
+                    browserViewModel.setHomeLayerActive(false)
+                    onSnapshotChanged(router.currentRoute, browser != null)
+                } else {
+                    cancelFirstPaintHold(resetFlag = true)
+                }
             }
         }
 
@@ -376,6 +415,22 @@ internal class HomeActivityNavHelper(
         val store = app.components.store
         val watchedTabId = route.targetTabId ?: store.state.selectedTabId
 
+        val revealAfterTwoFrames = {
+            if (holdToken == firstPaintHoldToken) {
+                if (!activity.isFinishing && !activity.isDestroyed && router.currentRoute is UhRoute.Browser) {
+                    homeContainer.postOnAnimation {
+                        if (holdToken != firstPaintHoldToken) return@postOnAnimation
+                        homeContainer.postOnAnimation {
+                            if (holdToken != firstPaintHoldToken) return@postOnAnimation
+                            revealBrowserNow()
+                        }
+                    }
+                } else {
+                    cancelFirstPaintHold(resetFlag = true)
+                }
+            }
+        }
+
         // Failsafe ensures slow or stalled pages never remain hidden behind Home indefinitely.
         firstPaintFailsafeJob = activity.lifecycleScope.launch(Dispatchers.Main) {
             delay(FIRST_PAINT_HOLD_MAX_MS)
@@ -383,7 +438,9 @@ internal class HomeActivityNavHelper(
         }
 
         firstPaintWaitJob = activity.lifecycleScope.launch(Dispatchers.Main) {
+            var revealed = false
             store.stateFlow.collect { state ->
+                if (revealed) return@collect
                 if (router.currentRoute !is UhRoute.Browser) {
                     cancelFirstPaintHold()
                     return@collect
@@ -401,8 +458,11 @@ internal class HomeActivityNavHelper(
                     val observer = object : EngineSession.Observer {
                         override fun onFirstContentfulPaint() {
                             activity.runOnUiThread {
-                                // Wait 1 animation frame so WebRender swaps the painted buffer before Home hides.
-                                homeContainer.postOnAnimation { revealBrowserNow() }
+                                if (!revealed) {
+                                    revealed = true
+                                    // Wait 2 VSync frames so WebRender swaps the painted buffer cleanly before Home hides.
+                                    revealAfterTwoFrames()
+                                }
                             }
                         }
                     }
@@ -413,12 +473,10 @@ internal class HomeActivityNavHelper(
 
                 val url = tab.content.url
                 val hasRealUrl = url.isNotBlank() && !url.equals("about:blank", ignoreCase = true)
-                val readyFromState = hasRealUrl && (
-                    (!tab.content.loading && tab.content.progress >= 20) ||
-                        tab.content.progress >= 80
-                    )
-                if (readyFromState) {
-                    homeContainer.postOnAnimation { revealBrowserNow() }
+                val loadCompletedFallback = hasRealUrl && !tab.content.loading && tab.content.progress >= 95
+                if (loadCompletedFallback && !revealed) {
+                    revealed = true
+                    revealAfterTwoFrames()
                 }
             }
         }
@@ -435,7 +493,7 @@ internal class HomeActivityNavHelper(
     companion object {
         const val PERSISTENT_HOME_TAG = "uh_persistent_home"
         const val PERSISTENT_BROWSER_TAG = "uh_persistent_browser"
-        private const val FIRST_PAINT_HOLD_MAX_MS = 1_650L
+        private const val FIRST_PAINT_HOLD_MAX_MS = 2_400L
     }
 }
 
@@ -480,6 +538,15 @@ internal class HomeBackNavigator(
                         val activeBrowser = persistentBrowserProvider()?.takeIf { it.isHostLayerVisible() }
                         if (activeBrowser != null && activeBrowser.onBackPressed()) {
                             return
+                        }
+                        // No web history or parent tab remains: close unpinned tabs automatically before returning to Home.
+                        val app = activity.application as? UHApp
+                        if (app != null && app.isCoreInitialized()) {
+                            val store = app.components.store
+                            val selected = store.state.tabs.firstOrNull { it.id == store.state.selectedTabId }
+                            if (selected != null && (selected.content.private || !TabMetaStore.isPinned(selected.id))) {
+                                app.components.useCases.tabsUseCases.removeTab(selected.id)
+                            }
                         }
                         router.navigateToHome()
                         return

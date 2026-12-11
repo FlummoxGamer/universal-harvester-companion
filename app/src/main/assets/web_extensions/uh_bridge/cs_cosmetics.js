@@ -115,10 +115,21 @@
         return shieldOn || fpOn || webrtcBlock || hasScriptlets || cfg.blockPopups === true;
     }
 
+    function isBlankOrHiddenSubframe() {
+        if (isTopFrame) return false;
+        try {
+            const href = window.location.href || "";
+            if (href === "about:blank" || href === "about:srcdoc") return true;
+            if (document.readyState !== "loading" && (window.innerWidth || 0) === 0 && (window.innerHeight || 0) === 0) return true;
+        } catch (_e) {}
+        return false;
+    }
+
     function ensureScriptletsLoaded(cfg) {
-        if (scriptletsInjected || !shouldLoadScriptlets(cfg)) return;
+        if (scriptletsInjected || !shouldLoadScriptlets(cfg) || isBlankOrHiddenSubframe()) return;
         scriptletsInjected = true;
         try {
+            const hasActiveScriptlets = Array.isArray(cfg.scriptlets) && cfg.scriptlets.length > 0 && (cfg.shieldLevel || 0) > 0;
             if (document.documentElement) {
                 document.documentElement.dataset.uhBoot = JSON.stringify({
                     shieldLevel: cfg.shieldLevel || 0,
@@ -130,24 +141,25 @@
                     annoyances: cfg.annoyances !== false,
                     dnt: cfg.dnt === true,
                     fpSessionSalt: cfg.fpSessionSalt || "",
-                    scriptlets: Array.isArray(cfg.scriptlets) ? cfg.scriptlets : []
+                    scriptlets: hasActiveScriptlets ? cfg.scriptlets : []
                 });
             }
             const parent = document.head || document.documentElement;
             if (!parent) return;
-            const files = [
-                "scriptlets_pruner.js",
-                "scriptlets_extra.js",
-                "scriptlets.js"
-            ];
-            for (let i = 0; i < files.length; i++) {
+            // Non-blocking ordered loader: never stalls HTML parser or external CSS downloads.
+            const files = hasActiveScriptlets
+                ? ["scriptlets_pruner.js", "scriptlets_extra.js", "scriptlets.js"]
+                : ["scriptlets.js"];
+            const loadNext = (idx) => {
+                if (idx >= files.length) return;
                 const s = document.createElement("script");
-                s.async = false;
-                s.src = api.runtime.getURL(files[i]);
-                s.onload = () => s.remove();
-                s.onerror = () => s.remove();
+                s.async = true;
+                s.src = api.runtime.getURL(files[idx]);
+                s.onload = () => { s.remove(); loadNext(idx + 1); };
+                s.onerror = () => { s.remove(); loadNext(idx + 1); };
                 parent.appendChild(s);
-            }
+            };
+            loadNext(0);
         } catch (_e) {}
     }
 
@@ -296,7 +308,7 @@
             clearTimeout(proceduralRaf);
             proceduralRaf = 0;
         }
-        if (!enabled || isShieldPaused()) return;
+        if (!enabled || isShieldPaused() || isBlankOrHiddenSubframe()) return;
 
         let lastRun = 0;
         let initialDone = false;
@@ -389,6 +401,7 @@
 
     C.isShieldPaused = isShieldPaused;
     C.isCompatOrPaused = isShieldPaused;
+    C.isBlankOrHiddenSubframe = isBlankOrHiddenSubframe;
     C.dispatchScriptletConfig = dispatchScriptletConfig;
     C.ensureScriptletsLoaded = ensureScriptletsLoaded;
     C.applyCosmeticStyle = applyCosmeticStyle;

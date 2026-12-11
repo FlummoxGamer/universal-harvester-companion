@@ -212,7 +212,7 @@ fun UhDownloadSearchBar(
                 onQueryChanged("")
             }) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                     contentDescription = "Clear Search",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp)

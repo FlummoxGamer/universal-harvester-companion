@@ -37,7 +37,6 @@ import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import java.util.Locale
 import app.harvester.companion.theme.UhIconId
 
@@ -88,7 +87,7 @@ internal fun TrimTopBarControls(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                     contentDescription = "Close",
                     tint = Color.White,
                     modifier = Modifier.size(18.dp),

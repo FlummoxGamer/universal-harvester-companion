@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleCoroutineScope
 import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.HomeActivity
 import app.harvester.companion.SettingsPrefs
+import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.WallpaperStore
@@ -36,6 +37,15 @@ internal data class HomeSystemBarOverrides(
     val lightStatusBar: Boolean?,
     val lightNavigationBar: Boolean?,
 )
+
+internal fun resolveBrowserStatusBarColorInt(
+    pageThemeState: GeckoWebExtensionBridge.PageThemeColorState,
+    tabUrl: String?,
+    fallbackBgColorInt: Int,
+): Int {
+    val matched = GeckoWebExtensionBridge.resolveMatchedPageThemeColor(pageThemeState, tabUrl)
+    return matched ?: fallbackBgColorInt
+}
 
 @Composable
 internal fun resolveHomeSystemBarOverrides(
@@ -78,8 +88,12 @@ internal fun resolveHomeSystemBarOverrides(
     val landscapeStripEnabled = if (mountHostLayers) SettingsPrefs.tabLandscapeStripFlow(context).collectAsState().value else false
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showingTopLandscapeStrip = isLandscape && landscapeStripEnabled && isBarBottom
-    val matchedPageColor = if (isOnBrowser && !isInReader && !showingTopLandscapeStrip) {
-        GeckoWebExtensionBridge.resolveMatchedPageThemeColor(pageThemeState, activeTabUrl)
+    val resolvedBrowserBarColor = if (isOnBrowser && !isInReader && !showingTopLandscapeStrip) {
+        resolveBrowserStatusBarColorInt(
+            pageThemeState = pageThemeState,
+            tabUrl = activeTabUrl,
+            fallbackBgColorInt = ThemePrefs.resolveBackgroundColorInt(context),
+        )
     } else {
         null
     }
@@ -87,7 +101,7 @@ internal fun resolveHomeSystemBarOverrides(
     val lightStatusOverride = when {
         showComposeSplash -> null
         isInReader -> !readerState.prefs.theme.isDark
-        isOnBrowser && matchedPageColor != null -> ColorUtils.calculateLuminance(matchedPageColor) > 0.48
+        resolvedBrowserBarColor != null -> ColorUtils.calculateLuminance(resolvedBrowserBarColor) > 0.50
         isOnHome -> wallpaperState?.isTopDark?.let { !it }
         else -> null
     }

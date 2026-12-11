@@ -26,6 +26,7 @@ internal object UpdateRepository {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val checkInFlight = AtomicBoolean(false)
+    private val releaseDownloadStarting = AtomicBoolean(false)
 
     private val _manifest = MutableStateFlow<UpdateManifestInfo?>(null)
     val manifest: StateFlow<UpdateManifestInfo?> = _manifest.asStateFlow()
@@ -242,6 +243,88 @@ internal object UpdateRepository {
                 if (guardReason == null) {
                     startDownload(context, info, isAutoDownload = true)
                 }
+            }
+        }
+    }
+
+    fun startReleaseDownload(
+        context: Context,
+        item: ReleaseHistoryItem,
+        selectedApkUrl: String,
+    ) {
+        val cur = _downloadState.value
+        val isBusy = cur is UpdateDownloadState.Downloading ||
+            cur is UpdateDownloadState.Patching ||
+            cur is UpdateDownloadState.Verifying ||
+            cur is UpdateDownloadState.Installing
+        if (isBusy || !releaseDownloadStarting.compareAndSet(false, true)) return
+
+        val appCtx = context.applicationContext
+        scope.launch {
+            try {
+                val channel = if (item.isPrerelease) UpdateChannel.DEV else UpdateChannel.STABLE
+                val currentManifest = _manifest.value
+                val matchingManifestDelta = if (
+                    currentManifest != null &&
+                    currentManifest.versionCode == item.versionCode &&
+                    currentManifest.channel == channel &&
+                    currentManifest.deltaPatch != null
+                ) {
+                    currentManifest.deltaPatch
+                } else {
+                    null
+                }
+
+                val prefersArm64 = UpdateMirrorResolver.primaryAbi().startsWith("arm64", ignoreCase = true)
+                val historyDeltaUrl = if (prefersArm64) item.deltaUrlArm64 else item.deltaUrlArm32
+                val historyDelta = if (
+                    matchingManifestDelta == null &&
+                    item.deltaFromVersionCode == BuildConfig.VERSION_CODE &&
+                    historyDeltaUrl.isNotBlank() &&
+                    item.deltaSha256.length == 64 &&
+                    item.deltaSizeBytes > 0L
+                ) {
+                    val baseRelease = _releaseHistory.value.firstOrNull {
+                        it.versionCode == item.deltaFromVersionCode &&
+                            it.isPrerelease == item.isPrerelease &&
+                            it.sha256.length == 64
+                    }
+                    baseRelease?.let { prev ->
+                        UpdateDeltaPatchInfo(
+                            fromVersionCode = item.deltaFromVersionCode,
+                            fromSha256 = prev.sha256,
+                            patchUrl = historyDeltaUrl,
+                            patchSizeBytes = item.deltaSizeBytes,
+                            patchSha256 = item.deltaSha256,
+                        )
+                    }
+                } else {
+                    null
+                }
+
+                val rawInfo = UpdateManifestInfo(
+                    versionCode = item.versionCode,
+                    versionName = item.versionName.ifBlank { item.tagName },
+                    apkUrlArm64 = item.apkUrlArm64,
+                    apkUrlArm32 = item.apkUrlArm32,
+                    apkUrl = selectedApkUrl,
+                    selectedApkUrl = selectedApkUrl,
+                    sha256 = item.sha256,
+                    changelog = item.notes,
+                    builtAt = item.publishedAt,
+                    apkSizeBytes = item.apkSizeBytes,
+                    channel = channel,
+                    deltaPatch = matchingManifestDelta ?: historyDelta,
+                )
+                val evaluated = evaluateDeltaEligibility(appCtx, rawInfo)
+                startDownload(
+                    context = appCtx,
+                    info = evaluated,
+                    isAutoDownload = false,
+                    ignoreNetworkPolicy = true,
+                )
+            } finally {
+                releaseDownloadStarting.set(false)
             }
         }
     }

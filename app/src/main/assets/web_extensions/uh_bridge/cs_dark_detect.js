@@ -157,6 +157,40 @@
                 }
             } catch (_e) {}
 
+            // Sample actual rendered viewport center points (skipping top navbar/banner) so a
+            // light page with a dark header or unused prefers-color-scheme rule (e.g. xe.com)
+            // is never misclassified as native dark.
+            let vpDarkCount = 0;
+            let vpLightCount = 0;
+            try {
+                const vw = window.innerWidth || 0;
+                const vh = window.innerHeight || 0;
+                if (vw > 40 && vh > 120 && typeof document.elementsFromPoint === "function") {
+                    const yFracs = [0.22, 0.38, 0.54, 0.70, 0.84];
+                    const sx = Math.round(vw * 0.5);
+                    for (let yi = 0; yi < yFracs.length; yi++) {
+                        const sy = Math.round(vh * yFracs[yi]);
+                        const stack = document.elementsFromPoint(sx, sy);
+                        if (!stack) continue;
+                        for (let si = 0; si < stack.length; si++) {
+                            const node = stack[si];
+                            if (!node || node.nodeType !== 1) continue;
+                            if (node.id === "uh-reader-overlay-root") continue;
+                            if (islandBgAttr && node.hasAttribute(islandBgAttr)) continue;
+                            const lum = readOpaqueBgLum(node);
+                            if (lum >= 0) {
+                                if (lum < 0.30) vpDarkCount++;
+                                else if (lum > 0.56) vpLightCount++;
+                                break;
+                            }
+                        }
+                    }
+                }
+            } catch (_e) {}
+
+            const viewportIsMostlyLight = vpLightCount >= 2 && vpLightCount > vpDarkCount;
+            const viewportIsMostlyDark = vpDarkCount >= 2 && vpDarkCount > vpLightCount;
+
             let darkContainerCount = 0;
             let lightContainerCount = 0;
             const landmarks = document.querySelectorAll(
@@ -169,7 +203,7 @@
                 const lum = readOpaqueBgLum(el);
                 if (lum < 0) continue;
                 if (lum < 0.32) darkContainerCount++;
-                else if (lum > 0.62) lightContainerCount++;
+                else if (lum > 0.60) lightContainerCount++;
             }
 
             let hasPrefersDarkMedia = false;
@@ -215,18 +249,22 @@
                 }
             }
 
-            if (rootIsDark && (lightContainerCount < 3 || darkContainerCount >= lightContainerCount)) {
+            // Hard veto: if the actual visible page canvas is predominantly light, it is NOT native dark.
+            if (viewportIsMostlyLight) {
+                return false;
+            }
+            if (rootIsDark && (viewportIsMostlyDark || lightContainerCount < 2 || darkContainerCount >= lightContainerCount)) {
                 return true;
             }
-            if ((hasExplicitDarkOnlyMeta || hasMarker) && !rootIsLight && lightContainerCount <= darkContainerCount + 1) {
+            if ((hasExplicitDarkOnlyMeta || hasMarker) && !rootIsLight && vpLightCount <= vpDarkCount && lightContainerCount <= darkContainerCount + 1) {
                 return true;
             }
-            if ((hasDualDarkMeta || cssColorSchemeDark || hasPrefersDarkMedia) && !rootIsLight) {
-                if (darkContainerCount > 0 || bodyHasLightText || sheetDarkRoot || (!sheetLightRoot && lightContainerCount === 0)) {
+            if ((hasDualDarkMeta || cssColorSchemeDark || hasPrefersDarkMedia) && !rootIsLight && vpLightCount === 0) {
+                if (viewportIsMostlyDark || sheetDarkRoot || (bodyHasLightText && lightContainerCount === 0 && (darkContainerCount >= 2 || effectiveRootLum < 0))) {
                     return true;
                 }
             }
-            if (!rootIsLight && darkContainerCount >= 2 && darkContainerCount > lightContainerCount && bodyHasLightText) {
+            if (!rootIsLight && viewportIsMostlyDark && darkContainerCount >= 2 && darkContainerCount > lightContainerCount && bodyHasLightText) {
                 return true;
             }
             return false;

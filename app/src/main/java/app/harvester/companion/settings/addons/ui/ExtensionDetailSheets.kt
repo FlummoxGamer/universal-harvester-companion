@@ -36,7 +36,6 @@ import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import app.harvester.companion.settings.addons.ExtensionPermissionsFormatter
 import app.harvester.companion.settings.addons.InstalledExtensionItem
@@ -245,7 +244,7 @@ fun InstalledExtensionDetailSheet(
                         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                     )
                     DetailActionRow(
-                        iconRes = R.drawable.uh_ic_update_24,
+                        iconRes = UhIconId.UH_IC_UPDATE_24,
                         title = if (isCheckingUpdates) "Checking for Updates…" else "Check for Updates",
                         subtitle = "Verify whether a newer package version is available",
                         onClick = onCheckUpdates

@@ -21,8 +21,9 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.media.app.NotificationCompat.MediaStyle
 import app.harvester.companion.HomeActivity
-import app.harvester.companion.R
 import app.harvester.companion.UHLog
+import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.UhSystemIconHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -270,36 +271,43 @@ class UhMediaSessionService : Service() {
 
         val deletePendingIntent = serviceActionIntent(ACTION_STOP, 106)
 
-        val prevAction = NotificationCompat.Action(
-            R.drawable.uh_ic_media_prev_24,
+        val prevAction = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_MEDIA_PREV_24,
             "Previous",
             serviceActionIntent(ACTION_PREV, 101),
         )
-        val replay10Action = NotificationCompat.Action(
-            R.drawable.uh_ic_media_replay10_24,
+        val replay10Action = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_MEDIA_REPLAY10_24,
             "Rewind 10 seconds",
             serviceActionIntent(ACTION_REPLAY_10, 102),
         )
-        val playPauseAction = NotificationCompat.Action(
-            if (snapshot.isPlaying) R.drawable.uh_ic_media_pause_24 else R.drawable.uh_ic_media_play_24,
+        val playPauseAction = UhSystemIconHelper.notificationAction(
+            this,
+            if (snapshot.isPlaying) UhIconId.UH_IC_MEDIA_PAUSE_24 else UhIconId.UH_IC_MEDIA_PLAY_24,
             if (snapshot.isPlaying) "Pause" else "Play",
             serviceActionIntent(ACTION_PLAY_PAUSE, 103),
         )
-        val forward10Action = NotificationCompat.Action(
-            R.drawable.uh_ic_media_forward10_24,
+        val forward10Action = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_MEDIA_FORWARD10_24,
             "Forward 10 seconds",
             serviceActionIntent(ACTION_FORWARD_10, 104),
         )
-        val nextAction = NotificationCompat.Action(
-            R.drawable.uh_ic_media_next_24,
+        val nextAction = UhSystemIconHelper.notificationAction(
+            this,
+            UhIconId.UH_IC_MEDIA_NEXT_24,
             "Next",
             serviceActionIntent(ACTION_NEXT, 105),
         )
 
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(
-                if (snapshot.isPlaying) R.drawable.uh_ic_media_play_24
-                else R.drawable.uh_ic_media_pause_24
+                UhSystemIconHelper.notificationIcon(
+                    this,
+                    if (snapshot.isPlaying) UhIconId.UH_IC_MEDIA_PLAY_24 else UhIconId.UH_IC_MEDIA_PAUSE_24,
+                )
             )
             .setContentTitle(snapshot.title.ifBlank { "Playing Media" })
             .setContentText(snapshot.artist.ifBlank { "UH Browser" })

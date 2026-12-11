@@ -51,19 +51,29 @@
         }
     }
 
+    let collapseStyleInjected = false;
+    const checkedSlots = new WeakSet();
+    const checkedMedia = new WeakSet();
+
+    function ensureCollapseStyle() {
+        if (collapseStyleInjected) return;
+        const target = document.head || document.documentElement;
+        if (!target) return;
+        collapseStyleInjected = true;
+        try {
+            let st = document.getElementById("__uh_collapse_css");
+            if (!st) {
+                st = document.createElement("style");
+                st.id = "__uh_collapse_css";
+                st.textContent = "[data-uh-collapsed='1']{display:none!important;visibility:hidden!important;width:0!important;height:0!important;min-width:0!important;min-height:0!important;max-height:0!important;margin:0!important;padding:0!important;border:0!important;overflow:hidden!important;}";
+                target.appendChild(st);
+            }
+        } catch (_e) {}
+    }
+
     function forceZeroBox(el) {
+        ensureCollapseStyle();
         el.dataset.uhCollapsed = "1";
-        el.style.setProperty("display", "none", "important");
-        el.style.setProperty("visibility", "hidden", "important");
-        el.style.setProperty("width", "0", "important");
-        el.style.setProperty("height", "0", "important");
-        el.style.setProperty("min-width", "0", "important");
-        el.style.setProperty("min-height", "0", "important");
-        el.style.setProperty("max-height", "0", "important");
-        el.style.setProperty("margin", "0", "important");
-        el.style.setProperty("padding", "0", "important");
-        el.style.setProperty("border", "0", "important");
-        el.style.setProperty("overflow", "hidden", "important");
     }
 
     function collapseElement(el) {
@@ -139,18 +149,19 @@
     function sweepOrphanAdLabels(scopeRoot, budgetStart) {
         if (C.isCompatOrPaused() || !document.body || isCaptchaHost()) return;
         const scope = scopeRoot && scopeRoot.querySelectorAll ? scopeRoot : document;
+        const targets = [];
         try {
             const candidates = scope.querySelectorAll("span, p, div, small, label, strong, em, figcaption, h5, h6");
-            const limit = Math.min(candidates.length, scope === document ? 320 : 120);
+            const limit = Math.min(candidates.length, scope === document ? 260 : 100);
             for (let i = 0; i < limit; i++) {
-                if ((i & 31) === 31 && budgetStart && (performance.now() - budgetStart) > 3.2) break;
+                if ((i & 31) === 31 && budgetStart && (performance.now() - budgetStart) > 3.0) break;
                 const el = candidates[i];
-                if (!el || (el.dataset && el.dataset.uhCollapsed === "1")) continue;
+                if (!el || checkedSlots.has(el) || (el.dataset && el.dataset.uhCollapsed === "1")) continue;
                 if (el.children.length > 0) continue;
                 const txt = (el.textContent || "").trim();
-                if (txt.length < 2 || txt.length > 34) continue;
-                if (!ORPHAN_AD_LABEL_RE.test(txt)) continue;
-                if (el.closest("a[href], button, nav, header, footer")) continue;
+                if (txt.length < 2 || txt.length > 34) { checkedSlots.add(el); continue; }
+                if (!ORPHAN_AD_LABEL_RE.test(txt)) { checkedSlots.add(el); continue; }
+                if (el.closest("a[href], button, nav, header, footer")) { checkedSlots.add(el); continue; }
 
                 let target = el;
                 let cur = el.parentElement;
@@ -163,23 +174,28 @@
                     cur = cur.parentElement;
                     depth++;
                 }
-                collapseElement(target);
+                targets.push(target);
             }
         } catch (_e) {}
+        for (let i = 0; i < targets.length; i++) collapseElement(targets[i]);
     }
 
     function sweepEmptyAdPlaceholders(scopeRoot, budgetStart) {
         if (C.isCompatOrPaused() || !document.body || isCaptchaHost()) return;
         const scope = scopeRoot && scopeRoot.querySelectorAll ? scopeRoot : document;
+        const toCollapse = [];
+        const ancestorChecks = [];
         try {
             const slots = scope.querySelectorAll(AD_SLOT_PLACEHOLDER_SELECTOR);
-            const limit = Math.min(slots.length, scope === document ? 180 : 60);
+            const limit = Math.min(slots.length, scope === document ? 160 : 50);
+            // Read phase only: no DOM writes interleaved with getComputedStyle.
             for (let i = 0; i < limit; i++) {
-                if ((i & 15) === 15 && budgetStart && (performance.now() - budgetStart) > 3.2) break;
+                if ((i & 15) === 15 && budgetStart && (performance.now() - budgetStart) > 3.0) break;
                 const el = slots[i];
-                if (!el || el === document.body || el === document.documentElement) continue;
+                if (!el || el === document.body || el === document.documentElement || checkedSlots.has(el)) continue;
                 if (el.dataset && el.dataset.uhCollapsed === "1") {
-                    collapseEmptyAdAncestors(el.parentElement);
+                    ancestorChecks.push(el.parentElement);
+                    checkedSlots.add(el);
                     continue;
                 }
                 let cssHidden = false;
@@ -188,13 +204,21 @@
                     cssHidden = cs.display === "none" || cs.visibility === "hidden";
                 } catch (_e) {}
                 if (cssHidden) {
-                    el.dataset.uhCollapsed = "1";
-                    collapseEmptyAdAncestors(el.parentElement);
+                    toCollapse.push(el);
+                    checkedSlots.add(el);
                     continue;
                 }
-                if (!hasOtherVisibleContent(el)) collapseElement(el);
+                if (!hasOtherVisibleContent(el)) {
+                    toCollapse.push(el);
+                    checkedSlots.add(el);
+                } else {
+                    checkedSlots.add(el);
+                }
             }
-            if (!budgetStart || (performance.now() - budgetStart) <= 3.0) {
+            // Write phase: apply all collapses in a single pass.
+            for (let i = 0; i < toCollapse.length; i++) collapseElement(toCollapse[i]);
+            for (let i = 0; i < ancestorChecks.length; i++) collapseEmptyAdAncestors(ancestorChecks[i]);
+            if (!budgetStart || (performance.now() - budgetStart) <= 2.8) {
                 sweepOrphanAdLabels(scope, budgetStart);
             }
         } catch (_e) {}
@@ -246,39 +270,41 @@
     let lastSweepAt = 0;
 
     function scanAndCollapseAdBanners(rootNode) {
-        if (C.isCompatOrPaused() || isUserInteracting() || isUserScrolling()) return;
+        if (C.isCompatOrPaused() || (C.isBlankOrHiddenSubframe && C.isBlankOrHiddenSubframe()) || isUserInteracting() || isUserScrolling()) return;
         const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
         if (!shieldOn && C.blockedUrls.size === 0) return;
         const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
         let collapsedCount = 0;
         const budgetStart = performance.now();
+        const toCollapse = [];
         try {
-            const nodes = scope.querySelectorAll("img:not([data-uh-ad-checked]), iframe, object, embed, video, source");
+            const nodes = scope.querySelectorAll("img, iframe, object, embed, video, source");
             const nodeLimit = Math.min(nodes.length, scope === document ? 160 : 90);
             for (let i = 0; i < nodeLimit; i++) {
                 if ((i & 15) === 15 && (performance.now() - budgetStart) > 2.2) break;
                 const el = nodes[i];
-                if (el.dataset && el.dataset.uhCollapsed === "1") continue;
+                if (checkedMedia.has(el) || (el.dataset && el.dataset.uhCollapsed === "1")) continue;
                 const src = el.currentSrc || el.src || el.getAttribute("src") || el.getAttribute("data-src") || el.getAttribute("data") || "";
                 const srcset = el.getAttribute("srcset") || "";
                 if (C.blockedUrls.size > 0 && (urlMatchesBlocked(src) || (srcset && urlMatchesBlocked(srcset.split(",")[0].trim().split(/\s+/)[0])))) {
                     const target = el.tagName === "SOURCE" && el.parentElement ? el.parentElement : el;
-                    collapseElement(target);
+                    toCollapse.push(target);
+                    checkedMedia.add(el);
                     continue;
                 }
                 if (shieldOn && el.tagName === "IMG") {
                     const anchor = el.closest("a[href]");
                     const href = anchor ? (anchor.href || "") : "";
                     if ((href && FIRST_PARTY_AD_HREF_RE.test(href)) || (src && FIRST_PARTY_AD_IMG_RE.test(src))) {
-                        collapseElement(anchor || el);
+                        toCollapse.push(anchor || el);
+                        checkedMedia.add(el);
                         collapsedCount++;
                         continue;
                     }
-                    if (el.dataset && src) {
-                        el.dataset.uhAdChecked = "1";
-                    }
+                    if (src) checkedMedia.add(el);
                 }
             }
+            for (let i = 0; i < toCollapse.length; i++) collapseElement(toCollapse[i]);
             if ((performance.now() - budgetStart) <= 2.2) sweepEmptyAdPlaceholders(scope, budgetStart);
         } catch (_e) {}
         if (collapsedCount > 0) {

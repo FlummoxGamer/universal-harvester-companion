@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.WallpaperStore
 import app.harvester.companion.wallpaper.WallpaperTransform
 import java.util.Locale
@@ -84,7 +83,7 @@ internal fun PreviewTopControlsBar(
                         .border(0.6.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                 ) {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                         contentDescription = "Close preview",
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),

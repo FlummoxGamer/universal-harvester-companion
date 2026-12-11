@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.userscript.UserscriptTemplateCatalog
 import app.harvester.companion.theme.UhIconId
 
@@ -61,7 +60,7 @@ internal fun UserscriptEditorHeaderBar(
     ) {
         HudIconAction(
             palette = palette,
-            iconRes = if (isFullscreen && !canTogglePresentationMode) UhIconId.UH_IC_BACK_24 else R.drawable.uh_ic_close_24,
+            iconRes = if (isFullscreen && !canTogglePresentationMode) UhIconId.UH_IC_BACK_24 else UhIconId.UH_IC_CLOSE_24,
             contentDescription = "Back",
             onClick = onBackClick,
         )

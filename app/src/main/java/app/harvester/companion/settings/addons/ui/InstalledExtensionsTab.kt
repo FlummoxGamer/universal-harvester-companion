@@ -35,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import app.harvester.companion.settings.addons.ExtensionInstallTask
 import app.harvester.companion.settings.addons.ExtensionUpdateInfo
@@ -86,7 +85,7 @@ fun InstalledExtensionsTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_update_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_UPDATE_24),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -148,7 +147,7 @@ fun InstalledExtensionsTab(
                             Text("Checking…", fontSize = 12.sp)
                         } else {
                             Icon(
-                                painter = uhIconPainter(id = R.drawable.uh_ic_update_24),
+                                painter = uhIconPainter(id = UhIconId.UH_IC_UPDATE_24),
                                 contentDescription = null,
                                 modifier = Modifier.size(15.dp)
                             )

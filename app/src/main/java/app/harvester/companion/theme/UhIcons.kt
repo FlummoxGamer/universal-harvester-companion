@@ -135,6 +135,21 @@ object UhIconId {
     const val UH_IC_ZOOM_24 = -1116
     const val IC_FORWARD = -1117
     const val UH_IC_CAMERA_24 = -1118
+    const val UH_IC_BOOKMARK_ADD_24 = -1119
+    const val UH_IC_CLOSE_24 = -1120
+    const val UH_IC_LIGHTNING_24 = -1121
+    const val UH_IC_MEDIA_FORWARD10_24 = -1122
+    const val UH_IC_MEDIA_NEXT_24 = -1123
+    const val UH_IC_MEDIA_PAUSE_24 = -1124
+    const val UH_IC_MEDIA_PLAY_24 = -1125
+    const val UH_IC_MEDIA_PREV_24 = -1126
+    const val UH_IC_MEDIA_REPLAY10_24 = -1127
+    const val UH_IC_READER_MODE_24 = -1128
+    const val UH_IC_UPDATE_24 = -1129
+    const val UH_IC_DOWNLOAD_COMPLETE_24 = -1130
+    const val UH_IC_DOWNLOAD_FAILED_24 = -1131
+    const val UH_IC_DOWNLOAD_ONGOING_24 = -1132
+    const val UH_IC_FILE_DOWNLOAD_24 = -1133
 }
 
 // --- Section: UhIconPainter ---
@@ -146,19 +161,24 @@ internal data class UhIconPathSpec(
     val strokeWidth: Float = 0f,
     val roundCap: Boolean = false,
     val roundJoin: Boolean = false,
+    val evenOdd: Boolean = false,
 )
 
 internal data class UhIconSpec(
     val autoMirror: Boolean = false,
+    val viewportSize: Float = 24f,
     val paths: List<UhIconPathSpec>,
 )
 
 private val uhIconVectorCache = ConcurrentHashMap<Int, ImageVector>()
 
+internal fun findUhIconSpec(id: Int): UhIconSpec? =
+    findUhIconSpecPart1(id) ?: findUhIconSpecPart2(id)
+
 internal fun resolveUhIconVector(id: Int): ImageVector? {
     if (id >= 0) return null
     uhIconVectorCache[id]?.let { return it }
-    val spec = findUhIconSpecPart1(id) ?: findUhIconSpecPart2(id) ?: return null
+    val spec = findUhIconSpec(id) ?: return null
     return uhIconVectorCache.computeIfAbsent(id) { buildUhIconVector(id, spec) }
 }
 
@@ -167,13 +187,14 @@ private fun buildUhIconVector(id: Int, spec: UhIconSpec): ImageVector {
         name = "uh_icon_$id",
         defaultWidth = 24.dp,
         defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
+        viewportWidth = spec.viewportSize,
+        viewportHeight = spec.viewportSize,
         autoMirror = spec.autoMirror,
     )
     for (p in spec.paths) {
         builder.addPath(
             pathData = PathParser().parsePathString(p.data).toNodes(),
+            pathFillType = if (p.evenOdd) androidx.compose.ui.graphics.PathFillType.EvenOdd else androidx.compose.ui.graphics.PathFillType.NonZero,
             fill = p.fillArgb?.let { SolidColor(Color(it)) },
             stroke = p.strokeArgb?.let { SolidColor(Color(it)) },
             strokeLineWidth = p.strokeWidth,

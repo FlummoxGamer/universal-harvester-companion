@@ -15,11 +15,14 @@ import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UhUpdateNotification
 import app.harvester.companion.update.UpdatePrefs
 import app.harvester.companion.update.UpdateRepository
+import app.harvester.companion.utils.CrashChecker
 import java.io.File
 
 class InstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            CrashChecker.resetOnPackageUpgrade(context)
+            UpdatePrefs.setLastKnownVersionCode(context, BuildConfig.VERSION_CODE)
             UhUpdateNotification.cancelAll(context)
             runCatching {
                 val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -29,7 +32,6 @@ class InstallReceiver : BroadcastReceiver() {
             UpdateRepository.clearUpdateCache(context)
             PackageInstallerStager.clearPending()
             UpdatePrefs.clearSkippedVersion(context)
-            UpdatePrefs.setLastKnownVersionCode(context, BuildConfig.VERSION_CODE)
             DebugPrefs.setPendingApk(context, null)
             cleanLegacyDownloadApks(context)
 

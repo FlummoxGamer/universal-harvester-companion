@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.privacy.FilterCategoryStatus
 import app.harvester.companion.privacy.FilterListStatus
 import java.text.NumberFormat
@@ -104,7 +103,7 @@ internal fun FilterListsHeroCard(
                     Text("Updating")
                 } else {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_update_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_UPDATE_24),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )

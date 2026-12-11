@@ -170,6 +170,7 @@
                         target: msg.target || "",
                         isTracker: msg.isTracker !== false
                     });
+                    if (typeof B.clearWebRequestCache === "function") B.clearWebRequestCache();
                     return;
                 }
                 if (typeof B.handleChunkedUserscriptSyncMessage === "function" && B.handleChunkedUserscriptSyncMessage(msg)) {

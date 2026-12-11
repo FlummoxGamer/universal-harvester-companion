@@ -46,7 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import app.harvester.companion.settings.addons.AmoAddon
 import app.harvester.companion.settings.addons.CatalogCategory
@@ -141,7 +140,7 @@ fun DiscoverExtensionsTab(
                         modifier = Modifier.size(width = 40.dp, height = 44.dp)
                     ) {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                             contentDescription = "Clear search",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)

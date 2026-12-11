@@ -5,12 +5,12 @@ description: Proactive multi-pass static bug-hunting and regression audit across
 
 # Proactive Bug-Hunting & Static Regression Audit
 
-Use this 5-pass audit after major refactors, merges, or before releases to catch silent bugs, compile breaks, leaks, and runtime crashes without needing a local Gradle build.
+Use this 5-pass audit automatically on every code batch, after major refactors/merges, and before releases to catch silent bugs, compile breaks, leaks, and runtime crashes alongside out-of-tree `/tmp/uh-*` Kotlin compile verification.
 
 ## Pass 1 — Kotlin Compile & Type-Safety Traps
 - **Expression-form LUB trap**: Grep for `return try` / `return if` / `return when` containing `while`/`for` loops (loops evaluate to `Unit`, causing `LUB(Unit, T) = Any`).
 - **Import & symbol integrity**: Check for unresolved imports, duplicate imports, import simple-name collisions, unused `import app.harvester.companion.R`, or missing `UhIconId` / `uhIconPainter` imports.
-- **Resource & Manifest sync**: Verify every `R.drawable.*`, `@drawable/*`, `R.layout.*`, `@layout/*`, `R.id.*`, and every `android:name` class in `AndroidManifest.xml` and `nav_graph.xml` exists.
+- **Resource & Manifest sync**: Verify every remaining `R.drawable.*`, `@drawable/*`, `@style/*`, and every `android:name` class in `AndroidManifest.xml` exists (keep XML files strictly limited to Android OS requirements).
 - **Exhaustive `when` & nullability**: Audit modified sealed classes/enums and nullable chains (`!!` usage on runtime/tab/context state).
 
 ## Pass 2 — Lifecycle & Memory Leak Audit
@@ -26,7 +26,7 @@ Use this 5-pass audit after major refactors, merges, or before releases to catch
 ## Pass 4 — Compose State, Performance & UI Integrity
 - **State inside composition**: Flag object/paint/bitmap allocations or side effects executed directly during composition instead of `remember` / `LaunchedEffect`.
 - **Stale `remember` keys**: Check `remember(key)` captures every input read inside the block; check `LazyColumn`/`LazyGrid` use unique stable `key = { ... }`.
-- **Icon rendering**: Confirm Compose icons use `uhIconPainter(id = ...)` (never raw `painterResource` on negative `UhIconId.*` constants) and notification/PiP/XML icons use positive `R.drawable.*` XML drawables.
+- **Icon rendering**: Confirm ALL Compose icons use `uhIconPainter(id = UhIconId.*)` (never raw `painterResource` on negative `UhIconId.*` constants) and ALL Notification/PiP icons use `UhSystemIconHelper` (pure Kotlin `IconCompat` / `android.graphics.drawable.Icon` rendering from `UhIconId.*`, zero custom XML vector drawables).
 
 ## Pass 5 — Security, Privacy & WebExtension JS Audit
 - **JS syntax gate**: Run `node --check` on every `.js` file under `app/src/main/assets/`.

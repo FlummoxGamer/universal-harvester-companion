@@ -33,7 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.settings.addons.ExtensionInstallTask
 import coil.compose.AsyncImage
 import mozilla.components.concept.engine.webextension.WebExtension
@@ -194,7 +193,7 @@ fun InstallStatusButton(
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                         contentDescription = "Cancel install",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)

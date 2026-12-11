@@ -34,13 +34,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.userscript.UserscriptLogEntry
 import app.harvester.companion.userscript.UserscriptLogLevel
 import app.harvester.companion.userscript.UserscriptLogStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import app.harvester.companion.theme.UhIconId
 
 @Composable
 internal fun UserscriptEditorConsoleDrawer(
@@ -148,7 +148,7 @@ internal fun UserscriptEditorConsoleDrawer(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    painter = uhIconPainter(R.drawable.uh_ic_close_24),
+                    painter = uhIconPainter(UhIconId.UH_IC_CLOSE_24),
                     contentDescription = "Close console",
                     tint = palette.textMuted,
                     modifier = Modifier.size(13.dp),

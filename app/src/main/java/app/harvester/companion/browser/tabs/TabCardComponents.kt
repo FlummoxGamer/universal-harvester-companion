@@ -47,7 +47,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import mozilla.components.browser.state.state.TabSessionState
 import app.harvester.companion.theme.UhIconId
 
@@ -206,7 +205,7 @@ internal fun TabGridCard(
                                 modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
-                                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                     contentDescription = "Close tab",
                                     tint = headerCloseTint,
                                     modifier = Modifier.size(13.dp),

@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.privacy.BlockedRedirectEvent
 import app.harvester.companion.privacy.HomographWarning
 import app.harvester.companion.theme.UhIconId
@@ -285,7 +284,7 @@ fun BlockedRedirectToast(
                                 modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(
-                                    painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                                    painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                                     contentDescription = "Dismiss",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(15.dp),

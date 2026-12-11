@@ -5,18 +5,48 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import androidx.annotation.RequiresApi
+import app.harvester.companion.BuildConfig
 import java.io.File
 
 object CrashChecker {
     private const val PREFS_GATE = "uh_crash_gate"
     private const val KEY_ACK_EXIT_TS = "ack_exit_ts"
+    private const val KEY_LAST_VERSION_CODE = "last_version_code"
 
     /**
-     * Runs first in the isolated :gate launcher process before any browser/Gecko component initializes.
-     * Detects crash markers from XCrash as well as unacknowledged OS ApplicationExitInfo crashes/ANRs.
+     * Clears stale crash markers and acknowledges prior-version OS exit records whenever
+     * the app has just been updated so the first launch after an upgrade opens cleanly.
+     */
+    fun resetOnPackageUpgrade(context: Context) {
+        runCatching {
+            val filesDir = context.filesDir
+            File(filesDir, "safe_mode.flag").takeIf { it.exists() }?.delete()
+            File(filesDir, "last_crash.txt").takeIf { it.exists() }?.delete()
+            acknowledgeLatestExit(context)
+            context.getSharedPreferences(PREFS_GATE, Context.MODE_PRIVATE)
+                .edit()
+                .putInt(KEY_LAST_VERSION_CODE, BuildConfig.VERSION_CODE)
+                .commit()
+        }
+    }
+
+    /**
+     * Runs first before any browser/Gecko component initializes.
+     * Detects crash markers from XCrash as well as unacknowledged OS ApplicationExitInfo crashes/ANRs,
+     * while automatically clearing stale crash state right after an app version upgrade.
      */
     fun shouldEnterSafeModeOnLaunch(context: Context): Boolean {
         return try {
+            val prefs = context.getSharedPreferences(PREFS_GATE, Context.MODE_PRIVATE)
+            val prevVersionCode = prefs.getInt(KEY_LAST_VERSION_CODE, 0)
+            if (prevVersionCode != BuildConfig.VERSION_CODE) {
+                if (prevVersionCode > 0) {
+                    resetOnPackageUpgrade(context)
+                    return false
+                }
+                prefs.edit().putInt(KEY_LAST_VERSION_CODE, BuildConfig.VERSION_CODE).commit()
+            }
+
             val filesDir = context.filesDir
             val safeFlag = File(filesDir, "safe_mode.flag")
             val lastCrash = File(filesDir, "last_crash.txt")

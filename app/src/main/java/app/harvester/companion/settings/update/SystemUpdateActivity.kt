@@ -44,7 +44,6 @@ import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.ReleaseHistoryItem
 import app.harvester.companion.update.UpdateChannel
 import app.harvester.companion.update.UpdateDownloadState
-import app.harvester.companion.update.UpdateManifestInfo
 import app.harvester.companion.update.UpdateMirrorResolver
 import app.harvester.companion.update.UpdatePrefs
 import app.harvester.companion.update.UpdateRepository
@@ -225,24 +224,10 @@ class SystemUpdateActivity : AppCompatActivity() {
                                     .ifBlank { item.apkUrlArm64.ifBlank { item.apkUrlArm32 } },
                             )
                             if (selectedUrl.isNotBlank()) {
-                                val targetInfo = UpdateManifestInfo(
-                                    versionCode = item.versionCode,
-                                    versionName = item.versionName.ifBlank { item.tagName },
-                                    apkUrlArm64 = item.apkUrlArm64,
-                                    apkUrlArm32 = item.apkUrlArm32,
-                                    apkUrl = selectedUrl,
-                                    selectedApkUrl = selectedUrl,
-                                    sha256 = item.sha256,
-                                    changelog = item.notes,
-                                    builtAt = item.publishedAt,
-                                    apkSizeBytes = item.apkSizeBytes,
-                                    channel = if (item.isPrerelease) UpdateChannel.DEV else UpdateChannel.STABLE,
-                                )
-                                UpdateRepository.startDownload(
+                                UpdateRepository.startReleaseDownload(
                                     context = this@SystemUpdateActivity,
-                                    info = targetInfo,
-                                    isAutoDownload = false,
-                                    ignoreNetworkPolicy = true,
+                                    item = item,
+                                    selectedApkUrl = selectedUrl,
                                 )
                             } else {
                                 Toast.makeText(

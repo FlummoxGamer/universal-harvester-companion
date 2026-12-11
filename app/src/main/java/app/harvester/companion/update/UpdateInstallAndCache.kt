@@ -147,7 +147,13 @@ internal object UpdateChangelogParser {
 
             val headerMatch = SECTION_HEADER_RE.matchEntire(line)
             if (headerMatch != null) {
-                currentHeader = normalizeSectionTitle(headerMatch.groupValues[1])
+                val rawHeader = headerMatch.groupValues[1].trim()
+                if (rawHeader.contains("download guide", ignoreCase = true) ||
+                    rawHeader.contains("which file", ignoreCase = true)
+                ) {
+                    break
+                }
+                currentHeader = normalizeSectionTitle(rawHeader)
                 sectionsMap.getOrPut(currentHeader) { mutableListOf() }
                 continue
             }
@@ -312,7 +318,17 @@ internal object UpdateCacheManager {
         PackageInstallerStager.clearPending()
     }
 
-    fun cleanStaleApkAfterUpgrade(context: Context) {
+    private val cleanupLock = Any()
+
+    fun cleanStaleApkAfterUpgrade(context: Context) = synchronized(cleanupLock) {
+        val curState = UpdateRepository.downloadState.value
+        if (curState is UpdateDownloadState.Downloading ||
+            curState is UpdateDownloadState.Patching ||
+            curState is UpdateDownloadState.Verifying ||
+            curState is UpdateDownloadState.Installing
+        ) {
+            return@synchronized
+        }
         val appCtx = context.applicationContext
         val currentCode = BuildConfig.VERSION_CODE
         val lastKnownCode = UpdatePrefs.getLastKnownVersionCode(appCtx)
@@ -324,7 +340,7 @@ internal object UpdateCacheManager {
             UpdatePrefs.clearSkippedVersion(appCtx)
             InstallReceiver.cleanLegacyDownloadApks(appCtx)
             UpdatePrefs.setLastKnownVersionCode(appCtx, currentCode)
-            return
+            return@synchronized
         }
 
         val pm = appCtx.packageManager
@@ -341,7 +357,7 @@ internal object UpdateCacheManager {
             if (!pendingFile.exists() || pendingVersionCode <= currentCode.toLong()) {
                 clearAllCachedFiles(appCtx)
                 UpdatePrefs.setLastKnownVersionCode(appCtx, currentCode)
-                return
+                return@synchronized
             }
         }
 

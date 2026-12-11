@@ -29,7 +29,6 @@ import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.theme.UhIconId
 
 /**
@@ -109,7 +108,7 @@ internal fun UhAddressBarTabBadge(
                 text = { Text("New private tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                 leadingIcon = {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                         contentDescription = null,
                         tint = Color(0xFFA78BFA),
                         modifier = Modifier.size(18.dp)
@@ -188,7 +187,7 @@ internal fun UhAddressBarTabBadge(
                     text = { Text("Close current tab", fontSize = 14.sp, fontWeight = FontWeight.Medium) },
                     leadingIcon = {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )

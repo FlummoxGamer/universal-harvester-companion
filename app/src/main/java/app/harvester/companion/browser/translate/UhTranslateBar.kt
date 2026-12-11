@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import kotlin.math.roundToInt
 import app.harvester.companion.theme.UhIconId
 
@@ -195,7 +194,7 @@ fun UhTranslateStatusPill(
                     modifier = Modifier.size(26.dp)
                 ) {
                     Icon(
-                        painter = uhIconPainter(id = R.drawable.uh_ic_close_24),
+                        painter = uhIconPainter(id = UhIconId.UH_IC_CLOSE_24),
                         contentDescription = if (isWorking) "Cancel" else "Dismiss",
                         tint = cs.onSurfaceVariant,
                         modifier = Modifier.size(14.dp)

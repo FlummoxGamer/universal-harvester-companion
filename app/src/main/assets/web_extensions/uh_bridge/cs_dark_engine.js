@@ -1,11 +1,13 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 2C: Zero-Filter 120fps Instant Dark & AMOLED Host
-// Coordinates synchronous Frame-0 prepaint hold + origin CSS cache hydration,
-// CSSOM remapping, and a budgeted (<=3ms/slice) interaction-paused idle sweeper
-// for light islands, Shadow DOM roots, Search AI cards, and WCAG highlights.
+// Coordinates unified stylesheet-aware prepaint hold + origin CSS cache,
+// CSSOM remapping, and a budgeted (<=3ms/slice) Read->Write batched idle
+// sweeper for light islands, Shadow DOM, camouflaged text, and dark wordmarks.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.darkCss || !C.darkDetect || !C.darkSheets || !C.darkLightSync) return;
+
+    globalThis.__uhDarkEngineBooted = true;
 
     const api = C.api;
     const DC = C.darkCss;
@@ -23,6 +25,8 @@
     const ISLAND_BG_ATTR = "data-uh-dk-bg";
 
     const HIGHLIGHT_AND_AI_SEL = "mark, [data-attrid], [data-hveid], [role='region'], [role='complementary'], [role='dialog'], [role='listbox'], [role='menu'], details, summary, span[style*='background'], div[style*='background']";
+    const TEXT_CONTRAST_SEL = "h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, figcaption, blockquote, summary, a, div.ambox, div.mbox-text, table.ombox, table.ambox, table.tmbox, .ext-related-articles-card-detail, .ext-related-articles-card-detail h3, .ext-related-articles-card-detail a";
+    const LOGO_SEL = "img[src*='wordmark' i], img[src*='logo' i], img[class*='wordmark' i], img[class*='logo' i], .mw-logo-wordmark, header img[src$='.svg' i], footer img[src$='.svg' i], nav img[src$='.svg' i]";
     const ISLAND_CONTAINER_SEL = "div, section, article, main, aside, header, footer, nav, form, ul, li, table, thead, tbody, tr, td, th, details, summary, button, [role='dialog'], [role='listbox'], [role='menu'], [role='tabpanel']";
 
     let enabled = false;
@@ -37,13 +41,45 @@
     let idleSweepHandle = 0;
     let idleSweepTimer = 0;
     let sweepEpoch = 0;
+    let visitedContrast = new WeakSet();
+    let visitedIslands = new WeakSet();
     const pendingSweepNodes = [];
 
     const getState = () => ({ enabled, enhanceDark, darkBypassed, siteMode });
 
     const sheetManager = C.darkSheets.createDarkSheetManager({
-        BASE_STYLE_ID, RULES_STYLE_ID, LIGHT_RESET_STYLE_ID, ACTIVE_CLASS, READY_CLASS, getState
+        BASE_STYLE_ID,
+        RULES_STYLE_ID,
+        LIGHT_RESET_STYLE_ID,
+        ACTIVE_CLASS,
+        READY_CLASS,
+        getState,
+        onRemoteSheetSettled: () => {
+            if (enabled && !darkBypassed && !hasPendingExternalStylesheets()) {
+                releasePrepaintHold();
+            }
+        }
     });
+
+    function notifyThemeColorSettled() {
+        if (typeof C.notifyThemeColorRefresh === "function") {
+            try { C.notifyThemeColorRefresh(); } catch (_e) {}
+        }
+    }
+
+    function hasPendingExternalStylesheets() {
+        try {
+            const links = document.querySelectorAll("link[rel~='stylesheet']");
+            for (let i = 0; i < links.length; i++) {
+                const lk = links[i];
+                if (lk.disabled) continue;
+                const media = (lk.media || "").toLowerCase();
+                if (media && media.indexOf("print") !== -1 && media.indexOf("screen") === -1) continue;
+                if (!lk.sheet) return true;
+            }
+        } catch (_e) {}
+        return sheetManager.hasInFlightSheets();
+    }
 
     function releasePrepaintHold() {
         if (prepaintTimer) { clearTimeout(prepaintTimer); prepaintTimer = 0; }
@@ -52,14 +88,15 @@
             html.classList.remove(PREPAINT_CLASS);
             html.classList.add(READY_CLASS);
         }
+        notifyThemeColorSettled();
     }
 
-    function armPrepaintHoldIfLoading() {
+    function armPrepaintHoldIfLoading(maxHoldMs) {
         const html = document.documentElement;
-        if (!html || document.readyState !== "loading" || html.classList.contains(READY_CLASS)) return;
+        if (!html || html.classList.contains(READY_CLASS)) return;
         html.classList.add(PREPAINT_CLASS);
         if (!prepaintTimer) {
-            prepaintTimer = setTimeout(releasePrepaintHold, 165);
+            prepaintTimer = setTimeout(releasePrepaintHold, typeof maxHoldMs === "number" ? maxHoldMs : 550);
         }
     }
 
@@ -82,30 +119,41 @@
         pendingSweepNodes.length = 0;
     }
 
+    function resetSweepCaches() {
+        sweepEpoch++;
+        visitedContrast = new WeakSet();
+        visitedIslands = new WeakSet();
+    }
+
     function clearTaggedAttributes() {
         try {
-            const tagged = document.querySelectorAll("[data-uh-dk-bg], [data-uh-dk-card], [data-uh-dk-fg], [data-uh-dk-hi]");
+            const tagged = document.querySelectorAll("[data-uh-dk-bg], [data-uh-dk-card], [data-uh-dk-fg], [data-uh-dk-hi], [data-uh-dk-logo]");
             for (let i = 0; i < tagged.length; i++) {
                 const el = tagged[i];
                 el.removeAttribute("data-uh-dk-bg");
                 el.removeAttribute("data-uh-dk-card");
                 el.removeAttribute("data-uh-dk-fg");
                 el.removeAttribute("data-uh-dk-hi");
-                delete el.__uhDkSweepEpoch;
+                el.removeAttribute("data-uh-dk-logo");
             }
         } catch (_e) {}
+        resetSweepCaches();
     }
 
     function attachLinkLoadListener(node) {
         if (!node || node.nodeType !== 1) return;
         if (node.tagName === "LINK" && String(node.rel || "").toLowerCase().includes("stylesheet") && !node.__uhDkLoadBound) {
             node.__uhDkLoadBound = true;
-            node.addEventListener("load", () => {
-                if (enabled && !darkBypassed) {
-                    sheetManager.scheduleFlush();
-                    scheduleIdleSweep(180);
+            const onDone = () => {
+                if (!enabled || darkBypassed) return;
+                sheetManager.flushRulesNow();
+                if (!hasPendingExternalStylesheets()) {
+                    releasePrepaintHold();
                 }
-            }, { passive: true, once: true });
+                scheduleIdleSweep(140, false);
+            };
+            node.addEventListener("load", onDone, { passive: true, once: true });
+            node.addEventListener("error", onDone, { passive: true, once: true });
         }
     }
 
@@ -136,10 +184,33 @@
         try { headObserver.observe(target, { childList: true }); } catch (_e) {}
     }
 
-    function inspectHighlightAndContrast(el, palBgRgba) {
-        if (!el || el.nodeType !== 1) return;
+    function resolveEffectiveBgRgba(el, fallbackRgba) {
+        let cur = el;
+        for (let depth = 0; cur && depth < 8; depth++) {
+            try {
+                const bg = DC.parseColorToken(getComputedStyle(cur).backgroundColor);
+                if (bg && bg[3] >= 0.45) return bg;
+            } catch (_e) { break; }
+            cur = cur.parentElement;
+        }
+        return fallbackRgba;
+    }
+
+    function hasDirectVisibleText(el) {
+        if (!el || !el.childNodes) return false;
+        for (let i = 0; i < el.childNodes.length; i++) {
+            const cn = el.childNodes[i];
+            if (cn.nodeType === 3 && cn.nodeValue && cn.nodeValue.trim().length > 0) return true;
+        }
+        return false;
+    }
+
+    // Read-phase helper: collects attribute writes into `writes` without mutating DOM during reads.
+    function inspectHighlightAndContrast(el, palBgRgba, writes) {
+        if (!el || el.nodeType !== 1 || visitedContrast.has(el)) return;
         const tag = el.tagName;
         if (tag === "IMG" || tag === "VIDEO" || tag === "CANVAS" || tag === "SVG" || tag === "IFRAME" || tag === "SCRIPT" || tag === "STYLE") return;
+        visitedContrast.add(el);
         let cs;
         try { cs = getComputedStyle(el); } catch (_e) { return; }
         if (!cs || cs.display === "none" || cs.visibility === "hidden") return;
@@ -150,12 +221,13 @@
         // 1. Highlight spans & <mark>: enforce dark high-contrast highlight surface
         if (tag === "MARK" || ((tag === "SPAN" || tag === "EM" || tag === "STRONG" || tag === "B") && bg && bg[3] >= 0.35 && DC.perceivedLum(bg) > 0.50)) {
             if (!el.hasAttribute("data-uh-dk-hi")) {
-                el.setAttribute("data-uh-dk-hi", DC.classifyHighlightVariant(bg));
+                writes.push([el, "data-uh-dk-hi", DC.classifyHighlightVariant(bg)]);
             }
             return;
         }
 
         // 2. AMOLED Search AI / native dark cards & elevated containers
+        let taggedCard = false;
         if (enhanceDark && bg && bg[3] >= 0.40) {
             const hsl = DC.rgbToHsl(bg[0], bg[1], bg[2]);
             const lum = DC.perceivedLum(bg);
@@ -163,23 +235,51 @@
             const isDarkGreyCard = siteMode === "native" && hsl[1] < 0.28 && hsl[2] > 0.08 && hsl[2] <= 0.30;
             if ((isNeutralLight || isDarkGreyCard) && !el.hasAttribute("data-uh-dk-card") && !el.hasAttribute("data-uh-dk-bg")) {
                 const nested = el.parentElement && el.parentElement.closest("[data-uh-dk-card='1'], [data-uh-dk-bg='card']");
-                el.setAttribute("data-uh-dk-card", nested ? "2" : "1");
+                writes.push([el, "data-uh-dk-card", nested ? "2" : "1"]);
+                taggedCard = true;
             }
         }
 
         // 3. Camouflaged dark text check on dark/AMOLED surfaces (WCAG >= 4.5:1)
-        if (fg && fg[3] >= 0.45 && DC.perceivedLum(fg) < 0.45) {
-            const effBg = (bg && bg[3] >= 0.50 && !el.hasAttribute("data-uh-dk-card") && !el.hasAttribute("data-uh-dk-bg"))
-                ? bg : palBgRgba;
-            if (DC.perceivedLum(effBg) < 0.25 && DC.contrastRatio(fg, effBg) < 4.5) {
-                el.setAttribute("data-uh-dk-fg", "1");
+        if (fg && fg[3] >= 0.45 && DC.perceivedLum(fg) < 0.46 && hasDirectVisibleText(el)) {
+            const effBg = taggedCard
+                ? palBgRgba
+                : (bg && bg[3] >= 0.45 ? bg : resolveEffectiveBgRgba(el.parentElement, palBgRgba));
+            if (DC.perceivedLum(effBg) < 0.28 && DC.contrastRatio(fg, effBg) < 4.5) {
+                writes.push([el, "data-uh-dk-fg", tag === "A" ? "link" : "1"]);
             }
         }
     }
 
-    function inspectLightIsland(el, vw, palBgRgba) {
-        if (!el || el.nodeType !== 1 || el.__uhDkSweepEpoch === sweepEpoch) return;
-        el.__uhDkSweepEpoch = sweepEpoch;
+    function inspectDarkLogo(el, palBgRgba, writes) {
+        if (!el || el.nodeType !== 1 || visitedContrast.has(el)) return;
+        visitedContrast.add(el);
+        if (el.hasAttribute("data-uh-dk-logo")) return;
+        let cs;
+        try { cs = getComputedStyle(el); } catch (_e) { return; }
+        if (!cs || cs.display === "none" || cs.visibility === "hidden") return;
+        if (cs.filter && cs.filter !== "none") return;
+
+        const w = el.clientWidth || el.naturalWidth || 0;
+        const h = el.clientHeight || el.naturalHeight || 0;
+        if (w < 24 || h < 10 || w > 340 || h > 96) return;
+
+        const effBg = resolveEffectiveBgRgba(el.parentElement, palBgRgba);
+        if (DC.perceivedLum(effBg) >= 0.26) return;
+
+        const src = String(el.getAttribute("src") || "").toLowerCase();
+        const cls = typeof el.className === "string" ? el.className.toLowerCase() : "";
+        const isWordmarkOrSvgLogo = src.indexOf("wordmark") !== -1 ||
+            cls.indexOf("wordmark") !== -1 ||
+            (src.indexOf(".svg") !== -1 && (src.indexOf("logo") !== -1 || cls.indexOf("logo") !== -1));
+        if (isWordmarkOrSvgLogo && src.indexOf("dark") === -1 && src.indexOf("white") === -1 && src.indexOf("light") === -1) {
+            writes.push([el, "data-uh-dk-logo", "1"]);
+        }
+    }
+
+    function inspectLightIsland(el, vw, palBgRgba, writes) {
+        if (!el || el.nodeType !== 1 || visitedIslands.has(el)) return;
+        visitedIslands.add(el);
         if (el.id === "uh-reader-overlay-root" || el.hasAttribute("data-uh-dk-hi")) return;
         if (el.shadowRoot) {
             sheetManager.applyToShadowRoot(el.shadowRoot, enhanceDark, siteMode);
@@ -188,6 +288,7 @@
         try { cs = getComputedStyle(el); } catch (_e) { return; }
         if (!cs || cs.display === "none" || cs.visibility === "hidden") return;
 
+        let taggedIsland = false;
         const bg = DC.parseColorToken(cs.backgroundColor);
         if (bg && bg[3] >= 0.35) {
             const lum = DC.perceivedLum(bg);
@@ -202,26 +303,34 @@
                         tag === "TABLE" || tag === "LI" || tag === "ARTICLE";
                     const nestedCard = el.parentElement && el.parentElement.closest("[data-uh-dk-bg='card'], [data-uh-dk-card='1']");
                     if (nestedCard) {
-                        el.setAttribute(ISLAND_BG_ATTR, "elevated");
+                        writes.push([el, ISLAND_BG_ATTR, "elevated"]);
                     } else if (!isOverlayOrWidget && lum >= 0.92 && hsl[1] < 0.14 &&
                         (el.parentElement === document.body || (el.clientWidth || 0) >= vw * 0.88)) {
-                        el.setAttribute(ISLAND_BG_ATTR, "canvas");
+                        writes.push([el, ISLAND_BG_ATTR, "canvas"]);
                     } else {
-                        el.setAttribute(ISLAND_BG_ATTR, "card");
+                        writes.push([el, ISLAND_BG_ATTR, "card"]);
                     }
+                    taggedIsland = true;
                 }
             }
         }
 
         const fg = DC.parseColorToken(cs.color);
         if (fg && fg[3] >= 0.45 && DC.perceivedLum(fg) < 0.46) {
-            const hasForcedDarkBg = el.hasAttribute(ISLAND_BG_ATTR) ||
+            const hasForcedDarkBg = taggedIsland || el.hasAttribute(ISLAND_BG_ATTR) ||
                 (el.parentElement && el.parentElement.closest("[data-uh-dk-bg], [data-uh-dk-card]"));
             if (hasForcedDarkBg || !bg || bg[3] < 0.35 || DC.perceivedLum(bg) < 0.28) {
                 if (DC.contrastRatio(fg, palBgRgba) < 4.5) {
-                    el.setAttribute("data-uh-dk-fg", "1");
+                    writes.push([el, "data-uh-dk-fg", el.tagName === "A" ? "link" : "1"]);
                 }
             }
+        }
+    }
+
+    function commitBatchedWrites(writes) {
+        for (let i = 0; i < writes.length; i++) {
+            const w = writes[i];
+            try { w[0].setAttribute(w[1], w[2]); } catch (_e) {}
         }
     }
 
@@ -229,7 +338,7 @@
         idleSweepHandle = 0;
         if (!enabled || darkBypassed || !document.body) return;
         if ((C.isUserInteracting && C.isUserInteracting()) || (C.isUserScrolling && C.isUserScrolling())) {
-            scheduleIdleSweep(260);
+            scheduleIdleSweep(260, fullScan);
             return;
         }
 
@@ -238,53 +347,83 @@
         const vw = window.innerWidth || 360;
         const pal = DC.getThemePalette(enhanceDark);
         const palBgRgba = DC.parseColorToken(enhanceDark ? pal.cardHex : pal.bgHex) || [18, 20, 24, 1];
+        const writes = [];
 
         // Pass 1: Process queued dynamic container insertions (dropdowns, collapsibles, AI cards)
         while (pendingSweepNodes.length > 0 && (performance.now() - start) < BUDGET_MS) {
             const root = pendingSweepNodes.shift();
             if (!root || !root.isConnected) continue;
-            inspectHighlightAndContrast(root, palBgRgba);
-            if (siteMode === "cssom") inspectLightIsland(root, vw, palBgRgba);
+            inspectHighlightAndContrast(root, palBgRgba, writes);
+            if (siteMode === "cssom") inspectLightIsland(root, vw, palBgRgba, writes);
             try {
                 const hiKids = root.querySelectorAll(HIGHLIGHT_AND_AI_SEL);
                 for (let i = 0; i < hiKids.length && i < 40; i++) {
                     if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
-                    inspectHighlightAndContrast(hiKids[i], palBgRgba);
+                    inspectHighlightAndContrast(hiKids[i], palBgRgba, writes);
+                }
+                if ((performance.now() - start) < BUDGET_MS) {
+                    const txtKids = root.querySelectorAll(TEXT_CONTRAST_SEL);
+                    for (let i = 0; i < txtKids.length && i < 60; i++) {
+                        if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
+                        inspectHighlightAndContrast(txtKids[i], palBgRgba, writes);
+                    }
                 }
                 if (siteMode === "cssom" && (performance.now() - start) < BUDGET_MS) {
                     const kids = root.querySelectorAll(ISLAND_CONTAINER_SEL);
                     for (let i = 0; i < kids.length && i < 60; i++) {
                         if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
-                        inspectLightIsland(kids[i], vw, palBgRgba);
+                        inspectLightIsland(kids[i], vw, palBgRgba, writes);
                     }
                 }
             } catch (_e) {}
         }
 
-        // Pass 2: Full document sweep for highlights, AMOLED AI cards, and cssom light islands
+        // Pass 2: Full document sweep for highlights, dark wordmarks, camouflaged text, and light islands
         if (fullScan && (performance.now() - start) < BUDGET_MS) {
             try {
-                const hiNodes = document.querySelectorAll(HIGHLIGHT_AND_AI_SEL);
-                for (let i = 0; i < hiNodes.length && i < 160; i++) {
-                    if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
-                    inspectHighlightAndContrast(hiNodes[i], palBgRgba);
+                const logos = document.querySelectorAll(LOGO_SEL);
+                for (let i = 0; i < logos.length && i < 16; i++) {
+                    inspectDarkLogo(logos[i], palBgRgba, writes);
                 }
             } catch (_e) {}
+
+            try {
+                const hiNodes = document.querySelectorAll(HIGHLIGHT_AND_AI_SEL);
+                for (let i = 0; i < hiNodes.length && i < 120; i++) {
+                    if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
+                    inspectHighlightAndContrast(hiNodes[i], palBgRgba, writes);
+                }
+            } catch (_e) {}
+
+            if ((performance.now() - start) < BUDGET_MS) {
+                try {
+                    const textNodes = document.querySelectorAll(TEXT_CONTRAST_SEL);
+                    const limit = Math.min(textNodes.length, 220);
+                    for (let i = 0; i < limit; i++) {
+                        if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
+                        inspectHighlightAndContrast(textNodes[i], palBgRgba, writes);
+                    }
+                } catch (_e) {}
+            }
 
             if (siteMode === "cssom" && (performance.now() - start) < BUDGET_MS) {
                 try {
                     const containers = document.querySelectorAll(ISLAND_CONTAINER_SEL);
-                    const limit = Math.min(containers.length, 320);
+                    const limit = Math.min(containers.length, 280);
                     for (let i = 0; i < limit; i++) {
                         if ((i & 7) === 7 && (performance.now() - start) >= BUDGET_MS) break;
-                        inspectLightIsland(containers[i], vw, palBgRgba);
+                        inspectLightIsland(containers[i], vw, palBgRgba, writes);
                     }
                 } catch (_e) {}
             }
         }
 
+        if (writes.length > 0) {
+            commitBatchedWrites(writes);
+        }
+
         if (pendingSweepNodes.length > 0) {
-            scheduleIdleSweep(180);
+            scheduleIdleSweep(180, false);
         }
     }
 
@@ -341,6 +480,7 @@
                 sheetManager.ensureLightResetStyle();
             }
         }
+        notifyThemeColorSettled();
     }
 
     function syncHtmlClasses() {
@@ -373,7 +513,7 @@
 
         if (!document.body) {
             const hint = DD.readOriginHint();
-            if (hint === "native" || DD.hasExplicitDarkMeta() || DD.hasDualColorSchemeMeta()) {
+            if (hint === "native" || DD.hasExplicitDarkMeta()) {
                 siteMode = "native";
             } else {
                 siteMode = "cssom";
@@ -383,10 +523,10 @@
             if (siteMode === "cssom" || enhanceDark) {
                 const hydrated = sheetManager.hydrateCachedOriginCss(getState());
                 const flushed = sheetManager.flushRulesNow();
-                if (hydrated || flushed) {
+                if ((hydrated || flushed) && !hasPendingExternalStylesheets()) {
                     releasePrepaintHold();
                 } else {
-                    armPrepaintHoldIfLoading();
+                    armPrepaintHoldIfLoading(550);
                 }
                 ensureHeadSheetObserver();
             } else {
@@ -398,7 +538,7 @@
         const isNative = DD.detectNativeDarkWithoutFlash(BASE_STYLE_ID, RULES_STYLE_ID, ISLAND_BG_ATTR);
         const prevMode = siteMode;
         siteMode = isNative ? "native" : "cssom";
-        if (prevMode !== siteMode) sweepEpoch++;
+        if (prevMode !== siteMode) resetSweepCaches();
         DD.saveOriginHint(isNative);
         syncHtmlClasses();
         sheetManager.ensureBaseStyle();
@@ -406,7 +546,8 @@
         if (siteMode === "native" && !enhanceDark) {
             if (headObserver) { try { headObserver.disconnect(); } catch (_e) {} headObserver = null; }
             ensureBodyDynamicObserver();
-            scheduleIdleSweep(140, true);
+            scheduleIdleSweep(120, true);
+            notifyThemeColorSettled();
             return;
         }
 
@@ -415,12 +556,16 @@
             for (let i = 0; i < links.length; i++) attachLinkLoadListener(links[i]);
         } catch (_e) {}
 
-        sheetManager.hydrateCachedOriginCss(getState());
-        sheetManager.flushRulesNow();
-        releasePrepaintHold();
+        const hydrated = sheetManager.hydrateCachedOriginCss(getState());
+        const flushed = sheetManager.flushRulesNow();
+        if (document.readyState === "loading" && !hydrated && !flushed && hasPendingExternalStylesheets()) {
+            armPrepaintHoldIfLoading(550);
+        } else {
+            releasePrepaintHold();
+        }
         ensureHeadSheetObserver();
         ensureBodyDynamicObserver();
-        scheduleIdleSweep(140, true);
+        scheduleIdleSweep(120, true);
     }
 
     function applySmartDarkMode(isEnabled, isEnhanceDark, isBypassed) {
@@ -431,7 +576,6 @@
         darkBypassed = isBypassed === true;
 
         if (modeChanged) {
-            sweepEpoch++;
             clearTaggedAttributes();
         }
         DD.saveBootDarkConfig(enabled, enhanceDark, darkBypassed);
@@ -456,20 +600,21 @@
                     evaluateAndApply();
                     scheduleIdleSweep(60, true);
                 }
-            }, 180),
+            }, 220),
             setTimeout(() => {
                 if (enabled && !darkBypassed && document.body) {
                     if (siteMode !== "native" || enhanceDark) sheetManager.flushRulesNow();
-                    sweepEpoch++;
+                    resetSweepCaches();
                     scheduleIdleSweep(40, true);
+                    notifyThemeColorSettled();
                 }
-            }, 650),
+            }, 720),
             setTimeout(() => {
                 if (enabled && !darkBypassed && document.body) {
-                    sweepEpoch++;
+                    resetSweepCaches();
                     scheduleIdleSweep(40, true);
                 }
-            }, 1500)
+            }, 1600)
         ];
     }
 
@@ -529,8 +674,8 @@
     window.addEventListener("load", () => {
         if (enabled && !darkBypassed) {
             evaluateAndApply();
-            sweepEpoch++;
-            scheduleIdleSweep(120, true);
+            resetSweepCaches();
+            scheduleIdleSweep(100, true);
         } else {
             releasePrepaintHold();
         }

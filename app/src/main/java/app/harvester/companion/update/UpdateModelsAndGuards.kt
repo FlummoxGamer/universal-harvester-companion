@@ -103,6 +103,11 @@ data class ReleaseHistoryItem(
     val apkUrlUniversal: String = "",
     val apkSizeBytes: Long,
     val sha256: String = "",
+    val deltaUrlArm64: String = "",
+    val deltaUrlArm32: String = "",
+    val deltaFromVersionCode: Int = 0,
+    val deltaSizeBytes: Long = 0L,
+    val deltaSha256: String = "",
 ) {
     fun hasDownloadableApk(): Boolean =
         apkUrlArm64.isNotBlank() || apkUrlArm32.isNotBlank() || apkUrlUniversal.isNotBlank()

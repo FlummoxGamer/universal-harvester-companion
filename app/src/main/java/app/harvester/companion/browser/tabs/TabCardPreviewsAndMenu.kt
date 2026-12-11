@@ -46,7 +46,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.harvester.companion.R
 import app.harvester.companion.UHBrand
 import kotlinx.coroutines.launch
 import mozilla.components.browser.state.state.TabSessionState
@@ -110,7 +109,7 @@ internal fun BlankTabMiniPreview(
         if (compact) {
             if (isPrivate) {
                 Icon(
-                    painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                    painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                     contentDescription = null,
                     tint = PrivateAccentColor.copy(alpha = 0.85f),
                     modifier = Modifier.size(18.dp)
@@ -142,7 +141,7 @@ internal fun BlankTabMiniPreview(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = uhIconPainter(id = R.drawable.uh_ic_private_vibe_24),
+                            painter = uhIconPainter(id = UhIconId.UH_IC_PRIVATE_MODE_24),
                             contentDescription = null,
                             tint = PrivateAccentColor,
                             modifier = Modifier.size(20.dp)
@@ -543,7 +542,7 @@ internal fun TabFaviconBox(
         } else {
             Icon(
                 painter = uhIconPainter(
-                    id = if (tab.content.private) R.drawable.uh_ic_private_vibe_24 else UhIconId.UH_IC_TAB_MODERN_24
+                    id = if (tab.content.private) UhIconId.UH_IC_PRIVATE_MODE_24 else UhIconId.UH_IC_TAB_MODERN_24
                 ),
                 contentDescription = null,
                 tint = accentColor,

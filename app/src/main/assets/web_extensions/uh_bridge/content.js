@@ -280,7 +280,11 @@
         let lastSentThemeKey = "";
         let themeTimer = 0;
 
-        const isForceDarkActive = () => {
+        const isDarkRenderedNow = () => {
+            const html = document.documentElement;
+            if (html && (html.classList.contains("uh-dark-dyn") || html.classList.contains("uh-dark-native-ok"))) {
+                return true;
+            }
             const st = C.pageProtectState;
             return Boolean(st && st.forceDarkWeb === true && !st.paused && !st.darkBypassed);
         };
@@ -359,8 +363,36 @@
             return null;
         };
 
-        const resolvePageThemeColorArgb = () => {
-            if (isForceDarkActive()) return null;
+        const sampleRenderedTopColorArgb = () => {
+            try {
+                const vw = window.innerWidth || 360;
+                const probeXs = [Math.max(4, Math.floor(vw * 0.5)), Math.max(4, Math.floor(vw * 0.14))];
+                for (let pi = 0; pi < probeXs.length; pi++) {
+                    const hit = document.elementFromPoint(probeXs[pi], 4);
+                    let cur = hit;
+                    for (let step = 0; cur && cur !== document.documentElement && step < 7; step++) {
+                        const rect = cur.getBoundingClientRect();
+                        if (rect.top <= 20 && rect.width >= vw * 0.65 && rect.height >= 24) {
+                            const bg = window.getComputedStyle(cur).backgroundColor;
+                            const parsed = parseCssColorToArgb(bg);
+                            if (parsed !== null) return parsed;
+                        }
+                        cur = cur.parentElement;
+                    }
+                }
+                if (document.body) {
+                    const bodyBg = parseCssColorToArgb(window.getComputedStyle(document.body).backgroundColor);
+                    if (bodyBg !== null) return bodyBg;
+                }
+                if (document.documentElement) {
+                    const rootBg = parseCssColorToArgb(window.getComputedStyle(document.documentElement).backgroundColor);
+                    if (rootBg !== null) return rootBg;
+                }
+            } catch (_e) {}
+            return null;
+        };
+
+        const readMetaThemeColorArgb = () => {
             const metas = document.querySelectorAll("meta[name='theme-color' i]");
             for (let i = 0; i < metas.length; i++) {
                 const m = metas[i];
@@ -375,34 +407,30 @@
                 const parsed = parseCssColorToArgb(m.getAttribute("content"));
                 if (parsed !== null) return parsed;
             }
-            try {
-                const vw = window.innerWidth || 360;
-                const hit = document.elementFromPoint(Math.max(4, Math.floor(vw * 0.5)), 4);
-                let cur = hit;
-                for (let step = 0; cur && cur !== document.documentElement && step < 7; step++) {
-                    const rect = cur.getBoundingClientRect();
-                    if (rect.top <= 16 && rect.width >= vw * 0.72 && rect.height >= 28) {
-                        const bg = window.getComputedStyle(cur).backgroundColor;
-                        const parsed = parseCssColorToArgb(bg);
-                        if (parsed !== null) return parsed;
-                    }
-                    cur = cur.parentElement;
-                }
-                if (document.body) {
-                    const bodyBg = parseCssColorToArgb(window.getComputedStyle(document.body).backgroundColor);
-                    if (bodyBg !== null) return bodyBg;
-                }
-                if (document.documentElement) {
-                    const rootBg = parseCssColorToArgb(window.getComputedStyle(document.documentElement).backgroundColor);
-                    if (rootBg !== null) return rootBg;
-                }
-            } catch (_e) {}
             return null;
+        };
+
+        const resolvePageThemeColorArgb = () => {
+            // While Dark Mode or native dark styling is active, sample the actual rendered
+            // top surface first so light-only <meta name="theme-color"> tags (e.g. #eaecf0)
+            // never paint a bright strip above a dark webpage header.
+            if (isDarkRenderedNow()) {
+                const rendered = sampleRenderedTopColorArgb();
+                if (rendered !== null) return rendered;
+            }
+            const metaColor = readMetaThemeColorArgb();
+            if (metaColor !== null) return metaColor;
+            return sampleRenderedTopColorArgb();
         };
 
         const reportThemeColor = () => {
             themeTimer = 0;
             try {
+                const html = document.documentElement;
+                if (html && html.classList.contains("uh-dark-prepaint") && !html.classList.contains("uh-dark-ready")) {
+                    scheduleThemeColorCheck(80);
+                    return;
+                }
                 const argb = resolvePageThemeColorArgb();
                 const hasColor = argb !== null;
                 const key = (hasColor ? String(argb) : "none") + "|" + window.location.href;
@@ -421,33 +449,11 @@
         let headThemeObserver = null;
 
         const scheduleThemeColorCheck = (delayMs) => {
-            if (isForceDarkActive()) {
-                if (themeTimer) { clearTimeout(themeTimer); themeTimer = 0; }
-                const clearKey = "none|" + window.location.href;
-                if (lastSentThemeKey !== clearKey) {
-                    lastSentThemeKey = clearKey;
-                    api.runtime.sendMessage({
-                        type: "UH_PAGE_THEME_COLOR",
-                        hasColor: false,
-                        color: 0,
-                        url: window.location.href
-                    }).catch(() => {});
-                }
-                return;
-            }
             if (themeTimer) clearTimeout(themeTimer);
-            themeTimer = setTimeout(reportThemeColor, typeof delayMs === "number" ? delayMs : 70);
+            themeTimer = setTimeout(reportThemeColor, typeof delayMs === "number" ? delayMs : 60);
         };
 
         const syncThemeColorObserver = () => {
-            if (isForceDarkActive()) {
-                if (headThemeObserver) {
-                    try { headThemeObserver.disconnect(); } catch (_e) {}
-                    headThemeObserver = null;
-                }
-                scheduleThemeColorCheck(0);
-                return;
-            }
             if (!headThemeObserver) {
                 try {
                     const headTarget = document.head || document.documentElement;
@@ -466,6 +472,7 @@
         };
 
         C.syncThemeColorObserver = syncThemeColorObserver;
+        C.notifyThemeColorRefresh = () => scheduleThemeColorCheck(45);
 
         window.addEventListener("DOMContentLoaded", () => { scheduleScrollCheck(60); scheduleThemeColorCheck(50); }, { passive: true });
         window.addEventListener("load", () => { scheduleScrollCheck(90); scheduleThemeColorCheck(80); }, { passive: true });

@@ -156,7 +156,7 @@ fun UhDownloadScreen(
                         UhWindowHeader(
                             title = stringResource(R.string.download_multi_select_title, uiState.mode.selectedItems.size),
                             onBack = { downloadsStore.dispatch(UhDownloadUIAction.ExitEditMode) },
-                            backIconRes = R.drawable.uh_ic_close_24,
+                            backIconRes = UhIconId.UH_IC_CLOSE_24,
                             backContentDescription = "Exit selection",
                             actions = {
                                 IconButton(onClick = { downloadsStore.dispatch(UhDownloadUIAction.AddAllItemsForRemoval) }) {
