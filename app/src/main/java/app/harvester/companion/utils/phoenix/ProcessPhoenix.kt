@@ -149,7 +149,9 @@ class PhoenixService : IntentService("PhoenixService") {
         }
 
         if (nextIntent != null) {
-            startForegroundService(nextIntent)
+            if (!app.harvester.companion.safeStartForegroundService(this, nextIntent, "phoenix")) {
+                runCatching { startService(nextIntent) }
+            }
         }
 
         Runtime.getRuntime().exit(0)

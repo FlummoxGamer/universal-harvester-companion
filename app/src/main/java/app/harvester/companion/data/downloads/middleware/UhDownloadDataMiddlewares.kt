@@ -96,7 +96,13 @@ class UhDownloadUIMapperMiddleware(
             fileName = fileName,
             filePath = filePath,
             directoryPath = directoryPath,
-            displayedShortUrl = try { android.net.Uri.parse(url).host ?: "" } catch (_: Exception) { "" },
+            displayedShortUrl = try {
+                android.net.Uri.parse(url).host ?: ""
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                ""
+            },
             contentType = contentType,
             status = mappedStatus,
             timeCategory = categorizeGroup(epochMillis = createdTime, status = status),

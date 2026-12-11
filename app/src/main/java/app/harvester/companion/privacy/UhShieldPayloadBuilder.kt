@@ -62,8 +62,11 @@ internal object UhShieldPayloadBuilder {
             put("webrtcPolicy", effectiveWebRtcCode)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))
             val darkActive = UhPrivacyController.isDarkModeActive(ctx)
+            val amoledActive = darkActive && ThemePrefs.isAmoled(ctx)
             put("forceDarkWeb", darkActive)
-            put("enhanceDark", darkActive && ThemePrefs.isAmoled(ctx))
+            put("enhanceDark", amoledActive)
+            put("themeMode", if (!darkActive) "LIGHT" else if (amoledActive) "AMOLED" else "DARK")
+            put("disableBackdropFilter", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER, false))
             put("darkBypassHostsJson", darkBypassArr.toString())
         }
     }
@@ -339,8 +342,11 @@ internal object UhShieldPayloadBuilder {
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))
             put("webrtcPolicy", effectiveWebRtcCode)
             val darkActive = UhPrivacyController.isDarkModeActive(ctx)
+            val amoledActive = darkActive && ThemePrefs.isAmoled(ctx)
             put("forceDarkWeb", darkActive)
-            put("enhanceDark", darkActive && ThemePrefs.isAmoled(ctx))
+            put("enhanceDark", amoledActive)
+            put("themeMode", if (!darkActive) "LIGHT" else if (amoledActive) "AMOLED" else "DARK")
+            put("disableBackdropFilter", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER, false))
             put("darkBypassed", false)
         }
     }

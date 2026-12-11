@@ -66,7 +66,7 @@ internal class BrowserGeckoCompositorHelper(
         return if (readerState.isActive) {
             readerState.prefs.theme.bgColorInt
         } else {
-            ThemePrefs.resolveBackgroundColorInt(context)
+            ThemePrefs.resolveWebCoverColorInt(context)
         }
     }
 

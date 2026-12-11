@@ -9,8 +9,20 @@
     const api = B.api;
     const isHttpUrl = (u) => (typeof B.isUserscriptHttpUrl === "function" ? B.isUserscriptHttpUrl(u) : (typeof u === "string" && /^https?:\/\//i.test(u.trim())));
 
+    const USERSCRIPT_RUNTIME_FILES = [
+        "cs_userscript_core.js",
+        "cs_userscript_gm_net.js",
+        "cs_userscript_gm.js",
+        "cs_userscript_matcher.js",
+        "cs_userscript_sandbox.js",
+        "cs_userscript_page_client.js",
+        "cs_userscript_page_bridge.js",
+        "cs_userscript_env.js"
+    ];
+
     let registeredHandles = [];
     let seedHandle = null;
+    let seedRegisteredForSync = false;
     let registryGeneration = 0;
     let activeSyncGen = 0;
     let currentAllowInPrivateTabs = false;
@@ -46,6 +58,7 @@
         const prevSeed = seedHandle;
         registeredHandles = [];
         seedHandle = null;
+        seedRegisteredForSync = false;
         scriptPolicyMap.clear();
         cachedBundlesByName.clear();
         if (prevSeed) {
@@ -59,14 +72,21 @@
     async function registerSeed(gmData, resources, gen, securityPolicy) {
         if (!api.contentScripts || typeof api.contentScripts.register !== "function") return;
         try {
+            const prevSeed = seedHandle;
+            const jsList = USERSCRIPT_RUNTIME_FILES.map((f) => ({ file: f }))
+                .concat([{ code: B.buildSeedBundle(gmData, resources, securityPolicy) }]);
             const handle = await api.contentScripts.register({
                 matches: ["http://*/*", "https://*/*"],
                 allFrames: true,
+                matchAboutBlank: true,
                 runAt: "document_start",
-                js: [{ code: B.buildSeedBundle(gmData, resources, securityPolicy) }]
+                js: jsList
             });
             if (gen === registryGeneration) {
                 seedHandle = handle;
+                if (prevSeed && prevSeed !== handle) {
+                    try { await prevSeed.unregister(); } catch (_e) {}
+                }
             } else {
                 try { await handle.unregister(); } catch (_e) {}
             }
@@ -210,15 +230,15 @@
             const gen = ++registryGeneration;
             activeSyncGen = Number(msg.generation) || 0;
             currentAllowInPrivateTabs = msg.allowInPrivateTabs === true;
+            cachedSyncShared = {
+                gmData: msg.gmData || {},
+                resources: msg.resources || {},
+                securityPolicy: msg.securityPolicy || null
+            };
             clearRegisteredScripts().then(() => {
-                if (gen === registryGeneration) {
-                    cachedSyncShared = {
-                        gmData: msg.gmData || {},
-                        resources: msg.resources || {},
-                        securityPolicy: msg.securityPolicy || null
-                    };
-                    return registerSeed(cachedSyncShared.gmData, cachedSyncShared.resources, gen, cachedSyncShared.securityPolicy);
-                }
+                // Defer registering runtime + seed until at least one script item arrives
+                if (gen !== registryGeneration) return;
+                seedRegisteredForSync = false;
             });
             return true;
         }
@@ -226,6 +246,15 @@
             if (activeSyncGen && Number(msg.generation) !== activeSyncGen) return true;
             if (msg.packet) {
                 syncedScriptCount++;
+                if (!seedRegisteredForSync) {
+                    seedRegisteredForSync = true;
+                    registerSeed(
+                        cachedSyncShared.gmData,
+                        cachedSyncShared.resources,
+                        registryGeneration,
+                        cachedSyncShared.securityPolicy
+                    );
+                }
                 const pName = String(msg.packet.name || "");
                 if (pName) {
                     const gmSlice = {};
@@ -332,6 +361,20 @@
 
         const baseOpts = {};
         if (typeof frameId === "number" && frameId >= 0) baseOpts.frameId = frameId;
+
+        try {
+            const hasRuntime = await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
+                code: "Boolean(globalThis.__uhUsBridge)"
+            }));
+            if (!Array.isArray(hasRuntime) || hasRuntime[0] !== true) {
+                for (let rf = 0; rf < USERSCRIPT_RUNTIME_FILES.length; rf++) {
+                    await api.tabs.executeScript(tabId, Object.assign({}, baseOpts, {
+                        runAt: "document_start",
+                        file: USERSCRIPT_RUNTIME_FILES[rf]
+                    }));
+                }
+            }
+        } catch (_e) {}
 
         for (let i = 0; i < names.length; i++) {
             const name = String(names[i] || "");

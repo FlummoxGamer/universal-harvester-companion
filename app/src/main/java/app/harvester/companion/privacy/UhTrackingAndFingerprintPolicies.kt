@@ -85,6 +85,10 @@ object UhAntiFingerprintPolicy {
                 .bufferedReader()
                 .use { it.readText() }
 
+            val amoledActive = ThemePrefs.isAmoled(appCtx)
+            val darkBgHex = if (amoledActive) "\"#000000\"" else "\"#121316\""
+            val disableBackdropFilter = SettingsPrefs.getBool(appCtx, SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER, false)
+
             val dynamicOverrides = linkedMapOf(
                 "privacy.fingerprintingProtection" to enabled.toString(),
                 "privacy.fingerprintingProtection.pbmode" to enabled.toString(),
@@ -95,11 +99,16 @@ object UhAntiFingerprintPolicy {
                 "privacy.partition.bloburl_per_partition_key" to enabled.toString(),
                 "security.tls.enable_0rtt_data" to (!enabled).toString(),
                 "network.http.http3.enable_0rtt" to (!enabled).toString(),
+                "network.process.enabled" to "true",
                 "network.predictor.enabled" to (!enabled).toString(),
-                "network.http.speculative-parallel-limit" to if (enabled) "0" else "6",
+                "network.http.speculative-parallel-limit" to if (enabled) "2" else "6",
                 "layout.css.font-visibility.standard" to fontVisibility.toString(),
                 "layout.css.font-visibility.private" to fontVisibility.toString(),
                 "layout.css.font-visibility.resistFingerprinting" to "1",
+                "layout.css.backdrop-filter.enabled" to (!disableBackdropFilter).toString(),
+                "image.multithreaded_decoding.limit" to "4",
+                "apz.android.chrome_fling_physics.friction" to "\"0.08\"",
+                "browser.display.background_color.dark" to darkBgHex,
                 "dom.netinfo.enabled" to (!enabled).toString(),
                 "dom.battery.enabled" to "false",
                 "dom.gamepad.enabled" to (!enabled).toString(),

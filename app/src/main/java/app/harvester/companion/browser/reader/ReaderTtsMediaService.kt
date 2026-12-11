@@ -23,6 +23,7 @@ import androidx.media.app.NotificationCompat.MediaStyle
 import app.harvester.companion.HomeActivity
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
+import app.harvester.companion.safeStartForegroundService
 import app.harvester.companion.theme.UhIconId
 import app.harvester.companion.theme.UhSystemIconHelper
 import mozilla.components.browser.state.selector.selectedTab
@@ -70,7 +71,7 @@ class ReaderTtsMediaService : Service() {
                     putExtra(EXTRA_STARTED_IN_FOREGROUND, useForegroundStart)
                 }
                 if (useForegroundStart) {
-                    ContextCompat.startForegroundService(app, intent)
+                    safeStartForegroundService(app, intent, "reader")
                 } else {
                     app.startService(intent)
                 }

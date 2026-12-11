@@ -212,8 +212,22 @@
         if (C.applyRemoveSelectors) C.applyRemoveSelectors(elemhide ? [] : (cfg.removeSelectors || []), shieldOn && !elemhide);
         C.setupProceduralCosmetics(elemhide ? [] : (cfg.procedural || []), shieldOn && !elemhide);
         if (C.applySmartDarkMode) {
-            C.applySmartDarkMode(cfg.forceDarkWeb === true, cfg.enhanceDark === true, cfg.darkBypassed === true);
+            C.applySmartDarkMode(cfg.forceDarkWeb === true, cfg.enhanceDark === true, cfg.darkBypassed === true, cfg.themeMode);
         }
+        try {
+            const blurId = "uh-no-backdrop-filter";
+            const existingBlur = document.getElementById(blurId);
+            if (cfg.disableBackdropFilter === true) {
+                if (!existingBlur) {
+                    const st = document.createElement("style");
+                    st.id = blurId;
+                    st.textContent = "*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }";
+                    (document.head || document.documentElement).appendChild(st);
+                }
+            } else if (existingBlur) {
+                existingBlur.remove();
+            }
+        } catch (_e) {}
         if (C.syncThemeColorObserver) {
             C.syncThemeColorObserver();
         }

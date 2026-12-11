@@ -232,56 +232,8 @@
             }
         } catch (_e) {}
 
-        // 6) Sub-Pixel Range Rects Farbling
-        try {
-            let cachedSeed = "";
-            let cachedJitter = 0;
-            const getDocJitter = () => {
-                if (cachedSeed !== fpState.seed) {
-                    cachedSeed = fpState.seed;
-                    cachedJitter = (((fnv1a(`${cachedSeed}:rc_doc`) & 1023) / 1023) - 0.5) * 0.00025;
-                }
-                return cachedJitter;
-            };
-            const adjustRectFast = (r) => {
-                if (fpState.disabled || !r || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) {
-                    return r;
-                }
-                try {
-                    const j = getDocJitter();
-                    return new win.DOMRect(r.x + j, r.y + j, r.width + j, r.height + j);
-                } catch (_e) {
-                    return r;
-                }
-            };
-            if (typeof win.Range !== "undefined" && win.Range.prototype && typeof win.Range.prototype.getClientRects === "function") {
-                const origRangeClientRects = win.Range.prototype.getClientRects;
-                win.Range.prototype.getClientRects = cloak(function getClientRects() {
-                    const list = origRangeClientRects.apply(this, arguments);
-                    if (fpState.disabled || !list || list.length === 0) return list;
-                    try {
-                        const arr = [];
-                        for (let i = 0; i < list.length; i++) arr.push(adjustRectFast(list[i]));
-                        const out = toPageVal(arr);
-                        try {
-                            Object.defineProperty(out, "item", {
-                                value: cloak((idx) => out[idx] || null, "item", 1),
-                                configurable: true
-                            });
-                        } catch (_e) {}
-                        return out;
-                    } catch (_e) {
-                        return list;
-                    }
-                }, "getClientRects", 0);
-            }
-            if (typeof win.Range !== "undefined" && win.Range.prototype && typeof win.Range.prototype.getBoundingClientRect === "function") {
-                const origRangeBCR = win.Range.prototype.getBoundingClientRect;
-                win.Range.prototype.getBoundingClientRect = cloak(function getBoundingClientRect() {
-                    return adjustRectFast(origRangeBCR.apply(this, arguments));
-                }, "getBoundingClientRect", 0);
-            }
-        } catch (_e) {}
+        // Range.prototype.getClientRects / getBoundingClientRect intentionally left unwrapped
+        // so heavy interactive sites never pay per-call JS DOMRect allocation overhead.
     }
 
     const ns = root.__uhFpSync || (root.__uhFpSync = {});

@@ -198,7 +198,7 @@ object UhMediaController {
                 putExtra(UhMediaSessionService.EXTRA_STARTED_IN_FOREGROUND, useForegroundStart)
             }
             if (useForegroundStart) {
-                ContextCompat.startForegroundService(ctx, intent)
+                app.harvester.companion.safeStartForegroundService(ctx, intent, "media")
             } else {
                 ctx.startService(intent)
             }

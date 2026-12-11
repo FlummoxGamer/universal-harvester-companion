@@ -397,14 +397,25 @@ internal object UpdateRepository {
                 putExtra(UhUpdateService.EXTRA_DELTA_SIZE, delta.patchSizeBytes)
             }
         }
-        ContextCompat.startForegroundService(appCtx, intent)
+        if (!app.harvester.companion.safeStartForegroundService(appCtx, intent, "update")) {
+            _downloadState.value = UpdateDownloadState.Paused(
+                versionName = info.versionName,
+                versionCode = info.versionCode,
+                bytesDownloaded = UpdateCacheManager.partialBytesForVersion(appCtx, info.versionName),
+                totalBytes = info.effectiveDownloadSizeBytes(),
+                reason = "Paused until app returns to foreground",
+                waitingForPolicy = true,
+            )
+        }
     }
 
     fun pauseDownload(context: Context) {
         val appCtx = context.applicationContext
-        appCtx.startService(Intent(appCtx, UhUpdateService::class.java).apply {
-            action = UhUpdateService.ACTION_PAUSE
-        })
+        runCatching {
+            appCtx.startService(Intent(appCtx, UhUpdateService::class.java).apply {
+                action = UhUpdateService.ACTION_PAUSE
+            })
+        }
     }
 
     fun resumeDownload(context: Context, ignoreNetworkPolicy: Boolean = false) {
@@ -428,10 +439,23 @@ internal object UpdateRepository {
                 return
             }
         }
-        ContextCompat.startForegroundService(
-            appCtx,
-            Intent(appCtx, UhUpdateService::class.java).apply { action = UhUpdateService.ACTION_RESUME },
-        )
+        val resumeIntent = Intent(appCtx, UhUpdateService::class.java).apply {
+            action = UhUpdateService.ACTION_RESUME
+        }
+        if (!app.harvester.companion.safeStartForegroundService(appCtx, resumeIntent, "update")) {
+            val activeName = UpdatePrefs.activeVersionName(appCtx)
+            val activeCode = UpdatePrefs.activeVersionCode(appCtx)
+            val deltaSize = UpdatePrefs.activeDeltaSizeBytes(appCtx)
+            val expectedTotal = if (deltaSize > 0L) deltaSize else (_manifest.value?.apkSizeBytes ?: -1L)
+            _downloadState.value = UpdateDownloadState.Paused(
+                versionName = activeName,
+                versionCode = activeCode,
+                bytesDownloaded = UpdateCacheManager.partialBytesForVersion(appCtx, activeName),
+                totalBytes = expectedTotal,
+                reason = "Paused until app returns to foreground",
+                waitingForPolicy = true,
+            )
+        }
     }
 
     fun cancelDownload(context: Context) {

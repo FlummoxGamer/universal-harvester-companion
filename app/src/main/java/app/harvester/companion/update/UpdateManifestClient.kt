@@ -103,6 +103,7 @@ internal object UpdateManifestClient {
 
     fun fetchReleaseHistory(context: Context? = null): List<ReleaseHistoryItem> {
         val merged = linkedMapOf<String, ReleaseHistoryItem>()
+        val storageDeltas = mutableMapOf<DeltaTargetKey, StorageDeltaAssets>()
         try {
             val page1Body = UpdateReleaseCache.fetchWithEtag(
                 context = context,
@@ -110,7 +111,7 @@ internal object UpdateManifestClient {
                 cacheKey = "releases_p1",
                 url = UpdateMirrorResolver.releasesApiUrl(perPage = 100, page = 1),
             )
-            parseReleasesArray(page1Body).forEach { merged[it.tagName] = it }
+            collectReleasesAndStorage(page1Body, merged, storageDeltas)
 
             val hasStable = merged.values.any { !it.isPrerelease }
             if (!hasStable) {
@@ -128,15 +129,32 @@ internal object UpdateManifestClient {
                     cacheKey = "releases_p2",
                     url = UpdateMirrorResolver.releasesApiUrl(perPage = 100, page = 2),
                 )
-                parseReleasesArray(page2Body).forEach { merged.putIfAbsent(it.tagName, it) }
+                collectReleasesAndStorage(page2Body, merged, storageDeltas)
+            }
+
+            if (storageDeltas.isEmpty()) {
+                val storageBody = UpdateReleaseCache.fetchWithEtag(
+                    context = context,
+                    client = apiClient,
+                    cacheKey = "releases_delta_storage",
+                    url = UpdateMirrorResolver.releaseByTagApiUrl(UpdateMirrorResolver.DELTA_STORAGE_TAG),
+                )
+                val trimmed = storageBody.orEmpty().trim()
+                if (trimmed.startsWith("{")) {
+                    runCatching { JSONObject(trimmed) }.getOrNull()?.let { obj ->
+                        extractDeltaStorageAssets(obj, storageDeltas)
+                    }
+                }
             }
         } catch (e: Exception) {
             UHLog.w("update", "Release history fetch failed: ${e.message}")
         }
-        return merged.values.sortedWith(
-            compareByDescending<ReleaseHistoryItem> { it.publishedAt }
-                .thenByDescending { it.versionCode },
-        )
+        return merged.values
+            .map { item -> hydrateDeltaFromStorage(item, storageDeltas) }
+            .sortedWith(
+                compareByDescending<ReleaseHistoryItem> { it.publishedAt }
+                    .thenByDescending { it.versionCode },
+            )
     }
 
     fun enrichManifestFromReleases(
@@ -175,16 +193,91 @@ internal object UpdateManifestClient {
         return 0L
     }
 
-    private fun parseReleasesArray(rawJson: String?): List<ReleaseHistoryItem> {
+    private data class DeltaTargetKey(val isPrerelease: Boolean, val targetVersionCode: Int)
+
+    private data class StorageDeltaAssets(
+        var arm64Url: String = "",
+        var arm32Url: String = "",
+        var fromVersionCode: Int = 0,
+        var sizeBytes: Long = 0L,
+        var sha256: String = "",
+    )
+
+    private val STORAGE_DELTA_ASSET_RE = Regex(
+        """^uh-delta-(dev|stable)-v[^-]+-b(\d+)-from-b(\d+)-(arm64-v8a|armeabi-v7a)\.uhp1$""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private fun collectReleasesAndStorage(
+        rawJson: String?,
+        outReleases: LinkedHashMap<String, ReleaseHistoryItem>,
+        outStorageDeltas: MutableMap<DeltaTargetKey, StorageDeltaAssets>,
+    ) {
         val trimmed = rawJson.orEmpty().trim()
-        if (!trimmed.startsWith("[")) return emptyList()
-        val arr = runCatching { JSONArray(trimmed) }.getOrNull() ?: return emptyList()
-        val items = ArrayList<ReleaseHistoryItem>(arr.length())
+        if (!trimmed.startsWith("[")) return
+        val arr = runCatching { JSONArray(trimmed) }.getOrNull() ?: return
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
-            parseReleaseObject(obj)?.let { items.add(it) }
+            val tag = obj.optString("tag_name", "").trim()
+            if (tag.equals(UpdateMirrorResolver.DELTA_STORAGE_TAG, ignoreCase = true)) {
+                extractDeltaStorageAssets(obj, outStorageDeltas)
+                continue
+            }
+            parseReleaseObject(obj)?.let { outReleases.putIfAbsent(it.tagName, it) }
         }
-        return items
+    }
+
+    private fun extractDeltaStorageAssets(
+        obj: JSONObject,
+        outStorageDeltas: MutableMap<DeltaTargetKey, StorageDeltaAssets>,
+    ) {
+        val assets = obj.optJSONArray("assets") ?: return
+        val prefersArm64 = UpdateMirrorResolver.primaryAbi().startsWith("arm64", ignoreCase = true)
+        for (j in 0 until assets.length()) {
+            val asset = assets.optJSONObject(j) ?: continue
+            val name = asset.optString("name", "").trim()
+            val m = STORAGE_DELTA_ASSET_RE.matchEntire(name) ?: continue
+            val isDev = m.groupValues[1].equals("dev", ignoreCase = true)
+            val targetVc = m.groupValues[2].toIntOrNull() ?: continue
+            val fromVc = m.groupValues[3].toIntOrNull() ?: continue
+            val abi = m.groupValues[4].lowercase()
+            val dlUrl = asset.optString("browser_download_url", "").trim()
+            val sz = asset.optLong("size", 0L)
+            val digest = asset.optString("digest", "").removePrefix("sha256:")
+            if (dlUrl.isBlank() || targetVc <= 0 || fromVc <= 0) continue
+
+            val entry = outStorageDeltas.getOrPut(DeltaTargetKey(isDev, targetVc)) { StorageDeltaAssets() }
+            if (abi == "arm64-v8a") {
+                entry.arm64Url = dlUrl
+                if (prefersArm64) {
+                    entry.fromVersionCode = fromVc
+                    entry.sizeBytes = sz
+                    if (digest.length == 64) entry.sha256 = digest
+                }
+            } else if (abi == "armeabi-v7a") {
+                entry.arm32Url = dlUrl
+                if (!prefersArm64) {
+                    entry.fromVersionCode = fromVc
+                    entry.sizeBytes = sz
+                    if (digest.length == 64) entry.sha256 = digest
+                }
+            }
+        }
+    }
+
+    private fun hydrateDeltaFromStorage(
+        item: ReleaseHistoryItem,
+        storageDeltas: Map<DeltaTargetKey, StorageDeltaAssets>,
+    ): ReleaseHistoryItem {
+        if (item.deltaUrlArm64.isNotBlank() || item.deltaUrlArm32.isNotBlank()) return item
+        val match = storageDeltas[DeltaTargetKey(item.isPrerelease, item.versionCode)] ?: return item
+        return item.copy(
+            deltaUrlArm64 = match.arm64Url.ifBlank { item.deltaUrlArm64 },
+            deltaUrlArm32 = match.arm32Url.ifBlank { item.deltaUrlArm32 },
+            deltaFromVersionCode = if (match.fromVersionCode > 0) match.fromVersionCode else item.deltaFromVersionCode,
+            deltaSizeBytes = if (match.sizeBytes > 0L) match.sizeBytes else item.deltaSizeBytes,
+            deltaSha256 = match.sha256.ifBlank { item.deltaSha256 },
+        )
     }
 
     private fun parseSingleRelease(rawJson: String?): ReleaseHistoryItem? {
@@ -202,7 +295,7 @@ internal object UpdateManifestClient {
     private fun parseReleaseObject(obj: JSONObject): ReleaseHistoryItem? {
         if (obj.optBoolean("draft", false)) return null
         val tag = obj.optString("tag_name", "").trim()
-        if (tag.isBlank()) return null
+        if (tag.isBlank() || tag.equals(UpdateMirrorResolver.DELTA_STORAGE_TAG, ignoreCase = true)) return null
         val parsed = parseTagParts(tag)
         val assets = obj.optJSONArray("assets")
         var arm64Url = ""

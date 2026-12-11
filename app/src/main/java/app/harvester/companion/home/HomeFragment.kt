@@ -268,6 +268,8 @@ class HomeFragment : Fragment() {
                     cachedVideoFrameBitmap = frame
                 }
                 frame
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 null
             } finally {

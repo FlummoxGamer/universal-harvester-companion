@@ -225,7 +225,7 @@ object SettingsPrefs {
         getInt(ctx, K_TEXT_SCALE, 100).coerceIn(50, 200)
 
     fun isTextScaleAuto(ctx: Context): Boolean =
-        getBool(ctx, K_TEXT_SCALE_AUTO, true)
+        getBool(ctx, K_TEXT_SCALE_AUTO, false)
 
     fun setTextScale(ctx: Context, scalePercent: Int, auto: Boolean? = null) {
         val clamped = scalePercent.coerceIn(50, 200)
@@ -293,6 +293,7 @@ object SettingsPrefs {
     const val K_ADV_DOH_PROVIDER = "adv_doh_provider" // 0=Off, 1=Cloudflare (default), 2=Quad9, 3=AdGuard, 4=OpenDNS, 5=Custom, 6=CleanBrowsing, 7=Google
     const val K_ADV_DOH_CUSTOM_URL = "adv_doh_custom_url"
     const val K_ADV_WEBRTC_POLICY = "adv_webrtc_policy" // 0=Default, 1=Disable Non-Proxied UDP, 2=Relay Only, 3=Block WebRTC
+    const val K_ADV_DISABLE_BACKDROP_FILTER = "adv_disable_backdrop_filter" // Optional heavy CSS blur reducer for slow GPUs
 
     const val K_ADDRESS_BAR_POSITION = "address_bar_position"
     const val K_AUTO_HIDE_BAR = "auto_hide_bar"

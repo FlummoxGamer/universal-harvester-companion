@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
@@ -127,16 +128,28 @@ internal object ContextMenuMediaHelper {
             return@suspendCancellableCoroutine
         }
         val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val closed = AtomicBoolean(false)
+        val closeOnce = {
+            if (closed.compareAndSet(false, true)) {
+                try { recognizer.close() } catch (_: Exception) {}
+            }
+        }
+        cont.invokeOnCancellation { closeOnce() }
+
         val input = InputImage.fromBitmap(bitmap, 0)
         recognizer.process(input)
             .addOnSuccessListener { visionText ->
-                try { recognizer.close() } catch (_: Exception) {}
+                closeOnce()
                 if (cont.isActive) cont.resume(visionText.text.orEmpty())
             }
             .addOnFailureListener { err ->
-                try { recognizer.close() } catch (_: Exception) {}
+                closeOnce()
                 if (cont.isActive) cont.resume("")
                 UHLog.w("context", "ML Kit OCR failed: ${err.message}")
+            }
+            .addOnCanceledListener {
+                closeOnce()
+                if (cont.isActive) cont.resume("")
             }
     }
 

@@ -330,11 +330,16 @@ internal object UpdateMirrorResolver {
         )
     }
 
+    const val DELTA_STORAGE_TAG = "uh-delta-storage"
+
     fun releasesApiUrl(perPage: Int = 100, page: Int = 1): String =
         "https://api.github.com/repos/$REPO_PATH/releases?per_page=$perPage&page=$page"
 
     fun latestReleaseApiUrl(): String =
         "https://api.github.com/repos/$REPO_PATH/releases/latest"
+
+    fun releaseByTagApiUrl(tag: String): String =
+        "https://api.github.com/repos/$REPO_PATH/releases/tags/$tag"
 
     fun primaryAbi(): String =
         Build.SUPPORTED_ABIS.orEmpty().firstOrNull() ?: "arm64-v8a"

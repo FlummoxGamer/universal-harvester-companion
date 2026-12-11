@@ -1,11 +1,13 @@
 package app.harvester.companion
 
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Looper
 import android.os.StrictMode
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import app.harvester.companion.privacy.UhPrivacyController
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -88,6 +90,19 @@ object ThemePrefs {
         isAmoled(ctx) -> 0xFF000000.toInt()
         isDark(ctx) -> 0xFF0A0F1A.toInt()
         else -> 0xFFFFFFFF.toInt()
+    }
+
+    /** Exact webpage prepaint cover color matching the Stylo Web Dark Engine palette. */
+    fun resolveWebCoverColorInt(ctx: Context): Int = when {
+        isAmoled(ctx) -> 0xFF000000.toInt()
+        isDark(ctx) -> 0xFF121316.toInt()
+        else -> 0xFFFFFFFF.toInt()
+    }
+
+    fun resolveWebThemeMode(ctx: Context): String = when {
+        isAmoled(ctx) -> "AMOLED"
+        isDark(ctx) -> "DARK"
+        else -> "LIGHT"
     }
 
     fun setMode(ctx: Context, mode: Int) {
@@ -213,5 +228,29 @@ object StrictModeManager {
                 line.contains("SurfaceSyncGroup") ||
                 line.contains("ThreadedRenderer")
         }
+    }
+}
+
+/**
+ * Safely starts a foreground service without crashing on Android 12+ when the OS
+ * restricts background foreground-service launches (ForegroundServiceStartNotAllowedException).
+ */
+internal fun safeStartForegroundService(
+    ctx: Context,
+    intent: Intent,
+    logTag: String = "fgs",
+): Boolean {
+    return try {
+        ContextCompat.startForegroundService(ctx.applicationContext, intent)
+        true
+    } catch (e: IllegalStateException) {
+        UHLog.w(logTag, "Foreground service start blocked by OS state: ${e.message}")
+        false
+    } catch (e: SecurityException) {
+        UHLog.w(logTag, "Foreground service start denied: ${e.message}")
+        false
+    } catch (e: Exception) {
+        UHLog.w(logTag, "Foreground service start failed: ${e.message}")
+        false
     }
 }

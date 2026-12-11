@@ -57,6 +57,8 @@ internal fun createBrowserViewportViews(context: Context): BrowserViewportViews 
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT,
         )
+        // Yield touch events directly to GeckoView APZ whenever scrolled below the top edge.
+        setOnChildScrollUpCallback { _, _ -> !GeckoWebExtensionBridge.pageAtTop.value }
     }
     val tabPreviewOverlay = ImageView(context).apply {
         layoutParams = CoordinatorLayout.LayoutParams(
@@ -391,12 +393,22 @@ internal object BrowserLifecycleObservers {
                     }
                 }
                 val syncSwipeRefreshEnabled = {
-                    val pullEnabled = SettingsPrefs.pullToRefreshFlow(context).value
-                    val readerActive = ReaderModeManager.state.value.isActive
-                    val inPip = viewModel.isInPipMode.value
-                    viewportProvider()?.swipeRefresh?.isEnabled = pullEnabled && !inPip && !readerActive
+                    val sr = viewportProvider()?.swipeRefresh
+                    if (sr != null) {
+                        val pullEnabled = SettingsPrefs.pullToRefreshFlow(context).value
+                        val readerActive = ReaderModeManager.state.value.isActive
+                        val inPip = viewModel.isInPipMode.value
+                        val atTop = GeckoWebExtensionBridge.pageAtTop.value
+                        val baseAllowed = pullEnabled && !inPip && !readerActive
+                        sr.isEnabled = baseAllowed && (atTop || sr.isRefreshing)
+                    }
                 }
                 syncSwipeRefreshEnabled()
+                launch {
+                    GeckoWebExtensionBridge.pageAtTop.collect {
+                        syncSwipeRefreshEnabled()
+                    }
+                }
                 launch {
                     ReaderModeManager.state.collect { readerState ->
                         val activeVisible = isHostVisibleProvider()

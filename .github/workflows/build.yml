@@ -405,9 +405,7 @@ jobs:
               "---\n"
               "### Download Guide (Which file should I install?)\n"
               "• **Modern Android phones (Recommended):** Download the **`arm64-v8a.apk`** file.\n"
-              "• **Older 32-bit Android phones:** Download the **`armeabi-v7a.apk`** file.\n"
-              "• **⚠️ Do NOT download `.uhp1` files (`IN-APP-UPDATER-ONLY-DO-NOT-DOWNLOAD-...`)** — "
-              "those are automatic patch files used only by UH Browser's built-in updater and cannot be installed manually."
+              "• **Older 32-bit Android phones:** Download the **`armeabi-v7a.apk`** file."
           )
 
           with open("/tmp/changelog_bullets.txt", "w", encoding="utf-8") as f:
@@ -709,7 +707,7 @@ jobs:
               if not os.path.isfile(new_apk) or not prev_apk:
                   print(f"Skipping Smart Delta for {abi}: missing base or target APK")
                   continue
-              patch_name = f"IN-APP-UPDATER-ONLY-DO-NOT-DOWNLOAD-uh-delta-v{vn}-from-b{prev_vc}-{abi}.uhp1"
+              patch_name = f"uh-delta-{flavor}-v{vn}-b{cur_vc}-from-b{prev_vc}-{abi}.uhp1"
               patch_path = os.path.join("out", patch_name)
               try:
                   from_sha = sha256_file(prev_apk)
@@ -721,7 +719,7 @@ jobs:
                       delta_meta[meta_key] = {
                           "fromVersionCode": prev_vc,
                           "fromSha256": from_sha,
-                          "patchUrl": f"https://gh-proxy.com/https://github.com/{repo}/releases/download/{cur_tag}/{patch_name}",
+                          "patchUrl": f"https://gh-proxy.com/https://github.com/{repo}/releases/download/uh-delta-storage/{patch_name}",
                           "patchSizeBytes": patch_size,
                           "patchSha256": patch_sha,
                       }
@@ -756,7 +754,7 @@ jobs:
             RELEASE_FLAGS="--latest=true"
           fi
 
-          ASSETS=(out/*.apk out/*.uhp1)
+          ASSETS=(out/*.apk)
           gh release create "$TAG" \
             --repo "$REPO" \
             --target "${{ github.sha }}" \
@@ -764,6 +762,53 @@ jobs:
             --notes-file /tmp/release_notes.txt \
             $RELEASE_FLAGS \
             "${ASSETS[@]}"
+
+      - name: Publish Smart Delta patches to uh-delta-storage
+        if: steps.check_release.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          DELTAS=(out/*.uhp1)
+          if [ ${#DELTAS[@]} -eq 0 ]; then
+            echo "No Smart Delta patches generated for this build; skipping storage upload."
+            exit 0
+          fi
+
+          STORAGE_TAG="uh-delta-storage"
+          if ! gh release view "$STORAGE_TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$STORAGE_TAG" \
+              --repo "$REPO" \
+              --target "${{ github.sha }}" \
+              --prerelease \
+              --latest=false \
+              --title "Internal Updater Delta Storage" \
+              --notes "Automated storage for UH Browser in-app Smart Delta patches. Users do not need to download files from this release."
+          fi
+
+          gh release upload "$STORAGE_TAG" --repo "$REPO" --clobber "${DELTAS[@]}"
+
+          # Prune older delta assets beyond the newest 20 files to keep storage tidy
+          python3 - << 'PYEOF'
+          import json, os, subprocess
+          repo = os.environ["REPO"]
+          raw = subprocess.check_output(
+              ["gh", "release", "view", "uh-delta-storage", "--repo", repo, "--json", "assets"],
+              text=True,
+          )
+          assets = json.loads(raw).get("assets", [])
+          uhp = [a for a in assets if a.get("name", "").endswith(".uhp1")]
+          uhp.sort(key=lambda a: a.get("updatedAt") or a.get("createdAt") or "", reverse=True)
+          for stale in uhp[20:]:
+              name = stale.get("name")
+              if name:
+                  print(f"Pruning stale delta asset: {name}")
+                  subprocess.run(
+                      ["gh", "release", "delete-asset", "uh-delta-storage", name, "--repo", repo, "--yes"],
+                      check=False,
+                  )
+          PYEOF
 
       - name: Publish version JSON
         if: steps.check_release.outputs.exists == 'false'

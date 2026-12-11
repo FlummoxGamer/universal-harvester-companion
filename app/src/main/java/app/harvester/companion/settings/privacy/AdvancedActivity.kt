@@ -189,6 +189,19 @@ class AdvancedActivity : AppCompatActivity() {
                         )
                     }
 
+                    SettingsCategory("Rendering & Performance")
+                    UhSettingsCardGroup {
+                        SettingsSwitchRow(
+                            title = "Reduce Heavy Blur Effects",
+                            subtitle = "Disable frosted-glass blur on complex websites for smoother scrolling",
+                            key = SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER,
+                            default = false,
+                            iconRes = UhIconId.UH_IC_PG_SAFE_BROWSING_24,
+                            insideCard = true,
+                            onChanged = { UhPrivacyController.applyAllToEngine(context) },
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(24.dp))
                 }
             }

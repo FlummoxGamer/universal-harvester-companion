@@ -137,6 +137,8 @@
                 webrtcPolicy: msg.webrtcPolicy,
                 forceDarkWeb: msg.forceDarkWeb,
                 enhanceDark: msg.enhanceDark,
+                themeMode: msg.themeMode,
+                disableBackdropFilter: msg.disableBackdropFilter === true,
                 darkBypassed
             });
             C.applyPageProtectConfig(merged);

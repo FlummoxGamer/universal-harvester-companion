@@ -188,6 +188,11 @@
         if (message.type === "UH_FETCH_CSS" && message.url) {
             return B.fetchStylesheetText(String(message.url));
         }
+        if (message.type === "UH_FETCH_IMAGE_BLOB" && message.url) {
+            return typeof B.fetchImageDataUri === "function"
+                ? B.fetchImageDataUri(String(message.url))
+                : Promise.resolve({ ok: false, dataUri: "" });
+        }
         if (message.type === "UH_BG_TRANSLATE_BATCH") {
             return B.bgTranslateBatch
                 ? B.bgTranslateBatch(message)

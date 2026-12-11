@@ -62,6 +62,14 @@
         if (typeof cfg.backgroundPlay === "boolean") shieldState.backgroundPlay = cfg.backgroundPlay;
         if (typeof cfg.forceDarkWeb === "boolean") shieldState.forceDarkWeb = cfg.forceDarkWeb;
         if (typeof cfg.enhanceDark === "boolean") shieldState.enhanceDark = cfg.enhanceDark;
+        if (typeof cfg.themeMode === "string" && cfg.themeMode) {
+            shieldState.themeMode = cfg.themeMode;
+        } else {
+            shieldState.themeMode = shieldState.forceDarkWeb ? (shieldState.enhanceDark ? "AMOLED" : "DARK") : "LIGHT";
+        }
+        if (typeof cfg.disableBackdropFilter === "boolean") {
+            shieldState.disableBackdropFilter = cfg.disableBackdropFilter;
+        }
         const darkBypass = parseArrayOrJson(cfg.darkBypassHosts, cfg.darkBypassHostsJson);
         if (darkBypass) shieldState.darkBypassHosts = new Set(darkBypass);
         try {
@@ -79,6 +87,7 @@
         } catch (_e) {}
         if (typeof B.clearWebRequestCache === "function") B.clearWebRequestCache();
         syncDarkPrepaintBoot();
+        syncBackdropFilterBoot();
         syncFpBootScript();
     }
 
@@ -141,14 +150,57 @@
         }).catch(() => {});
     }
 
+    const DARK_ENGINE_FILES = [
+        "cs_dark_compiler.js",
+        "cs_dark_ast.js",
+        "cs_dark_media.js",
+        "cs_dark_hooks.js",
+        "cs_dark_engine.js"
+    ];
+
     let registeredDarkPrepaint = null;
     let lastDarkPrepaintSig = "";
+    let registeredBackdropCss = null;
+    let lastBackdropSig = "";
+
+    function syncBackdropFilterBoot() {
+        if (!api.contentScripts || !api.contentScripts.register) return;
+        const disableBlur = shieldState.disableBackdropFilter === true;
+        const sig = disableBlur ? "1" : "0";
+        if (sig === lastBackdropSig) return;
+        lastBackdropSig = sig;
+
+        if (registeredBackdropCss) {
+            try { registeredBackdropCss.unregister(); } catch (_e) {}
+            registeredBackdropCss = null;
+        }
+        if (!disableBlur) return;
+
+        api.contentScripts.register({
+            matches: ["http://*/*", "https://*/*"],
+            allFrames: true,
+            runAt: "document_start",
+            css: [{
+                code: "*, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }"
+            }]
+        }).then((handle) => {
+            if (lastBackdropSig === sig) {
+                registeredBackdropCss = handle;
+            } else {
+                try { handle.unregister(); } catch (_e) {}
+            }
+        }).catch(() => {});
+    }
 
     function syncDarkPrepaintBoot() {
         const bypassArr = Array.from(shieldState.darkBypassHosts || []);
+        const forceDark = shieldState.forceDarkWeb === true;
+        const enhanceDark = shieldState.enhanceDark === true;
+        const themeMode = forceDark ? (enhanceDark ? "AMOLED" : "DARK") : "LIGHT";
         const darkPayload = {
-            forceDarkWeb: shieldState.forceDarkWeb === true,
-            enhanceDark: shieldState.enhanceDark === true,
+            forceDarkWeb: forceDark,
+            enhanceDark: enhanceDark,
+            themeMode: themeMode,
             darkBypassHosts: bypassArr
         };
         try {
@@ -167,6 +219,9 @@
             registeredDarkPrepaint = null;
         }
 
+        // Lazy Light-Mode Skip: register ZERO dark-mode JS or CSS when in LIGHT mode!
+        if (!forceDark) return;
+
         const jsBootCode = `(function(){
             const p=${JSON.stringify(darkPayload)};
             const h=(location.hostname||'').toLowerCase().replace(/^www\\./,'');
@@ -177,47 +232,43 @@
                     if(bh&&(h===bh||h.endsWith('.'+bh))){bypassed=true;break;}
                 }
             }
-            const cfg={forceDarkWeb:p.forceDarkWeb===true,enhanceDark:p.enhanceDark===true,darkBypassed:bypassed};
+            const cfg={forceDarkWeb:p.forceDarkWeb===true,enhanceDark:p.enhanceDark===true,themeMode:bypassed?'LIGHT':p.themeMode,darkBypassed:bypassed};
             globalThis.__uhDarkBoot=cfg;
             const root=document.documentElement;
             if(root&&cfg.forceDarkWeb&&!cfg.darkBypassed&&document.readyState==='loading'&&!root.classList.contains('uh-dark-ready')){
                 root.classList.add('uh-dark-prepaint');
-                setTimeout(()=>{try{if(!globalThis.__uhDarkEngineBooted){root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}}catch(_e){}},950);
+                setTimeout(()=>{try{if(!globalThis.__uhDarkEngineBooted){root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}}catch(_e){}},500);
             }
             if(typeof globalThis.__uhDarkOnDynamicBoot==='function'){try{globalThis.__uhDarkOnDynamicBoot(cfg);}catch(_e){}}
         })();`;
 
+        const bgHex = themeMode === "AMOLED" ? "#000000" : "#121316";
+        const fgHex = themeMode === "AMOLED" ? "#dcdfe4" : "#eaedf2";
+        const excludeMatches = [];
+        for (let i = 0; i < bypassArr.length && excludeMatches.length < 64; i++) {
+            const h = String(bypassArr[i] || "").trim().toLowerCase();
+            if (h && /^[a-z0-9.-]+$/.test(h)) {
+                excludeMatches.push("*://" + h + "/*");
+                excludeMatches.push("*://*." + h + "/*");
+            }
+        }
+
         const regOpts = {
             matches: ["http://*/*", "https://*/*"],
             allFrames: true,
+            matchAboutBlank: true,
             runAt: "document_start",
-            js: [{ code: jsBootCode }]
-        };
-
-        if (darkPayload.forceDarkWeb) {
-            const bgHex = darkPayload.enhanceDark ? "#000000" : "#121418";
-            const fgHex = darkPayload.enhanceDark ? "#f0f2f5" : "#e8eaed";
-            const excludeMatches = [];
-            for (let i = 0; i < bypassArr.length && excludeMatches.length < 64; i++) {
-                const h = String(bypassArr[i] || "").trim().toLowerCase();
-                if (h && /^[a-z0-9.-]+$/.test(h)) {
-                    excludeMatches.push("*://" + h + "/*");
-                    excludeMatches.push("*://*." + h + "/*");
-                }
-            }
-            // Instant Frame-0 dark base + short <=170ms prepaint hold so pages never flash
-            // white before cached or compiled dark CSS commits. Automatically steps aside
-            // for .uh-dark-ready, .uh-dark-probe, .uh-dark-native-ok, and .uh-dark-bypass.
-            regOpts.css = [{
+            js: [{ code: jsBootCode }].concat(DARK_ENGINE_FILES.map((f) => ({ file: f }))),
+            css: [{
                 code: [
-                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) { color-scheme: dark !important; background-color: ${bgHex} !important; color: ${fgHex}; }`,
-                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) > body { background-color: ${bgHex}; color: ${fgHex}; }`,
-                    `html.uh-dark-prepaint:not(.uh-dark-ready):not(.uh-dark-native-ok):not(.uh-dark-bypass):not(.uh-dark-probe):not(.uh-reader-active) > body { opacity: 0 !important; }`
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok) { color-scheme: dark !important; background-color: ${bgHex} !important; color: ${fgHex}; }`,
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok) > body { background-color: ${bgHex}; color: ${fgHex}; }`,
+                    `html.uh-dark-prepaint:not(.uh-dark-ready):not(.uh-dark-native-ok):not(.uh-dark-bypass):not(.uh-reader-active) > body { opacity: 0 !important; }`
                 ].join("\n")
-            }];
-            if (excludeMatches.length > 0) {
-                regOpts.excludeMatches = excludeMatches;
-            }
+            }]
+        };
+        if (excludeMatches.length > 0) {
+            regOpts.excludeMatches = excludeMatches;
         }
 
         api.contentScripts.register(regOpts).then((handle) => {
@@ -229,7 +280,27 @@
         }).catch(() => {});
     }
 
+    async function ensureDarkEngineInjectedInTab(tabId) {
+        if (!api.tabs || typeof api.tabs.executeScript !== "function") return;
+        try {
+            const check = await api.tabs.executeScript(tabId, {
+                allFrames: false,
+                code: "Boolean(globalThis.__uhDarkEngineLoaded)"
+            });
+            if (Array.isArray(check) && check[0] === true) return;
+            for (let i = 0; i < DARK_ENGINE_FILES.length; i++) {
+                await api.tabs.executeScript(tabId, {
+                    allFrames: true,
+                    file: DARK_ENGINE_FILES[i]
+                });
+            }
+        } catch (_e) {}
+    }
+
     function broadcastLiveSettingsToTabs() {
+        const forceDark = shieldState.forceDarkWeb === true;
+        const enhanceDark = shieldState.enhanceDark === true;
+        const themeMode = forceDark ? (enhanceDark ? "AMOLED" : "DARK") : "LIGHT";
         const baseMsg = {
             action: "APPLY_LIVE_PAGE_CONFIG",
             shieldLevel: shieldState.shieldLevel,
@@ -242,8 +313,10 @@
             fpSessionSalt: shieldState.fpSessionSalt,
             backgroundPlay: shieldState.backgroundPlay,
             webrtcPolicy: shieldState.webrtcPolicy,
-            forceDarkWeb: shieldState.forceDarkWeb,
-            enhanceDark: shieldState.enhanceDark,
+            forceDarkWeb: forceDark,
+            enhanceDark: enhanceDark,
+            themeMode: themeMode,
+            disableBackdropFilter: shieldState.disableBackdropFilter === true,
             darkBypassHosts: Array.from(shieldState.darkBypassHosts)
         };
         api.tabs.query({}).then((tabs) => {
@@ -251,7 +324,14 @@
             for (const t of tabs) {
                 const topHost = B.normalizeHost(t.url || B.tabUrlMap.get(t.id) || "");
                 const topOriginBase = topHost ? B.getRegistrableBase(topHost) : "";
-                api.tabs.sendMessage(t.id, Object.assign({}, baseMsg, { topHost, topOriginBase })).catch(() => {});
+                const sendNow = () => {
+                    api.tabs.sendMessage(t.id, Object.assign({}, baseMsg, { topHost, topOriginBase })).catch(() => {});
+                };
+                if (forceDark && /^https?:\/\//i.test(t.url || "")) {
+                    ensureDarkEngineInjectedInTab(t.id).then(sendNow).catch(sendNow);
+                } else {
+                    sendNow();
+                }
             }
         }).catch(() => {});
     }
