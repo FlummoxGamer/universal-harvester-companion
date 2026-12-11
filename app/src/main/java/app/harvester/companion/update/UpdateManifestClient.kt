@@ -52,6 +52,12 @@ internal object UpdateManifestClient {
                     } else {
                         o.optLong("apkSizeBytes", 0L)
                     }
+                    val deltaObj = if (isArm32Selected) {
+                        o.optJSONObject("deltaPatchArm32")
+                    } else {
+                        o.optJSONObject("deltaPatchArm64")
+                    }
+                    val deltaInfo = parseDeltaPatch(deltaObj)
                     if (vc > 0 && selected.isNotBlank()) {
                         return UpdateManifestInfo(
                             versionCode = vc,
@@ -65,6 +71,7 @@ internal object UpdateManifestClient {
                             builtAt = o.optString("builtAt", ""),
                             apkSizeBytes = selectedSize,
                             channel = channel,
+                            deltaPatch = deltaInfo,
                         )
                     }
                 }
@@ -73,6 +80,25 @@ internal object UpdateManifestClient {
             }
         }
         return null
+    }
+
+    private fun parseDeltaPatch(obj: JSONObject?): UpdateDeltaPatchInfo? {
+        if (obj == null) return null
+        val fromCode = obj.optInt("fromVersionCode", 0)
+        val fromSha = obj.optString("fromSha256", "").trim()
+        val patchUrl = obj.optString("patchUrl", "").trim()
+        val patchSize = obj.optLong("patchSizeBytes", 0L)
+        val patchSha = obj.optString("patchSha256", "").trim()
+        if (fromCode <= 0 || fromSha.length != 64 || patchUrl.isBlank() || patchSize <= 0L || patchSha.length != 64) {
+            return null
+        }
+        return UpdateDeltaPatchInfo(
+            fromVersionCode = fromCode,
+            fromSha256 = fromSha,
+            patchUrl = patchUrl,
+            patchSizeBytes = patchSize,
+            patchSha256 = patchSha,
+        )
     }
 
     fun fetchReleaseHistory(context: Context? = null): List<ReleaseHistoryItem> {

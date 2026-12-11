@@ -10,21 +10,28 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.core.content.FileProvider
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import app.harvester.companion.BuildConfig
 import app.harvester.companion.DebugPrefs
 import app.harvester.companion.UHLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.WeakReference
 
 /**
- * Stages verified update APKs in a background [PackageInstaller] session and delivers
- * an instant install confirmation prompt when the app is visible (or on return from
- * Unknown App Sources permission settings).
+ * Pure native Android [PackageInstaller] session coordinator.
+ *
+ * - Android 12+ (API 31+): sets `USER_ACTION_NOT_REQUIRED` + `setAppPackageName` for zero-tap
+ *   silent self-updates once UH Browser is the installer of record and Auto-Install is enabled.
+ * - Android 8-11 (API 26-30) and initial migration installs: commits directly through the native
+ *   [PackageInstaller] session so Android shows a single direct system Update dialog with ZERO
+ *   third-party "Select installer" chooser drawer.
+ * - Background completion: installs silently when OS permits, otherwise posts a high-priority
+ *   "Update Ready" notification without interrupting the user.
  */
 internal object PackageInstallerStager {
 
@@ -40,10 +47,10 @@ internal object PackageInstallerStager {
     @Volatile
     private var pendingApkFile: File? = null
 
-    private val stagingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     @Volatile
     private var pendingVersionName: String = ""
+
+    private val stagingScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun registerLifecycle(app: Application) {
         if (callbacksRegistered) return
@@ -70,6 +77,14 @@ internal object PackageInstallerStager {
     fun currentForegroundActivity(): Activity? =
         resumedActivityRef?.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
 
+    fun canAutoInstallSilently(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        return runCatching {
+            val info = context.packageManager.getInstallSourceInfo(context.packageName)
+            info.installingPackageName == context.packageName
+        }.getOrDefault(false)
+    }
+
     fun stageApk(
         context: Context,
         apkFile: File,
@@ -78,15 +93,40 @@ internal object PackageInstallerStager {
         sha256Verified: Boolean,
         sha256Digest: String,
         signatureVerified: Boolean,
+        userInitiatedInstall: Boolean = false,
     ) {
+        stagingScope.launch {
+            stageApkSuspending(
+                context = context,
+                apkFile = apkFile,
+                versionName = versionName,
+                versionCode = versionCode,
+                sha256Verified = sha256Verified,
+                sha256Digest = sha256Digest,
+                signatureVerified = signatureVerified,
+                userInitiatedInstall = userInitiatedInstall,
+            )
+        }
+    }
+
+    suspend fun stageApkSuspending(
+        context: Context,
+        apkFile: File,
+        versionName: String,
+        versionCode: Int,
+        sha256Verified: Boolean,
+        sha256Digest: String,
+        signatureVerified: Boolean,
+        userInitiatedInstall: Boolean = false,
+    ) = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         pendingApkFile = apkFile
         pendingVersionName = versionName
         DebugPrefs.setPendingApk(appCtx, apkFile.absolutePath)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            !appCtx.packageManager.canRequestPackageInstalls()
-        ) {
+        val autoInstall = UpdatePrefs.isAutoInstallEnabled(appCtx)
+        if (!userInitiatedInstall && !autoInstall) {
+            UhUpdateNotification.cancelProgress(appCtx)
             UpdateRepository.onReadyStateUpdated(
                 UpdateDownloadState.ReadyToInstall(
                     versionName = versionName,
@@ -98,13 +138,36 @@ internal object PackageInstallerStager {
                     stagedSessionId = null,
                 )
             )
-            UhUpdateNotification.ensureChannels(appCtx)
-                .notify(UhUpdateNotification.READY_NOTIFICATION_ID, UhUpdateNotification.createReadyNotification(appCtx, versionName))
-            val host = currentForegroundActivity()
-            if (host != null) {
+            UhUpdateNotification.ensureChannels(appCtx).notify(
+                UhUpdateNotification.READY_NOTIFICATION_ID,
+                UhUpdateNotification.createReadyNotification(appCtx, versionName),
+            )
+            return@withContext
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !appCtx.packageManager.canRequestPackageInstalls()
+        ) {
+            UhUpdateNotification.cancelProgress(appCtx)
+            UpdateRepository.onReadyStateUpdated(
+                UpdateDownloadState.ReadyToInstall(
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    apkPath = apkFile.absolutePath,
+                    sha256Verified = sha256Verified,
+                    sha256Digest = sha256Digest,
+                    signatureVerified = signatureVerified,
+                    stagedSessionId = null,
+                )
+            )
+            UhUpdateNotification.ensureChannels(appCtx).notify(
+                UhUpdateNotification.READY_NOTIFICATION_ID,
+                UhUpdateNotification.createReadyNotification(appCtx, versionName),
+            )
+            currentForegroundActivity()?.let { host ->
                 host.runOnUiThread { promptInstallPermission(host, apkFile) }
             }
-            return
+            return@withContext
         }
 
         UpdateRepository.onProgressUpdate(UpdateDownloadState.Installing(versionName))
@@ -113,70 +176,73 @@ internal object PackageInstallerStager {
             UhUpdateNotification.createInstallingNotification(appCtx, versionName),
         )
 
-        stagingScope.launch {
-            var session: PackageInstaller.Session? = null
-            try {
-                val installer = appCtx.packageManager.packageInstaller
-                abandonStaleSessions(installer)
+        var session: PackageInstaller.Session? = null
+        try {
+            val installer = appCtx.packageManager.packageInstaller
+            abandonStaleSessions(installer)
 
-                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-                    setSize(apkFile.length())
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setSize(apkFile.length())
+                setAppPackageName(appCtx.packageName)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val mode = if (autoInstall || userInitiatedInstall) {
+                        PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                    } else {
+                        PackageInstaller.SessionParams.USER_ACTION_REQUIRED
                     }
-                }
-                val sessionId = installer.createSession(params)
-                session = installer.openSession(sessionId)
-
-                session.openWrite("base.apk", 0L, apkFile.length()).use { out ->
-                    apkFile.inputStream().use { input ->
-                        input.copyTo(out, 64 * 1024)
-                    }
-                    session.fsync(out)
-                }
-
-                UpdateRepository.onReadyStateUpdated(
-                    UpdateDownloadState.ReadyToInstall(
-                        versionName = versionName,
-                        versionCode = versionCode,
-                        apkPath = apkFile.absolutePath,
-                        sha256Verified = sha256Verified,
-                        sha256Digest = sha256Digest,
-                        signatureVerified = signatureVerified,
-                        stagedSessionId = sessionId,
-                    )
-                )
-
-                val callbackIntent = Intent(appCtx, UpdateInstallStatusReceiver::class.java).apply {
-                    action = UpdateInstallStatusReceiver.ACTION_INSTALL_STATUS
-                    putExtra(UpdateInstallStatusReceiver.EXTRA_VERSION_NAME, versionName)
-                    putExtra(UpdateInstallStatusReceiver.EXTRA_APK_PATH, apkFile.absolutePath)
-                }
-                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                val pi = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, flags)
-                session.commit(pi.intentSender)
-                session.close()
-            } catch (e: Exception) {
-                runCatching { session?.abandon() }
-                UHLog.throwable("update", "PackageInstaller staging failed; falling back to FileProvider", e)
-                UhUpdateNotification.cancelProgress(appCtx)
-                UpdateRepository.onReadyStateUpdated(
-                    UpdateDownloadState.ReadyToInstall(
-                        versionName = versionName,
-                        versionCode = versionCode,
-                        apkPath = apkFile.absolutePath,
-                        sha256Verified = sha256Verified,
-                        sha256Digest = sha256Digest,
-                        signatureVerified = signatureVerified,
-                        stagedSessionId = null,
-                    )
-                )
-                UhUpdateNotification.ensureChannels(appCtx)
-                    .notify(UhUpdateNotification.READY_NOTIFICATION_ID, UhUpdateNotification.createReadyNotification(appCtx, versionName))
-                currentForegroundActivity()?.let { host ->
-                    host.runOnUiThread { launchFileProviderInstaller(host, apkFile) }
+                    setRequireUserAction(mode)
                 }
             }
+            val sessionId = installer.createSession(params)
+            session = installer.openSession(sessionId)
+
+            session.openWrite("base.apk", 0L, apkFile.length()).use { out ->
+                apkFile.inputStream().use { input ->
+                    input.copyTo(out, 64 * 1024)
+                }
+                session.fsync(out)
+            }
+
+            UpdateRepository.onReadyStateUpdated(
+                UpdateDownloadState.ReadyToInstall(
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    apkPath = apkFile.absolutePath,
+                    sha256Verified = sha256Verified,
+                    sha256Digest = sha256Digest,
+                    signatureVerified = signatureVerified,
+                    stagedSessionId = sessionId,
+                )
+            )
+
+            val callbackIntent = Intent(appCtx, UpdateInstallStatusReceiver::class.java).apply {
+                action = UpdateInstallStatusReceiver.ACTION_INSTALL_STATUS
+                putExtra(UpdateInstallStatusReceiver.EXTRA_VERSION_NAME, versionName)
+                putExtra(UpdateInstallStatusReceiver.EXTRA_APK_PATH, apkFile.absolutePath)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            val pi = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, flags)
+            session.commit(pi.intentSender)
+            session.close()
+        } catch (e: Exception) {
+            runCatching { session?.abandon() }
+            UHLog.throwable("update", "PackageInstaller session commit failed", e)
+            UhUpdateNotification.cancelProgress(appCtx)
+            UpdateRepository.onReadyStateUpdated(
+                UpdateDownloadState.ReadyToInstall(
+                    versionName = versionName,
+                    versionCode = versionCode,
+                    apkPath = apkFile.absolutePath,
+                    sha256Verified = sha256Verified,
+                    sha256Digest = sha256Digest,
+                    signatureVerified = signatureVerified,
+                    stagedSessionId = null,
+                )
+            )
+            UhUpdateNotification.ensureChannels(appCtx).notify(
+                UhUpdateNotification.READY_NOTIFICATION_ID,
+                UhUpdateNotification.createReadyNotification(appCtx, versionName),
+            )
         }
     }
 
@@ -187,30 +253,34 @@ internal object PackageInstallerStager {
         if (!apkPath.isNullOrBlank()) {
             pendingApkFile = File(apkPath)
         }
+        val label = versionName.ifBlank { pendingVersionName }
         val activeHost = currentForegroundActivity()
         if (activeHost != null && confirmIntent != null) {
             pendingConfirmIntent = null
             activeHost.runOnUiThread {
-                try {
+                runCatching {
                     activeHost.startActivity(confirmIntent)
-                } catch (e: Exception) {
-                    UHLog.w("update", "Instant prompt launch failed (${e.message}), trying FileProvider fallback")
-                    val fallbackFile = pendingApkFile ?: apkPath?.let { File(it) }
-                    if (fallbackFile != null && fallbackFile.exists()) {
-                        launchFileProviderInstaller(activeHost, fallbackFile)
-                    }
+                }.onFailure { e ->
+                    UHLog.w("update", "Direct PackageInstaller confirmation failed (${e.message})")
+                    UhUpdateNotification.ensureChannels(appCtx).notify(
+                        UhUpdateNotification.READY_NOTIFICATION_ID,
+                        UhUpdateNotification.createReadyNotification(appCtx, label),
+                    )
                 }
             }
         } else {
-            UhUpdateNotification.ensureChannels(appCtx)
-                .notify(
-                    UhUpdateNotification.READY_NOTIFICATION_ID,
-                    UhUpdateNotification.createReadyNotification(appCtx, versionName.ifBlank { pendingVersionName }),
-                )
+            UhUpdateNotification.ensureChannels(appCtx).notify(
+                UhUpdateNotification.READY_NOTIFICATION_ID,
+                UhUpdateNotification.createReadyNotification(appCtx, label),
+            )
         }
     }
 
     fun installOrPrompt(activity: Activity, apkFile: File, versionName: String) {
+        if (!apkFile.exists() || apkFile.length() == 0L) {
+            UpdateRepository.onInstallError(activity, "Cached update file is missing. Please download again.")
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             !activity.packageManager.canRequestPackageInstalls()
         ) {
@@ -224,30 +294,31 @@ internal object PackageInstallerStager {
         val staged = pendingConfirmIntent
         if (staged != null) {
             pendingConfirmIntent = null
-            try {
-                activity.startActivity(staged)
-                return
-            } catch (_: Exception) {}
+            val launched = runCatching { activity.startActivity(staged) }.isSuccess
+            if (launched) return
         }
 
         val state = UpdateRepository.downloadState.value
-        if (state is UpdateDownloadState.ReadyToInstall && state.stagedSessionId == null) {
-            stageApk(
-                context = activity,
-                apkFile = apkFile,
-                versionName = state.versionName,
-                versionCode = state.versionCode,
-                sha256Verified = state.sha256Verified,
-                sha256Digest = state.sha256Digest,
-                signatureVerified = state.signatureVerified,
-            )
-            return
-        }
+        val readyVersionCode = (state as? UpdateDownloadState.ReadyToInstall)?.versionCode
+            ?: UpdatePrefs.activeVersionCode(activity)
+        val readyShaOk = (state as? UpdateDownloadState.ReadyToInstall)?.sha256Verified ?: true
+        val readyDigest = (state as? UpdateDownloadState.ReadyToInstall)?.sha256Digest
+            ?: UpdatePrefs.activeSha256(activity)
+        val readySigOk = (state as? UpdateDownloadState.ReadyToInstall)?.signatureVerified ?: true
 
-        launchFileProviderInstaller(activity, apkFile)
+        stageApk(
+            context = activity,
+            apkFile = apkFile,
+            versionName = versionName,
+            versionCode = readyVersionCode,
+            sha256Verified = readyShaOk,
+            sha256Digest = readyDigest,
+            signatureVerified = readySigOk,
+            userInitiatedInstall = true,
+        )
     }
 
-    fun resumePendingInstallIfPossible(activity: Activity) {
+    fun resumePendingInstallIfPossible(activity: Activity, forcePrompt: Boolean = false) {
         UpdateCacheManager.cleanStaleApkAfterUpgrade(activity)
         val staged = pendingConfirmIntent
         if (staged != null) {
@@ -257,6 +328,9 @@ internal object PackageInstallerStager {
                 if (launched) return
             }
         }
+        if (!forcePrompt && !UpdatePrefs.isAutoInstallEnabled(activity)) {
+            return
+        }
         val path = DebugPrefs.pendingApk(activity) ?: return
         val apk = File(path)
         if (!apk.exists() || apk.length() == 0L) {
@@ -264,50 +338,47 @@ internal object PackageInstallerStager {
             return
         }
         val archiveCode = UpdateIntegrityVerifier.getArchiveVersionCode(activity.packageManager, apk.absolutePath)
-        if (archiveCode == null || archiveCode <= app.harvester.companion.BuildConfig.VERSION_CODE.toLong()) {
+        if (archiveCode == null || archiveCode <= BuildConfig.VERSION_CODE.toLong()) {
             UpdateCacheManager.clearAllCachedFiles(activity)
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.packageManager.canRequestPackageInstalls()) {
+            if (forcePrompt) promptInstallPermission(activity, apk)
             return
         }
         val activeName = UpdatePrefs.activeVersionName(activity).ifBlank { pendingVersionName }
         val activeCode = UpdatePrefs.activeVersionCode(activity)
         val expectedSha = UpdatePrefs.activeSha256(activity)
-        if (activeCode in 1..app.harvester.companion.BuildConfig.VERSION_CODE || expectedSha.isBlank()) {
+        if (activeCode in 1..BuildConfig.VERSION_CODE || expectedSha.isBlank()) {
             UpdateCacheManager.clearAllCachedFiles(activity)
             return
         }
-        val state = UpdateRepository.downloadState.value
-        if (state is UpdateDownloadState.ReadyToInstall && state.stagedSessionId != null) {
-            launchFileProviderInstaller(activity, apk)
-        } else {
-            val appCtx = activity.applicationContext
-            stagingScope.launch {
-                val postCleanupCode = UpdateIntegrityVerifier.getArchiveVersionCode(appCtx.packageManager, apk.absolutePath)
-                if (!apk.exists() || postCleanupCode == null || postCleanupCode <= app.harvester.companion.BuildConfig.VERSION_CODE.toLong()) {
-                    UpdateCacheManager.clearAllCachedFiles(appCtx)
-                    return@launch
-                }
-                val verified = UpdateIntegrityVerifier.verifyApk(appCtx, apk, expectedSha)
-                if (!verified.isValid) {
-                    UpdateCacheManager.clearAllCachedFiles(appCtx)
-                    UpdateRepository.onInstallError(
-                        appCtx,
-                        verified.errorReason ?: "Package verification failed",
-                    )
-                    return@launch
-                }
-                stageApk(
-                    context = appCtx,
-                    apkFile = apk,
-                    versionName = activeName,
-                    versionCode = activeCode,
-                    sha256Verified = verified.sha256Checked,
-                    sha256Digest = verified.sha256Hex,
-                    signatureVerified = verified.signatureVerified,
-                )
+        val appCtx = activity.applicationContext
+        stagingScope.launch {
+            val postCleanupCode = UpdateIntegrityVerifier.getArchiveVersionCode(appCtx.packageManager, apk.absolutePath)
+            if (!apk.exists() || postCleanupCode == null || postCleanupCode <= BuildConfig.VERSION_CODE.toLong()) {
+                UpdateCacheManager.clearAllCachedFiles(appCtx)
+                return@launch
             }
+            val verified = UpdateIntegrityVerifier.verifyApk(appCtx, apk, expectedSha)
+            if (!verified.isValid) {
+                UpdateCacheManager.clearAllCachedFiles(appCtx)
+                UpdateRepository.onInstallError(
+                    appCtx,
+                    verified.errorReason ?: "Package verification failed",
+                )
+                return@launch
+            }
+            stageApkSuspending(
+                context = appCtx,
+                apkFile = apk,
+                versionName = activeName,
+                versionCode = activeCode,
+                sha256Verified = verified.sha256Checked,
+                sha256Digest = verified.sha256Hex,
+                signatureVerified = verified.signatureVerified,
+                userInitiatedInstall = forcePrompt,
+            )
         }
     }
 
@@ -331,7 +402,7 @@ internal object PackageInstallerStager {
         MaterialAlertDialogBuilder(activity)
             .setTitle("Install Permission Needed")
             .setMessage(
-                "Allow this browser to install updates from this source. Once enabled, return to resume installation automatically."
+                "Allow UH Browser to install updates from this source. Once enabled, return to finish updating automatically."
             )
             .setPositiveButton("Open Settings") { _, _ ->
                 val intent = Intent(
@@ -342,23 +413,5 @@ internal object PackageInstallerStager {
             }
             .setNegativeButton("Later", null)
             .show()
-    }
-
-    internal fun launchFileProviderInstaller(activity: Activity, apk: File) {
-        try {
-            val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.fileprovider", apk)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            activity.startActivity(intent)
-        } catch (e: Exception) {
-            UHLog.throwable("update", "Installer launch failed", e)
-            MaterialAlertDialogBuilder(activity)
-                .setTitle("Install Failed")
-                .setMessage(e.message ?: "Unable to launch package installer.")
-                .setPositiveButton("OK", null)
-                .show()
-        }
     }
 }

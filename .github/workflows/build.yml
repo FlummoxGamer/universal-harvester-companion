@@ -428,11 +428,312 @@ jobs:
             echo "size_arm32=0" >> $GITHUB_OUTPUT
           fi
 
+      - name: Generate Smart Delta Patches
+        if: steps.check_release.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          VN: ${{ steps.ver.outputs.name }}
+          VC: ${{ steps.ver.outputs.code }}
+          FLAVOR: ${{ steps.vars.outputs.FLAVOR }}
+        run: |
+          set -e
+          echo '{}' > /tmp/delta_meta.json
+          python3 - << 'PYEOF'
+          import gzip, hashlib, json, os, re, struct, subprocess, sys, zipfile
+
+          repo = os.environ["REPO"]
+          vn = os.environ["VN"]
+          cur_vc = int(os.environ["VC"])
+          flavor = os.environ["FLAVOR"]
+          cur_tag = f"v{vn}-{cur_vc}-{flavor}"
+
+          def sha256_file(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          # Find the previous 1 release on the same flavor with versionCode < cur_vc
+          try:
+              raw = subprocess.check_output(
+                  ["gh", "release", "list", "--repo", repo, "--limit", "30", "--json", "tagName,isPrerelease,isDraft"],
+                  text=True,
+              )
+              releases = json.loads(raw)
+          except Exception as e:
+              print(f"Skipping Smart Delta: could not list releases ({e})")
+              sys.exit(0)
+
+          tag_re = re.compile(r"^v.+?-(\d+)-" + re.escape(flavor) + r"$")
+          best_prev = None
+          for r in releases:
+              if r.get("isDraft"):
+                  continue
+              tag = r.get("tagName", "")
+              if not tag or tag == cur_tag:
+                  continue
+              m = tag_re.match(tag)
+              if not m:
+                  continue
+              vc = int(m.group(1))
+              if vc < cur_vc:
+                  if best_prev is None or vc > best_prev[0]:
+                      best_prev = (vc, tag)
+
+          if best_prev is None:
+              print(f"Skipping Smart Delta: no previous {flavor} release found below build {cur_vc}")
+              sys.exit(0)
+
+          prev_vc, prev_tag = best_prev
+          print(f"Found previous {flavor} release: {prev_tag} (Build {prev_vc})")
+
+          prev_dir = "/tmp/prev_apks"
+          os.makedirs(prev_dir, exist_ok=True)
+          try:
+              subprocess.check_call(
+                  ["gh", "release", "download", prev_tag, "--repo", repo, "--pattern", "*.apk", "--dir", prev_dir, "--clobber"]
+              )
+          except Exception as e:
+              print(f"Skipping Smart Delta: could not download previous APKs ({e})")
+              sys.exit(0)
+
+          def find_prev_apk(abi):
+              for name in os.listdir(prev_dir):
+                  if name.endswith(".apk") and abi in name:
+                      return os.path.join(prev_dir, name)
+              return None
+
+          def build_uhp1_patch(old_path, new_path, patch_path):
+              with open(old_path, "rb") as f:
+                  old_data = f.read()
+              with open(new_path, "rb") as f:
+                  new_data = f.read()
+
+              old_mv = memoryview(old_data)
+              new_mv = memoryview(new_data)
+              old_len = len(old_data)
+              new_len = len(new_data)
+
+              # 1. Build ZIP entry offset map for instant alignment of shifted unchanged entries
+              old_zip_offsets = {}
+              try:
+                  with zipfile.ZipFile(old_path, "r") as zf:
+                      for zi in zf.infolist():
+                          old_zip_offsets[zi.filename] = zi.header_offset
+              except Exception:
+                  pass
+
+              new_zip_spans = []
+              try:
+                  with zipfile.ZipFile(new_path, "r") as zf:
+                      infos = sorted(zf.infolist(), key=lambda z: z.header_offset)
+                      for idx, zi in enumerate(infos):
+                          start = zi.header_offset
+                          end = infos[idx + 1].header_offset if idx + 1 < len(infos) else new_len
+                          if zi.filename in old_zip_offsets:
+                              new_zip_spans.append((start, end, old_zip_offsets[zi.filename]))
+              except Exception:
+                  pass
+
+              # 2. Build 4KB-strided 32-byte fingerprint index over old_data
+              GRID = 4096
+              FP = 32
+              old_index = {}
+              for off in range(0, max(0, old_len - FP + 1), GRID):
+                  key = old_data[off : off + FP]
+                  lst = old_index.get(key)
+                  if lst is None:
+                      old_index[key] = [off]
+                  elif len(lst) < 4:
+                      lst.append(off)
+
+              def extend_forward(o_pos, n_pos):
+                  chunk = 65536
+                  max_len = min(old_len - o_pos, new_len - n_pos)
+                  matched = 0
+                  while matched + chunk <= max_len and old_mv[o_pos + matched : o_pos + matched + chunk] == new_mv[n_pos + matched : n_pos + matched + chunk]:
+                      matched += chunk
+                  step = 4096
+                  while matched + step <= max_len and old_mv[o_pos + matched : o_pos + matched + step] == new_mv[n_pos + matched : n_pos + matched + step]:
+                      matched += step
+                  step = 256
+                  while matched + step <= max_len and old_mv[o_pos + matched : o_pos + matched + step] == new_mv[n_pos + matched : n_pos + matched + step]:
+                      matched += step
+                  while matched < max_len and old_data[o_pos + matched] == new_data[n_pos + matched]:
+                      matched += 1
+                  return matched
+
+              ops = []
+              lit_buf = bytearray()
+              MAX_LIT_OP = 4 * 1024 * 1024
+
+              def flush_literals():
+                  if not lit_buf:
+                      return
+                  raw_bytes = bytes(lit_buf)
+                  lit_buf.clear()
+                  for i in range(0, len(raw_bytes), MAX_LIT_OP):
+                      part = raw_bytes[i : i + MAX_LIT_OP]
+                      ops.append((2, part))
+
+              def emit_copy(o_off, length):
+                  flush_literals()
+                  if ops and ops[-1][0] == 1 and ops[-1][1] + ops[-1][2] == o_off:
+                      ops[-1] = (1, ops[-1][1], ops[-1][2] + length)
+                  else:
+                      ops.append((1, o_off, length))
+
+              pos = 0
+              span_idx = 0
+              n_spans = len(new_zip_spans)
+              MIN_MATCH = 128
+
+              while pos < new_len:
+                  while span_idx < n_spans and new_zip_spans[span_idx][1] <= pos:
+                      span_idx += 1
+
+                  matched_len = 0
+                  matched_old = -1
+
+                  # Fast path: exact ZIP entry offset hint
+                  if span_idx < n_spans:
+                      s_start, s_end, old_start = new_zip_spans[span_idx]
+                      if s_start <= pos < s_end:
+                          cand = old_start + (pos - s_start)
+                          if 0 <= cand <= old_len - FP and old_mv[cand : cand + FP] == new_mv[pos : pos + FP]:
+                              mlen = extend_forward(cand, pos)
+                              if mlen >= MIN_MATCH:
+                                  matched_len = mlen
+                                  matched_old = cand
+
+                  # Fallback: 4KB grid index lookup
+                  if matched_len == 0 and pos + FP <= new_len:
+                      cands = old_index.get(new_data[pos : pos + FP])
+                      if cands:
+                          best_l = 0
+                          best_o = -1
+                          for cand in cands:
+                              mlen = extend_forward(cand, pos)
+                              if mlen > best_l:
+                                  best_l = mlen
+                                  best_o = cand
+                          if best_l >= MIN_MATCH:
+                              # Extend backward into current literal buffer if possible
+                              back = 0
+                              max_back = min(len(lit_buf), best_o)
+                              while back < max_back and old_data[best_o - 1 - back] == lit_buf[-1 - back]:
+                                  back += 1
+                              if back > 0:
+                                  del lit_buf[-back:]
+                                  best_o -= back
+                                  pos -= back
+                                  best_l += back
+                              matched_len = best_l
+                              matched_old = best_o
+
+                  if matched_len >= MIN_MATCH:
+                      emit_copy(matched_old, matched_len)
+                      pos += matched_len
+                  else:
+                      # Step 256 bytes (or to next span boundary) when unmatched
+                      next_pos = min(pos + 256, new_len)
+                      if span_idx < n_spans:
+                          s_start, s_end, _ = new_zip_spans[span_idx]
+                          if pos < s_start < next_pos:
+                              next_pos = s_start
+                          elif s_start <= pos < s_end < next_pos:
+                              next_pos = s_end
+                      lit_buf.extend(new_mv[pos:next_pos])
+                      pos = next_pos
+
+              flush_literals()
+
+              with open(patch_path, "wb") as out:
+                  out.write(struct.pack(">4sQQ", b"UHP1", new_len, len(ops)))
+                  for op in ops:
+                      if op[0] == 1:
+                          out.write(struct.pack(">BQQ", 1, op[1], op[2]))
+                      else:
+                          raw_part = op[1]
+                          comp = gzip.compress(raw_part, compresslevel=9)
+                          out.write(struct.pack(">BIQ", 2, len(comp), len(raw_part)))
+                          out.write(comp)
+
+              # Strict byte-exact self-verification (mirrors UpdateDeltaPatcher.kt)
+              expected_sha = hashlib.sha256(new_data).hexdigest()
+              verify_h = hashlib.sha256()
+              rebuilt_len = 0
+              with open(patch_path, "rb") as pf:
+                  magic, exp_size, op_count = struct.unpack(">4sQQ", pf.read(20))
+                  assert magic == b"UHP1", "Bad magic"
+                  assert exp_size == new_len, "Size header mismatch"
+                  for _ in range(op_count):
+                      opcode = pf.read(1)[0]
+                      if opcode == 1:
+                          o_off, o_len = struct.unpack(">QQ", pf.read(16))
+                          chunk = old_mv[o_off : o_off + o_len]
+                          verify_h.update(chunk)
+                          rebuilt_len += o_len
+                      elif opcode == 2:
+                          c_len, u_len = struct.unpack(">IQ", pf.read(12))
+                          comp_bytes = pf.read(c_len)
+                          decomp = gzip.decompress(comp_bytes)
+                          assert len(decomp) == u_len, "Literal length mismatch"
+                          verify_h.update(decomp)
+                          rebuilt_len += u_len
+                      else:
+                          raise RuntimeError(f"Unknown op {opcode}")
+              assert rebuilt_len == new_len, f"Rebuilt len {rebuilt_len} != {new_len}"
+              assert verify_h.hexdigest() == expected_sha, "Reconstructed APK SHA-256 mismatch!"
+              return os.path.getsize(patch_path), sha256_file(patch_path)
+
+          delta_meta = {}
+          abi_configs = [
+              ("arm64-v8a", "deltaPatchArm64"),
+              ("armeabi-v7a", "deltaPatchArm32"),
+          ]
+          for abi, meta_key in abi_configs:
+              new_apk = f"out/uh-browser-{vn}-{abi}.apk"
+              prev_apk = find_prev_apk(abi)
+              if not os.path.isfile(new_apk) or not prev_apk:
+                  print(f"Skipping Smart Delta for {abi}: missing base or target APK")
+                  continue
+              patch_name = f"uh-browser-{vn}-from-{prev_vc}-{abi}.uhp1"
+              patch_path = os.path.join("out", patch_name)
+              try:
+                  from_sha = sha256_file(prev_apk)
+                  new_size = os.path.getsize(new_apk)
+                  patch_size, patch_sha = build_uhp1_patch(prev_apk, new_apk, patch_path)
+                  ratio = patch_size / float(new_size) if new_size > 0 else 1.0
+                  print(f"Smart Delta [{abi}]: {patch_size / (1024*1024):.2f} MB vs {new_size / (1024*1024):.2f} MB ({ratio * 100:.1f}%) — SHA-256 VERIFIED")
+                  if patch_size < int(new_size * 0.75):
+                      delta_meta[meta_key] = {
+                          "fromVersionCode": prev_vc,
+                          "fromSha256": from_sha,
+                          "patchUrl": f"https://gh-proxy.com/https://github.com/{repo}/releases/download/{cur_tag}/{patch_name}",
+                          "patchSizeBytes": patch_size,
+                          "patchSha256": patch_sha,
+                      }
+                  else:
+                      print(f"Discarding {patch_name}: patch is >= 75% of full APK size")
+                      os.remove(patch_path)
+              except Exception as e:
+                  print(f"Smart Delta generation failed for {abi} ({e}); falling back to full APK")
+                  if os.path.exists(patch_path):
+                      os.remove(patch_path)
+
+          with open("/tmp/delta_meta.json", "w", encoding="utf-8") as f:
+              json.dump(delta_meta, f, indent=2)
+          PYEOF
+
       - name: Publish APKs to GitHub Release
         if: steps.check_release.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          shopt -s nullglob
           REPO="${{ github.repository }}"
           VN="${{ steps.ver.outputs.name }}"
           VC="${{ steps.ver.outputs.code }}"
@@ -446,13 +747,14 @@ jobs:
             RELEASE_FLAGS="--latest=true"
           fi
 
+          ASSETS=(out/*.apk out/*.uhp1)
           gh release create "$TAG" \
             --repo "$REPO" \
             --target "${{ github.sha }}" \
             --title "${{ steps.vars.outputs.RELEASE_PREFIX }}Build $VN ($VC)" \
             --notes-file /tmp/release_notes.txt \
             $RELEASE_FLAGS \
-            out/*.apk
+            "${ASSETS[@]}"
 
       - name: Publish version JSON
         if: steps.check_release.outputs.exists == 'false'
@@ -479,6 +781,10 @@ jobs:
             ARM32_URL="https://gh-proxy.com/https://github.com/$REPO/releases/download/$TAG/$ARM32"
           fi
 
+          if [ ! -f /tmp/delta_meta.json ]; then
+            echo '{}' > /tmp/delta_meta.json
+          fi
+
           mkdir -p /tmp/publish
           jq -n \
             --argjson vc "$VC" \
@@ -491,6 +797,7 @@ jobs:
             --argjson apkSizeBytesArm32 "${SIZE_ARM32:-0}" \
             --arg changelog "$CHANGELOG_TEXT" \
             --arg builtAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --slurpfile deltaMeta /tmp/delta_meta.json \
             '{
               versionCode: $vc,
               versionName: $vn,
@@ -500,7 +807,7 @@ jobs:
               apkSizeBytes: $apkSizeBytes,
               changelog: $changelog,
               builtAt: $builtAt
-            } + (if $arm32Url != "" then { apkUrlArm32: $arm32Url, sha256Arm32: $sha256Arm32, apkSizeBytesArm32: $apkSizeBytesArm32 } else {} end)' > /tmp/publish/$VERSION_FILE
+            } + (if $arm32Url != "" then { apkUrlArm32: $arm32Url, sha256Arm32: $sha256Arm32, apkSizeBytesArm32: $apkSizeBytesArm32 } else {} end) + ($deltaMeta[0] // {})' > /tmp/publish/$VERSION_FILE
           
           cd /tmp/publish
           git init -q -b $TARGET_BRANCH

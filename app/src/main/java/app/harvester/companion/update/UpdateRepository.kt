@@ -17,8 +17,8 @@ import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Slim coordinator for update availability, release history, badge visibility,
- * and download/install lifecycle transitions.
+ * Slim coordinator for update availability, Smart Delta eligibility, release history,
+ * badge visibility, launch-sheet gating, and download/install lifecycle transitions.
  */
 internal object UpdateRepository {
 
@@ -54,6 +54,9 @@ internal object UpdateRepository {
     @Volatile
     private var appContext: Context? = null
 
+    @Volatile
+    private var launchSheetPromptedCode: Int = 0
+
     fun init(context: Context) {
         val appCtx = context.applicationContext
         appContext = appCtx
@@ -63,15 +66,24 @@ internal object UpdateRepository {
         }
         UpdateCacheManager.cleanStaleApkAfterUpgrade(appCtx)
         refreshCacheSize(appCtx)
-        UpdateCacheManager.restoreVerifiedReadyState(appCtx)?.let { ready ->
-            _downloadState.value = ready
-            _updateBadgeVisible.value = true
+        val cur = _downloadState.value
+        val alreadyActive = cur is UpdateDownloadState.Downloading ||
+            cur is UpdateDownloadState.Patching ||
+            cur is UpdateDownloadState.Verifying ||
+            cur is UpdateDownloadState.Installing ||
+            cur is UpdateDownloadState.ReadyToInstall
+        if (!alreadyActive) {
+            UpdateCacheManager.restoreVerifiedReadyState(appCtx)?.let { ready ->
+                _downloadState.value = ready
+                _updateBadgeVisible.value = true
+            }
         }
     }
 
     fun checkForUpdatesOnLaunch(context: Context) {
         val appCtx = context.applicationContext
         init(appCtx)
+        if (!UpdatePrefs.isAutoCheckEnabled(appCtx)) return
         checkForUpdates(appCtx, userInitiated = false)
     }
 
@@ -90,11 +102,15 @@ internal object UpdateRepository {
 
         val currentState = _downloadState.value
         val isDownloadBusy = currentState is UpdateDownloadState.Downloading ||
+            currentState is UpdateDownloadState.Patching ||
             currentState is UpdateDownloadState.Verifying ||
             currentState is UpdateDownloadState.Installing
+        val hasReadyPackage = currentState is UpdateDownloadState.ReadyToInstall
 
-        if (!isDownloadBusy) {
-            _downloadState.value = UpdateDownloadState.Checking
+        if (!isDownloadBusy && (!hasReadyPackage || userInitiated)) {
+            if (!hasReadyPackage) {
+                _downloadState.value = UpdateDownloadState.Checking
+            }
         }
 
         scope.launch {
@@ -113,6 +129,7 @@ internal object UpdateRepository {
                             fetchedManifest = fetchedManifest.copy(apkSizeBytes = probedSize)
                         }
                     }
+                    fetchedManifest = evaluateDeltaEligibility(appCtx, fetchedManifest)
                     _manifest.value = fetchedManifest
                     val now = System.currentTimeMillis()
                     UpdatePrefs.setLastCheckedMs(appCtx, now)
@@ -123,7 +140,7 @@ internal object UpdateRepository {
                 handlePostCheckState(appCtx, fetchedManifest, channel, userInitiated, isDownloadBusy)
             } catch (e: Exception) {
                 UHLog.throwable("update", "Update check error", e)
-                if (!isDownloadBusy) {
+                if (!isDownloadBusy && _downloadState.value !is UpdateDownloadState.ReadyToInstall) {
                     _downloadState.value = UpdateDownloadState.Error(
                         message = e.message ?: "Unable to check for updates",
                         canRetry = true,
@@ -136,6 +153,37 @@ internal object UpdateRepository {
         }
     }
 
+    private fun evaluateDeltaEligibility(
+        context: Context,
+        manifest: UpdateManifestInfo,
+    ): UpdateManifestInfo {
+        val delta = manifest.deltaPatch ?: return manifest.copy(deltaEligible = false)
+        if (manifest.versionCode <= BuildConfig.VERSION_CODE) {
+            return manifest.copy(deltaEligible = false)
+        }
+        if (delta.fromVersionCode != BuildConfig.VERSION_CODE) {
+            return manifest.copy(deltaEligible = false)
+        }
+        if (manifest.channel != UpdateMirrorResolver.defaultChannel()) {
+            return manifest.copy(deltaEligible = false)
+        }
+        val matchesInstalled = UpdateDeltaPatcher.verifyBaseApkMatches(context, delta.fromSha256)
+        return manifest.copy(deltaEligible = matchesInstalled)
+    }
+
+    private fun maybeShowLaunchSheetOnce(
+        context: Context,
+        info: UpdateManifestInfo,
+        channel: UpdateChannel,
+        userInitiated: Boolean,
+    ) {
+        if (userInitiated) return
+        if (UpdatePrefs.isVersionSkipped(context, info.versionCode, channel)) return
+        if (launchSheetPromptedCode == info.versionCode) return
+        launchSheetPromptedCode = info.versionCode
+        _showLaunchSheet.value = true
+    }
+
     private fun handlePostCheckState(
         context: Context,
         info: UpdateManifestInfo?,
@@ -144,7 +192,7 @@ internal object UpdateRepository {
         isDownloadBusy: Boolean,
     ) {
         if (info == null) {
-            if (!isDownloadBusy) {
+            if (!isDownloadBusy && _downloadState.value !is UpdateDownloadState.ReadyToInstall) {
                 _downloadState.value = UpdateDownloadState.Error(
                     message = "Could not reach the update server. Check your connection and retry.",
                     canRetry = true,
@@ -175,21 +223,21 @@ internal object UpdateRepository {
                     signatureVerified = verified.signatureVerified,
                     stagedSessionId = null,
                 )
-                if (!userInitiated && !UpdatePrefs.isVersionSkipped(context, info.versionCode, channel)) {
-                    _showLaunchSheet.value = true
-                }
+                maybeShowLaunchSheetOnce(context, info, channel, userInitiated)
                 return
             }
         }
 
-        if (!isDownloadBusy && _downloadState.value !is UpdateDownloadState.Paused) {
+        val cur = _downloadState.value
+        val preserveReady = cur is UpdateDownloadState.ReadyToInstall && cur.versionCode >= info.versionCode
+        if (!isDownloadBusy && !preserveReady && cur !is UpdateDownloadState.Paused) {
             _downloadState.value = UpdateDownloadState.Idle
         }
 
         val isSkipped = UpdatePrefs.isVersionSkipped(context, info.versionCode, channel)
         if (!userInitiated && !isSkipped) {
-            _showLaunchSheet.value = true
-            if (UpdatePrefs.isAutoDownloadEnabled(context) && !isDownloadBusy) {
+            maybeShowLaunchSheetOnce(context, info, channel, userInitiated = false)
+            if (UpdatePrefs.isAutoDownloadEnabled(context) && !isDownloadBusy && !preserveReady) {
                 val guardReason = UpdateGuards.autoDownloadBlockReason(context, UpdatePrefs.getNetworkPolicy(context))
                 if (guardReason == null) {
                     startDownload(context, info, isAutoDownload = true)
@@ -206,6 +254,9 @@ internal object UpdateRepository {
     ) {
         val appCtx = context.applicationContext
         val policy = UpdatePrefs.getNetworkPolicy(appCtx)
+        val delta = if (info.hasUsableDelta()) info.deltaPatch else null
+        val plannedSize = info.effectiveDownloadSizeBytes().coerceAtLeast(-1L)
+
         if (!ignoreNetworkPolicy) {
             val blocked = if (isAutoDownload) {
                 UpdateGuards.autoDownloadBlockReason(appCtx, policy)
@@ -218,7 +269,7 @@ internal object UpdateRepository {
                     versionName = info.versionName,
                     versionCode = info.versionCode,
                     bytesDownloaded = copied,
-                    totalBytes = info.apkSizeBytes.coerceAtLeast(-1L),
+                    totalBytes = plannedSize,
                     reason = blocked,
                     waitingForPolicy = true,
                 )
@@ -228,7 +279,7 @@ internal object UpdateRepository {
                         context = appCtx,
                         versionName = info.versionName,
                         bytesDownloaded = copied,
-                        totalBytes = info.apkSizeBytes.coerceAtLeast(-1L),
+                        totalBytes = plannedSize,
                         reason = blocked,
                     ),
                 )
@@ -243,6 +294,10 @@ internal object UpdateRepository {
             apkUrl = info.selectedApkUrl,
             sha256 = info.sha256,
             isAutoDownload = isAutoDownload,
+            deltaUrl = delta?.patchUrl.orEmpty(),
+            deltaSha256 = delta?.patchSha256.orEmpty(),
+            deltaFromSha256 = delta?.fromSha256.orEmpty(),
+            deltaSizeBytes = delta?.patchSizeBytes ?: 0L,
         )
 
         val intent = Intent(appCtx, UhUpdateService::class.java).apply {
@@ -252,6 +307,12 @@ internal object UpdateRepository {
             putExtra(UhUpdateService.EXTRA_APK_URL, info.selectedApkUrl)
             putExtra(UhUpdateService.EXTRA_SHA256, info.sha256)
             putExtra(UhUpdateService.EXTRA_IS_AUTO, isAutoDownload)
+            if (delta != null) {
+                putExtra(UhUpdateService.EXTRA_DELTA_URL, delta.patchUrl)
+                putExtra(UhUpdateService.EXTRA_DELTA_SHA256, delta.patchSha256)
+                putExtra(UhUpdateService.EXTRA_DELTA_FROM_SHA256, delta.fromSha256)
+                putExtra(UhUpdateService.EXTRA_DELTA_SIZE, delta.patchSizeBytes)
+            }
         }
         ContextCompat.startForegroundService(appCtx, intent)
     }
@@ -271,11 +332,13 @@ internal object UpdateRepository {
             if (blocked != null) {
                 val activeName = UpdatePrefs.activeVersionName(appCtx)
                 val activeCode = UpdatePrefs.activeVersionCode(appCtx)
+                val deltaSize = UpdatePrefs.activeDeltaSizeBytes(appCtx)
+                val expectedTotal = if (deltaSize > 0L) deltaSize else (_manifest.value?.apkSizeBytes ?: -1L)
                 _downloadState.value = UpdateDownloadState.Paused(
                     versionName = activeName,
                     versionCode = activeCode,
                     bytesDownloaded = UpdateCacheManager.partialBytesForVersion(appCtx, activeName),
-                    totalBytes = _manifest.value?.apkSizeBytes ?: -1L,
+                    totalBytes = expectedTotal,
                     reason = blocked,
                     waitingForPolicy = true,
                 )

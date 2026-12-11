@@ -74,8 +74,11 @@ class SystemUpdateActivity : AppCompatActivity() {
                 val installedFingerprint by UpdateRepository.installedFingerprint.collectAsState()
 
                 val channel by UpdatePrefs.channelFlow(this).collectAsState()
+                val autoCheck by UpdatePrefs.autoCheckFlow(this).collectAsState()
                 val autoDownload by UpdatePrefs.autoDownloadFlow(this).collectAsState()
+                val autoInstall by UpdatePrefs.autoInstallFlow(this).collectAsState()
                 val networkPolicy by UpdatePrefs.networkPolicyFlow(this).collectAsState()
+                val canSilentInstall = remember { PackageInstallerStager.canAutoInstallSilently(this) }
 
                 val filteredReleases = remember(releaseHistory, channel) {
                     releaseHistory
@@ -87,11 +90,15 @@ class SystemUpdateActivity : AppCompatActivity() {
 
                 LaunchedEffect(Unit) {
                     if (intent?.getBooleanExtra(EXTRA_TRIGGER_INSTALL, false) == true) {
-                        PackageInstallerStager.resumePendingInstallIfPossible(this@SystemUpdateActivity)
+                        PackageInstallerStager.resumePendingInstallIfPossible(
+                            activity = this@SystemUpdateActivity,
+                            forcePrompt = true,
+                        )
                     } else if (
                         manifest == null &&
                         downloadState !is UpdateDownloadState.Checking &&
                         downloadState !is UpdateDownloadState.Downloading &&
+                        downloadState !is UpdateDownloadState.Patching &&
                         downloadState !is UpdateDownloadState.Verifying &&
                         downloadState !is UpdateDownloadState.Installing &&
                         downloadState !is UpdateDownloadState.ReadyToInstall
@@ -162,7 +169,10 @@ class SystemUpdateActivity : AppCompatActivity() {
                     SettingsCategory("Channel & Automation")
                     ChannelAndAutomationCard(
                         channel = channel,
+                        autoCheck = autoCheck,
                         autoDownload = autoDownload,
+                        autoInstall = autoInstall,
+                        canSilentInstall = canSilentInstall,
                         networkPolicy = networkPolicy,
                         onSelectChannel = { chosen ->
                             UpdatePrefs.setChannel(this@SystemUpdateActivity, chosen)
@@ -172,8 +182,14 @@ class SystemUpdateActivity : AppCompatActivity() {
                                 channelOverride = chosen,
                             )
                         },
+                        onToggleAutoCheck = { enabled ->
+                            UpdatePrefs.setAutoCheckEnabled(this@SystemUpdateActivity, enabled)
+                        },
                         onToggleAutoDownload = { enabled ->
                             UpdatePrefs.setAutoDownloadEnabled(this@SystemUpdateActivity, enabled)
+                        },
+                        onToggleAutoInstall = { enabled ->
+                            UpdatePrefs.setAutoInstallEnabled(this@SystemUpdateActivity, enabled)
                         },
                         onSelectPolicy = { policy ->
                             UpdatePrefs.setNetworkPolicy(this@SystemUpdateActivity, policy)
@@ -246,13 +262,13 @@ class SystemUpdateActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.getBooleanExtra(EXTRA_TRIGGER_INSTALL, false)) {
-            PackageInstallerStager.resumePendingInstallIfPossible(this)
+            PackageInstallerStager.resumePendingInstallIfPossible(this, forcePrompt = true)
         }
     }
 
     override fun onResume() {
         super.onResume()
-        PackageInstallerStager.resumePendingInstallIfPossible(this)
+        PackageInstallerStager.resumePendingInstallIfPossible(this, forcePrompt = false)
         UpdateRepository.refreshCacheSize(this)
     }
 }

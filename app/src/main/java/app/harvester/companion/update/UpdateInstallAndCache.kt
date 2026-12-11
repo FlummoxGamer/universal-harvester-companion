@@ -252,6 +252,15 @@ internal object UpdateCacheManager {
     fun metaFile(context: Context, versionName: String): File =
         File(updatesDir(context), "uh_update_${safeVersionTag(versionName)}.meta")
 
+    fun patchFile(context: Context, versionName: String): File =
+        File(updatesDir(context), "uh_update_${safeVersionTag(versionName)}.uhp1")
+
+    fun patchPartFile(context: Context, versionName: String): File =
+        File(updatesDir(context), "uh_update_${safeVersionTag(versionName)}.uhp1.part")
+
+    fun patchMetaFile(context: Context, versionName: String): File =
+        File(updatesDir(context), "uh_update_${safeVersionTag(versionName)}.uhp1.meta")
+
     fun findCachedApkForVersion(context: Context, versionName: String): File? {
         val file = apkFile(context, versionName)
         return file.takeIf { it.exists() && it.length() > 0L }
@@ -265,6 +274,8 @@ internal object UpdateCacheManager {
 
     fun partialBytesForVersion(context: Context, versionName: String): Long {
         if (versionName.isBlank()) return 0L
+        val patchPart = patchPartFile(context, versionName)
+        if (patchPart.exists() && patchPart.length() > 0L) return patchPart.length()
         val part = partFile(context, versionName)
         return if (part.exists()) part.length() else 0L
     }
@@ -274,7 +285,11 @@ internal object UpdateCacheManager {
 
     fun deletePartialFiles(context: Context) {
         updatesDir(context).listFiles()?.forEach { f ->
-            if (f.name.endsWith(".part") || f.name.endsWith(".meta")) {
+            if (f.name.endsWith(".part") ||
+                f.name.endsWith(".meta") ||
+                f.name.endsWith(".uhp1") ||
+                f.name.endsWith(".patching")
+            ) {
                 f.delete()
             }
         }

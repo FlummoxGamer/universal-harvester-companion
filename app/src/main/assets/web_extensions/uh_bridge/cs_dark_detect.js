@@ -1,17 +1,24 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 2A-2: Dark Engine Native-Dark Detection & Cache
-// Accurately distinguishes native-dark sites and search engines from light-only
-// legacy sites without false-failing on individual light cards, thumbnails, or
-// badges, and caches origin hints for Frame-0 GPU dark-mode startup.
+// Reads synchronous document_start runtime boot config first (zero delay on
+// first-time visits), measures unmodified native page luminance via a flash-free
+// synchronous probe class, and caches per-origin hints.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.darkCss) return;
 
     const DC = C.darkCss;
     const GLOBAL_CFG_KEY = "__uh_dk_global_v3";
-    const ORIGIN_HINT_KEY = "__uh_dk_origin_hint_v3";
+    const ORIGIN_HINT_KEY = "__uh_dk_origin_hint_v4";
+    const PROBE_CLASS = "uh-dark-probe";
 
     function readBootDarkConfig() {
+        try {
+            const dyn = globalThis.__uhDarkBoot;
+            if (dyn && typeof dyn === "object" && typeof dyn.forceDarkWeb === "boolean") {
+                return dyn;
+            }
+        } catch (_e) {}
         let g = null;
         try {
             const raw = localStorage.getItem(GLOBAL_CFG_KEY);
@@ -38,14 +45,14 @@
 
     function saveOriginHint(isNative) {
         try {
-            localStorage.setItem(ORIGIN_HINT_KEY, isNative ? "native" : "gpu");
+            localStorage.setItem(ORIGIN_HINT_KEY, isNative ? "native" : "cssom");
         } catch (_e) {}
     }
 
     function readOriginHint() {
         try {
             const v = localStorage.getItem(ORIGIN_HINT_KEY);
-            if (v === "native" || v === "gpu") return v;
+            if (v === "native" || v === "cssom") return v;
             return "pending";
         } catch (_e) {
             return "pending";
@@ -106,42 +113,50 @@
     }
 
     function detectNativeDarkWithoutFlash(baseStyleId, rulesStyleId, islandBgAttr) {
+        const html = document.documentElement;
+        const body = document.body;
+        if (!html || !body) return false;
+
+        const baseStyle = document.getElementById(baseStyleId);
+        const rulesStyle = document.getElementById(rulesStyleId);
+        const prevBaseDisabled = baseStyle && baseStyle.sheet ? baseStyle.sheet.disabled : false;
+        const prevRulesDisabled = rulesStyle && rulesStyle.sheet ? rulesStyle.sheet.disabled : false;
+
+        // Synchronously neutralize our injected prepaint/base/rules CSS within this single
+        // JS turn (before paint) so computed luminance reflects the site's genuine native theme.
+        html.classList.add(PROBE_CLASS);
+        if (baseStyle && baseStyle.sheet) baseStyle.sheet.disabled = true;
+        if (rulesStyle && rulesStyle.sheet) rulesStyle.sheet.disabled = true;
+
         try {
-            const html = document.documentElement;
-            const body = document.body;
             const prefersDarkActive = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
             const hasExplicitDarkOnlyMeta = hasExplicitDarkMeta();
             const hasDualDarkMeta = prefersDarkActive && hasDualColorSchemeMeta();
             const hasMarker = hasDarkThemeMarker(html, true) || hasDarkThemeMarker(body, false);
 
-            // Check native computed CSS color-scheme without touching our own style rules.
             let cssColorSchemeDark = false;
             try {
-                if (prefersDarkActive && body) {
+                if (prefersDarkActive) {
                     const bcs = (getComputedStyle(body).colorScheme || "").toLowerCase();
-                    if (/\bdark\b/.test(bcs)) cssColorSchemeDark = true;
+                    const hcs = (getComputedStyle(html).colorScheme || "").toLowerCase();
+                    if (/\bdark\b/.test(bcs) || /\bdark\b/.test(hcs)) cssColorSchemeDark = true;
                 }
             } catch (_e) {}
 
-            // Inspect body background luminance directly (GPU filter on html does NOT alter computed colors).
+            const htmlLum = readOpaqueBgLum(html);
             const bodyLum = readOpaqueBgLum(body);
-            const bodyIsDark = bodyLum >= 0 && bodyLum < 0.32;
-            const bodyIsLight = bodyLum >= 0 && bodyLum > 0.62;
+            const effectiveRootLum = bodyLum >= 0 ? bodyLum : htmlLum;
+            const rootIsDark = effectiveRootLum >= 0 && effectiveRootLum < 0.32;
+            const rootIsLight = effectiveRootLum >= 0 && effectiveRootLum > 0.62;
 
-            // Check computed body text luminance: light text on transparent/dark body confirms native dark.
             let bodyHasLightText = false;
             try {
-                if (body) {
-                    const tc = DC.parseColorToken(getComputedStyle(body).color);
-                    if (tc && tc[3] >= 0.4 && DC.perceivedLum(tc) > 0.62) {
-                        bodyHasLightText = true;
-                    }
+                const tc = DC.parseColorToken(getComputedStyle(body).color);
+                if (tc && tc[3] >= 0.4 && DC.perceivedLum(tc) > 0.62) {
+                    bodyHasLightText = true;
                 }
             } catch (_e) {}
 
-            // Sample primary structural layout containers using majority voting rather than
-            // single-element veto (prevents a single white thumbnail/ad/card on search results
-            // from falsely classifying a native-dark search engine as light-only).
             let darkContainerCount = 0;
             let lightContainerCount = 0;
             const landmarks = document.querySelectorAll(
@@ -157,7 +172,6 @@
                 else if (lum > 0.62) lightContainerCount++;
             }
 
-            // Inspect accessible author stylesheets for dark root rules or prefers-color-scheme: dark media blocks.
             let hasPrefersDarkMedia = false;
             let sheetDarkRoot = false;
             let sheetLightRoot = false;
@@ -201,28 +215,27 @@
                 }
             }
 
-            // Decision tree:
-            // 1. Body itself is natively dark and primary containers are not overwhelmingly light.
-            if (bodyIsDark && (lightContainerCount < 3 || darkContainerCount >= lightContainerCount)) {
+            if (rootIsDark && (lightContainerCount < 3 || darkContainerCount >= lightContainerCount)) {
                 return true;
             }
-            // 2. Explicit dark-only meta or dark theme class/attribute, unless page is clearly rendered light.
-            if ((hasExplicitDarkOnlyMeta || hasMarker) && !bodyIsLight && lightContainerCount <= darkContainerCount + 1) {
+            if ((hasExplicitDarkOnlyMeta || hasMarker) && !rootIsLight && lightContainerCount <= darkContainerCount + 1) {
                 return true;
             }
-            // 3. Site declares dual light/dark color-scheme or dark media rules AND body isn't bright white.
-            if ((hasDualDarkMeta || cssColorSchemeDark || hasPrefersDarkMedia) && !bodyIsLight) {
+            if ((hasDualDarkMeta || cssColorSchemeDark || hasPrefersDarkMedia) && !rootIsLight) {
                 if (darkContainerCount > 0 || bodyHasLightText || sheetDarkRoot || (!sheetLightRoot && lightContainerCount === 0)) {
                     return true;
                 }
             }
-            // 4. Transparent body with dark primary containers and light foreground text (common in dark SPAs).
-            if (!bodyIsLight && darkContainerCount >= 2 && darkContainerCount > lightContainerCount && bodyHasLightText) {
+            if (!rootIsLight && darkContainerCount >= 2 && darkContainerCount > lightContainerCount && bodyHasLightText) {
                 return true;
             }
             return false;
         } catch (_e) {
             return false;
+        } finally {
+            if (baseStyle && baseStyle.sheet) baseStyle.sheet.disabled = prevBaseDisabled;
+            if (rulesStyle && rulesStyle.sheet) rulesStyle.sheet.disabled = prevRulesDisabled;
+            html.classList.remove(PROBE_CLASS);
         }
     }
 

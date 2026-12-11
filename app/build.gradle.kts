@@ -41,8 +41,8 @@ android {
     //    - Add all new Compose-only icons to theme/UhIcons.kt (`UhIconId` + `uhIconPainter(...)`)
     //      instead of creating new single-icon XML drawables; use XML drawables ONLY for Android
     //      system APIs (Notifications, PiP, Launcher, Splash). Never add new XML layouts.
-    versionCode = 260
-    versionName = "2.4.190"
+    versionCode = 261
+    versionName = "2.4.191"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")

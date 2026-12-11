@@ -64,16 +64,30 @@ internal class UpdateDownloadEngine(
         versionCode: Int,
         apkUrl: String,
         isAutoDownload: Boolean,
+    ): DownloadOutcome = executeFile(
+        downloadId = "update_$versionCode",
+        url = apkUrl,
+        targetFile = UpdateCacheManager.apkFile(context, versionName),
+        partFile = UpdateCacheManager.partFile(context, versionName),
+        metaFile = UpdateCacheManager.metaFile(context, versionName),
+        isAutoDownload = isAutoDownload,
+        requireZipHeader = true,
+    )
+
+    suspend fun executeFile(
+        downloadId: String,
+        url: String,
+        targetFile: File,
+        partFile: File,
+        metaFile: File,
+        isAutoDownload: Boolean,
+        requireZipHeader: Boolean,
     ): DownloadOutcome {
-        val candidates = UpdateMirrorResolver.apkCandidateUrls(apkUrl)
+        val candidates = UpdateMirrorResolver.apkCandidateUrls(url)
         if (candidates.isEmpty()) {
             return DownloadOutcome.Failed("No update download URL available")
         }
 
-        val targetApk = UpdateCacheManager.apkFile(context, versionName)
-        val part = UpdateCacheManager.partFile(context, versionName)
-        val meta = UpdateCacheManager.metaFile(context, versionName)
-        val downloadId = "update_$versionCode"
         val startedAtMs = System.currentTimeMillis()
         estimator.clear(downloadId)
 
@@ -92,16 +106,22 @@ internal class UpdateDownloadEngine(
                     startedAtMs = startedAtMs,
                     url = candidate,
                     mirrorLabel = mirrorLabel,
-                    part = part,
-                    meta = meta,
+                    part = partFile,
+                    meta = metaFile,
                     isAutoDownload = isAutoDownload,
                     onGuardPause = { reason -> guardPausedReason = reason },
                 )
 
-                if (streamResult == null && UpdateIntegrityVerifier.isValidZipHeader(part)) {
-                    if (targetApk.exists()) targetApk.delete()
-                    if (part.renameTo(targetApk)) {
-                        runCatching { meta.delete() }
+                val headerValid = if (requireZipHeader) {
+                    UpdateIntegrityVerifier.isValidZipHeader(partFile)
+                } else {
+                    partFile.exists() && partFile.length() >= 20L
+                }
+
+                if (streamResult == null && headerValid) {
+                    if (targetFile.exists()) targetFile.delete()
+                    if (partFile.renameTo(targetFile)) {
+                        runCatching { metaFile.delete() }
                         succeeded = true
                         break@mirrorLoop
                     } else {
@@ -116,11 +136,10 @@ internal class UpdateDownloadEngine(
                     val isCorruptComplete = streamResult == null
                     UHLog.w("update", "Mirror $mirrorLabel attempt $attempt failed: $lastError")
 
-                    if (isCorruptComplete) {
-                        runCatching { part.delete(); meta.delete() }
+                    if (isCorruptComplete || streamResult == "HTTP 416 range mismatch") {
+                        runCatching { partFile.delete(); metaFile.delete() }
                     }
-                    if (isHardHttpError) {
-                        // Server rejected this URL cleanly; try next mirror while preserving partial bytes if valid.
+                    if (isHardHttpError && streamResult != "HTTP 416 range mismatch") {
                         break
                     }
                     if (attempt < MAX_RETRIES_PER_MIRROR) {
@@ -133,13 +152,13 @@ internal class UpdateDownloadEngine(
         estimator.clear(downloadId)
 
         if (cancelRequested.get()) {
-            runCatching { part.delete(); meta.delete() }
+            runCatching { partFile.delete(); metaFile.delete() }
             return DownloadOutcome.Cancelled
         }
 
         if (pauseRequested.get() || guardPausedReason != null) {
-            val copied = if (part.exists()) part.length() else 0L
-            val knownTotal = readTotalFromMeta(meta)
+            val copied = if (partFile.exists()) partFile.length() else 0L
+            val knownTotal = readTotalFromMeta(metaFile)
             val reason = guardPausedReason ?: "Paused"
             return DownloadOutcome.Paused(
                 bytesDownloaded = copied,
@@ -150,7 +169,7 @@ internal class UpdateDownloadEngine(
         }
 
         return if (succeeded) {
-            DownloadOutcome.Completed(targetApk)
+            DownloadOutcome.Completed(targetFile)
         } else {
             DownloadOutcome.Failed(lastError)
         }
@@ -182,8 +201,17 @@ internal class UpdateDownloadEngine(
             }
 
             downloadClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if (resp.code == 416 && existingBytes > 0L) {
-                    return null
+                if (resp.code == 416) {
+                    val rangeHeader = resp.header("Content-Range").orEmpty()
+                    val serverTotal = Regex("""bytes\s+\*/(\d+)""", RegexOption.IGNORE_CASE)
+                        .find(rangeHeader)?.groupValues?.getOrNull(1)?.toLongOrNull()
+                        ?: savedMeta?.totalBytes
+                        ?: -1L
+                    return if (serverTotal > 0L && existingBytes == serverTotal) {
+                        null
+                    } else {
+                        "HTTP 416 range mismatch"
+                    }
                 }
                 if (!resp.isSuccessful && resp.code != 206) {
                     return "HTTP ${resp.code}"

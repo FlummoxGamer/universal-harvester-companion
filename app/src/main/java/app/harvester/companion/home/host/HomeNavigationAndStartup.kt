@@ -78,6 +78,7 @@ internal class HomeActivityNavHelper(
             if (controller !== attachedNavController) {
                 attachedNavController = controller
             }
+            controller.enableOnBackPressed(false)
             val entryId = controller.currentBackStackEntry?.id
             val argUrl = arguments?.getString("url")
             syncPersistentHostLayers(
@@ -277,6 +278,9 @@ internal class HomeActivityNavHelper(
             controller.addOnDestinationChangedListener(navDestinationListener)
             attachedNavController = controller
         }
+        // Keep NavHostFragment's LIFO back callback disabled so HomeBackNavigator
+        // deterministically owns overlays -> webpage history -> child tab -> Home.
+        controller.enableOnBackPressed(false)
         val entry = controller.currentBackStackEntry
         syncPersistentHostLayers(
             destId = controller.currentDestination?.id,
@@ -304,6 +308,7 @@ internal class HomeActivityNavHelper(
                     .commitNowAllowingStateLoss()
             }
             val navCtrl = host.navController
+            navCtrl.enableOnBackPressed(false)
             attachNavController(navCtrl)
             navCtrl
         } catch (e: Exception) {

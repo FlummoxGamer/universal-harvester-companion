@@ -102,6 +102,7 @@ internal fun HeroUpdateStatusCard(
                         is UpdateDownloadState.Checking -> "Checking for Updates…"
                         is UpdateDownloadState.Downloading -> "Downloading v${downloadState.versionName}"
                         is UpdateDownloadState.Paused -> "Download Paused"
+                        is UpdateDownloadState.Patching -> "Applying Smart Delta…"
                         is UpdateDownloadState.Verifying -> "Verifying Update…"
                         is UpdateDownloadState.Installing -> "Preparing Install…"
                         is UpdateDownloadState.ReadyToInstall -> "Ready to Install v${downloadState.versionName}"
@@ -121,8 +122,9 @@ internal fun HeroUpdateStatusCard(
                     val sub = when {
                         downloadState is UpdateDownloadState.Error -> downloadState.message
                         hasUpdate -> {
-                            val sizeStr = if (manifest.apkSizeBytes > 0L) {
-                                " • ${formatUpdateBytes(context, manifest.apkSizeBytes)}"
+                            val effectiveBytes = manifest.effectiveDownloadSizeBytes()
+                            val sizeStr = if (effectiveBytes > 0L) {
+                                " • ${formatUpdateBytes(context, effectiveBytes)}"
                             } else ""
                             "v${manifest.versionName}$sizeStr"
                         }
@@ -140,6 +142,22 @@ internal fun HeroUpdateStatusCard(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 UpdateChannelChip(channel = channel)
+            }
+
+            if (hasUpdate && manifest.hasUsableDelta()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val savedBytes = manifest.deltaBytesSaved()
+                val deltaSizeStr = formatUpdateBytes(context, manifest.effectiveDownloadSizeBytes())
+                val deltaLabel = if (savedBytes > 0L) {
+                    "Smart Delta • $deltaSizeStr (${formatUpdateBytes(context, savedBytes)} saved)"
+                } else {
+                    "Smart Delta • $deltaSizeStr"
+                }
+                UpdateBadgePill(
+                    label = deltaLabel,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
             }
 
             if (isCrossChannel) {
@@ -168,6 +186,7 @@ internal fun HeroUpdateStatusCard(
                         is UpdateDownloadState.Checking -> "checking"
                         is UpdateDownloadState.Downloading -> "downloading"
                         is UpdateDownloadState.Paused -> "paused"
+                        is UpdateDownloadState.Patching -> "patching"
                         is UpdateDownloadState.Verifying -> "verifying"
                         is UpdateDownloadState.Installing -> "installing"
                         is UpdateDownloadState.ReadyToInstall -> "ready"
@@ -222,6 +241,7 @@ internal fun HeroUpdateStatusCard(
                                 formatUpdateBytes(context, state.bytesDownloaded)
                             }
                             val stats = listOfNotNull(
+                                if (state.isDelta) "Smart Delta" else null,
                                 if (hasTotal) "${(frac * 100).toInt()}%" else null,
                                 sizeStr,
                                 formatUpdateSpeed(context, state.speedBps),
@@ -287,6 +307,30 @@ internal fun HeroUpdateStatusCard(
                                     Text("Cancel")
                                 }
                             }
+                        }
+
+                        is UpdateDownloadState.Patching -> {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            val animPatch by animateFloatAsState(
+                                targetValue = state.progressFraction.coerceIn(0f, 1f),
+                                animationSpec = spring(),
+                                label = "hero_patch",
+                            )
+                            val pct = (state.progressFraction.coerceIn(0f, 1f) * 100f).toInt()
+                            LinearProgressIndicator(
+                                progress = { animPatch },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Reconstructing verified update package… $pct%",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
                         }
 
                         is UpdateDownloadState.Verifying,

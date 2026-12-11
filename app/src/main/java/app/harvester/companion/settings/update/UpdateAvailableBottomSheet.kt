@@ -68,10 +68,34 @@ internal fun UpdateAvailableBottomSheet(
     val context = LocalContext.current
     val activity = context as? Activity
     val appIcon = rememberAppIconBitmap()
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    val effectiveState = when (downloadState) {
+        is UpdateDownloadState.Downloading ->
+            if (downloadState.versionCode == manifest.versionCode) downloadState else UpdateDownloadState.Idle
+        is UpdateDownloadState.Paused ->
+            if (downloadState.versionCode == manifest.versionCode) downloadState else UpdateDownloadState.Idle
+        is UpdateDownloadState.Patching ->
+            if (downloadState.versionCode == manifest.versionCode) downloadState else UpdateDownloadState.Idle
+        is UpdateDownloadState.Verifying ->
+            if (downloadState.versionCode == manifest.versionCode) downloadState else UpdateDownloadState.Idle
+        is UpdateDownloadState.ReadyToInstall ->
+            if (downloadState.versionCode == manifest.versionCode) downloadState else UpdateDownloadState.Idle
+        else -> downloadState
+    }
+
+    val isCriticalStage = effectiveState is UpdateDownloadState.Patching ||
+        effectiveState is UpdateDownloadState.Verifying ||
+        effectiveState is UpdateDownloadState.Installing
+
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { !isCriticalStage },
+    )
 
     ModalBottomSheet(
-        onDismissRequest = onDismissLater,
+        onDismissRequest = {
+            if (!isCriticalStage) onDismissLater()
+        },
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
@@ -111,8 +135,9 @@ internal fun UpdateAvailableBottomSheet(
                         UpdateChannelChip(channel = manifest.channel)
                     }
                     Spacer(modifier = Modifier.height(2.dp))
-                    val sizeText = if (manifest.apkSizeBytes > 0L) {
-                        " • ${formatUpdateBytes(context, manifest.apkSizeBytes)}"
+                    val effectiveBytes = manifest.effectiveDownloadSizeBytes()
+                    val sizeText = if (effectiveBytes > 0L) {
+                        " • ${formatUpdateBytes(context, effectiveBytes)}"
                     } else ""
                     Text(
                         text = "v${BuildConfig.VERSION_NAME} → v${manifest.versionName}$sizeText",
@@ -121,6 +146,22 @@ internal fun UpdateAvailableBottomSheet(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+            }
+
+            if (manifest.hasUsableDelta()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val savedBytes = manifest.deltaBytesSaved()
+                val deltaSizeStr = formatUpdateBytes(context, manifest.effectiveDownloadSizeBytes())
+                val deltaLabel = if (savedBytes > 0L) {
+                    "Smart Delta • $deltaSizeStr (${formatUpdateBytes(context, savedBytes)} saved)"
+                } else {
+                    "Smart Delta • $deltaSizeStr"
+                }
+                UpdateBadgePill(
+                    label = deltaLabel,
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -135,12 +176,13 @@ internal fun UpdateAvailableBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             AnimatedContent(
-                targetState = downloadState,
+                targetState = effectiveState,
                 transitionSpec = { fadeIn() togetherWith fadeOut() },
                 contentKey = { state ->
                     when (state) {
                         is UpdateDownloadState.Downloading -> "dl"
                         is UpdateDownloadState.Paused -> "paused"
+                        is UpdateDownloadState.Patching -> "patch"
                         is UpdateDownloadState.Verifying -> "verify"
                         is UpdateDownloadState.Installing -> "install"
                         is UpdateDownloadState.ReadyToInstall -> "ready"
@@ -168,6 +210,7 @@ internal fun UpdateAvailableBottomSheet(
                             formatUpdateBytes(context, state.bytesDownloaded)
                         }
                         val metaLine = listOfNotNull(
+                            if (state.isDelta) "Smart Delta" else null,
                             if (hasTotal) "$pct%" else null,
                             sizePart,
                             formatUpdateSpeed(context, state.speedBps),
@@ -285,6 +328,37 @@ internal fun UpdateAvailableBottomSheet(
                         }
                     }
 
+                    is UpdateDownloadState.Patching -> {
+                        val animPatch by animateFloatAsState(
+                            targetValue = state.progressFraction.coerceIn(0f, 1f),
+                            animationSpec = spring(),
+                            label = "sheet_patch_progress",
+                        )
+                        val pct = (state.progressFraction.coerceIn(0f, 1f) * 100f).toInt()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                .padding(14.dp),
+                        ) {
+                            Text(
+                                text = "Applying Smart Delta patch… $pct%",
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            LinearProgressIndicator(
+                                progress = { animPatch },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                            )
+                        }
+                    }
+
                     is UpdateDownloadState.Verifying,
                     is UpdateDownloadState.Installing -> {
                         Column(
@@ -367,43 +441,45 @@ internal fun UpdateAvailableBottomSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            if (!isCriticalStage) {
+                Spacer(modifier = Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = onDismissLater,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("update_sheet_later_btn"),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Later", fontSize = 13.sp)
-                }
-                TextButton(
-                    onClick = onSkipVersion,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("update_sheet_skip_btn"),
-                ) {
-                    Text(
-                        "Skip This Version",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(
-                    onClick = {
-                        onDismissLater()
-                        context.startActivity(Intent(context, SystemUpdateActivity::class.java))
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("update_sheet_details_btn"),
-                ) {
-                    Text("View Full Details", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    TextButton(
+                        onClick = onDismissLater,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("update_sheet_later_btn"),
+                    ) {
+                        Text("Later", fontSize = 13.sp)
+                    }
+                    TextButton(
+                        onClick = onSkipVersion,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("update_sheet_skip_btn"),
+                    ) {
+                        Text(
+                            "Skip This Version",
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            onDismissLater()
+                            context.startActivity(Intent(context, SystemUpdateActivity::class.java))
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("update_sheet_details_btn"),
+                    ) {
+                        Text("View Full Details", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }

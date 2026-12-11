@@ -165,33 +165,53 @@
             try { registeredDarkPrepaint.unregister(); } catch (_e) {}
             registeredDarkPrepaint = null;
         }
-        if (!darkPayload.forceDarkWeb) return;
 
-        const bgHex = darkPayload.enhanceDark ? "#000000" : "#131519";
-        const excludeMatches = [];
-        for (let i = 0; i < bypassArr.length && excludeMatches.length < 64; i++) {
-            const h = String(bypassArr[i] || "").trim().toLowerCase();
-            if (h && /^[a-z0-9.-]+$/.test(h)) {
-                excludeMatches.push("*://" + h + "/*");
-                excludeMatches.push("*://*." + h + "/*");
+        const jsBootCode = `(function(){
+            const p=${JSON.stringify(darkPayload)};
+            const h=(location.hostname||'').toLowerCase().replace(/^www\\./,'');
+            let bypassed=false;
+            if(h&&Array.isArray(p.darkBypassHosts)){
+                for(let i=0;i<p.darkBypassHosts.length;i++){
+                    const bh=String(p.darkBypassHosts[i]||'').toLowerCase().replace(/^www\\./,'');
+                    if(bh&&(h===bh||h.endsWith('.'+bh))){bypassed=true;break;}
+                }
             }
-        }
+            const cfg={forceDarkWeb:p.forceDarkWeb===true,enhanceDark:p.enhanceDark===true,darkBypassed:bypassed};
+            globalThis.__uhDarkBoot=cfg;
+            if(typeof globalThis.__uhDarkOnDynamicBoot==='function'){try{globalThis.__uhDarkOnDynamicBoot(cfg);}catch(_e){}}
+        })();`;
+
         const regOpts = {
             matches: ["http://*/*", "https://*/*"],
             allFrames: true,
             runAt: "document_start",
-            css: [{
-                code: [
-                    `@keyframes uhDkSafeReveal { 0%, 92% { opacity: 0; } 100% { opacity: 1; } }`,
-                    `html:not(.uh-reader-active):not(.uh-dark-bypass) { color-scheme: dark !important; background-color: ${bgHex} !important; }`,
-                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-ready) > body { background-color: ${bgHex} !important; opacity: 0; animation: uhDkSafeReveal 750ms ease-out 1 forwards; }`,
-                    `html.uh-dark-ready:not(.uh-reader-active):not(.uh-dark-bypass) > body { opacity: 1 !important; animation: none !important; transition: opacity 80ms ease-out !important; }`
-                ].join("\n")
-            }]
+            js: [{ code: jsBootCode }]
         };
-        if (excludeMatches.length > 0) {
-            regOpts.excludeMatches = excludeMatches;
+
+        if (darkPayload.forceDarkWeb) {
+            const bgHex = darkPayload.enhanceDark ? "#000000" : "#121418";
+            const fgHex = darkPayload.enhanceDark ? "#f0f2f5" : "#e8eaed";
+            const excludeMatches = [];
+            for (let i = 0; i < bypassArr.length && excludeMatches.length < 64; i++) {
+                const h = String(bypassArr[i] || "").trim().toLowerCase();
+                if (h && /^[a-z0-9.-]+$/.test(h)) {
+                    excludeMatches.push("*://" + h + "/*");
+                    excludeMatches.push("*://*." + h + "/*");
+                }
+            }
+            // Instant zero-curtain Frame-0 dark base; automatically steps aside when
+            // .uh-dark-probe (native check) or .uh-dark-native-ok (Normal Dark native site) is set.
+            regOpts.css = [{
+                code: [
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) { color-scheme: dark !important; background-color: ${bgHex} !important; color: ${fgHex}; }`,
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) > body { background-color: ${bgHex}; color: ${fgHex}; }`
+                ].join("\n")
+            }];
+            if (excludeMatches.length > 0) {
+                regOpts.excludeMatches = excludeMatches;
+            }
         }
+
         api.contentScripts.register(regOpts).then((handle) => {
             if (lastDarkPrepaintSig === sig) {
                 registeredDarkPrepaint = handle;

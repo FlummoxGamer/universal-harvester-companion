@@ -25,6 +25,7 @@ internal object UhUpdateNotification {
     private const val ALERT_CHANNEL_ID = "uh_updates"
     const val NOTIFICATION_ID = 9001
     const val READY_NOTIFICATION_ID = 9002
+    const val UPDATED_NOTIFICATION_ID = 9003
 
     @Volatile
     private var channelsCreated = false
@@ -47,7 +48,7 @@ internal object UhUpdateNotification {
                 "System Updates",
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "Alerts when an update is ready to install or fails"
+                description = "Alerts when an update is ready, installed, or fails"
             }
             nm.createNotificationChannel(progressChannel)
             nm.createNotificationChannel(alertChannel)
@@ -65,6 +66,7 @@ internal object UhUpdateNotification {
         etaSeconds: Long?,
         mirrorLabel: String,
         startedAtMs: Long = System.currentTimeMillis(),
+        isDelta: Boolean = false,
     ): Notification {
         ensureChannels(context)
         val formatter = UhDefaultFileSizeFormatter(context)
@@ -75,6 +77,7 @@ internal object UhUpdateNotification {
         val speedPart = speedBps?.takeIf { it > 0L }?.let { "${formatter.formatSizeInBytes(it)}/s" }
         val etaPart = etaSeconds?.takeIf { it > 0L }?.let { formatShortEta(it) }
         val summary = listOfNotNull(
+            if (isDelta) "Smart Delta" else null,
             sizePart,
             speedPart,
             etaPart,
@@ -145,6 +148,25 @@ internal object UhUpdateNotification {
             .build()
     }
 
+    fun createPatchingNotification(context: Context, versionName: String, progressPct: Int): Notification {
+        ensureChannels(context)
+        val pct = progressPct.coerceIn(0, 100)
+        val title = "Applying Smart Delta v$versionName"
+        val body = "Rebuilding verified update package locally ($pct%)…"
+        return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
+            .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
+            .setSmallIcon(R.drawable.ic_uh_download_ongoing)
+            .setColor(ContextCompat.getColor(context, R.color.accent))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSubText("$pct%")
+            .setProgress(100, pct, false)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+    }
+
     fun createVerifyingNotification(context: Context, versionName: String): Notification {
         ensureChannels(context)
         val title = "Verifying Update v$versionName"
@@ -165,7 +187,7 @@ internal object UhUpdateNotification {
 
     fun createInstallingNotification(context: Context, versionName: String): Notification {
         ensureChannels(context)
-        val title = "Staging Update v$versionName"
+        val title = "Installing Update v$versionName"
         val body = "Preparing verified package for installation…"
         return NotificationCompat.Builder(context, PROGRESS_CHANNEL_ID)
             .setStyle(NotificationCompat.BigTextStyle().setBigContentTitle(title).bigText(body))
@@ -200,6 +222,33 @@ internal object UhUpdateNotification {
             .setOngoing(false)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .addAction(R.drawable.uh_ic_update_24, "Install Now", openSystemUpdateIntent(context, triggerInstall = true))
+            .build()
+    }
+
+    fun createUpdatedNotification(context: Context, versionName: String): Notification {
+        ensureChannels(context)
+        val title = "Updated to v$versionName"
+        val body = "UH Browser is up to date. Tap to open."
+        val openHomeIntent = Intent(context.applicationContext, app.harvester.companion.HomeActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        val openPi = PendingIntent.getActivity(
+            context.applicationContext,
+            9103,
+            openHomeIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return NotificationCompat.Builder(context, ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_uh_download_complete)
+            .setColor(ContextCompat.getColor(context, R.color.accent))
+            .setContentTitle(title)
+            .setContentText(body)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .setOngoing(false)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
     }
 

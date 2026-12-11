@@ -1,11 +1,15 @@
 package app.harvester.companion
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import androidx.core.content.ContextCompat
 import androidx.documentfile.provider.DocumentFile
 import app.harvester.companion.update.PackageInstallerStager
 import app.harvester.companion.update.UhUpdateNotification
@@ -25,8 +29,21 @@ class InstallReceiver : BroadcastReceiver() {
             UpdateRepository.clearUpdateCache(context)
             PackageInstallerStager.clearPending()
             UpdatePrefs.clearSkippedVersion(context)
+            UpdatePrefs.setLastKnownVersionCode(context, BuildConfig.VERSION_CODE)
             DebugPrefs.setPendingApk(context, null)
             cleanLegacyDownloadApks(context)
+
+            val canPostNotif = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+            if (canPostNotif) {
+                runCatching {
+                    UhUpdateNotification.ensureChannels(context).notify(
+                        UhUpdateNotification.UPDATED_NOTIFICATION_ID,
+                        UhUpdateNotification.createUpdatedNotification(context, BuildConfig.VERSION_NAME),
+                    )
+                }
+            }
         }
     }
 

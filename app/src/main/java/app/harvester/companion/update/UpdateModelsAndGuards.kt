@@ -44,6 +44,14 @@ enum class UpdateNetworkPolicy(
     }
 }
 
+data class UpdateDeltaPatchInfo(
+    val fromVersionCode: Int,
+    val fromSha256: String,
+    val patchUrl: String,
+    val patchSizeBytes: Long,
+    val patchSha256: String,
+)
+
 data class UpdateManifestInfo(
     val versionCode: Int,
     val versionName: String,
@@ -56,7 +64,27 @@ data class UpdateManifestInfo(
     val builtAt: String,
     val apkSizeBytes: Long,
     val channel: UpdateChannel,
-)
+    val deltaPatch: UpdateDeltaPatchInfo? = null,
+    val deltaEligible: Boolean = false,
+) {
+    fun hasUsableDelta(): Boolean =
+        deltaEligible &&
+            deltaPatch != null &&
+            deltaPatch.patchUrl.isNotBlank() &&
+            deltaPatch.patchSha256.length == 64 &&
+            deltaPatch.fromSha256.length == 64 &&
+            deltaPatch.patchSizeBytes > 0L
+
+    fun effectiveDownloadSizeBytes(): Long =
+        if (hasUsableDelta()) deltaPatch!!.patchSizeBytes else apkSizeBytes
+
+    fun deltaBytesSaved(): Long =
+        if (hasUsableDelta() && apkSizeBytes > deltaPatch!!.patchSizeBytes) {
+            apkSizeBytes - deltaPatch.patchSizeBytes
+        } else {
+            0L
+        }
+}
 
 data class ReleaseHistoryItem(
     val tagName: String,
@@ -90,6 +118,7 @@ sealed class UpdateDownloadState {
         val etaSeconds: Long?,
         val mirrorLabel: String,
         val isAutoDownload: Boolean,
+        val isDelta: Boolean = false,
     ) : UpdateDownloadState()
 
     data class Paused(
@@ -99,6 +128,12 @@ sealed class UpdateDownloadState {
         val totalBytes: Long,
         val reason: String,
         val waitingForPolicy: Boolean = false,
+    ) : UpdateDownloadState()
+
+    data class Patching(
+        val versionName: String,
+        val versionCode: Int,
+        val progressFraction: Float,
     ) : UpdateDownloadState()
 
     data class Verifying(

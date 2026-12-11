@@ -1,5 +1,6 @@
 package app.harvester.companion.settings.update
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,12 +39,26 @@ import app.harvester.companion.theme.UhIconId
 @Composable
 internal fun ChannelAndAutomationCard(
     channel: UpdateChannel,
+    autoCheck: Boolean,
     autoDownload: Boolean,
+    autoInstall: Boolean,
+    canSilentInstall: Boolean,
     networkPolicy: UpdateNetworkPolicy,
     onSelectChannel: (UpdateChannel) -> Unit,
+    onToggleAutoCheck: (Boolean) -> Unit,
     onToggleAutoDownload: (Boolean) -> Unit,
+    onToggleAutoInstall: (Boolean) -> Unit,
     onSelectPolicy: (UpdateNetworkPolicy) -> Unit,
 ) {
+    val autoInstallSubtitle = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canSilentInstall ->
+            "Installs verified updates automatically in the background without prompts"
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            "Installs silently on Android 12+ once updated through UH Browser"
+        else ->
+            "Opens the native system update prompt automatically after download"
+    }
+
     UhSettingsCardGroup {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Text(
@@ -71,12 +86,30 @@ internal fun ChannelAndAutomationCard(
         }
         UhSettingsDivider()
         SettingsSwitchItem(
-            title = "Auto-download & stage updates",
-            subtitle = "Automatically downloads & stages verified updates in background",
+            title = "Check for updates on launch",
+            subtitle = "Checks automatically when you open UH Browser",
+            checked = autoCheck,
+            iconRes = UhIconId.UH_IC_RELOAD_24,
+            insideCard = true,
+            onCheckedChange = onToggleAutoCheck,
+        )
+        UhSettingsDivider()
+        SettingsSwitchItem(
+            title = "Auto-download updates",
+            subtitle = "Downloads verified updates automatically in the background",
             checked = autoDownload,
             iconRes = UhIconId.UH_IC_DOWNLOADS_24,
             insideCard = true,
             onCheckedChange = onToggleAutoDownload,
+        )
+        UhSettingsDivider()
+        SettingsSwitchItem(
+            title = "Auto-install updates",
+            subtitle = autoInstallSubtitle,
+            checked = autoInstall,
+            iconRes = UhIconId.UH_IC_SHIELD_CHECKMARK_24,
+            insideCard = true,
+            onCheckedChange = onToggleAutoInstall,
         )
         UhSettingsDivider()
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -161,6 +194,7 @@ internal fun SecurityAndIntegrityCard(
 ) {
     val integrityStatus = when (downloadState) {
         is UpdateDownloadState.ReadyToInstall -> "Verified"
+        is UpdateDownloadState.Patching -> "Applying Smart Delta…"
         is UpdateDownloadState.Verifying -> "Verifying…"
         else -> "Automatic"
     }

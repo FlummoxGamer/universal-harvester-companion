@@ -23,15 +23,15 @@
     function getThemePalette(enhanceDark) {
         if (enhanceDark) {
             return {
-                bgHex: "#000000", bgAltHex: "#050608", cardHex: "#0c0d10", inputHex: "#101216",
-                fgHex: "#ebeef3", fgMutedHex: "#a7b0be", borderHex: "#242830",
-                linkHex: "#7db7ff", linkVisitedHex: "#b79cff", baseL: 0, cardL: 0.055, maxBgL: 0.14
+                bgHex: "#000000", bgAltHex: "#050608", cardHex: "#0a0b0e", inputHex: "#0f1116",
+                fgHex: "#f0f2f5", fgMutedHex: "#a7b0be", borderHex: "#1a1d24",
+                linkHex: "#7db7ff", linkVisitedHex: "#b79cff", baseL: 0, cardL: 0.045, maxBgL: 0.115
             };
         }
         return {
             bgHex: "#121418", bgAltHex: "#171a20", cardHex: "#1c2028", inputHex: "#20242d",
-            fgHex: "#eceff5", fgMutedHex: "#b6bfcd", borderHex: "#313744",
-            linkHex: "#82b9ff", linkVisitedHex: "#b9a3ff", baseL: 0.075, cardL: 0.125, maxBgL: 0.205
+            fgHex: "#e8eaed", fgMutedHex: "#9aa0a6", borderHex: "#2e3440",
+            linkHex: "#82b9ff", linkVisitedHex: "#b9a3ff", baseL: 0.078, cardL: 0.132, maxBgL: 0.205
         };
     }
 
@@ -186,59 +186,88 @@
         const h = hsl[0], s = hsl[1], l = hsl[2];
         const lum = perceivedLum(rgba);
 
+        // Native-dark sites in AMOLED mode: strictly deepen dark-grey surfaces to
+        // pure #000000 canvas + #0A0B0E OLED cards while keeping native text, brand
+        // accents, icons, badges, and media 100% untouched.
+        if (siteMode === "native") {
+            if (!enhanceDark) return null;
+            if (role === "bg") {
+                if (s >= 0.28 || l > 0.28 || l <= 0.004) return null;
+                if (l <= 0.13) {
+                    return formatRgba(0, 0, 0, a);
+                }
+                // Elevated dark-grey cards (#202228 - #444852) -> subtle OLED cards (#0A0B0E - #12141A)
+                const cardL = clamp01(0.036 + (l - 0.13) * 0.24);
+                const out = hslToRgb(h, s * 0.35, cardL);
+                return formatRgba(out[0], out[1], out[2], a);
+            }
+            if (role === "border") {
+                if (s < 0.24 && l >= 0.16 && l <= 0.42) {
+                    const out = hslToRgb(h, s * 0.4, clamp01(l * 0.56));
+                    return formatRgba(out[0], out[1], out[2], a);
+                }
+                return null;
+            }
+            return null;
+        }
+
         if (role === "bg") {
-            if (s > 0.56 && l >= 0.24 && l <= 0.64) {
-                if (siteMode === "native" && enhanceDark) return null;
+            // Preserve vivid brand buttons/badges, slightly tempering glare
+            if (s > 0.54 && l >= 0.24 && l <= 0.64) {
                 const out = hslToRgb(h, Math.min(s, 0.80), Math.min(l, 0.44));
                 return formatRgba(out[0], out[1], out[2], a);
             }
-            if (enhanceDark && l >= 0.90 && lum >= 0.88 && s < 0.18) {
-                return formatRgba(0, 0, 0, a);
+            // Pure white / near-white page canvas -> #000000 (AMOLED) or #121418 (Normal Dark)
+            if (l >= 0.94 && lum >= 0.92 && s < 0.16) {
+                return enhanceDark ? formatRgba(0, 0, 0, a) : formatRgba(18, 20, 24, a);
             }
-            const lightCutoffL = enhanceDark ? 0.42 : 0.34;
-            const lightCutoffLum = enhanceDark ? 0.40 : 0.33;
+            // Off-white / light grey cards (#eceef2 - #f5f5f5) -> subtle elevated cards (#0a0b0e / #1c2028)
+            if (l >= 0.80 && l < 0.94 && s < 0.20) {
+                return enhanceDark ? formatRgba(10, 11, 14, a) : formatRgba(28, 32, 40, a);
+            }
+            const lightCutoffL = enhanceDark ? 0.40 : 0.35;
+            const lightCutoffLum = enhanceDark ? 0.38 : 0.34;
             if (l >= lightCutoffL || lum >= lightCutoffLum) {
                 const invertOffset = clamp01(1 - l);
                 const targetL = clamp01(pal.baseL + invertOffset * (pal.maxBgL - pal.baseL));
-                const targetS = s > 0.14 ? Math.min(s * 0.65, 0.36) : s * 0.4;
+                const targetS = s > 0.14 ? Math.min(s * 0.60, 0.34) : s * 0.35;
                 const out = hslToRgb(h, targetS, targetL);
                 return formatRgba(out[0], out[1], out[2], a);
             }
-            if (l > pal.maxBgL) {
-                if (siteMode === "native" && enhanceDark && s >= 0.24) return null;
-                const targetL = pal.baseL + (l - 0.18) * 0.38;
-                const out = hslToRgb(h, Math.min(s, 0.48), clamp01(targetL));
+            if (l > pal.maxBgL && s < 0.30) {
+                const targetL = pal.baseL + (l - 0.18) * 0.36;
+                const out = hslToRgb(h, Math.min(s, 0.42), clamp01(targetL));
                 return formatRgba(out[0], out[1], out[2], a);
             }
             if (enhanceDark && l > 0.005 && l <= 0.22 && s < 0.24) {
                 if (l <= 0.11) return formatRgba(0, 0, 0, a);
-                const out = hslToRgb(h, s * 0.35, clamp01((l - 0.09) * 0.42));
+                const out = hslToRgb(h, s * 0.35, clamp01(0.036 + (l - 0.11) * 0.26));
                 return formatRgba(out[0], out[1], out[2], a);
             }
             return null;
         }
 
         if (role === "text") {
-            const minL = enhanceDark ? 0.66 : 0.72;
-            const minLum = enhanceDark ? 0.55 : 0.60;
+            const minL = enhanceDark ? 0.66 : 0.70;
+            const minLum = enhanceDark ? 0.56 : 0.58;
             if (l >= minL && lum >= minLum) return null;
-            if (s > 0.32) {
-                const targetL = clamp01((enhanceDark ? 0.64 : 0.70) + (1 - l) * 0.14);
-                const out = hslToRgb(h, clamp01(Math.min(0.88, s * 0.92 + 0.08)), targetL);
+            if (s > 0.30) {
+                const targetL = clamp01((enhanceDark ? 0.68 : 0.70) + (1 - l) * 0.12);
+                const out = hslToRgb(h, clamp01(Math.min(0.88, s * 0.90 + 0.08)), targetL);
                 return formatRgba(out[0], out[1], out[2], a);
             }
             if (l < minL) {
-                const targetL = clamp01((enhanceDark ? 0.76 : 0.80) + (minL - l) * 0.22);
-                const out = hslToRgb(h, s * 0.35, Math.min(0.94, targetL));
+                const targetL = clamp01((enhanceDark ? 0.78 : 0.78) + (minL - l) * 0.22);
+                const out = hslToRgb(h, s * 0.30, Math.min(0.94, targetL));
                 return formatRgba(out[0], out[1], out[2], a);
             }
             return null;
         }
 
         if (role === "border") {
-            if (l > 0.48) {
-                const targetL = clamp01((enhanceDark ? 0.17 : 0.25) + (1 - l) * 0.10);
-                const out = hslToRgb(h, Math.min(s, 0.35), targetL);
+            if (l > 0.46) {
+                const targetL = clamp01((enhanceDark ? 0.12 : 0.22) + (1 - l) * 0.09);
+                const out = hslToRgb(h, Math.min(s, 0.32), targetL);
                 return formatRgba(out[0], out[1], out[2], Math.min(a, 0.85));
             }
             return null;
@@ -250,7 +279,7 @@
                 return formatRgba(out[0], out[1], out[2], a);
             }
             if (l > 0.85 && s < 0.20) {
-                const out = hslToRgb(h, s, enhanceDark ? 0.10 : 0.16);
+                const out = hslToRgb(h, s, enhanceDark ? 0.06 : 0.14);
                 return formatRgba(out[0], out[1], out[2], a);
             }
             return null;
@@ -261,6 +290,20 @@
         }
 
         return null;
+    }
+
+    function remapBareRgbTriplet(valueStr, role, enhanceDark, siteMode) {
+        if (!valueStr || typeof valueStr !== "string") return null;
+        const m = valueStr.trim().match(/^(\d{1,3})\s*([,\s])\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})$/);
+        if (!m) return null;
+        const r = Number(m[1]), g = Number(m[3]), b = Number(m[4]);
+        if (r > 255 || g > 255 || b > 255) return null;
+        const remapped = remapRgba([r, g, b, 1], role, enhanceDark, siteMode);
+        if (!remapped) return null;
+        const parsed = parseColorToken(remapped);
+        if (!parsed) return null;
+        const sep = m[2] === "," ? ", " : " ";
+        return parsed[0] + sep + parsed[1] + sep + parsed[2];
     }
 
     function rewriteColorsInValue(valueStr, role, enhanceDark, siteMode) {
@@ -281,7 +324,8 @@
     C.darkColors = {
         getThemePalette, clamp01, clamp255, rgbToHsl, hslToRgb, formatRgba,
         parseColorToken, perceivedLum, relLuminance, contrastRatio,
-        liftTextToMinContrast, resolveEffectiveBgRgba, remapRgba, rewriteColorsInValue
+        liftTextToMinContrast, resolveEffectiveBgRgba, remapRgba,
+        remapBareRgbTriplet, rewriteColorsInValue
     };
     C.darkCss = C.darkColors;
 })(globalThis.__uhCs);

@@ -10,6 +10,7 @@ internal object UpdatePrefs {
 
     private const val K_AUTO_CHECK = "update_auto_check"
     private const val K_AUTO_DOWNLOAD = "update_auto_download"
+    private const val K_AUTO_INSTALL = "update_auto_install"
     private const val K_NETWORK_POLICY = "update_network_policy"
     private const val K_CHANNEL = "update_channel"
     private const val K_SKIPPED_CODE = "update_skipped_version_code"
@@ -20,11 +21,16 @@ internal object UpdatePrefs {
     private const val K_ACTIVE_URL = "update_active_url"
     private const val K_ACTIVE_SHA256 = "update_active_sha256"
     private const val K_ACTIVE_AUTO = "update_active_auto"
+    private const val K_ACTIVE_DELTA_URL = "update_active_delta_url"
+    private const val K_ACTIVE_DELTA_SHA256 = "update_active_delta_sha256"
+    private const val K_ACTIVE_DELTA_FROM_SHA256 = "update_active_delta_from_sha256"
+    private const val K_ACTIVE_DELTA_SIZE = "update_active_delta_size"
     private const val K_LAST_KNOWN_VERSION_CODE = "update_last_known_version_code"
 
     private val _channelFlow = MutableStateFlow<UpdateChannel?>(null)
     private val _autoCheckFlow = MutableStateFlow<Boolean?>(null)
     private val _autoDownloadFlow = MutableStateFlow<Boolean?>(null)
+    private val _autoInstallFlow = MutableStateFlow<Boolean?>(null)
     private val _networkPolicyFlow = MutableStateFlow<UpdateNetworkPolicy?>(null)
 
     fun channelFlow(ctx: Context): StateFlow<UpdateChannel> {
@@ -49,6 +55,14 @@ internal object UpdatePrefs {
         }
         @Suppress("UNCHECKED_CAST")
         return _autoDownloadFlow.asStateFlow() as StateFlow<Boolean>
+    }
+
+    fun autoInstallFlow(ctx: Context): StateFlow<Boolean> {
+        if (_autoInstallFlow.value == null) {
+            _autoInstallFlow.value = isAutoInstallEnabled(ctx)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return _autoInstallFlow.asStateFlow() as StateFlow<Boolean>
     }
 
     fun networkPolicyFlow(ctx: Context): StateFlow<UpdateNetworkPolicy> {
@@ -83,6 +97,14 @@ internal object UpdatePrefs {
     fun setAutoDownloadEnabled(ctx: Context, enabled: Boolean) {
         SettingsPrefs.setBool(ctx, K_AUTO_DOWNLOAD, enabled)
         _autoDownloadFlow.value = enabled
+    }
+
+    fun isAutoInstallEnabled(ctx: Context): Boolean =
+        SettingsPrefs.getBool(ctx, K_AUTO_INSTALL, true)
+
+    fun setAutoInstallEnabled(ctx: Context, enabled: Boolean) {
+        SettingsPrefs.setBool(ctx, K_AUTO_INSTALL, enabled)
+        _autoInstallFlow.value = enabled
     }
 
     fun getNetworkPolicy(ctx: Context): UpdateNetworkPolicy =
@@ -126,12 +148,20 @@ internal object UpdatePrefs {
         apkUrl: String,
         sha256: String,
         isAutoDownload: Boolean,
+        deltaUrl: String = "",
+        deltaSha256: String = "",
+        deltaFromSha256: String = "",
+        deltaSizeBytes: Long = 0L,
     ) {
         SettingsPrefs.setInt(ctx, K_ACTIVE_CODE, versionCode)
         SettingsPrefs.setString(ctx, K_ACTIVE_NAME, versionName)
         SettingsPrefs.setString(ctx, K_ACTIVE_URL, apkUrl)
         SettingsPrefs.setString(ctx, K_ACTIVE_SHA256, sha256)
         SettingsPrefs.setBool(ctx, K_ACTIVE_AUTO, isAutoDownload)
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_URL, deltaUrl)
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_SHA256, deltaSha256)
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_FROM_SHA256, deltaFromSha256)
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_SIZE, deltaSizeBytes.toString())
     }
 
     fun clearActiveDownloadMeta(ctx: Context) {
@@ -140,6 +170,10 @@ internal object UpdatePrefs {
         SettingsPrefs.setString(ctx, K_ACTIVE_URL, "")
         SettingsPrefs.setString(ctx, K_ACTIVE_SHA256, "")
         SettingsPrefs.setBool(ctx, K_ACTIVE_AUTO, false)
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_URL, "")
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_SHA256, "")
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_FROM_SHA256, "")
+        SettingsPrefs.setString(ctx, K_ACTIVE_DELTA_SIZE, "0")
     }
 
     fun activeVersionCode(ctx: Context): Int = SettingsPrefs.getInt(ctx, K_ACTIVE_CODE, 0)
@@ -147,6 +181,11 @@ internal object UpdatePrefs {
     fun activeUrl(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_URL, "")
     fun activeSha256(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_SHA256, "")
     fun activeIsAuto(ctx: Context): Boolean = SettingsPrefs.getBool(ctx, K_ACTIVE_AUTO, false)
+    fun activeDeltaUrl(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_DELTA_URL, "")
+    fun activeDeltaSha256(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_DELTA_SHA256, "")
+    fun activeDeltaFromSha256(ctx: Context): String = SettingsPrefs.getString(ctx, K_ACTIVE_DELTA_FROM_SHA256, "")
+    fun activeDeltaSizeBytes(ctx: Context): Long =
+        SettingsPrefs.getString(ctx, K_ACTIVE_DELTA_SIZE, "0").toLongOrNull() ?: 0L
 
     fun getLastKnownVersionCode(ctx: Context): Int = SettingsPrefs.getInt(ctx, K_LAST_KNOWN_VERSION_CODE, 0)
     fun setLastKnownVersionCode(ctx: Context, code: Int) {
