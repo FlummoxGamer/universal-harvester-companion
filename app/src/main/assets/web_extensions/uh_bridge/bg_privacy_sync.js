@@ -178,6 +178,11 @@
             }
             const cfg={forceDarkWeb:p.forceDarkWeb===true,enhanceDark:p.enhanceDark===true,darkBypassed:bypassed};
             globalThis.__uhDarkBoot=cfg;
+            const root=document.documentElement;
+            if(root&&cfg.forceDarkWeb&&!cfg.darkBypassed&&document.readyState==='loading'&&!root.classList.contains('uh-dark-ready')){
+                root.classList.add('uh-dark-prepaint');
+                setTimeout(()=>{try{root.classList.remove('uh-dark-prepaint');root.classList.add('uh-dark-ready');}catch(_e){}},170);
+            }
             if(typeof globalThis.__uhDarkOnDynamicBoot==='function'){try{globalThis.__uhDarkOnDynamicBoot(cfg);}catch(_e){}}
         })();`;
 
@@ -199,12 +204,14 @@
                     excludeMatches.push("*://*." + h + "/*");
                 }
             }
-            // Instant zero-curtain Frame-0 dark base; automatically steps aside when
-            // .uh-dark-probe (native check) or .uh-dark-native-ok (Normal Dark native site) is set.
+            // Instant Frame-0 dark base + short <=170ms prepaint hold so pages never flash
+            // white before cached or compiled dark CSS commits. Automatically steps aside
+            // for .uh-dark-ready, .uh-dark-probe, .uh-dark-native-ok, and .uh-dark-bypass.
             regOpts.css = [{
                 code: [
                     `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) { color-scheme: dark !important; background-color: ${bgHex} !important; color: ${fgHex}; }`,
-                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) > body { background-color: ${bgHex}; color: ${fgHex}; }`
+                    `html:not(.uh-reader-active):not(.uh-dark-bypass):not(.uh-dark-native-ok):not(.uh-dark-probe) > body { background-color: ${bgHex}; color: ${fgHex}; }`,
+                    `html.uh-dark-prepaint:not(.uh-dark-ready):not(.uh-dark-native-ok):not(.uh-dark-bypass):not(.uh-dark-probe):not(.uh-reader-active) > body { opacity: 0 !important; }`
                 ].join("\n")
             }];
             if (excludeMatches.length > 0) {

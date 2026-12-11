@@ -418,10 +418,54 @@
             } catch (_e) {}
         };
 
+        let headThemeObserver = null;
+
         const scheduleThemeColorCheck = (delayMs) => {
+            if (isForceDarkActive()) {
+                if (themeTimer) { clearTimeout(themeTimer); themeTimer = 0; }
+                const clearKey = "none|" + window.location.href;
+                if (lastSentThemeKey !== clearKey) {
+                    lastSentThemeKey = clearKey;
+                    api.runtime.sendMessage({
+                        type: "UH_PAGE_THEME_COLOR",
+                        hasColor: false,
+                        color: 0,
+                        url: window.location.href
+                    }).catch(() => {});
+                }
+                return;
+            }
             if (themeTimer) clearTimeout(themeTimer);
             themeTimer = setTimeout(reportThemeColor, typeof delayMs === "number" ? delayMs : 70);
         };
+
+        const syncThemeColorObserver = () => {
+            if (isForceDarkActive()) {
+                if (headThemeObserver) {
+                    try { headThemeObserver.disconnect(); } catch (_e) {}
+                    headThemeObserver = null;
+                }
+                scheduleThemeColorCheck(0);
+                return;
+            }
+            if (!headThemeObserver) {
+                try {
+                    const headTarget = document.head || document.documentElement;
+                    if (headTarget && typeof MutationObserver === "function") {
+                        headThemeObserver = new MutationObserver(() => scheduleThemeColorCheck(60));
+                        headThemeObserver.observe(headTarget, {
+                            childList: true,
+                            subtree: true,
+                            attributes: true,
+                            attributeFilter: ["content", "media", "name"]
+                        });
+                    }
+                } catch (_e) {}
+            }
+            scheduleThemeColorCheck(60);
+        };
+
+        C.syncThemeColorObserver = syncThemeColorObserver;
 
         window.addEventListener("DOMContentLoaded", () => { scheduleScrollCheck(60); scheduleThemeColorCheck(50); }, { passive: true });
         window.addEventListener("load", () => { scheduleScrollCheck(90); scheduleThemeColorCheck(80); }, { passive: true });
@@ -447,17 +491,7 @@
                 schemeMq.addEventListener("change", () => scheduleThemeColorCheck(60));
             }
         } catch (_e) {}
-        try {
-            const headTarget = document.head || document.documentElement;
-            if (headTarget && typeof MutationObserver === "function") {
-                new MutationObserver(() => scheduleThemeColorCheck(60)).observe(headTarget, {
-                    childList: true,
-                    subtree: true,
-                    attributes: true,
-                    attributeFilter: ["content", "media", "name"]
-                });
-            }
-        } catch (_e) {}
+        syncThemeColorObserver();
         if (typeof ResizeObserver === "function") {
             const target = document.documentElement || document;
             try {
@@ -465,6 +499,5 @@
             } catch (_e) {}
         }
         scheduleScrollCheck(80);
-        scheduleThemeColorCheck(90);
     }
 })(globalThis.__uhCs);

@@ -75,15 +75,19 @@ data class UpdateManifestInfo(
             deltaPatch.fromSha256.length == 64 &&
             deltaPatch.patchSizeBytes > 0L
 
-    fun effectiveDownloadSizeBytes(): Long =
-        if (hasUsableDelta()) deltaPatch!!.patchSizeBytes else apkSizeBytes
+    fun effectiveDownloadSizeBytes(): Long {
+        val patch = deltaPatch
+        return if (hasUsableDelta() && patch != null) patch.patchSizeBytes else apkSizeBytes
+    }
 
-    fun deltaBytesSaved(): Long =
-        if (hasUsableDelta() && apkSizeBytes > deltaPatch!!.patchSizeBytes) {
-            apkSizeBytes - deltaPatch.patchSizeBytes
+    fun deltaBytesSaved(): Long {
+        val patch = deltaPatch
+        return if (hasUsableDelta() && patch != null && apkSizeBytes > patch.patchSizeBytes) {
+            apkSizeBytes - patch.patchSizeBytes
         } else {
             0L
         }
+    }
 }
 
 data class ReleaseHistoryItem(

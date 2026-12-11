@@ -25,16 +25,20 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.fragment.app.FragmentContainerView
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.NavController
-import androidx.navigation.compose.currentBackStackEntryAsState
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.toolbar.UhGlobalToolbar
+import app.harvester.companion.data.downloads.ui.UhDownloadSettingsScreen
+import app.harvester.companion.data.downloads.ui.UhDownloadsRouteScreen
 import app.harvester.companion.home.host.HomeActivityNavHelper
 import app.harvester.companion.home.host.HomeBackNavigator
 import app.harvester.companion.home.host.HomeStartupController
 import app.harvester.companion.home.host.HomeToolbarGestureTracker
 import app.harvester.companion.home.host.HomeWindowController
+import app.harvester.companion.home.host.UhAppRouter
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.home.host.resolveHomeSystemBarOverrides
+import app.harvester.companion.library.bookmarks.BookmarksScreen
+import app.harvester.companion.library.history.HistoryScreen
 import app.harvester.companion.privacy.UhPrivacyController
 import app.harvester.companion.settings.update.UpdateAvailableBottomSheet
 import app.harvester.companion.splash.ComposeSplashScreen
@@ -49,13 +53,16 @@ import mozilla.components.browser.state.selector.selectedTab
 
 /**
  * Slim single-activity browser host coordinating deferred cold-start mounting,
- * single custom Compose splash, global toolbar shell, and modular activity delegates.
+ * pure Kotlin/Compose routing ([UhAppRouter]), single custom Compose splash,
+ * global toolbar shell, and modular activity delegates.
  */
 class HomeActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_SELECT_TAB_ID = "uh_extra_select_tab_id"
     }
+
+    val appRouter = UhAppRouter()
 
     private val browserViewModel: BrowserViewModel by viewModels()
     private lateinit var pipController: HomePipController
@@ -64,11 +71,10 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var gestureTracker: HomeToolbarGestureTracker
     private lateinit var navHelper: HomeActivityNavHelper
 
-    private var navControllerState by mutableStateOf<NavController?>(null)
-    private var trackedDestinationId by mutableStateOf<Int?>(null)
+    private var trackedRoute by mutableStateOf<UhRoute>(UhRoute.Home)
     private var isBrowserFragmentVisible by mutableStateOf(false)
     private var isCoreReady by mutableStateOf(false)
-    private var mountNavHost by mutableStateOf(false)
+    private var mountHostLayers by mutableStateOf(false)
     private var showComposeSplash by mutableStateOf(false)
     private var pendingStartupIntent by mutableStateOf<Intent?>(null)
     private var isInPipMode by mutableStateOf(false)
@@ -83,9 +89,10 @@ class HomeActivity : AppCompatActivity() {
 
         navHelper = HomeActivityNavHelper(
             activity = this,
+            router = appRouter,
             browserViewModel = browserViewModel,
-        ) { destId, browserVisible ->
-            if (destId != null) trackedDestinationId = destId
+        ) { route, browserVisible ->
+            trackedRoute = route
             isBrowserFragmentVisible = browserVisible
         }.also { it.register() }
 
@@ -104,7 +111,7 @@ class HomeActivity : AppCompatActivity() {
         val app = application as? UHApp
         isCoreReady = app?.isCoreInitialized() == true
         showComposeSplash = savedInstanceState == null && HomeStartupController.shouldShowColdSplash(app, intent)
-        mountNavHost = !showComposeSplash
+        mountHostLayers = !showComposeSplash
         pendingStartupIntent = intent
 
         windowController = HomeWindowController(this, browserViewModel)
@@ -115,7 +122,7 @@ class HomeActivity : AppCompatActivity() {
         pipController = HomePipController(this, browserViewModel).also { it.register(lifecycleScope) }
         warmupCoordinator = StartupWarmupCoordinator(
             activity = this,
-            onFirstFramePainted = { mountNavHost = true },
+            onFirstFramePainted = { mountHostLayers = true },
             onCoreReady = {
                 isCoreReady = true
                 windowController.observeActiveTabPrivacyAndAccess(lifecycleScope)
@@ -140,51 +147,45 @@ class HomeActivity : AppCompatActivity() {
         HomeBackNavigator(
             activity = this,
             browserViewModel = browserViewModel,
-            navControllerProvider = { navControllerState ?: navHelper.resolveNavController() },
+            router = appRouter,
             persistentBrowserProvider = { navHelper.findPersistentBrowserFragment() },
         ).register()
 
         setContent {
-            val controller = navControllerState
-            val backStackEntry = controller?.currentBackStackEntryAsState()?.value
-            val currentDestId = backStackEntry?.destination?.id
-                ?: trackedDestinationId
-                ?: if (isBrowserFragmentVisible) R.id.browserFragment else null
+            val backStack by appRouter.backStack.collectAsState()
+            val currentRoute = backStack.lastOrNull() ?: UhRoute.Home
             val isEditing by browserViewModel.isEditing.collectAsState()
+            val isHoldingHomeForFirstPaint by browserViewModel.isHoldingHomeForFirstPaint.collectAsState()
             val barOverrides = resolveHomeSystemBarOverrides(
                 context = this,
-                mountNavHost = mountNavHost,
+                mountHostLayers = mountHostLayers,
                 isCoreReady = isCoreReady,
                 showComposeSplash = showComposeSplash,
-                currentDestId = currentDestId,
+                currentRoute = currentRoute,
                 isBrowserFragmentVisible = isBrowserFragmentVisible,
+                isHoldingHomeForFirstPaint = isHoldingHomeForFirstPaint,
                 isEditing = isEditing,
             )
 
-            LaunchedEffect(controller, backStackEntry?.id, currentDestId) {
-                if (controller != null) {
-                    navHelper.attachNavController(controller)
-                    navHelper.syncPersistentHostLayers(
-                        destId = currentDestId,
-                        browserArgUrl = backStackEntry?.arguments?.getString("url"),
-                        entryId = backStackEntry?.id,
-                    )
+            LaunchedEffect(mountHostLayers, currentRoute) {
+                if (mountHostLayers) {
+                    navHelper.syncPersistentHostLayers(currentRoute)
                     warmupCoordinator.markHomeVisuallyReady()
                 }
             }
 
-            LaunchedEffect(mountNavHost) {
-                if (mountNavHost && !launchUpdateChecked) {
+            LaunchedEffect(mountHostLayers) {
+                if (mountHostLayers && !launchUpdateChecked) {
                     launchUpdateChecked = true
                     UpdateRepository.checkForUpdatesOnLaunch(this@HomeActivity)
                 }
             }
 
-            LaunchedEffect(isCoreReady, controller, pendingStartupIntent) {
+            LaunchedEffect(isCoreReady, mountHostLayers, pendingStartupIntent) {
                 val pending = pendingStartupIntent
-                if (isCoreReady && controller != null && pending != null) {
+                if (isCoreReady && mountHostLayers && pending != null) {
                     pendingStartupIntent = null
-                    HomeIntentRouter.handleIntent(this@HomeActivity, pending, controller, browserViewModel)
+                    HomeIntentRouter.handleIntent(this@HomeActivity, pending, appRouter, browserViewModel)
                 }
             }
 
@@ -201,7 +202,7 @@ class HomeActivity : AppCompatActivity() {
                         .fillMaxSize()
                         .background(Color(ThemePrefs.resolveBackgroundColorInt(this@HomeActivity))),
                 ) {
-                    if (mountNavHost) {
+                    if (mountHostLayers) {
                         // Layer 1 (Bottom): Persistent hardware SurfaceView BrowserFragment host
                         AndroidView(
                             factory = { context ->
@@ -227,29 +228,53 @@ class HomeActivity : AppCompatActivity() {
                             },
                         )
 
-                        // Layer 3 (Top): NavHostFragment routing anchor + Library overlay destinations
-                        AndroidView(
-                            factory = { context ->
-                                FragmentContainerView(context).apply {
-                                    id = R.id.nav_host_fragment
-                                    visibility = View.GONE
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                            update = {
-                                if (navControllerState == null) {
-                                    navHelper.ensureNavHostCreated()?.let { navCtrl ->
-                                        if (navControllerState !== navCtrl) navControllerState = navCtrl
-                                    }
-                                }
-                            },
-                        )
+                        // Layer 3 (Top): Pure Compose Library screens (zero NavHostFragment)
+                        when (currentRoute) {
+                            is UhRoute.Downloads -> {
+                                UhDownloadsRouteScreen(
+                                    onSettingsClick = { appRouter.openLibrary(UhRoute.DownloadSettings) },
+                                    onBackClick = { appRouter.popBack() },
+                                )
+                            }
+
+                            is UhRoute.DownloadSettings -> {
+                                UhDownloadSettingsScreen(
+                                    onBack = { appRouter.popBack() },
+                                )
+                            }
+
+                            is UhRoute.History -> {
+                                HistoryScreen(
+                                    onNavigateBack = { appRouter.popBack() },
+                                    onOpenUrl = { url ->
+                                        val components = (application as? UHApp)?.components
+                                        components?.useCases?.sessionUseCases?.loadUrl(url)
+                                        appRouter.navigateToBrowser(url = url)
+                                    },
+                                )
+                            }
+
+                            is UhRoute.Bookmarks -> {
+                                BookmarksScreen(
+                                    onNavigateBack = { appRouter.popBack() },
+                                    onOpenUrl = { url ->
+                                        val components = (application as? UHApp)?.components
+                                        components?.useCases?.sessionUseCases?.loadUrl(url)
+                                        appRouter.navigateToBrowser(url = url)
+                                    },
+                                )
+                            }
+
+                            is UhRoute.Home,
+                            is UhRoute.Browser,
+                            -> Unit
+                        }
 
                         if (!isInPipMode) {
-                            if (isCoreReady && controller != null) {
+                            if (isCoreReady) {
                                 UhGlobalToolbar(
                                     viewModel = browserViewModel,
-                                    navController = controller,
+                                    router = appRouter,
                                     onDismiss = { browserViewModel.exitEditMode() },
                                     modifier = Modifier.fillMaxSize(),
                                 )
@@ -269,7 +294,7 @@ class HomeActivity : AppCompatActivity() {
 
                     if (showComposeSplash) {
                         ComposeSplashScreen(
-                            isReadyToDismiss = controller != null,
+                            isReadyToDismiss = mountHostLayers,
                             onSplashFinished = {
                                 StartupSessionState.markColdSplashShown()
                                 showComposeSplash = false
@@ -305,32 +330,27 @@ class HomeActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (::gestureTracker.isInitialized) {
-            val effectiveDestId = navControllerState?.currentDestination?.id
-                ?: trackedDestinationId
-                ?: if (isBrowserFragmentVisible) R.id.browserFragment else null
+            val isOnBrowser = appRouter.currentRoute is UhRoute.Browser &&
+                !browserViewModel.isHoldingHomeForFirstPaint.value
             gestureTracker.onTouchEvent(
                 ev = ev,
-                currentDestinationId = effectiveDestId,
+                isOnBrowser = isOnBrowser,
                 isInPipMode = isInPipMode,
             )
         }
         return super.dispatchTouchEvent(ev)
     }
 
-    fun resolveActivityNavController(): NavController? =
-        navControllerState ?: if (::navHelper.isInitialized) navHelper.resolveNavController() else null
-
     fun isPersistentBrowserVisible(): Boolean =
         if (::navHelper.isInitialized) navHelper.isBrowserFragmentAttachedAndVisible() else isBrowserFragmentVisible
 
-    fun navigateFromMenu(destinationId: Int) {
-        val controller = resolveActivityNavController()
-        HomeIntentRouter.navigateFromMenu(this, controller, destinationId)
+    fun navigateFromMenu(route: UhRoute) {
+        HomeIntentRouter.navigateFromMenu(this, appRouter, route)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::navHelper.isInitialized) navHelper.syncSnapshot(navControllerState)
+        if (::navHelper.isInitialized) navHelper.syncSnapshot()
         PackageInstallerStager.resumePendingInstallIfPossible(this)
         window?.setBackgroundDrawable(ColorDrawable(ThemePrefs.resolveBackgroundColorInt(this)))
         val app = application as? UHApp ?: return
@@ -353,8 +373,8 @@ class HomeActivity : AppCompatActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         if (!::pipController.isInitialized) return
-        val onBrowser = navControllerState?.currentDestination?.id == R.id.browserFragment ||
-            trackedDestinationId == R.id.browserFragment ||
+        val onBrowser = appRouter.currentRoute is UhRoute.Browser ||
+            trackedRoute is UhRoute.Browser ||
             (::navHelper.isInitialized && navHelper.isBrowserFragmentAttachedAndVisible())
         pipController.tryEnterPipIfVideoPlaying(onBrowser)
     }
@@ -368,11 +388,10 @@ class HomeActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        mountNavHost = true
+        mountHostLayers = true
         if (!isCoreReady) warmupCoordinator.warmImmediatelyIfNeeded()
-        val controller = navControllerState
-        if (isCoreReady && controller != null) {
-            HomeIntentRouter.handleIntent(this, intent, controller, browserViewModel)
+        if (isCoreReady) {
+            HomeIntentRouter.handleIntent(this, intent, appRouter, browserViewModel)
         } else {
             pendingStartupIntent = intent
         }

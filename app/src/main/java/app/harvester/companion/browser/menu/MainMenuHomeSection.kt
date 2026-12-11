@@ -29,7 +29,7 @@ internal fun MainMenuHomeContent(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         MenuQuickStripRow(
             onHistory = onHistory,
@@ -38,9 +38,15 @@ internal fun MainMenuHomeContent(
             onNewPrivateTab = onNewPrivateTab
         )
 
+        MenuSettingsPillFooter(
+            showUpdateBadge = showUpdateBadge,
+            onClick = onSettings,
+        )
+
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = menuCardBorder(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -77,10 +83,5 @@ internal fun MainMenuHomeContent(
                 )
             }
         }
-
-        MenuSettingsPillFooter(
-            showUpdateBadge = showUpdateBadge,
-            onClick = onSettings,
-        )
     }
 }

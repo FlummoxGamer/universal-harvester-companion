@@ -71,5 +71,5 @@ Landroidx/compose/ui/platform/AndroidComposeView;
 HSPLandroidx/compose/ui/platform/AndroidComposeView;->**(**)**
 Landroidx/fragment/app/FragmentManager;
 HSPLandroidx/fragment/app/FragmentManager;->**(**)**
-Landroidx/navigation/NavController;
-HSPLandroidx/navigation/NavController;->**(**)**
+Lapp/harvester/companion/home/host/UhAppRouter;
+HSPLapp/harvester/companion/home/host/UhAppRouter;->**(**)**

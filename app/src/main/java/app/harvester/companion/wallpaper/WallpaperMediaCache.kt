@@ -194,6 +194,8 @@ object WallpaperMediaCache {
                 retriever.setDataSource(dataSource)
                 val bmp = extractFrameScaled(retriever, timeMs)
                 if (bmp != null) return bmp
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
                 // Fall through to next mirror or compact head probe
             } finally {

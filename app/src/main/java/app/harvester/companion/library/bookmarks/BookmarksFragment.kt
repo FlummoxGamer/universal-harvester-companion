@@ -3,10 +3,6 @@ package app.harvester.companion.library.bookmarks
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -54,17 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.bundleOf
-import androidx.fragment.app.Fragment
-import androidx.fragment.compose.content
-import androidx.navigation.NavOptions
-import androidx.navigation.fragment.findNavController
 import app.harvester.companion.R
 import app.harvester.companion.ShortcutStore
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.settings.components.UhSettingsScaffold
-import app.harvester.companion.theme.UHTheme
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -74,45 +64,6 @@ import mozilla.components.concept.storage.BookmarkInfo
 import mozilla.components.concept.storage.BookmarkNode
 import mozilla.components.concept.storage.BookmarkNodeType
 import app.harvester.companion.theme.UhIconId
-
-class BookmarksFragment : Fragment() {
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = content {
-        UHTheme {
-            BookmarksScreen(
-                onNavigateBack = {
-                    try {
-                        if (!findNavController().popBackStack()) {
-                            activity?.onBackPressedDispatcher?.onBackPressed()
-                        }
-                    } catch (e: Exception) {
-                        UHLog.throwable("ui_error", "Failed navigating back from BookmarksFragment", e)
-                        activity?.onBackPressedDispatcher?.onBackPressed()
-                    }
-                },
-                onOpenUrl = { url ->
-                    val components = (requireContext().applicationContext as UHApp).components
-                    components.useCases.sessionUseCases.loadUrl(url)
-                    try {
-                        val navController = findNavController()
-                        if (!navController.popBackStack(R.id.browserFragment, false)) {
-                            val options = NavOptions.Builder()
-                                .setPopUpTo(R.id.bookmarksFragment, true)
-                                .build()
-                            navController.navigate(R.id.browserFragment, bundleOf("url" to url), options)
-                        }
-                    } catch (e: Exception) {
-                        UHLog.throwable("ui_error", "Failed navigating from Bookmarks to browser for $url", e)
-                    }
-                }
-            )
-        }
-    }
-}
 
 @Composable
 fun BookmarksScreen(

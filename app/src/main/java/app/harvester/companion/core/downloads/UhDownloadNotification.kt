@@ -194,18 +194,20 @@ internal object UhDownloadNotification {
     }
 
     fun isChannelEnabled(context: Context): Boolean {
-        val notificationManager: NotificationManager = context.getSystemService()!!
+        val notificationManager: NotificationManager = context.applicationContext.getSystemService() ?: return false
         if (!notificationManager.areNotificationsEnabled()) return false
-        val channel = notificationManager.getNotificationChannel(ensureChannelExists(context))
+        val channel = notificationManager.getNotificationChannel(ensureChannelExists(context)) ?: return true
         return channel.importance != IMPORTANCE_NONE
     }
 
     private fun ensureChannelExists(context: Context): String {
         if (!channelCreated) {
-            val notificationManager: NotificationManager = context.getSystemService()!!
-            val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
-            notificationManager.createNotificationChannel(channel)
-            channelCreated = true
+            val notificationManager: NotificationManager? = context.applicationContext.getSystemService()
+            if (notificationManager != null) {
+                val channel = NotificationChannel(NOTIFICATION_CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
+                notificationManager.createNotificationChannel(channel)
+                channelCreated = true
+            }
         }
         return NOTIFICATION_CHANNEL_ID
     }
@@ -254,10 +256,11 @@ private fun DownloadState.getPercent(): Int? {
 }
 
 internal fun DownloadState.getProgress(fileSizeFormatter: UhFileSizeFormatter): String {
-    return if (isIndeterminate()) {
+    val total = contentLength?.takeIf { it > 0L }
+    return if (total == null) {
         fileSizeFormatter.formatSizeInBytes(currentBytesCopied)
     } else {
-        "${fileSizeFormatter.formatSizeInBytes(currentBytesCopied)} / ${fileSizeFormatter.formatSizeInBytes(contentLength!!)}"
+        "${fileSizeFormatter.formatSizeInBytes(currentBytesCopied)} / ${fileSizeFormatter.formatSizeInBytes(total)}"
     }
 }
 

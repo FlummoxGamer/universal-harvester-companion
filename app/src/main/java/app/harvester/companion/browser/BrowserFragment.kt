@@ -37,7 +37,6 @@ class BrowserFragment : Fragment() {
     }
 
     private var _viewport: BrowserViewportViews? = null
-    private val viewport get() = _viewport!!
 
     private val viewModel: BrowserViewModel by activityViewModels()
     private val downloadCoordinator = BrowserDownloadCoordinator(this)
@@ -226,10 +225,11 @@ class BrowserFragment : Fragment() {
             scrollCoordinator = it
             viewModel.attachScrollTouchListener(it)
         }
+        val vp = _viewport ?: return
         val engineAndroidView = engineView.asView()
-        viewport.swipeRefresh.addView(engineAndroidView)
+        vp.swipeRefresh.addView(engineAndroidView)
         if (!isHostVisible || viewModel.isEditing.value || isHidden) {
-            viewport.swipeRefresh.visibility = if (isHostVisible) View.VISIBLE else View.INVISIBLE
+            vp.swipeRefresh.visibility = if (isHostVisible) View.VISIBLE else View.INVISIBLE
             surface.setEngineViewportVisible(
                 visible = false,
                 compositor = compositor,
@@ -238,7 +238,7 @@ class BrowserFragment : Fragment() {
         }
 
         val initialBg = ThemePrefs.resolveBackgroundColorInt(context)
-        viewport.swipeRefresh.setBackgroundColor(initialBg)
+        vp.swipeRefresh.setBackgroundColor(initialBg)
         engineAndroidView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         val initialTab = components.store.state.selectedTab
         compositor.applyClearColor(initialTab, initialBg)
@@ -270,11 +270,11 @@ class BrowserFragment : Fragment() {
                 }
             }
         }
-        viewport.browserLayout.addView(overlayComposeView)
+        vp.browserLayout.addView(overlayComposeView)
 
         featureHost.setup(
-            rootView = viewport.root,
-            swipeRefresh = viewport.swipeRefresh,
+            rootView = vp.root,
+            swipeRefresh = vp.swipeRefresh,
             components = components,
             engineView = engineView,
         )
@@ -308,7 +308,7 @@ class BrowserFragment : Fragment() {
         )
 
         BrowserWindowController.installWindowInsets(
-            browserLayout = viewport.browserLayout,
+            browserLayout = vp.browserLayout,
             viewModel = viewModel,
             components = components,
             isExitingProvider = ::isTransitioningOut,

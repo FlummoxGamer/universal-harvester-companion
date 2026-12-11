@@ -15,7 +15,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.LifecycleCoroutineScope
 import app.harvester.companion.GeckoWebExtensionBridge
 import app.harvester.companion.HomeActivity
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
@@ -41,30 +40,31 @@ internal data class HomeSystemBarOverrides(
 @Composable
 internal fun resolveHomeSystemBarOverrides(
     context: android.content.Context,
-    mountNavHost: Boolean,
+    mountHostLayers: Boolean,
     isCoreReady: Boolean,
     showComposeSplash: Boolean,
-    currentDestId: Int?,
+    currentRoute: UhRoute,
     isBrowserFragmentVisible: Boolean,
+    isHoldingHomeForFirstPaint: Boolean,
     isEditing: Boolean,
 ): HomeSystemBarOverrides {
-    val wallpaperState = if (mountNavHost) {
+    val wallpaperState = if (mountHostLayers) {
         WallpaperStore.wallpaperFlow(context).collectAsState().value
     } else {
         null
     }
-    val readerState = if (mountNavHost) {
+    val readerState = if (mountHostLayers) {
         ReaderModeManager.state.collectAsState().value
     } else {
         null
     }
-    val isOnBrowser = (currentDestId == R.id.browserFragment || isBrowserFragmentVisible) && !isEditing
-    val isOnHome = !isOnBrowser && (currentDestId == R.id.homeFragment || currentDestId == null) && !isEditing
+    val isOnBrowser = (currentRoute is UhRoute.Browser || isBrowserFragmentVisible) && !isHoldingHomeForFirstPaint && !isEditing
+    val isOnHome = !isOnBrowser && (currentRoute is UhRoute.Home || isHoldingHomeForFirstPaint) && !isEditing
     val isInReader = isOnBrowser && readerState?.isActive == true
 
     val pageThemeState by GeckoWebExtensionBridge.pageThemeColor.collectAsState()
     val app = context.applicationContext as? UHApp
-    val activeTabUrl = if (mountNavHost && isCoreReady && app != null) {
+    val activeTabUrl = if (mountHostLayers && isCoreReady && app != null) {
         val tabUrlFlow = remember(app) {
             app.components.store.stateFlow
                 .map { state -> state.selectedTab?.content?.url.orEmpty() }
@@ -74,8 +74,8 @@ internal fun resolveHomeSystemBarOverrides(
     } else {
         ""
     }
-    val isBarBottom = if (mountNavHost) SettingsPrefs.addressBarBottomFlow(context).collectAsState().value else false
-    val landscapeStripEnabled = if (mountNavHost) SettingsPrefs.tabLandscapeStripFlow(context).collectAsState().value else false
+    val isBarBottom = if (mountHostLayers) SettingsPrefs.addressBarBottomFlow(context).collectAsState().value else false
+    val landscapeStripEnabled = if (mountHostLayers) SettingsPrefs.tabLandscapeStripFlow(context).collectAsState().value else false
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val showingTopLandscapeStrip = isLandscape && landscapeStripEnabled && isBarBottom
     val matchedPageColor = if (isOnBrowser && !isInReader && !showingTopLandscapeStrip) {
@@ -127,10 +127,10 @@ internal class HomeToolbarGestureTracker(
 
     fun onTouchEvent(
         ev: MotionEvent,
-        currentDestinationId: Int?,
+        isOnBrowser: Boolean,
         isInPipMode: Boolean,
     ) {
-        val onBrowser = currentDestinationId == R.id.browserFragment
+        val onBrowser = isOnBrowser
         val readerActive = ReaderModeManager.state.value.isActive
         if (!onBrowser ||
             !browserViewModel.isAutoHideBarEnabled.value ||

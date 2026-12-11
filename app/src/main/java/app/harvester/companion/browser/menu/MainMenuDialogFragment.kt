@@ -33,7 +33,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.activityViewModels
 import app.harvester.companion.HomeActivity
-import app.harvester.companion.R
 import app.harvester.companion.SessionRecorder
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
@@ -42,6 +41,7 @@ import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.browser.webapp.WebAppStore
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.privacy.UhShieldEngine
 import app.harvester.companion.settings.SettingsActivity
 import app.harvester.companion.settings.addons.ExtensionsActivity
@@ -87,11 +87,11 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
         }
     }
 
-    private fun navigateSafe(destinationId: Int) {
+    private fun navigateSafe(route: UhRoute) {
         val hostActivity = activity as? HomeActivity
         dismissAllowingStateLoss()
         if (hostActivity != null) {
-            hostActivity.navigateFromMenu(destinationId)
+            hostActivity.navigateFromMenu(route)
         } else {
             UHLog.e("ui_error", "MainMenu failed to navigate: HomeActivity unavailable.")
         }
@@ -148,24 +148,24 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(34.dp, 4.dp)
+                                        .size(36.dp, 4.dp)
                                         .clip(RoundedCornerShape(2.dp))
-                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.32f))
                                 )
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(10.dp))
 
                                 if (isHome) {
                                     MainMenuHomeContent(
                                         isCaptureActive = isCaptureActive,
                                         showUpdateBadge = showUpdateBadge,
-                                        onHistory = { navigateSafe(R.id.historyFragment) },
-                                        onDownloads = { navigateSafe(R.id.downloadsFragment) },
-                                        onBookmarks = { navigateSafe(R.id.bookmarksFragment) },
+                                        onHistory = { navigateSafe(UhRoute.History) },
+                                        onDownloads = { navigateSafe(UhRoute.Downloads) },
+                                        onBookmarks = { navigateSafe(UhRoute.Bookmarks) },
                                         onNewPrivateTab = {
                                             dismissAllowingStateLoss()
                                             browserViewModel.openNewPrivateTab()
-                                            navigateSafe(R.id.homeFragment)
+                                            navigateSafe(UhRoute.Home)
                                         },
                                         onCaptureTools = {
                                             dismissAllowingStateLoss()
@@ -244,13 +244,13 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                                                 startActivity(Intent.createChooser(intent, "Share"))
                                             }
                                         },
-                                        onHistory = { navigateSafe(R.id.historyFragment) },
-                                        onDownloads = { navigateSafe(R.id.downloadsFragment) },
-                                        onBookmarks = { navigateSafe(R.id.bookmarksFragment) },
+                                        onHistory = { navigateSafe(UhRoute.History) },
+                                        onDownloads = { navigateSafe(UhRoute.Downloads) },
+                                        onBookmarks = { navigateSafe(UhRoute.Bookmarks) },
                                         onNewPrivateTab = {
                                             dismissAllowingStateLoss()
                                             browserViewModel.openNewPrivateTab()
-                                            navigateSafe(R.id.homeFragment)
+                                            navigateSafe(UhRoute.Home)
                                         },
                                         onTranslate = {
                                             dismissAllowingStateLoss()
@@ -317,7 +317,7 @@ class MainMenuDialogFragment : BottomSheetDialogFragment() {
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.height(4.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                             }
                         }
                     }

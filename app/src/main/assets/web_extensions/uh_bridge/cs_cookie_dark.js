@@ -110,7 +110,7 @@
 
     function runCookieBannerAutoReject() {
         if (!isTopFrame || cookieBannerRejected) return;
-        if (C.isUserScrolling && C.isUserScrolling()) return;
+        if ((C.isUserInteracting && C.isUserInteracting()) || (C.isUserScrolling && C.isUserScrolling())) return;
         if (searchAndClickRejectInRoot(document, 0)) {
             cookieBannerRejected = true;
             if (cookieBannerObserver) {
@@ -213,6 +213,9 @@
         C.setupProceduralCosmetics(elemhide ? [] : (cfg.procedural || []), shieldOn && !elemhide);
         if (C.applySmartDarkMode) {
             C.applySmartDarkMode(cfg.forceDarkWeb === true, cfg.enhanceDark === true, cfg.darkBypassed === true);
+        }
+        if (C.syncThemeColorObserver) {
+            C.syncThemeColorObserver();
         }
         if (C.ensureScriptletsLoaded) {
             C.ensureScriptletsLoaded(cfg);

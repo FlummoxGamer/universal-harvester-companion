@@ -1,9 +1,5 @@
 package app.harvester.companion.library.history
 
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -41,16 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.os.bundleOf
-import androidx.fragment.app.Fragment
-import androidx.fragment.compose.content
-import androidx.navigation.NavOptions
-import androidx.navigation.fragment.findNavController
-import app.harvester.companion.R
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.settings.components.UhSettingsScaffold
-import app.harvester.companion.theme.UHTheme
 import app.harvester.companion.utils.SearchHistoryUtils
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -60,45 +49,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mozilla.components.concept.storage.VisitInfo
 import app.harvester.companion.theme.UhIconId
-
-class HistoryFragment : Fragment() {
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = content {
-        UHTheme {
-            HistoryScreen(
-                onNavigateBack = {
-                    try {
-                        if (!findNavController().popBackStack()) {
-                            activity?.onBackPressedDispatcher?.onBackPressed()
-                        }
-                    } catch (e: Exception) {
-                        UHLog.throwable("ui_error", "Failed navigating back from HistoryFragment", e)
-                        activity?.onBackPressedDispatcher?.onBackPressed()
-                    }
-                },
-                onOpenUrl = { url ->
-                    val components = (requireContext().applicationContext as UHApp).components
-                    components.useCases.sessionUseCases.loadUrl(url)
-                    try {
-                        val navController = findNavController()
-                        if (!navController.popBackStack(R.id.browserFragment, false)) {
-                            val options = NavOptions.Builder()
-                                .setPopUpTo(R.id.historyFragment, true)
-                                .build()
-                            navController.navigate(R.id.browserFragment, bundleOf("url" to url), options)
-                        }
-                    } catch (e: Exception) {
-                        UHLog.throwable("ui_error", "Failed navigating from History to browser for $url", e)
-                    }
-                }
-            )
-        }
-    }
-}
 
 @Composable
 fun HistoryScreen(

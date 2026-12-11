@@ -70,86 +70,9 @@ internal fun MainMenuBrowserContent(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Row 1: Compact Nav + Inline Zoom Strip
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            MenuNavIconBtn(
-                iconRes = UhIconId.UH_IC_BACK_24,
-                contentDesc = "Back",
-                enabled = canGoBack,
-                onClick = onBack,
-                modifier = Modifier.weight(1f)
-            )
-            MenuNavIconBtn(
-                iconRes = UhIconId.UH_IC_FORWARD_24,
-                contentDesc = "Forward",
-                enabled = canGoForward,
-                onClick = onForward,
-                modifier = Modifier.weight(1f)
-            )
-            MenuNavIconBtn(
-                iconRes = if (isLoading) R.drawable.uh_ic_close_24 else UhIconId.UH_IC_RELOAD_24,
-                contentDesc = if (isLoading) "Stop" else "Reload",
-                enabled = true,
-                onClick = onReloadOrStop,
-                modifier = Modifier.weight(1f)
-            )
-            MenuNavIconBtn(
-                iconRes = if (isBookmarked) UhIconId.UH_IC_BOOKMARK_FILL_24 else UhIconId.UH_IC_BOOKMARK_24,
-                contentDesc = if (isBookmarked) "Remove Bookmark" else "Bookmark",
-                enabled = true,
-                tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                onClick = onBookmark,
-                modifier = Modifier.weight(1f)
-            )
-            MenuNavIconBtn(
-                iconRes = UhIconId.UH_IC_SHARE_24,
-                contentDesc = "Share",
-                enabled = true,
-                onClick = onShare,
-                modifier = Modifier.weight(1f)
-            )
-
-            Box(
-                modifier = Modifier
-                    .padding(horizontal = 4.dp)
-                    .width(1.dp)
-                    .height(22.dp)
-                    .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
-            )
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 3.dp, vertical = 2.dp)
-            ) {
-                MenuInlineZoomButton("−") { onZoomStep(-10) }
-                Text(
-                    text = "$zoomPercent%",
-                    color = if (zoomPercent != 100) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable(onClick = onZoomClick)
-                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                )
-                MenuInlineZoomButton("+") { onZoomStep(10) }
-            }
-        }
-
-        // Row 2: 4-Tile Quick Library Strip
+        // Row 1: 4-Tile Quick Library Strip
         MenuQuickStripRow(
             onHistory = onHistory,
             onDownloads = onDownloads,
@@ -157,10 +80,17 @@ internal fun MainMenuBrowserContent(
             onNewPrivateTab = onNewPrivateTab
         )
 
+        // Row 2: Full-Width Settings Pill directly below top 4 icons
+        MenuSettingsPillFooter(
+            showUpdateBadge = showUpdateBadge,
+            onClick = onSettings,
+        )
+
         // Row 3: Compact 4x2 Action Grid
         Surface(
             shape = RoundedCornerShape(18.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = menuCardBorder(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
@@ -196,15 +126,16 @@ internal fun MainMenuBrowserContent(
                     MenuCompactGridTile(
                         iconRes = UhIconId.UH_IC_PLUS_24,
                         label = addToHomeLabel,
-                        isActive = isPwaInstallable,
+                        isActive = false,
                         modifier = Modifier.weight(1f),
                         onClick = onAddToHome
                     )
                 }
 
                 HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                    thickness = 0.75.dp,
+                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.12f)
                 )
 
                 Row(
@@ -246,6 +177,7 @@ internal fun MainMenuBrowserContent(
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
+            border = menuCardBorder(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -262,7 +194,7 @@ internal fun MainMenuBrowserContent(
                 MenuFooterActionButton(
                     iconRes = R.drawable.uh_ic_reader_mode_24,
                     label = if (isReaderActive) "Exit Reader" else "UH Reader",
-                    tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (isReaderActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f),
                     onClick = onToggleReaderMode
                 )
@@ -283,10 +215,86 @@ internal fun MainMenuBrowserContent(
             }
         }
 
-        // Row 5: Full-Width Settings Pill
-        MenuSettingsPillFooter(
-            showUpdateBadge = showUpdateBadge,
-            onClick = onSettings,
-        )
+        // Row 5 (Bottom Thumb Bar): Existing Compact Nav + Inline Zoom Strip moved intact
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = menuCardBorder(),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MenuNavIconBtn(
+                    iconRes = UhIconId.UH_IC_BACK_24,
+                    contentDesc = "Back",
+                    enabled = canGoBack,
+                    onClick = onBack,
+                    modifier = Modifier.weight(1f)
+                )
+                MenuNavIconBtn(
+                    iconRes = UhIconId.UH_IC_FORWARD_24,
+                    contentDesc = "Forward",
+                    enabled = canGoForward,
+                    onClick = onForward,
+                    modifier = Modifier.weight(1f)
+                )
+                MenuNavIconBtn(
+                    iconRes = if (isLoading) R.drawable.uh_ic_close_24 else UhIconId.UH_IC_RELOAD_24,
+                    contentDesc = if (isLoading) "Stop" else "Reload",
+                    enabled = true,
+                    onClick = onReloadOrStop,
+                    modifier = Modifier.weight(1f)
+                )
+                MenuNavIconBtn(
+                    iconRes = if (isBookmarked) UhIconId.UH_IC_BOOKMARK_FILL_24 else UhIconId.UH_IC_BOOKMARK_24,
+                    contentDesc = if (isBookmarked) "Remove Bookmark" else "Bookmark",
+                    enabled = true,
+                    tint = if (isBookmarked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    onClick = onBookmark,
+                    modifier = Modifier.weight(1f)
+                )
+                MenuNavIconBtn(
+                    iconRes = UhIconId.UH_IC_SHARE_24,
+                    contentDesc = "Share",
+                    enabled = true,
+                    onClick = onShare,
+                    modifier = Modifier.weight(1f)
+                )
+
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .width(1.dp)
+                        .height(22.dp)
+                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+                )
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(horizontal = 3.dp, vertical = 2.dp)
+                ) {
+                    MenuInlineZoomButton("−") { onZoomStep(-10) }
+                    Text(
+                        text = "$zoomPercent%",
+                        color = if (zoomPercent != 100) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClick = onZoomClick)
+                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                    )
+                    MenuInlineZoomButton("+") { onZoomStep(10) }
+                }
+            }
+        }
     }
 }

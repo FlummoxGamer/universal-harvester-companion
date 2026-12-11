@@ -216,22 +216,37 @@
     }
 
     let lastUserScrollAt = 0;
+    let lastUserInteractAt = 0;
     let collapseTimer = 0;
     const markScroll = () => {
-        lastUserScrollAt = performance.now();
+        const now = performance.now();
+        lastUserScrollAt = now;
+        lastUserInteractAt = now;
+    };
+    const markInteract = () => {
+        lastUserInteractAt = performance.now();
     };
     try {
-        window.addEventListener("scroll", markScroll, { passive: true });
+        window.addEventListener("scroll", markScroll, { passive: true, capture: true });
+        window.addEventListener("pointerdown", markInteract, { passive: true, capture: true });
+        window.addEventListener("touchstart", markInteract, { passive: true, capture: true });
+        window.addEventListener("keydown", markInteract, { passive: true, capture: true });
+        window.addEventListener("input", markInteract, { passive: true, capture: true });
+        window.addEventListener("click", markInteract, { passive: true, capture: true });
     } catch (_e) {}
 
     function isUserScrolling() {
         return (performance.now() - lastUserScrollAt) < 280;
     }
 
+    function isUserInteracting() {
+        return (performance.now() - lastUserInteractAt) < 320;
+    }
+
     let lastSweepAt = 0;
 
     function scanAndCollapseAdBanners(rootNode) {
-        if (C.isCompatOrPaused() || isUserScrolling()) return;
+        if (C.isCompatOrPaused() || isUserInteracting() || isUserScrolling()) return;
         const shieldOn = C.pageProtectState && (C.pageProtectState.shieldLevel || 0) > 0;
         if (!shieldOn && C.blockedUrls.size === 0) return;
         const scope = rootNode && rootNode.querySelectorAll ? rootNode : document;
@@ -283,13 +298,13 @@
         collapseTimer = setTimeout(() => {
             collapseTimer = 0;
             if (C.isCompatOrPaused()) return;
-            if (isUserScrolling()) {
+            if (isUserInteracting() || isUserScrolling()) {
                 scheduleCollapseSweep();
                 return;
             }
             const runSweep = () => {
                 collapseRaf = 0;
-                if (C.isCompatOrPaused() || isUserScrolling()) return;
+                if (C.isCompatOrPaused() || isUserInteracting() || isUserScrolling()) return;
                 lastSweepAt = performance.now();
                 if (C.runRemoveSelectors) C.runRemoveSelectors();
                 scanAndCollapseAdBanners(document);
@@ -317,7 +332,9 @@
     }, true);
 
     C.getLastUserScrollAt = () => lastUserScrollAt;
+    C.getLastUserInteractAt = () => lastUserInteractAt;
     C.isUserScrolling = isUserScrolling;
+    C.isUserInteracting = isUserInteracting;
     C.scanAndCollapseAdBanners = scanAndCollapseAdBanners;
     C.scheduleCollapseSweep = scheduleCollapseSweep;
     C.collapseElement = collapseElement;

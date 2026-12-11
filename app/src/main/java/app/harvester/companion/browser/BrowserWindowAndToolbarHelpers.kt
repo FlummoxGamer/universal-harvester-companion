@@ -3,15 +3,11 @@ package app.harvester.companion.browser
 import android.content.res.Configuration
 import android.view.View
 import android.view.WindowManager
-import androidx.activity.OnBackPressedCallback
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
-import androidx.navigation.fragment.NavHostFragment
-import app.harvester.companion.R
 import app.harvester.companion.browser.reader.ReaderModeManager
 import app.harvester.companion.components.Components
 import java.util.concurrent.atomic.AtomicInteger
@@ -240,49 +236,6 @@ internal object BrowserWindowController {
             insets
         }
         ViewCompat.requestApplyInsets(browserLayout)
-    }
-
-    fun installBackPressedCallback(
-        fragment: Fragment,
-        viewModel: BrowserViewModel,
-        components: Components,
-        onHandlePageBack: () -> Boolean,
-    ) {
-        val backCallback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (viewModel.isEditing.value) {
-                    viewModel.exitEditMode()
-                    return
-                }
-                if (viewModel.wasEditModeRecentlyDismissed()) {
-                    return
-                }
-                if (viewModel.showFindInPage.value) {
-                    viewModel.closeFindInPage(components.store.state.selectedTabId)
-                    return
-                }
-                if (viewModel.showZoomBar.value) {
-                    viewModel.closeZoomBar()
-                    return
-                }
-                if (onHandlePageBack()) {
-                    return
-                }
-                val nav = (fragment.activity as? app.harvester.companion.HomeActivity)
-                    ?.resolveActivityNavController()
-                    ?: runCatching { NavHostFragment.findNavController(fragment) }.getOrNull()
-                if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
-                    if (!nav.popBackStack(R.id.homeFragment, false)) {
-                        runCatching { nav.navigate(R.id.homeFragment) }
-                    }
-                    return
-                }
-                isEnabled = false
-                fragment.requireActivity().onBackPressedDispatcher.onBackPressed()
-                isEnabled = true
-            }
-        }
-        fragment.requireActivity().onBackPressedDispatcher.addCallback(fragment.viewLifecycleOwner, backCallback)
     }
 
     fun updateKeepScreenOn(activity: FragmentActivity?, keepOn: Boolean) {

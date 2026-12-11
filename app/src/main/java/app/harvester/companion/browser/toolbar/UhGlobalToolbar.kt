@@ -17,14 +17,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import android.content.ContextWrapper
+import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavController
-import androidx.navigation.compose.currentBackStackEntryAsState
 import app.harvester.companion.GeckoWebExtensionBridge
-import app.harvester.companion.R
 import app.harvester.companion.SessionRecorder
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHApp
@@ -37,6 +36,8 @@ import app.harvester.companion.browser.tabs.PrivateLockManager
 import app.harvester.companion.browser.tabs.TabGroupStore
 import app.harvester.companion.browser.tabs.TabMetaStore
 import app.harvester.companion.browser.translate.UhTranslationManager
+import app.harvester.companion.home.host.UhAppRouter
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.privacy.UhNavigationCompatState
 import app.harvester.companion.search.UhSearchViewModel
 import app.harvester.companion.search.ui.UhSearchScreen
@@ -52,7 +53,7 @@ import java.net.URI
 @Composable
 fun UhGlobalToolbar(
     viewModel: BrowserViewModel,
-    navController: NavController,
+    router: UhAppRouter,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -96,29 +97,20 @@ fun UhGlobalToolbar(
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     val activePopupExtension = browserState.extensions.values.firstOrNull { it.popupSession != null }
-    val searchViewModel: UhSearchViewModel = viewModel()
+    val searchViewModel: UhSearchViewModel = remember(context) {
+        val owner = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<ComponentActivity>()
+            .first()
+        ViewModelProvider(owner)[UhSearchViewModel::class.java]
+    }
     var showSearchEnginePicker by remember { mutableStateOf(false) }
 
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    var listenerDestId by remember(navController) {
-        mutableStateOf(navController.currentDestination?.id)
-    }
-    DisposableEffect(navController) {
-        val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
-            listenerDestId = destination.id
-        }
-        navController.addOnDestinationChangedListener(listener)
-        listenerDestId = navController.currentDestination?.id
-        onDispose { navController.removeOnDestinationChangedListener(listener) }
-    }
-    val currentDestinationId = backStackEntry?.destination?.id ?: listenerDestId
-    val hasVisibleBrowserFragment = remember(backStackEntry, listenerDestId, isHostResumed) {
-        (context as? app.harvester.companion.HomeActivity)?.isPersistentBrowserVisible() == true
-    }
-    val effectiveDestinationId = currentDestinationId
-        ?: if (hasVisibleBrowserFragment) R.id.browserFragment else R.id.homeFragment
-    val isBrowser = effectiveDestinationId == R.id.browserFragment
-    val isHome = !isBrowser && effectiveDestinationId == R.id.homeFragment
+    val backStack by router.backStack.collectAsState()
+    val currentRoute = backStack.lastOrNull() ?: UhRoute.Home
+    val isHoldingHomeForFirstPaint by viewModel.isHoldingHomeForFirstPaint.collectAsState()
+    val isBrowser = currentRoute is UhRoute.Browser
+    val isHome = currentRoute is UhRoute.Home
+    val isVisuallyHome = isHome || isHoldingHomeForFirstPaint
 
     LaunchedEffect(selectedTab?.id, selectedTab?.content?.url, selectedTab?.translationsState) {
         UhTranslationManager.syncFromGeckoTabState(
@@ -130,7 +122,7 @@ fun UhGlobalToolbar(
 
     LaunchedEffect(isEditing, searchEngine.id, isBrowser) {
         if (isEditing) {
-            searchViewModel.onQueryChanged(editText, isBarBottom, showCurrentTab = isBrowser)
+            searchViewModel.onQueryChanged(editText, isBarBottom, showCurrentTab = isBrowser && !isHoldingHomeForFirstPaint)
         }
     }
 
@@ -145,12 +137,13 @@ fun UhGlobalToolbar(
     val pendingUrl by viewModel.pendingUrl.collectAsState()
     val liveNavTarget by UhNavigationCompatState.liveNavigationTarget.collectAsState()
     val rawTabUrl = selectedTab?.content?.url.orEmpty()
-    val isPageLoading = isBrowser && (selectedTab?.content?.loading == true)
+    val isPageLoading = isBrowser && (selectedTab?.content?.loading == true || isHoldingHomeForFirstPaint)
     val displayUrl = if (isBrowser) {
         UhNavigationCompatState.resolveEffectiveDisplayUrl(rawTabUrl, isPageLoading, pendingUrl, liveNavTarget)
     } else ""
     val pageTitle = if (isBrowser) (selectedTab?.content?.title ?: "") else ""
-    val pageProgress = if (isBrowser) (selectedTab?.content?.progress ?: 0) else 0
+    val rawProgress = if (isBrowser) (selectedTab?.content?.progress ?: 0) else 0
+    val pageProgress = if (isHoldingHomeForFirstPaint) rawProgress.coerceAtLeast(16) else rawProgress
     val isDesktopMode = isBrowser && (selectedTab?.content?.desktopMode == true)
     val isPrivateMode = selectedTab?.content?.private == true
     val modeTabCount = browserState.tabs.count { it.content.private == isPrivateMode }
@@ -254,7 +247,7 @@ fun UhGlobalToolbar(
         components = components,
         viewModel = viewModel,
         searchViewModel = searchViewModel,
-        navController = navController,
+        router = router,
         browserState = browserState,
         selectedTab = selectedTab,
         isBrowser = isBrowser,
@@ -350,7 +343,7 @@ fun UhGlobalToolbar(
                 activeGroupMembers = activeGroupMembers,
                 actions = actions,
                 isBrowser = isBrowser,
-                isHome = isHome,
+                isHome = isVisuallyHome,
                 isBarBottom = isBarBottom,
                 isPrivateMode = isPrivateMode,
                 isPageLoading = isPageLoading,
@@ -397,7 +390,7 @@ fun UhGlobalToolbar(
     UhGlobalToolbarModals(
         viewModel = viewModel,
         components = components,
-        navController = navController,
+        router = router,
         selectedTab = selectedTab,
         displayUrl = displayUrl,
         pageTitle = pageTitle,

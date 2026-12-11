@@ -41,8 +41,8 @@ android {
     //    - Add all new Compose-only icons to theme/UhIcons.kt (`UhIconId` + `uhIconPainter(...)`)
     //      instead of creating new single-icon XML drawables; use XML drawables ONLY for Android
     //      system APIs (Notifications, PiP, Launcher, Splash). Never add new XML layouts.
-    versionCode = 261
-    versionName = "2.4.191"
+    versionCode = 262
+    versionName = "2.4.192"
 
     buildConfigField("String", "AMO_BASE_URL", "\"https://addons.mozilla.org\"")
     buildConfigField("String", "AMO_COLLECTION_NAME", "\"Extensions-for-Android\"")
@@ -222,15 +222,12 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.fragment:fragment-ktx:1.8.2")
-    implementation("androidx.navigation:navigation-compose:2.7.7")
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     implementation("androidx.room:room-paging:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")
     implementation("androidx.paging:paging-runtime-ktx:3.2.1")
     implementation("androidx.fragment:fragment-compose:1.8.2")
-    implementation("androidx.navigation:navigation-fragment-ktx:2.7.7")
-    implementation("androidx.navigation:navigation-ui-ktx:2.7.7")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.2.0")
     implementation("androidx.activity:activity-ktx:1.9.2")

@@ -3,11 +3,11 @@ package app.harvester.companion.browser.toolbar
 import android.content.Context
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.navigation.NavController
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.home.host.UhAppRouter
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.browser.menu.MainMenuDialogFragment
 import app.harvester.companion.browser.tabs.ClosedTabRecord
 import app.harvester.companion.browser.tabs.HomeTabLauncher
@@ -50,7 +50,7 @@ internal fun buildUhToolbarActions(
     components: Components,
     viewModel: BrowserViewModel,
     searchViewModel: UhSearchViewModel,
-    navController: NavController,
+    router: UhAppRouter,
     browserState: BrowserState,
     selectedTab: TabSessionState?,
     isBrowser: Boolean,
@@ -112,15 +112,14 @@ internal fun buildUhToolbarActions(
             }
             try {
                 viewModel.exitEditMode()
-                val liveDestId = navController.currentDestination?.id
-                val onBrowserNow = isBrowser && liveDestId == R.id.browserFragment
+                val onBrowserNow = isBrowser && router.currentRoute is UhRoute.Browser
                 if (onBrowserNow) {
                     viewModel.setPendingUrl(target)
                     components.useCases.sessionUseCases.loadUrl(target)
                 } else {
                     HomeTabLauncher.openUrlFromHome(
                         context = context,
-                        navController = navController,
+                        router = router,
                         viewModel = viewModel,
                         url = target,
                         isPrivate = isPrivateMode,
@@ -147,9 +146,11 @@ internal fun buildUhToolbarActions(
                     private = openPrivate,
                 )
                 if (!openPrivate) TabHistoryStore.recordTabAccess(newId)
-                if (navController.currentDestination?.id != R.id.browserFragment) {
-                    runCatching { navController.navigate(R.id.action_homeFragment_to_browserFragment) }
-                }
+                val shouldHoldHome = router.currentRoute is UhRoute.Home
+                router.navigateToBrowser(
+                    deferRevealUntilFirstPaint = shouldHoldHome,
+                    targetTabId = newId,
+                )
             } catch (e: Exception) {
                 UHLog.throwable("ui_error", "Failed to open search item in new tab", e)
             }
@@ -173,18 +174,14 @@ internal fun buildUhToolbarActions(
 
     val navigateToHomeSafe: () -> Unit = {
         viewModel.clearPendingUrl()
-        if (navController.currentDestination?.id != R.id.homeFragment) {
-            try {
-                navController.popBackStack(R.id.homeFragment, false)
-            } catch (_: Exception) {}
+        if (router.currentRoute !is UhRoute.Home) {
+            router.navigateToHome()
         }
     }
 
     val navigateToBrowserSafe: () -> Unit = {
-        if (navController.currentDestination?.id != R.id.browserFragment) {
-            try {
-                navController.navigate(R.id.action_homeFragment_to_browserFragment)
-            } catch (_: Exception) {}
+        if (router.currentRoute !is UhRoute.Browser) {
+            router.navigateToBrowser(deferRevealUntilFirstPaint = false)
         }
     }
 

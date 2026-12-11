@@ -20,8 +20,8 @@ import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavController
 import app.harvester.companion.GeckoWebExtensionBridge
+import app.harvester.companion.home.host.UhAppRouter
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.TrackBrowserBlockingOverlay
 import app.harvester.companion.browser.menu.BrowserExtensionsSheet
@@ -46,7 +46,7 @@ import app.harvester.companion.theme.UhIconId
 internal fun UhGlobalToolbarModals(
     viewModel: BrowserViewModel,
     components: Components,
-    navController: NavController,
+    router: UhAppRouter,
     selectedTab: TabSessionState?,
     displayUrl: String,
     pageTitle: String,
@@ -210,7 +210,7 @@ internal fun UhGlobalToolbarModals(
                 } else {
                     HomeTabLauncher.openUrlFromHome(
                         context = context,
-                        navController = navController,
+                        router = router,
                         viewModel = viewModel,
                         url = targetUrl,
                         isPrivate = selectedTab?.content?.private == true,

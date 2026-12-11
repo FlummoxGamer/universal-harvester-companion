@@ -21,9 +21,8 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
-import androidx.navigation.NavController
-import androidx.navigation.fragment.findNavController
 import app.harvester.companion.HomeActivity
+import app.harvester.companion.home.host.UhAppRouter
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.WallpaperStore
@@ -132,20 +131,20 @@ class HomeFragment : Fragment() {
                         wallpaperState = wallpaperState,
                         isWallpaperPlaybackActive = isHomeDestination && !isEditing,
                         onShortcutOpen = { url ->
-                            val nav = resolveNavController() ?: return@HomeScreen
+                            val router = resolveAppRouter() ?: return@HomeScreen
                             HomeTabLauncher.openUrlFromHome(
                                 context = requireContext(),
-                                navController = nav,
+                                router = router,
                                 viewModel = browserViewModel,
                                 url = url,
                                 isPrivate = isPrivateHome,
                             )
                         },
                         onContinueItemOpen = { item ->
-                            val nav = resolveNavController() ?: return@HomeScreen
+                            val router = resolveAppRouter() ?: return@HomeScreen
                             HomeTabLauncher.openContinueItemFromHome(
                                 context = requireContext(),
-                                navController = nav,
+                                router = router,
                                 viewModel = browserViewModel,
                                 url = item.url,
                                 existingTabId = item.openTabId,
@@ -161,10 +160,10 @@ class HomeFragment : Fragment() {
                             ).show()
                         },
                         onContinueItemOpenInNewTab = { item ->
-                            val nav = resolveNavController() ?: return@HomeScreen
+                            val router = resolveAppRouter() ?: return@HomeScreen
                             HomeTabLauncher.openUrlFromHome(
                                 context = requireContext(),
-                                navController = nav,
+                                router = router,
                                 viewModel = browserViewModel,
                                 url = item.url,
                                 isPrivate = isPrivateHome,
@@ -183,9 +182,8 @@ class HomeFragment : Fragment() {
         }
     }
 
-    private fun resolveNavController(): NavController? =
-        (activity as? HomeActivity)?.resolveActivityNavController()
-            ?: runCatching { findNavController() }.getOrNull()
+    private fun resolveAppRouter(): UhAppRouter? =
+        (activity as? HomeActivity)?.appRouter
 
     private var cachedVideoFramePath: String? = null
     private var cachedVideoFrameBitmap: Bitmap? = null

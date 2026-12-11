@@ -307,7 +307,7 @@
             proceduralRaf = 0;
             if (isShieldPaused()) return;
             const now = performance.now();
-            if ((C.isUserScrolling && C.isUserScrolling()) || (C.getLastUserScrollAt && (now - C.getLastUserScrollAt()) < 240)) {
+            if ((C.isUserInteracting && C.isUserInteracting()) || (C.isUserScrolling && C.isUserScrolling()) || (C.getLastUserScrollAt && (now - C.getLastUserScrollAt()) < 240)) {
                 trigger(pendingSignificantOverlay);
                 return;
             }
@@ -347,8 +347,8 @@
             if (significantOverlay) pendingSignificantOverlay = true;
             if (proceduralRaf) return;
             const runDeferred = () => {
-                if (C.lastScrollTs && (Date.now() - C.lastScrollTs) < 220) {
-                    proceduralRaf = setTimeout(runDeferred, 220);
+                if ((C.isUserInteracting && C.isUserInteracting()) || (C.lastScrollTs && (Date.now() - C.lastScrollTs) < 220)) {
+                    proceduralRaf = setTimeout(runDeferred, 240);
                     return;
                 }
                 if (typeof requestIdleCallback === "function") {

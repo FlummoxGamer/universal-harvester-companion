@@ -1,7 +1,6 @@
 package app.harvester.companion.data.downloads.di
 
 import android.content.Context
-import androidx.navigation.NavController
 import kotlinx.coroutines.CoroutineScope
 import mozilla.components.lib.state.Middleware
 import mozilla.components.support.utils.DefaultDownloadFileUtils
@@ -24,7 +23,8 @@ object UhDownloadUIMiddlewareProvider {
     internal fun provideMiddleware(
         coroutineScope: CoroutineScope,
         applicationContext: Context,
-        navControllerProvider: () -> NavController?,
+        onNavigateBack: () -> Unit,
+        onOpenSettings: () -> Unit,
     ): List<Middleware<UhDownloadUIState, UhDownloadUIAction>> {
         val components = (applicationContext as UHApp).components
         val downloadFileUtils = DefaultDownloadFileUtils(applicationContext) {
@@ -56,7 +56,10 @@ object UhDownloadUIMiddlewareProvider {
                 }
             ),
             UhDownloadsServiceCommunicationMiddleware(applicationContext),
-            UhDownloadNavigationMiddleware(navControllerProvider),
+            UhDownloadNavigationMiddleware(
+                onNavigateBack = onNavigateBack,
+                onOpenSettings = onOpenSettings,
+            ),
             UhDownloadUIRenameMiddleware(
                 applicationContext = applicationContext,
                 browserStore = components.store,

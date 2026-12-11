@@ -1,8 +1,8 @@
 package app.harvester.companion.browser.menu
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,12 +21,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import app.harvester.companion.theme.uhIconPainter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,6 +32,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.harvester.companion.R
 import app.harvester.companion.theme.UhIconId
+import app.harvester.companion.theme.uhIconPainter
+
+@Composable
+internal fun menuCardBorder(): BorderStroke =
+    BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.12f))
 
 @Composable
 internal fun MenuNavIconBtn(
@@ -47,13 +50,13 @@ internal fun MenuNavIconBtn(
     IconButton(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(36.dp)
+        modifier = modifier.height(40.dp)
     ) {
         Icon(
             painter = uhIconPainter(id = iconRes),
             contentDescription = contentDesc,
             tint = if (enabled) tint else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -62,8 +65,8 @@ internal fun MenuNavIconBtn(
 internal fun MenuInlineZoomButton(symbol: String, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .size(24.dp)
-            .clip(RoundedCornerShape(7.dp))
+            .size(26.dp)
+            .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
@@ -122,32 +125,37 @@ private fun MenuQuickActionItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    Column(
+    val shape = RoundedCornerShape(16.dp)
+    Surface(
+        shape = shape,
+        color = MaterialTheme.colorScheme.surface,
+        border = menuCardBorder(),
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) { onClick() }
-            .padding(vertical = 8.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .clip(shape)
+            .clickable(onClick = onClick)
     ) {
-        Icon(
-            painter = uhIconPainter(id = iconRes),
-            contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 10.dp, horizontal = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                painter = uhIconPainter(id = iconRes),
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -175,13 +183,13 @@ internal fun MenuCompactGridTile(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 7.dp, horizontal = 2.dp),
+            .padding(vertical = 8.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(34.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .background(iconBg),
             contentAlignment = Alignment.Center
@@ -215,7 +223,7 @@ internal fun MenuFooterDivider() {
         modifier = Modifier
             .width(1.dp)
             .height(22.dp)
-            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.16f))
+            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.14f))
     )
 }
 
@@ -223,26 +231,30 @@ internal fun MenuFooterDivider() {
 internal fun MenuFooterActionButton(
     iconRes: Int,
     label: String,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Column(
         modifier = modifier
             .clickable(onClick = onClick)
-            .padding(vertical = 8.dp, horizontal = 2.dp),
+            .padding(vertical = 9.dp, horizontal = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
             painter = uhIconPainter(id = iconRes),
             contentDescription = label,
             tint = tint,
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(18.dp)
         )
         Text(
             text = label,
-            color = if (tint == MaterialTheme.colorScheme.error) tint else MaterialTheme.colorScheme.onSurface,
+            color = if (tint == MaterialTheme.colorScheme.error || tint == MaterialTheme.colorScheme.primary) {
+                tint
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
             fontSize = 10.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -256,10 +268,11 @@ internal fun MenuSettingsPillFooter(
     showUpdateBadge: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val pillShape = RoundedCornerShape(24.dp)
+    val pillShape = RoundedCornerShape(18.dp)
     Surface(
         shape = pillShape,
         color = MaterialTheme.colorScheme.surface,
+        border = menuCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
             .clip(pillShape)
@@ -268,7 +281,7 @@ internal fun MenuSettingsPillFooter(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 13.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Start
         ) {
@@ -276,13 +289,13 @@ internal fun MenuSettingsPillFooter(
                 modifier = Modifier
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                    .background(MaterialTheme.colorScheme.background),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = uhIconPainter(id = UhIconId.UH_IC_SETTINGS_24),
                     contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(18.dp)
                 )
             }
@@ -290,7 +303,7 @@ internal fun MenuSettingsPillFooter(
             Text(
                 text = "Settings",
                 color = MaterialTheme.colorScheme.onSurface,
-                fontSize = 15.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.weight(1f)
             )

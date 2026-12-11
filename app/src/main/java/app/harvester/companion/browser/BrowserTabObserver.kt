@@ -6,9 +6,8 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.fragment.NavHostFragment
 import app.harvester.companion.GeckoWebExtensionBridge
-import app.harvester.companion.R
+import app.harvester.companion.HomeActivity
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.reader.ReaderModeManager
@@ -118,14 +117,7 @@ internal object BrowserTabObserver {
                                     runCatching { engineViewProvider()?.release() }
                                     if (!navigatedHomeOnEmpty && fragment.isAdded) {
                                         navigatedHomeOnEmpty = true
-                                        val nav = (fragment.activity as? app.harvester.companion.HomeActivity)
-                                            ?.resolveActivityNavController()
-                                            ?: runCatching { NavHostFragment.findNavController(fragment) }.getOrNull()
-                                        if (nav != null && nav.currentDestination?.id == R.id.browserFragment) {
-                                            if (!nav.popBackStack(R.id.homeFragment, false)) {
-                                                nav.navigate(R.id.homeFragment)
-                                            }
-                                        }
+                                        (fragment.activity as? HomeActivity)?.appRouter?.navigateToHome()
                                     }
                                 }
                                 return@collect

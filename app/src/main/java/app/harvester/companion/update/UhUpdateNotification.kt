@@ -31,7 +31,9 @@ internal object UhUpdateNotification {
     private var channelsCreated = false
 
     fun ensureChannels(context: Context): NotificationManager {
-        val nm: NotificationManager = context.getSystemService()!!
+        val nm: NotificationManager = checkNotNull(context.applicationContext.getSystemService()) {
+            "NotificationManager system service unavailable"
+        }
         if (!channelsCreated) {
             val progressChannel = NotificationChannel(
                 PROGRESS_CHANNEL_ID,

@@ -25,14 +25,13 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.NavController
-import app.harvester.companion.R
 import app.harvester.companion.SettingsPrefs
 import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
-import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.TrackBrowserBlockingOverlay
+import app.harvester.companion.home.host.UhAppRouter
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.theme.UHTheme
 import mozilla.components.browser.state.selector.selectedTab
 
@@ -46,7 +45,7 @@ object HomeTabLauncher {
 
     fun openUrlFromHome(
         context: Context,
-        navController: NavController,
+        router: UhAppRouter,
         viewModel: BrowserViewModel,
         url: String,
         isPrivate: Boolean? = null,
@@ -67,7 +66,9 @@ object HomeTabLauncher {
             currentTab.content.private == effectivePrivate &&
             (currentTab.content.url.isBlank() || currentTab.content.url == "about:blank")
 
+        val launchedTabId: String
         if (currentTab != null && canReuseBlankTab) {
+            launchedTabId = currentTab.id
             components.useCases.sessionUseCases.loadUrl(url, currentTab.id)
             if (!effectivePrivate) {
                 TabHistoryStore.recordTabAccess(currentTab.id)
@@ -83,6 +84,7 @@ object HomeTabLauncher {
                 selectTab = true,
                 private = effectivePrivate,
             )
+            launchedTabId = newTabId
             if (anchorId != null) {
                 TabGroupStore.insertTabAfter(newTabId, anchorId, effectivePrivate)
             }
@@ -96,23 +98,16 @@ object HomeTabLauncher {
             components.releaseWarmPreloadSession()
         }, 1_500L)
 
-        try {
-            val currentDest = navController.currentDestination?.id
-            if (currentDest != R.id.browserFragment) {
-                if (currentDest == R.id.homeFragment) {
-                    navController.navigate(R.id.action_homeFragment_to_browserFragment)
-                } else {
-                    navController.navigate(R.id.browserFragment)
-                }
-            }
-        } catch (e: Exception) {
-            UHLog.throwable("ui_error", "Failed to navigate from Home to Browser for $url", e)
-        }
+        val shouldHoldHome = router.currentRoute is UhRoute.Home
+        router.navigateToBrowser(
+            deferRevealUntilFirstPaint = shouldHoldHome,
+            targetTabId = launchedTabId,
+        )
     }
 
     fun openContinueItemFromHome(
         context: Context,
-        navController: NavController,
+        router: UhAppRouter,
         viewModel: BrowserViewModel,
         url: String,
         existingTabId: String? = null,
@@ -120,30 +115,22 @@ object HomeTabLauncher {
     ) {
         if (!existingTabId.isNullOrBlank()) {
             val app = context.applicationContext as? UHApp
-            val tabExists = app?.isCoreInitialized() == true &&
+            if (app != null &&
+                app.isCoreInitialized() &&
                 app.components.store.state.tabs.any { it.id == existingTabId && !it.content.private }
-            if (tabExists && app != null) {
+            ) {
                 viewModel.exitEditMode()
                 app.components.useCases.tabsUseCases.selectTab(existingTabId)
                 TabHistoryStore.recordTabAccess(existingTabId)
-                try {
-                    val currentDest = navController.currentDestination?.id
-                    if (currentDest != R.id.browserFragment) {
-                        if (currentDest == R.id.homeFragment) {
-                            navController.navigate(R.id.action_homeFragment_to_browserFragment)
-                        } else {
-                            navController.navigate(R.id.browserFragment)
-                        }
-                    }
-                } catch (e: Exception) {
-                    UHLog.throwable("ui_error", "Failed to resume existing tab $existingTabId", e)
+                if (router.currentRoute !is UhRoute.Browser) {
+                    router.navigateToBrowser(deferRevealUntilFirstPaint = false)
                 }
                 return
             }
         }
         openUrlFromHome(
             context = context,
-            navController = navController,
+            router = router,
             viewModel = viewModel,
             url = url,
             isPrivate = isPrivate,

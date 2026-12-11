@@ -5,10 +5,10 @@ import android.content.Intent
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.LifecycleCoroutineScope
-import androidx.navigation.fragment.NavHostFragment
-import app.harvester.companion.R
+import app.harvester.companion.HomeActivity
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserViewModel
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.components.Components
 import app.harvester.companion.privacy.UhShieldEngine
 import kotlinx.coroutines.Dispatchers
@@ -213,26 +213,16 @@ internal object TabsTrayBatchOperations {
     }
 
     fun navigateToHome(act: FragmentActivity?) {
-        val navHostFragment = act?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
-        val controller = navHostFragment?.navController ?: return
-        if (controller.currentDestination?.id != R.id.homeFragment) {
-            try {
-                controller.popBackStack(R.id.homeFragment, false)
-            } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Failed navigating to home from TabsTray", e)
-            }
+        val router = (act as? HomeActivity)?.appRouter ?: return
+        if (router.currentRoute !is UhRoute.Home) {
+            router.navigateToHome()
         }
     }
 
     fun navigateToBrowserIfNeeded(act: FragmentActivity?) {
-        val navHostFragment = act?.supportFragmentManager?.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment
-        val controller = navHostFragment?.navController ?: return
-        if (controller.currentDestination?.id != R.id.browserFragment) {
-            try {
-                controller.navigate(R.id.action_homeFragment_to_browserFragment)
-            } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Failed navigating to browser from TabsTray", e)
-            }
+        val router = (act as? HomeActivity)?.appRouter ?: return
+        if (router.currentRoute !is UhRoute.Browser) {
+            router.navigateToBrowser(deferRevealUntilFirstPaint = false)
         }
     }
 }

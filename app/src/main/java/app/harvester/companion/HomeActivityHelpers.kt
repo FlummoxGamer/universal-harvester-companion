@@ -12,10 +12,10 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleCoroutineScope
-import androidx.navigation.NavController
-import androidx.navigation.NavOptions
 import app.harvester.companion.browser.BrowserViewModel
 import app.harvester.companion.browser.tabs.HomeTabLauncher
+import app.harvester.companion.home.host.UhAppRouter
+import app.harvester.companion.home.host.UhRoute
 import app.harvester.companion.media.UhMediaController
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -43,17 +43,12 @@ object HomeIntentRouter {
         return intent
     }
 
-    fun navigateFromMenu(activity: HomeActivity, controller: NavController?, destinationId: Int) {
+    fun navigateFromMenu(activity: HomeActivity, router: UhAppRouter, route: UhRoute) {
         activity.window?.decorView?.post {
-            val navCtrl = controller ?: return@post
             try {
-                if (navCtrl.currentDestination?.id == destinationId) return@post
-                val options = NavOptions.Builder()
-                    .setLaunchSingleTop(true)
-                    .build()
-                navCtrl.navigate(destinationId, null, options)
+                router.openLibrary(route)
             } catch (e: Exception) {
-                UHLog.throwable("ui_error", "Menu navigation failed for destination $destinationId", e)
+                UHLog.throwable("ui_error", "Menu navigation failed for route $route", e)
             }
         }
     }
@@ -61,7 +56,7 @@ object HomeIntentRouter {
     fun handleIntent(
         activity: HomeActivity,
         intent: Intent?,
-        controller: NavController?,
+        router: UhAppRouter,
         browserViewModel: BrowserViewModel,
     ) {
         if (intent == null) return
@@ -73,8 +68,8 @@ object HomeIntentRouter {
             val components = (activity.application as? UHApp)?.components
             if (components != null) {
                 components.useCases.tabsUseCases.selectTab(targetTabId)
-                if (controller != null && controller.currentDestination?.id != R.id.browserFragment) {
-                    runCatching { controller.navigate(R.id.action_homeFragment_to_browserFragment) }
+                if (router.currentRoute !is UhRoute.Browser) {
+                    router.navigateToBrowser(deferRevealUntilFirstPaint = false)
                 }
             }
             return
@@ -94,15 +89,11 @@ object HomeIntentRouter {
             UHLog.w("ui_warn", "Ignored unsupported intent URL: $url")
             return
         }
-        if (controller == null) {
-            UHLog.w("ui_warn", "Cannot handle intent URL before NavController is ready: $url")
-            return
-        }
         try {
-            if (controller.currentDestination?.id == R.id.homeFragment) {
+            if (router.currentRoute is UhRoute.Home) {
                 HomeTabLauncher.openUrlFromHome(
                     context = activity,
-                    navController = controller,
+                    router = router,
                     viewModel = browserViewModel,
                     url = url,
                     isPrivate = false,
@@ -114,6 +105,9 @@ object HomeIntentRouter {
                     selectTab = true,
                     private = false,
                 )
+                if (router.currentRoute !is UhRoute.Browser) {
+                    router.navigateToBrowser(deferRevealUntilFirstPaint = false)
+                }
             }
         } catch (e: Exception) {
             UHLog.throwable("ui_error", "Failed to navigate for intent URL: $url", e)

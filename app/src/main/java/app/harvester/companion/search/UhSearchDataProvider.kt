@@ -63,6 +63,8 @@ object UhSearchDataProvider {
                     if (clipText?.startsWith("http://") == true || clipText?.startsWith("https://") == true) {
                         clipText
                     } else null
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (_: Exception) {
                     null
                 }
@@ -340,6 +342,8 @@ object UhSearchDataProvider {
                         }
                     }
                 }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             UHLog.e("search_error", "Failed to fetch recent searches: ${e.message}")
         }

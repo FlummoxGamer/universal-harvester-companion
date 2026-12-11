@@ -4,8 +4,6 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
-import androidx.navigation.NavController
-import app.harvester.companion.R
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.core.downloads.DownloadLocationResolver
@@ -127,8 +125,10 @@ class UhDownloadDeleteMiddleware(
 
 // --- Section: UhDownloadNavigationMiddleware ---
 
-class UhDownloadNavigationMiddleware(private val navControllerProvider: () -> NavController?) :
-    Middleware<UhDownloadUIState, UhDownloadUIAction> {
+class UhDownloadNavigationMiddleware(
+    private val onNavigateBack: () -> Unit,
+    private val onOpenSettings: () -> Unit,
+) : Middleware<UhDownloadUIState, UhDownloadUIAction> {
 
     override fun invoke(
         store: Store<UhDownloadUIState, UhDownloadUIAction>,
@@ -136,26 +136,9 @@ class UhDownloadNavigationMiddleware(private val navControllerProvider: () -> Na
         action: UhDownloadUIAction,
     ) {
         next(action)
-        val navController = navControllerProvider()
-        if (navController == null && (action is UhDownloadUIAction.NavigationIconClicked || action is UhDownloadUIAction.SettingsIconClicked)) {
-            UHLog.w("ui_warn", "Download navigation ignored because NavController is unavailable.")
-            return
-        }
         when (action) {
-            is UhDownloadUIAction.NavigationIconClicked -> {
-                try {
-                    navController?.popBackStack()
-                } catch (e: Exception) {
-                    UHLog.throwable("ui_error", "Failed popping downloads backstack", e)
-                }
-            }
-            is UhDownloadUIAction.SettingsIconClicked -> {
-                try {
-                    navController?.navigate(R.id.action_downloadsFragment_to_settingsFragment)
-                } catch (e: Exception) {
-                    UHLog.throwable("ui_error", "Failed navigating to download settings", e)
-                }
-            }
+            is UhDownloadUIAction.NavigationIconClicked -> onNavigateBack()
+            is UhDownloadUIAction.SettingsIconClicked -> onOpenSettings()
             else -> {}
         }
     }

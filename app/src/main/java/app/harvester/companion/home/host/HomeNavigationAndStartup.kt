@@ -1,19 +1,16 @@
 package app.harvester.companion.home.host
 
 import android.content.Intent
-import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.os.bundleOf
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentManager
-import androidx.navigation.NavController
-import androidx.navigation.fragment.NavHostFragment
+import androidx.lifecycle.lifecycleScope
 import app.harvester.companion.HomeActivity
 import app.harvester.companion.R
+import app.harvester.companion.ThemePrefs
 import app.harvester.companion.UHApp
 import app.harvester.companion.UHLog
 import app.harvester.companion.browser.BrowserFragment
@@ -22,26 +19,89 @@ import app.harvester.companion.home.HomeFragment
 import app.harvester.companion.safemode.SafeModeActivity
 import app.harvester.companion.startup.StartupSessionState
 import app.harvester.companion.utils.CrashChecker
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import mozilla.components.concept.engine.EngineSession
+import java.util.concurrent.atomic.AtomicLong
 
-// --- Section: HostRouteAnchorFragment ---
+// --- Section: UhRoute & UhAppRouter ---
 
 /**
- * Lightweight zero-UI route anchor used by [nav_graph.xml] for `homeFragment` and
- * `browserFragment` destinations so the real [HomeFragment] and [BrowserFragment]
- * remain persistently mounted in dedicated sibling containers with zero teardown.
+ * Pure Kotlin/Compose route hierarchy replacing legacy XML navigation and NavHostFragment.
  */
-class HostRouteAnchorFragment : Fragment() {
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?,
-    ): View = View(requireContext()).apply {
-        layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
+sealed interface UhRoute {
+    data object Home : UhRoute
+    data class Browser(
+        val initialUrl: String? = null,
+        val navigationToken: Long = 0L,
+        val deferRevealUntilFirstPaint: Boolean = false,
+        val targetTabId: String? = null,
+    ) : UhRoute
+    data object Downloads : UhRoute
+    data object DownloadSettings : UhRoute
+    data object History : UhRoute
+    data object Bookmarks : UhRoute
+}
+
+/**
+ * Single-source-of-truth Compose navigation router for [HomeActivity].
+ * Owns an explicit typed back stack with zero hidden FragmentManager back-stack callbacks.
+ */
+class UhAppRouter {
+    private val tokenCounter = AtomicLong(1L)
+    private val _backStack = MutableStateFlow<List<UhRoute>>(listOf(UhRoute.Home))
+    val backStack: StateFlow<List<UhRoute>> = _backStack.asStateFlow()
+
+    val currentRoute: UhRoute
+        get() = _backStack.value.lastOrNull() ?: UhRoute.Home
+
+    fun navigateToHome() {
+        _backStack.value = listOf(UhRoute.Home)
+    }
+
+    fun navigateToBrowser(
+        url: String? = null,
+        deferRevealUntilFirstPaint: Boolean = false,
+        targetTabId: String? = null,
+    ) {
+        val next = UhRoute.Browser(
+            initialUrl = url,
+            navigationToken = tokenCounter.getAndIncrement(),
+            deferRevealUntilFirstPaint = deferRevealUntilFirstPaint,
+            targetTabId = targetTabId,
         )
-        isClickable = false
-        isFocusable = false
+        _backStack.value = listOf(UhRoute.Home, next)
+    }
+
+    fun openLibrary(route: UhRoute) {
+        if (route is UhRoute.Home) {
+            navigateToHome()
+            return
+        }
+        if (route is UhRoute.Browser) {
+            navigateToBrowser(
+                url = route.initialUrl,
+                deferRevealUntilFirstPaint = route.deferRevealUntilFirstPaint,
+                targetTabId = route.targetTabId,
+            )
+            return
+        }
+        val stack = _backStack.value
+        if (stack.lastOrNull()?.let { it::class == route::class } == true) return
+        val deduplicated = stack.filterNot { it::class == route::class }
+        _backStack.value = deduplicated + route
+    }
+
+    fun popBack(): Boolean {
+        val stack = _backStack.value
+        if (stack.size <= 1) return false
+        _backStack.value = stack.dropLast(1)
+        return true
     }
 }
 
@@ -49,19 +109,24 @@ class HostRouteAnchorFragment : Fragment() {
 
 /**
  * Coordinates the persistent zero-teardown [HomeFragment] and [BrowserFragment] layers
- * alongside the overlay [NavHostFragment] for Library destinations so Web <-> Home
- * switches happen atomically in a single frame with zero flash or SurfaceView teardown.
+ * alongside Compose Library routes so Web <-> Home switches happen atomically with
+ * zero black-surface flash or SurfaceView teardown.
  */
 internal class HomeActivityNavHelper(
     private val activity: AppCompatActivity,
+    private val router: UhAppRouter,
     private val browserViewModel: BrowserViewModel,
-    private val onSnapshotChanged: (trackedDestId: Int?, isBrowserVisible: Boolean) -> Unit,
+    private val onSnapshotChanged: (route: UhRoute, isBrowserVisible: Boolean) -> Unit,
 ) {
-    private var attachedNavController: NavController? = null
     private var registered = false
-    private var lastConsumedBrowserEntryId: String? = null
+    private var lastConsumedNavigationToken: Long = -1L
     private var pendingHideBrowserRunnable: Runnable? = null
     private var pendingHideHostView: View? = null
+
+    private var firstPaintWaitJob: Job? = null
+    private var firstPaintFailsafeJob: Job? = null
+    private var observedFcpSession: EngineSession? = null
+    private var observedFcpObserver: EngineSession.Observer? = null
 
     private fun cancelPendingBrowserHide() {
         val r = pendingHideBrowserRunnable
@@ -73,20 +138,26 @@ internal class HomeActivityNavHelper(
         pendingHideHostView = null
     }
 
-    private val navDestinationListener =
-        NavController.OnDestinationChangedListener { controller, destination, arguments ->
-            if (controller !== attachedNavController) {
-                attachedNavController = controller
-            }
-            controller.enableOnBackPressed(false)
-            val entryId = controller.currentBackStackEntry?.id
-            val argUrl = arguments?.getString("url")
-            syncPersistentHostLayers(
-                destId = destination.id,
-                browserArgUrl = argUrl,
-                entryId = entryId,
-            )
+    private fun detachFcpObserver() {
+        val session = observedFcpSession
+        val observer = observedFcpObserver
+        if (session != null && observer != null) {
+            runCatching { session.unregister(observer) }
         }
+        observedFcpSession = null
+        observedFcpObserver = null
+    }
+
+    private fun cancelFirstPaintHold(resetFlag: Boolean = true) {
+        firstPaintWaitJob?.cancel()
+        firstPaintWaitJob = null
+        firstPaintFailsafeJob?.cancel()
+        firstPaintFailsafeJob = null
+        detachFcpObserver()
+        if (resetFlag && browserViewModel.isHoldingHomeForFirstPaint.value) {
+            browserViewModel.setHoldingHomeForFirstPaint(false)
+        }
+    }
 
     private val fragmentVisibilityCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
         override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
@@ -115,8 +186,7 @@ internal class HomeActivityNavHelper(
 
     fun unregister() {
         cancelPendingBrowserHide()
-        attachedNavController?.removeOnDestinationChangedListener(navDestinationListener)
-        attachedNavController = null
+        cancelFirstPaintHold()
         if (registered) {
             registered = false
             activity.supportFragmentManager.unregisterFragmentLifecycleCallbacks(fragmentVisibilityCallbacks)
@@ -150,8 +220,8 @@ internal class HomeActivityNavHelper(
                 UHLog.throwable("ui_error", "Failed to mount persistent HomeFragment", e)
             }
         }
-        val destId = attachedNavController?.currentDestination?.id
-        if (destId == null || destId == R.id.homeFragment) {
+        val current = router.currentRoute
+        if (current is UhRoute.Home || browserViewModel.isHoldingHomeForFirstPaint.value) {
             container.visibility = View.VISIBLE
         }
     }
@@ -180,39 +250,33 @@ internal class HomeActivityNavHelper(
     }
 
     /**
-     * Frame-synchronizes visibility across the 3 stacked host layers:
+     * Frame-synchronizes visibility across the persistent host layers:
      * 1. `persistent_browser_container` (bottom, hardware SurfaceView)
      * 2. `persistent_home_container` (middle, warm opaque Compose Home)
-     * 3. `nav_host_fragment` (top, GONE on Home/Browser, VISIBLE on Library destinations)
+     * 3. Compose Library routes rendered above both when active.
      *
-     * On Web -> Home, reveals opaque Home first and defers SurfaceView hide by 1 VSYNC
-     * commit so SurfaceFlinger never tears down the hardware surface before Home draws.
+     * On fresh-tab searches from Home (`deferRevealUntilFirstPaint = true`), keeps Home
+     * visible while GeckoView warms and paints Frame 1 behind it, eliminating black screens.
      */
-    fun syncPersistentHostLayers(
-        destId: Int?,
-        browserArgUrl: String? = null,
-        entryId: String? = null,
-    ) {
+    fun syncPersistentHostLayers(route: UhRoute) {
         val homeContainer = activity.findViewById<View>(R.id.persistent_home_container)
         val browserContainer = activity.findViewById<View>(R.id.persistent_browser_container)
-        val navContainer = activity.findViewById<View>(R.id.nav_host_fragment)
 
-        val effectiveDest = destId ?: R.id.homeFragment
-        when (effectiveDest) {
-            R.id.homeFragment -> {
+        when (route) {
+            is UhRoute.Home -> {
                 cancelPendingBrowserHide()
+                cancelFirstPaintHold()
                 ensurePersistentHomeCreated()
-                homeContainer?.setBackgroundColor(app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(activity))
+                homeContainer?.setBackgroundColor(ThemePrefs.resolveBackgroundColorInt(activity))
                 homeContainer?.visibility = View.VISIBLE
-                navContainer?.visibility = View.GONE
                 browserViewModel.setHomeLayerActive(true)
-                onSnapshotChanged(R.id.homeFragment, false)
+                onSnapshotChanged(route, false)
 
                 val hideBrowserNow = Runnable {
                     pendingHideBrowserRunnable = null
                     pendingHideHostView = null
                     if (activity.isFinishing || activity.isDestroyed) return@Runnable
-                    if (attachedNavController?.currentDestination?.id == R.id.browserFragment) return@Runnable
+                    if (router.currentRoute is UhRoute.Browser) return@Runnable
                     findPersistentBrowserFragment()?.setHostVisible(false)
                     browserContainer?.visibility = View.INVISIBLE
                 }
@@ -231,114 +295,166 @@ internal class HomeActivityNavHelper(
                 }
             }
 
-            R.id.browserFragment -> {
+            is UhRoute.Browser -> {
                 cancelPendingBrowserHide()
                 val existedBefore = findPersistentBrowserFragment() != null
-                val browser = ensurePersistentBrowserCreated(initialUrl = browserArgUrl)
-                val cleanUrl = browserArgUrl?.trim().orEmpty()
-                if (cleanUrl.isNotBlank() && entryId != null && entryId != lastConsumedBrowserEntryId) {
-                    lastConsumedBrowserEntryId = entryId
-                    if (existedBefore) {
+                val browser = ensurePersistentBrowserCreated(initialUrl = route.initialUrl)
+                val cleanUrl = route.initialUrl?.trim().orEmpty()
+                val isNewNavigation = route.navigationToken != lastConsumedNavigationToken
+                if (isNewNavigation) {
+                    lastConsumedNavigationToken = route.navigationToken
+                    if (cleanUrl.isNotBlank() && existedBefore) {
                         browser?.loadExternalNavigationUrl(cleanUrl)
                     }
                 }
+
                 browserContainer?.visibility = View.VISIBLE
                 browser?.setHostVisible(true)
-                homeContainer?.visibility = View.INVISIBLE
-                navContainer?.visibility = View.GONE
-                browserViewModel.setHomeLayerActive(false)
-                onSnapshotChanged(R.id.browserFragment, browser != null)
+
+                val shouldDeferReveal = isNewNavigation &&
+                    route.deferRevealUntilFirstPaint &&
+                    homeContainer != null &&
+                    homeContainer.visibility == View.VISIBLE
+
+                if (shouldDeferReveal) {
+                    startHomeHoldUntilFirstPaint(
+                        route = route,
+                        homeContainer = homeContainer,
+                        browser = browser,
+                    )
+                } else if (!browserViewModel.isHoldingHomeForFirstPaint.value) {
+                    cancelFirstPaintHold()
+                    homeContainer?.visibility = View.INVISIBLE
+                    browserViewModel.setHomeLayerActive(false)
+                    onSnapshotChanged(route, browser != null)
+                }
             }
 
-            else -> {
+            is UhRoute.Downloads,
+            is UhRoute.DownloadSettings,
+            is UhRoute.History,
+            is UhRoute.Bookmarks,
+            -> {
                 cancelPendingBrowserHide()
-                navContainer?.visibility = View.VISIBLE
+                cancelFirstPaintHold()
                 browserViewModel.setHomeLayerActive(false)
                 findPersistentBrowserFragment()?.setHostVisible(false)
                 browserContainer?.visibility = View.INVISIBLE
                 homeContainer?.visibility = View.INVISIBLE
-                onSnapshotChanged(effectiveDest, false)
+                onSnapshotChanged(route, false)
             }
         }
     }
 
-    fun syncSnapshot(controller: NavController? = attachedNavController) {
-        val destId = controller?.currentDestination?.id
-        val visible = if (destId != null) {
-            destId == R.id.browserFragment && isBrowserFragmentAttachedAndVisible()
-        } else {
+    private fun startHomeHoldUntilFirstPaint(
+        route: UhRoute.Browser,
+        homeContainer: View,
+        browser: BrowserFragment?,
+    ) {
+        cancelFirstPaintHold(resetFlag = false)
+        browserViewModel.setHoldingHomeForFirstPaint(true)
+        browserViewModel.setHomeLayerActive(true)
+        homeContainer.visibility = View.VISIBLE
+        onSnapshotChanged(route, false)
+
+        val revealBrowserNow = {
+            if (!activity.isFinishing && !activity.isDestroyed && router.currentRoute is UhRoute.Browser) {
+                cancelFirstPaintHold(resetFlag = true)
+                homeContainer.visibility = View.INVISIBLE
+                browserViewModel.setHomeLayerActive(false)
+                onSnapshotChanged(router.currentRoute, browser != null)
+            } else {
+                cancelFirstPaintHold(resetFlag = true)
+            }
+        }
+
+        val app = activity.application as? UHApp
+        if (app == null || !app.isCoreInitialized()) {
+            revealBrowserNow()
+            return
+        }
+        val store = app.components.store
+        val watchedTabId = route.targetTabId ?: store.state.selectedTabId
+
+        // Failsafe ensures slow or stalled pages never remain hidden behind Home indefinitely.
+        firstPaintFailsafeJob = activity.lifecycleScope.launch(Dispatchers.Main) {
+            delay(FIRST_PAINT_HOLD_MAX_MS)
+            revealBrowserNow()
+        }
+
+        firstPaintWaitJob = activity.lifecycleScope.launch(Dispatchers.Main) {
+            store.stateFlow.collect { state ->
+                if (router.currentRoute !is UhRoute.Browser) {
+                    cancelFirstPaintHold()
+                    return@collect
+                }
+                val tab = (if (!watchedTabId.isNullOrBlank()) {
+                    state.tabs.firstOrNull { it.id == watchedTabId }
+                } else {
+                    null
+                }) ?: state.tabs.firstOrNull { it.id == state.selectedTabId }
+                    ?: return@collect
+
+                val session = tab.engineState.engineSession
+                if (session != null && session !== observedFcpSession) {
+                    detachFcpObserver()
+                    val observer = object : EngineSession.Observer {
+                        override fun onFirstContentfulPaint() {
+                            activity.runOnUiThread {
+                                // Wait 1 animation frame so WebRender swaps the painted buffer before Home hides.
+                                homeContainer.postOnAnimation { revealBrowserNow() }
+                            }
+                        }
+                    }
+                    runCatching { session.register(observer) }
+                    observedFcpSession = session
+                    observedFcpObserver = observer
+                }
+
+                val url = tab.content.url
+                val hasRealUrl = url.isNotBlank() && !url.equals("about:blank", ignoreCase = true)
+                val readyFromState = hasRealUrl && (
+                    (!tab.content.loading && tab.content.progress >= 20) ||
+                        tab.content.progress >= 80
+                    )
+                if (readyFromState) {
+                    homeContainer.postOnAnimation { revealBrowserNow() }
+                }
+            }
+        }
+    }
+
+    fun syncSnapshot() {
+        val current = router.currentRoute
+        val visible = current is UhRoute.Browser &&
+            !browserViewModel.isHoldingHomeForFirstPaint.value &&
             isBrowserFragmentAttachedAndVisible()
-        }
-        onSnapshotChanged(destId, visible)
-    }
-
-    fun attachNavController(controller: NavController) {
-        if (attachedNavController !== controller) {
-            attachedNavController?.removeOnDestinationChangedListener(navDestinationListener)
-            controller.addOnDestinationChangedListener(navDestinationListener)
-            attachedNavController = controller
-        }
-        // Keep NavHostFragment's LIFO back callback disabled so HomeBackNavigator
-        // deterministically owns overlays -> webpage history -> child tab -> Home.
-        controller.enableOnBackPressed(false)
-        val entry = controller.currentBackStackEntry
-        syncPersistentHostLayers(
-            destId = controller.currentDestination?.id,
-            browserArgUrl = entry?.arguments?.getString("url"),
-            entryId = entry?.id,
-        )
-    }
-
-    fun resolveNavController(): NavController? {
-        val fm = activity.supportFragmentManager
-        return attachedNavController
-            ?: (fm.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)?.navController
-            ?: (fm.findFragmentByTag(NAV_HOST_TAG) as? NavHostFragment)?.navController
-    }
-
-    fun ensureNavHostCreated(): NavController? {
-        return try {
-            val fm = activity.supportFragmentManager
-            val existing = (fm.findFragmentById(R.id.nav_host_fragment) as? NavHostFragment)
-                ?: (fm.findFragmentByTag(NAV_HOST_TAG) as? NavHostFragment)
-            val host = existing ?: NavHostFragment.create(R.navigation.nav_graph).also { created ->
-                fm.beginTransaction()
-                    .replace(R.id.nav_host_fragment, created, NAV_HOST_TAG)
-                    .setPrimaryNavigationFragment(created)
-                    .commitNowAllowingStateLoss()
-            }
-            val navCtrl = host.navController
-            navCtrl.enableOnBackPressed(false)
-            attachNavController(navCtrl)
-            navCtrl
-        } catch (e: Exception) {
-            UHLog.throwable("ui_error", "Failed to initialize NavHostFragment/NavController", e)
-            null
-        }
+        onSnapshotChanged(current, visible)
     }
 
     companion object {
-        const val NAV_HOST_TAG = "uh_nav_host"
         const val PERSISTENT_HOME_TAG = "uh_persistent_home"
         const val PERSISTENT_BROWSER_TAG = "uh_persistent_browser"
+        private const val FIRST_PAINT_HOLD_MAX_MS = 1_650L
     }
 }
 
 // --- Section: HomeBackNavigator ---
 
 /**
- * Registers deterministic back-navigation precedence across overlays, active web page history, and destinations.
+ * Single deterministic back-navigation owner across overlays, Library screens,
+ * active web page history, child tabs, and Home. Because NavHostFragment is removed,
+ * no hidden childFragmentManager callback can preempt this dispatcher.
  */
 internal class HomeBackNavigator(
     private val activity: HomeActivity,
     private val browserViewModel: BrowserViewModel,
-    private val navControllerProvider: () -> NavController?,
+    private val router: UhAppRouter,
     private val persistentBrowserProvider: () -> BrowserFragment?,
 ) {
     fun register() {
         activity.onBackPressedDispatcher.addCallback(activity, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val controller = navControllerProvider()
                 if (browserViewModel.isEditing.value) {
                     browserViewModel.exitEditMode()
                     return
@@ -358,31 +474,34 @@ internal class HomeBackNavigator(
                     browserViewModel.closeZoomBar()
                     return
                 }
-                val isOnBrowser = controller?.currentDestination?.id == R.id.browserFragment
-                val activeBrowser = if (isOnBrowser) {
-                    persistentBrowserProvider()?.takeIf { it.isHostLayerVisible() }
-                } else {
-                    null
-                }
-                if (activeBrowser != null) {
-                    if (activeBrowser.onBackPressed()) return
-                    if (controller != null && controller.currentDestination?.id != R.id.homeFragment) {
-                        if (!controller.popBackStack(R.id.homeFragment, false)) {
-                            runCatching { controller.navigate(R.id.homeFragment) }
+
+                when (router.currentRoute) {
+                    is UhRoute.Browser -> {
+                        val activeBrowser = persistentBrowserProvider()?.takeIf { it.isHostLayerVisible() }
+                        if (activeBrowser != null && activeBrowser.onBackPressed()) {
+                            return
+                        }
+                        router.navigateToHome()
+                        return
+                    }
+
+                    is UhRoute.Downloads,
+                    is UhRoute.DownloadSettings,
+                    is UhRoute.History,
+                    is UhRoute.Bookmarks,
+                    -> {
+                        if (!router.popBack()) {
+                            router.navigateToHome()
                         }
                         return
                     }
+
+                    is UhRoute.Home -> {
+                        isEnabled = false
+                        activity.onBackPressedDispatcher.onBackPressed()
+                        isEnabled = true
+                    }
                 }
-                if (controller != null && controller.currentDestination?.id != null &&
-                    controller.currentDestination?.id != R.id.homeFragment
-                ) {
-                    if (controller.popBackStack()) return
-                    runCatching { controller.navigate(R.id.homeFragment) }
-                    return
-                }
-                isEnabled = false
-                activity.onBackPressedDispatcher.onBackPressed()
-                isEnabled = true
             }
         })
     }
