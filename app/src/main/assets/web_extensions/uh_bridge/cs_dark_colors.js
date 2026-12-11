@@ -283,4 +283,5 @@
         parseColorToken, perceivedLum, relLuminance, contrastRatio,
         liftTextToMinContrast, resolveEffectiveBgRgba, remapRgba, rewriteColorsInValue
     };
+    C.darkCss = C.darkColors;
 })(globalThis.__uhCs);

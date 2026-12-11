@@ -1,8 +1,10 @@
-## v2.4.189 (Build 259)
+## v2.4.190 (Build 260)
 
-### Performance & Browsing
-- **Buttery 120fps Scrolling on Button-Heavy & Interactive Webpages**: Eliminated forced synchronous layout reflows during scrolling and dense UI rendering, added fast-path style and geometry guards while keeping full anti-fingerprinting and iframe protections intact, moved idle media polling to on-demand playback monitoring, and enabled GPU-accelerated canvas and compositor smoothness tuning.
-- **Instant Modern Dark Mode on Search Results & Complex Sites**: Upgraded webpage dark styling to rewrite modern CSS layers, container/scope rules, CSS nesting, adopted stylesheets, and obfuscated design-system variables on first paint, pre-buffer below-the-fold elements ahead of scrolling without scroll pauses, and preserve native dark search layouts with optional AMOLED contrast boost.
+### Features & Improvements
+- **Instant Two-Tier Web Dark Mode**: Upgraded Dark Mode to leave search engines and native-dark websites 100% untouched in Normal Dark (preserving native dark icons, cards, and zero-delay load while reserving pure black `#000000` canvas enhancement for AMOLED), and automatically apply instant Frame-0 GPU-composited darkening with natural photo and video colors on light-only legacy websites.
+- **Native Paint Holding & Single Smooth Progress Bar**: Replaced fake loading skeleton overlays with authentic native Paint Holding—keeping the previous page cleanly visible when following links and using theme-matched native covers for brand-new tabs—paired with a single smoothly animated progress indicator along the address bar.
+- **Pull to Refresh Setting**: Added a **Pull to Refresh** toggle under **Settings → Customize Address Bar → Behavior** so you can turn pull-to-refresh on or off anytime.
 
-### Bug Fixes
-- **Zero-Flash Web-to-Home Transitions**: Rebuilt Home and Browser into a persistent, zero-teardown Compose host that switches cleanly in a single frame without screen flashes, surface distortion, or layout flicker while keeping hardware-accelerated scrolling at peak smoothness.
+### Performance & Bug Fixes
+- **Zero-Flicker Web-to-Home & Zero-Dimorph Resume**: Frame-synchronized Home screen reveals before hiding the hardware browser surface to eliminate Web-to-Home flicker, replaced aspect-stretching `CENTER_CROP` resume snapshots with exact pixel-aligned viewport matching, and kept native pre-paint covers active on background resume so pages no longer flash black or briefly morph shape.
+- **120fps Interactive Page Smoothness**: Eliminated forced cookie-scanner layout reflows, removed hot-path style/rect script wrappers in favor of native engine protections, dropped main-thread touchmove interception so scrolling stays on the GPU compositor thread, deferred non-critical page helpers until idle, and aligned high-refresh timer precision for 90Hz/120Hz displays.

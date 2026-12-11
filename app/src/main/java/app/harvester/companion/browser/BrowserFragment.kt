@@ -98,7 +98,9 @@ class BrowserFragment : Fragment() {
 
         app.harvester.companion.core.lifecycle.AppSleepManager.ensureSelectedTabAwake()
         syncRootBackground()
-        ViewCompat.requestApplyInsets(vp.browserLayout)
+        if (vp.browserLayout.paddingTop == 0 && vp.browserLayout.paddingBottom == 0) {
+            ViewCompat.requestApplyInsets(vp.browserLayout)
+        }
 
         val readerState = ReaderModeManager.state.value
         BrowserWindowController.updateKeepScreenOn(
@@ -144,9 +146,16 @@ class BrowserFragment : Fragment() {
         if (cleanUrl.isBlank()) return
         val components = (context?.applicationContext as? UHApp)?.components ?: return
         viewModel.setPendingUrl(cleanUrl)
+        val ctx = context
         val activeTab = components.store.state.selectedTab
         val canReuseBlank = activeTab != null &&
             (activeTab.content.url.isBlank() || activeTab.content.url == "about:blank")
+        if (ctx != null) {
+            compositorHelper?.applyCoverColor(
+                engineViewRef?.asView(),
+                ThemePrefs.resolveBackgroundColorInt(ctx),
+            )
+        }
         if (activeTab != null && canReuseBlank) {
             components.useCases.sessionUseCases.loadUrl(cleanUrl, activeTab.id)
         } else {
@@ -233,7 +242,7 @@ class BrowserFragment : Fragment() {
         engineAndroidView.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         val initialTab = components.store.state.selectedTab
         compositor.applyClearColor(initialTab, initialBg)
-        compositor.clearCover(engineView)
+        compositor.applyCoverColor(engineAndroidView, initialBg)
 
         val overlayComposeView = ComposeView(context).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)

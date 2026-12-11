@@ -54,12 +54,21 @@
         } catch (_e) {}
     }
 
+    function isProbablyVisible(el) {
+        if (!el || el.hidden || el.getAttribute("aria-hidden") === "true") return false;
+        if (el.hasAttribute("style")) {
+            const st = el.style;
+            if (st.display === "none" || st.visibility === "hidden" || st.opacity === "0") return false;
+        }
+        return true;
+    }
+
     function searchAndClickRejectInRoot(root, depth) {
         if (!root || depth > 4) return false;
         for (let i = 0; i < COOKIE_REJECT_SELECTORS.length; i++) {
             try {
                 const btn = root.querySelector(COOKIE_REJECT_SELECTORS[i]);
-                if (btn && btn.offsetParent !== null) {
+                if (btn && isProbablyVisible(btn)) {
                     btn.click();
                     return true;
                 }
@@ -68,9 +77,9 @@
 
         try {
             const btns = root.querySelectorAll("button, a[role='button']");
-            for (let i = 0; i < btns.length && i < 120; i++) {
+            for (let i = 0; i < btns.length && i < 80; i++) {
                 const b = btns[i];
-                if (b.offsetParent === null) continue;
+                if (!isProbablyVisible(b)) continue;
                 const txt = (b.textContent || "").trim().replace(/\s+/g, " ");
                 if (txt.length >= 6 && txt.length <= 36 && COOKIE_TEXT_REJECT_RE.test(txt)) {
                     const container = b.closest("[id*='cookie' i], [class*='cookie' i], [id*='consent' i], [class*='consent' i], [id*='gdpr' i], [class*='gdpr' i], [role='dialog'], [aria-modal='true']");
@@ -85,7 +94,7 @@
         try {
             const hosts = root.querySelectorAll("#usercentrics-root, [id*='consent' i], [id*='cookie' i], [id*='cmp' i]");
             let checked = 0;
-            for (let i = 0; i < hosts.length && checked < 20; i++) {
+            for (let i = 0; i < hosts.length && checked < 16; i++) {
                 const h = hosts[i];
                 if (h.shadowRoot) {
                     checked++;
@@ -101,6 +110,7 @@
 
     function runCookieBannerAutoReject() {
         if (!isTopFrame || cookieBannerRejected) return;
+        if (C.isUserScrolling && C.isUserScrolling()) return;
         if (searchAndClickRejectInRoot(document, 0)) {
             cookieBannerRejected = true;
             if (cookieBannerObserver) {
@@ -124,16 +134,24 @@
         if (!enabled || cookieBannerRejected) return;
 
         let debounce = null;
+        const scheduleIdleRun = () => {
+            if (cookieBannerRejected) return;
+            if (typeof requestIdleCallback === "function") {
+                requestIdleCallback(() => runCookieBannerAutoReject(), { timeout: 900 });
+            } else {
+                runCookieBannerAutoReject();
+            }
+        };
         const kick = () => {
             if (cookieBannerRejected || debounce) return;
             debounce = setTimeout(() => {
                 debounce = null;
-                runCookieBannerAutoReject();
-            }, 350);
+                scheduleIdleRun();
+            }, 550);
         };
 
-        setTimeout(runCookieBannerAutoReject, 600);
-        setTimeout(runCookieBannerAutoReject, 1800);
+        setTimeout(scheduleIdleRun, 750);
+        setTimeout(scheduleIdleRun, 2200);
 
         cookieBannerObserver = new MutationObserver(kick);
         cookieBannerObserver.observe(document.documentElement || document, { childList: true, subtree: true });
@@ -143,7 +161,7 @@
                 try { cookieBannerObserver.disconnect(); } catch (_e) {}
                 cookieBannerObserver = null;
             }
-        }, 10000);
+        }, 8000);
     }
 
     // -------------------------------------------------------------------------
@@ -178,7 +196,7 @@
             localStorage.setItem("__uh_boot_cfg_v2", bootSnapshot);
         } catch (_e) {}
         try {
-            localStorage.setItem("__uh_dk_global_v2", JSON.stringify({
+            localStorage.setItem("__uh_dk_global_v3", JSON.stringify({
                 forceDarkWeb: cfg.forceDarkWeb === true,
                 enhanceDark: cfg.enhanceDark === true,
                 darkBypassed: cfg.darkBypassed === true

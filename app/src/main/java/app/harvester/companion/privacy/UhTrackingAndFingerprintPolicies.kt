@@ -77,7 +77,7 @@ object UhAntiFingerprintPolicy {
             val enabled = isEnabled(appCtx)
             val overrides = overridesFor(enabled)
             val fontVisibility = if (enabled) 1 else 3
-            val timerMicros = 1000
+            val timerMicros = 200
             val effectiveWebRtc = resolveEffectiveWebRtcPolicy(appCtx)
             val forceProxyOnly = effectiveWebRtc.code >= WebRtcPolicy.RELAY_ONLY.code
 

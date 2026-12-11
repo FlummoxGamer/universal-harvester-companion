@@ -6,6 +6,7 @@
    - Never load all skills at once; load only the **1–3 specific `SKILL.md` files** needed for the **current phase** (`Diagnose` → `Plan` → `Implement` → `Review & QA` → `Compile Gate`).
    - When executing multi-workstream tasks (e.g., GeckoView JS performance → Compose host architecture → Kotlin migration → QA & release), **switch skills dynamically per workstream and per phase**—open the exact skill for the active phase/domain, apply it, then switch to testing/review/release skills before finishing.
    - Read the core instructions at the top of each `SKILL.md` first; read any `## Consolidated Reference Docs` section ONLY when a complex edge case strictly requires it.
+   - **Atomic Execution Waves (Zero Context Rot)**: Group multi-domain changes into small, independently verifiable waves (e.g., Wave 1: Dark Mode JS → Wave 2: APZ/Reflow JS & Engine Prefs → Wave 3: Native SurfaceView/Lifecycle → Wave 4: Paint Holding & UI → Wave 5: Settings/Skills → Wave 6: Full Verification & Release Gate). Complete and sanity-check each wave cleanly before advancing.
 3. **Never delete or degrade existing working features**: make surgical, verified changes and preserve 100% of existing privacy, anti-fingerprinting, dark mode, UI, and browser functionality.
 4. **Project Overrides** (always take precedence over generic upstream skill commands):
    - **Out-of-Tree Kotlin Compile Verification (NEVER Package APKs Locally)**:
@@ -75,6 +76,7 @@ All skills below are sourced directly from maintained open-source GitHub reposit
 | **Android Testing & QA** | `.agents/skills/android-testing-qa/SKILL.md` | Project Process Skill | Building static verification checks, feature test matrices, Compose/lifecycle edge-case checklists, and device smoke-test scripts after GitHub Actions builds. |
 | **Bug Hunting Audit** | `.agents/skills/bug-hunting-audit/SKILL.md` | Project Process Skill | Running deep 5-pass static bug, leak, concurrency, Compose, and security audits across the full codebase or after major rewrites/merges. |
 | **GeckoView Bridge Safety** | `.agents/skills/geckoview-bridge-safety/SKILL.md` | Project Process Skill | Modifying GeckoView sessions, WebExtension ports, content scripts (`assets/`), dark mode/shield/userscript messaging, or tab lifecycle bindings. |
+| **Web Rendering & Smoothness** | `.agents/skills/web-rendering-perf/SKILL.md` | Project Process Skill | Optimizing 120fps APZ scrolling, WebRender GPU compositing, zero-reflow content scripts, Paint Holding, `SurfaceView` handoffs, and two-tier GPU dark mode. |
 | **Release Regression Guard** | `.agents/skills/release-regression-guard/SKILL.md` | Project Process Skill | Final release gate before version bump: verifying manifest/nav/resource parity, R8 keep rules, brand neutrality, file budget, and zero regressions. |
 
 ---
@@ -84,10 +86,10 @@ All skills below are sourced directly from maintained open-source GitHub reposit
 - **Full-project audit / post-refactor bug hunt**: `bug-hunting-audit` + `android-testing-qa` + `release-regression-guard`
 - **Pre-finish batch review / Kotlin safety**: `kotlin-control-flow` + `android-review-checklist` + `verification-before-completion`
 - **Bug fix / build error**: `systematic-debugging` + `kotlin-control-flow` + `android-gotchas`
-- **GeckoView / WebExtension / userscripts / shield bridge**: `geckoview-bridge-safety` + `android-security-audit` + `android-coroutines-flow`
+- **GeckoView / WebExtension / userscripts / shield bridge**: `geckoview-bridge-safety` + `web-rendering-perf` + `android-security-audit`
 - **New Compose screen, adaptive layout, or toolbar UI**: `compact-modular-architecture` + `compose-state-and-effects` + `adaptive` / `edge-to-edge` / `android-accessibility`
 - **QR scanner / camera / back navigation**: `camerax` + `navigation-event` + `edge-to-edge`
-- **Smoothness / lag / low-RAM / R8 release fix**: `jetpack-compose-performance` + `anr-audit-and-fix` + `android-profiler` / `r8-analyzer`
+- **Smoothness / lag / dark mode / flicker / low-RAM / R8 fix**: `web-rendering-perf` + `jetpack-compose-performance` + `anr-audit-and-fix` / `r8-analyzer`
 - **Security / privacy / permissions / intents / userscript guard**: `android-permissions-security` + `android-intent-security` + `android-security-audit`
 - **Async state / observers / downloads / storage**: `android-coroutines-flow` + `android-room-offline-cache` + `android-working-discipline`
 - **Modularization / Java-to-Kotlin migration**: `compact-modular-architecture` + `kotlin-api-design` + `kotlin-tooling-java-to-kotlin`

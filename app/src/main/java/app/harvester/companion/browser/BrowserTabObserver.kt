@@ -246,7 +246,9 @@ internal object BrowserTabObserver {
                                     if (!ReaderModeManager.state.value.isActive) {
                                         val bg = ThemePrefs.resolveBackgroundColorInt(ctx)
                                         compositorHelper.applyClearColor(tab, bg)
-                                        compositorHelper.clearCover(engineViewProvider())
+                                        if (tabChanged && content.loading && content.progress < 15) {
+                                            compositorHelper.applyCoverColor(engineViewProvider()?.asView(), bg)
+                                        }
                                     }
                                 }
                                 if (tabChanged) {

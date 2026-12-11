@@ -221,8 +221,7 @@
         lastUserScrollAt = performance.now();
     };
     try {
-        window.addEventListener("scroll", markScroll, { passive: true, capture: true });
-        window.addEventListener("touchmove", markScroll, { passive: true, capture: true });
+        window.addEventListener("scroll", markScroll, { passive: true });
     } catch (_e) {}
 
     function isUserScrolling() {

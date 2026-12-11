@@ -60,6 +60,18 @@ internal class HomeActivityNavHelper(
     private var attachedNavController: NavController? = null
     private var registered = false
     private var lastConsumedBrowserEntryId: String? = null
+    private var pendingHideBrowserRunnable: Runnable? = null
+    private var pendingHideHostView: View? = null
+
+    private fun cancelPendingBrowserHide() {
+        val r = pendingHideBrowserRunnable
+        val host = pendingHideHostView
+        if (r != null && host != null) {
+            host.removeCallbacks(r)
+        }
+        pendingHideBrowserRunnable = null
+        pendingHideHostView = null
+    }
 
     private val navDestinationListener =
         NavController.OnDestinationChangedListener { controller, destination, arguments ->
@@ -101,6 +113,7 @@ internal class HomeActivityNavHelper(
     }
 
     fun unregister() {
+        cancelPendingBrowserHide()
         attachedNavController?.removeOnDestinationChangedListener(navDestinationListener)
         attachedNavController = null
         if (registered) {
@@ -166,10 +179,13 @@ internal class HomeActivityNavHelper(
     }
 
     /**
-     * Atomically updates visibility across the 3 stacked host layers on the same UI frame:
+     * Frame-synchronizes visibility across the 3 stacked host layers:
      * 1. `persistent_browser_container` (bottom, hardware SurfaceView)
-     * 2. `persistent_home_container` (middle, warm Compose Home)
+     * 2. `persistent_home_container` (middle, warm opaque Compose Home)
      * 3. `nav_host_fragment` (top, GONE on Home/Browser, VISIBLE on Library destinations)
+     *
+     * On Web -> Home, reveals opaque Home first and defers SurfaceView hide by 1 VSYNC
+     * commit so SurfaceFlinger never tears down the hardware surface before Home draws.
      */
     fun syncPersistentHostLayers(
         destId: Int?,
@@ -183,17 +199,39 @@ internal class HomeActivityNavHelper(
         val effectiveDest = destId ?: R.id.homeFragment
         when (effectiveDest) {
             R.id.homeFragment -> {
+                cancelPendingBrowserHide()
                 ensurePersistentHomeCreated()
-                // Reveal warm Home layer FIRST before hiding SurfaceView so zero frame is empty or distorted.
+                homeContainer?.setBackgroundColor(app.harvester.companion.ThemePrefs.resolveBackgroundColorInt(activity))
                 homeContainer?.visibility = View.VISIBLE
-                browserViewModel.setHomeLayerActive(true)
-                findPersistentBrowserFragment()?.setHostVisible(false)
-                browserContainer?.visibility = View.INVISIBLE
                 navContainer?.visibility = View.GONE
+                browserViewModel.setHomeLayerActive(true)
                 onSnapshotChanged(R.id.homeFragment, false)
+
+                val hideBrowserNow = Runnable {
+                    pendingHideBrowserRunnable = null
+                    pendingHideHostView = null
+                    if (activity.isFinishing || activity.isDestroyed) return@Runnable
+                    if (attachedNavController?.currentDestination?.id == R.id.browserFragment) return@Runnable
+                    findPersistentBrowserFragment()?.setHostVisible(false)
+                    browserContainer?.visibility = View.INVISIBLE
+                }
+
+                if (homeContainer != null && homeContainer.isAttachedToWindow && browserContainer?.visibility == View.VISIBLE) {
+                    val afterCommit = Runnable {
+                        if (pendingHideBrowserRunnable == null) return@Runnable
+                        pendingHideBrowserRunnable = hideBrowserNow
+                        homeContainer.post(hideBrowserNow)
+                    }
+                    pendingHideHostView = homeContainer
+                    pendingHideBrowserRunnable = afterCommit
+                    homeContainer.postOnAnimation(afterCommit)
+                } else {
+                    hideBrowserNow.run()
+                }
             }
 
             R.id.browserFragment -> {
+                cancelPendingBrowserHide()
                 val existedBefore = findPersistentBrowserFragment() != null
                 val browser = ensurePersistentBrowserCreated(initialUrl = browserArgUrl)
                 val cleanUrl = browserArgUrl?.trim().orEmpty()
@@ -203,7 +241,6 @@ internal class HomeActivityNavHelper(
                         browser?.loadExternalNavigationUrl(cleanUrl)
                     }
                 }
-                // Arm snapshot + reveal Browser container before hiding Home so Web transition is instant.
                 browserContainer?.visibility = View.VISIBLE
                 browser?.setHostVisible(true)
                 homeContainer?.visibility = View.INVISIBLE
@@ -213,7 +250,7 @@ internal class HomeActivityNavHelper(
             }
 
             else -> {
-                // Library / overlay NavHost destinations (History, Bookmarks, Downloads, Download Settings)
+                cancelPendingBrowserHide()
                 navContainer?.visibility = View.VISIBLE
                 browserViewModel.setHomeLayerActive(false)
                 findPersistentBrowserFragment()?.setHostVisible(false)

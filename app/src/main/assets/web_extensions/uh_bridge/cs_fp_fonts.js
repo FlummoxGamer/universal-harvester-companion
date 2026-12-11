@@ -153,72 +153,9 @@
             }
         } catch (_e) {}
 
-        // Channel 2) offsetWidth / offsetHeight run natively in C++ with
-        // layout.css.font-visibility.* = 1 (zero JS wrapper overhead, zero reflows).
-
-        // Channel 3) Element.prototype.getBoundingClientRect / getClientRects (zero-reflow fast path)
-        try {
-            if (typeof win.Element !== "undefined" && win.Element.prototype) {
-                const elProto = win.Element.prototype;
-                const DOMRectCtor = win.DOMRect;
-                const hasAttrFn = elProto.hasAttribute;
-
-                const readInlineFontTag = (el) => {
-                    if (!el || typeof hasAttrFn !== "function" || !hasAttrFn.call(el, "style")) return "";
-                    const rawFam = el.style && el.style.fontFamily;
-                    if (!rawFam) return "";
-                    const commaIdx = rawFam.indexOf(",");
-                    return cleanFamilyToken(commaIdx === -1 ? rawFam : rawFam.slice(0, commaIdx));
-                };
-
-                const farbleRect = (r, j) => {
-                    if (!r || !DOMRectCtor || typeof r.width !== "number" || (r.width === 0 && r.height === 0)) return r;
-                    try {
-                        return new DOMRectCtor(r.x + j, r.y + j, r.width + j, r.height + j);
-                    } catch (_e) {
-                        return r;
-                    }
-                };
-
-                if (typeof elProto.getBoundingClientRect === "function") {
-                    const origElBcr = elProto.getBoundingClientRect;
-                    elProto.getBoundingClientRect = cloak(function getBoundingClientRect() {
-                        const rect = origElBcr.apply(this, arguments);
-                        if (fpState.disabled || !rect) return rect;
-                        try {
-                            const tag = readInlineFontTag(this);
-                            return farbleRect(rect, tag ? getTagJitter(tag) : getRectJitter());
-                        } catch (_e) {
-                            return rect;
-                        }
-                    }, "getBoundingClientRect", 0);
-                }
-
-                if (typeof elProto.getClientRects === "function") {
-                    const origElRects = elProto.getClientRects;
-                    elProto.getClientRects = cloak(function getClientRects() {
-                        const list = origElRects.apply(this, arguments);
-                        if (fpState.disabled || !list || list.length === 0) return list;
-                        try {
-                            const tag = readInlineFontTag(this);
-                            const j = tag ? getTagJitter(tag) : getRectJitter();
-                            const arr = new Array(list.length);
-                            for (let i = 0; i < list.length; i++) arr[i] = farbleRect(list[i], j);
-                            const out = toPageVal(arr);
-                            try {
-                                Object.defineProperty(out, "item", {
-                                    value: cloak((idx) => out[idx] || null, "item", 1),
-                                    configurable: true
-                                });
-                            } catch (_e) {}
-                            return out;
-                        } catch (_e) {
-                            return list;
-                        }
-                    }, "getClientRects", 0);
-                }
-            }
-        } catch (_e) {}
+        // Channels 2 & 3) offsetWidth, offsetHeight, getBoundingClientRect, and getClientRects
+        // run natively in Gecko C++ with layout.css.font-visibility.* = 1 + C++ FPP
+        // (zero JS wrapper allocation overhead on interactive widgets, full font isolation kept).
 
         // Channel 4) CanvasRenderingContext2D.prototype.measureText
         try {

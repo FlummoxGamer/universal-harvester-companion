@@ -136,14 +136,6 @@ fun BrowserOverlays(
         homographWarning.asciiHost !in dismissedHomographHosts
 
     Box(modifier = Modifier.fillMaxSize()) {
-        BrowserLoadingCanvas(
-            tabId = tabId,
-            url = effectiveUrl,
-            isLoading = isLoading,
-            progress = selectedTab?.content?.progress ?: 0,
-            readerActive = readerState.isActive,
-        )
-
         val bannerAlignment = if (isBarBottom) Alignment.BottomCenter else Alignment.TopCenter
         Column(
             modifier = Modifier

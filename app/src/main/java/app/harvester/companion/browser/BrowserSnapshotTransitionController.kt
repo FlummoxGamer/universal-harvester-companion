@@ -1,9 +1,10 @@
 package app.harvester.companion.browser
 
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.view.View
-import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
+import app.harvester.companion.ThemePrefs
 import app.harvester.companion.browser.tabs.TabPreviewCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,31 +16,32 @@ import mozilla.components.concept.engine.EngineView
 import org.mozilla.geckoview.GeckoSession
 
 /**
- * Eliminates white/black surface flashes during tab switches, overlay dismissals, and
- * background-to-foreground resumes by holding a frozen cached tab snapshot over the
- * GeckoView surface until the live compositor paints a fresh frame, then crossfading cleanly.
+ * Eliminates white/black surface flashes and aspect-ratio shape morphing ("dimorph") during
+ * tab switches, overlay dismissals, and background-to-foreground resumes by holding a
+ * pixel-aligned top-width-matched snapshot over GeckoView until WebRender paints Frame 1,
+ * then releasing cleanly with zero zoom/crop distortion.
  */
 internal class BrowserSnapshotTransitionController(
     private val scope: CoroutineScope,
     private val compositorHelper: BrowserGeckoCompositorHelper,
 ) {
     companion object {
-        private const val FAILSAFE_TIMEOUT_MS = 280L
-        private const val POST_RENDER_SETTLE_MS = 48L
-        private const val FADE_DURATION_MS = 105L
+        private const val FAILSAFE_TIMEOUT_MS = 320L
+        private const val POST_RENDER_SETTLE_MS = 32L
     }
 
     private var failsafeJob: Job? = null
     private var settleRunnable: Runnable? = null
     private var settleHostView: View? = null
     private var activeOverlay: ImageView? = null
+    private var activeLayoutListener: View.OnLayoutChangeListener? = null
     private var activeCompositorController: Any? = null
     private var activeDrawCallback: Runnable? = null
     private var transitionGeneration: Long = 0L
 
     /**
-     * Freezes [overlay] with the cached bitmap for [tabId] (or last active non-private tab
-     * bitmap when [fallbackToLastActive] is enabled). Returns true if a snapshot was displayed.
+     * Freezes [overlay] with a top-aligned, width-matched cached bitmap for [tabId] so
+     * thumbnail aspect-ratio differences never zoom or warp the page shape.
      */
     fun holdSnapshot(
         overlay: ImageView?,
@@ -49,7 +51,7 @@ internal class BrowserSnapshotTransitionController(
     ): Boolean {
         if (overlay == null) return false
         val bitmap = resolveSnapshotBitmap(tabId, isPrivate, fallbackToLastActive)
-        if (bitmap == null || bitmap.isRecycled) {
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
             return false
         }
 
@@ -59,24 +61,37 @@ internal class BrowserSnapshotTransitionController(
         activeOverlay = overlay
 
         overlay.animate().cancel()
-        overlay.scaleType = ImageView.ScaleType.CENTER_CROP
+        overlay.setBackgroundColor(ThemePrefs.resolveBackgroundColorInt(overlay.context))
+        overlay.scaleType = ImageView.ScaleType.MATRIX
         overlay.setImageBitmap(bitmap)
+        applyTopWidthAlignedMatrix(overlay, bitmap)
         overlay.alpha = 1f
         if (overlay.visibility != View.VISIBLE) {
             overlay.visibility = View.VISIBLE
         }
 
+        if (overlay.width <= 0) {
+            val listener = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v.width > 0 && !bitmap.isRecycled) {
+                    applyTopWidthAlignedMatrix(overlay, bitmap)
+                    detachLayoutListener()
+                }
+            }
+            activeLayoutListener = listener
+            overlay.addOnLayoutChangeListener(listener)
+        }
+
         // Hard failsafe ensures the frozen overlay can never get stuck on screen.
         failsafeJob = scope.launch(Dispatchers.Main) {
             delay(FAILSAFE_TIMEOUT_MS)
-            fadeOut(overlay, gen)
+            releaseNow(overlay, gen)
         }
         return true
     }
 
     /**
-     * Releases the held snapshot after the compositor reports a live frame draw or after
-     * two animation ticks + settle window following render dispatch, whichever arrives first.
+     * Releases the held snapshot cleanly once the compositor reports a live frame draw or
+     * after two animation ticks + settle window following render dispatch, whichever arrives first.
      */
     fun releaseAfterFirstPaint(
         overlay: ImageView?,
@@ -99,7 +114,7 @@ internal class BrowserSnapshotTransitionController(
         settleHostView = hostView
         val secondTick = Runnable {
             settleRunnable = null
-            fadeOut(overlay, gen)
+            releaseNow(overlay, gen)
         }
         val firstTick = Runnable {
             if (gen != transitionGeneration) return@Runnable
@@ -129,6 +144,17 @@ internal class BrowserSnapshotTransitionController(
         detachPendingCallbacks()
         activeOverlay?.animate()?.cancel()
         activeOverlay = null
+    }
+
+    private fun applyTopWidthAlignedMatrix(overlay: ImageView, bitmap: Bitmap) {
+        val viewW = overlay.width
+        val bmpW = bitmap.width
+        if (viewW <= 0 || bmpW <= 0) return
+        val scale = viewW.toFloat() / bmpW.toFloat()
+        val matrix = Matrix().apply {
+            setScale(scale, scale)
+        }
+        overlay.imageMatrix = matrix
     }
 
     private fun resolveSnapshotBitmap(
@@ -166,7 +192,7 @@ internal class BrowserSnapshotTransitionController(
             drawRunnable = Runnable {
                 hostView.post {
                     detachDrawCallback()
-                    fadeOut(overlay, expectedGen)
+                    releaseNow(overlay, expectedGen)
                 }
             }
             activeCompositorController = cc
@@ -178,30 +204,14 @@ internal class BrowserSnapshotTransitionController(
         }
     }
 
-    private fun fadeOut(overlay: ImageView, expectedGen: Long) {
+    private fun releaseNow(overlay: ImageView, expectedGen: Long) {
         if (expectedGen != transitionGeneration) return
         transitionGeneration += 1L
         detachPendingCallbacks()
-
-        if (overlay.visibility != View.VISIBLE) {
-            overlay.setImageDrawable(null)
-            overlay.alpha = 1f
-            return
-        }
-
         overlay.animate().cancel()
-        overlay.animate()
-            .alpha(0f)
-            .setDuration(FADE_DURATION_MS)
-            .setInterpolator(DecelerateInterpolator())
-            .withEndAction {
-                if (overlay.alpha <= 0.05f) {
-                    overlay.visibility = View.GONE
-                    overlay.setImageDrawable(null)
-                    overlay.alpha = 1f
-                }
-            }
-            .start()
+        overlay.visibility = View.GONE
+        overlay.setImageDrawable(null)
+        overlay.alpha = 1f
     }
 
     private fun detachPendingCallbacks() {
@@ -209,6 +219,16 @@ internal class BrowserSnapshotTransitionController(
         failsafeJob = null
         clearSettleRunnable()
         detachDrawCallback()
+        detachLayoutListener()
+    }
+
+    private fun detachLayoutListener() {
+        val listener = activeLayoutListener
+        val overlay = activeOverlay
+        if (listener != null && overlay != null) {
+            overlay.removeOnLayoutChangeListener(listener)
+        }
+        activeLayoutListener = null
     }
 
     private fun clearSettleRunnable() {

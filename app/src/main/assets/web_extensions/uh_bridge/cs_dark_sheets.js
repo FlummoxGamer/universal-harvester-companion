@@ -1,12 +1,12 @@
 // -----------------------------------------------------------------------------
-// UH Bridge Content Module 2B-2: Dark Engine Base Stylesheet & CSSOM/CORS Manager
-// Generates base dark CSS rules, manages dynamic CSSOM/CORS stylesheet transforms,
-// and signals completion when external stylesheets finish loading.
+// UH Bridge Content Module 2B-2: Dark Engine GPU Compositor & Native Stylesheet Manager
+// Drives zero-jank Frame-0 GPU filter inversion for light-only legacy sites and
+// keeps native-dark sites/search engines 100% hands-off (with optional pure-CSS
+// AMOLED #000000 canvas enhancement when AMOLED is enabled).
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.darkCss) return;
 
-    const api = C.api;
     const DC = C.darkCss;
 
     function createDarkSheetManager(opts) {
@@ -15,25 +15,30 @@
             RULES_STYLE_ID,
             LIGHT_RESET_STYLE_ID,
             ACTIVE_CLASS,
-            CURTAIN_CLASS,
-            READY_CLASS,
-            PRESERVE_ATTR,
-            PROCESSED_SHEET_PROP,
-            getState,
-            onAllSheetsSettled
+            GPU_CLASS,
+            READY_CLASS
         } = opts;
         const lightResetId = LIGHT_RESET_STYLE_ID || "uh-dark-light-reset";
+        const gpuClass = GPU_CLASS || "uh-dark-gpu";
 
-        const fetchedCssCache = new Map();
-        const failedCssUrls = new Set();
-        const inFlightCssUrls = new Set();
-        let dynamicCssChunks = [];
-        const dynamicChunkIndex = new Map();
-        let rulesUpdateTimer = null;
-
-        function ensureBaseStyle(forcePrepaint) {
+        function ensureBaseStyle(_forcePrepaint) {
             const html = document.documentElement;
             if (!html) return;
+
+            const st = opts.getState();
+            const isNative = st.siteMode === "native";
+            const isGpu = st.siteMode === "gpu";
+            const isAmoled = st.enhanceDark === true;
+
+            // Normal Dark on a native-dark site or search engine: 100% hands-off!
+            // Remove any injected base/rules styles so the site renders its exact native dark theme & icons.
+            if (isNative && !isAmoled) {
+                const existingBase = document.getElementById(BASE_STYLE_ID);
+                if (existingBase) existingBase.remove();
+                const existingRules = document.getElementById(RULES_STYLE_ID);
+                if (existingRules) existingRules.remove();
+                return;
+            }
 
             let style = document.getElementById(BASE_STYLE_ID);
             if (!style) {
@@ -42,373 +47,108 @@
                 (document.head || html).appendChild(style);
             }
 
-            const st = getState();
-            const pal = DC.getThemePalette(st.enhanceDark);
-            const isNative = st.siteMode === "native";
-            const curtainCss = C.isTopFrame ? `
-                html.${ACTIVE_CLASS}.${CURTAIN_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) > body {
-                    opacity: 0 !important;
-                }
-                html.${ACTIVE_CLASS}.${READY_CLASS}:not(.uh-reader-active) > body {
-                    opacity: 1 !important;
-                    animation: none !important;
-                    transition: opacity 45ms ease-out !important;
-                }
-            ` : "";
-
-            // Instant prepaint text & surface rules ensure legible dark-theme typography from frame 1
-            // while external CSSOM / DOM contrast sweeps complete; cleared automatically on READY_CLASS.
-            const textPrepaintCss = (forcePrepaint || !isNative) ? `
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) body,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) p,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) span,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) div,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) li,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) td,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) th,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h1,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h2,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h3,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h4,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h5,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) h6,
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) label {
-                    color: ${pal.fgHex} !important;
-                }
-                html.${ACTIVE_CLASS}:not(.${READY_CLASS}):not(.uh-reader-active) a {
-                    color: ${pal.linkHex} !important;
-                }
-            ` : "";
-
-            const surfacePrepaintCss = (C.isTopFrame && (forcePrepaint || !isNative)) ? `
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) main,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) [role='main'],
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) article,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) #main,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) #content,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) .content,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) #app,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) #root,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) #__next {
-                    background-color: ${pal.bgHex};
-                }
-            ` : "";
-
-            const rootCss = C.isTopFrame ? `
-                html.${ACTIVE_CLASS} {
-                    color-scheme: dark !important;
-                    background-color: ${pal.bgHex} !important;
-                }
-                html.${ACTIVE_CLASS}.uh-reader-active {
-                    background-color: transparent !important;
-                }
-                ${curtainCss}
-                ${surfacePrepaintCss}
-                ${textPrepaintCss}
-            ` : `
-                html.${ACTIVE_CLASS} {
-                    color-scheme: dark !important;
-                }
-                ${textPrepaintCss}
-            `;
-
-            if (isNative && !forcePrepaint) {
-                if (st.enhanceDark) {
-                    style.textContent = `
-                        ${rootCss}
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) {
-                            scrollbar-color: #3f4654 #000000;
-                        }
-                        ${C.isTopFrame ? `
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) body,
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) main,
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) [role='main'],
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) #app,
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) #root,
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) #__next {
-                            background-color: #000000 !important;
-                        }` : ""}
-                    `;
-                } else {
-                    style.textContent = `
-                        ${rootCss}
-                        html.${ACTIVE_CLASS}:not(.uh-reader-active) {
-                            scrollbar-color: #3f4654 ${pal.bgHex};
-                        }
-                    `;
-                }
+            // AMOLED on a native-dark site: lightweight pure-CSS #000000 root canvas boost only.
+            if (isNative && isAmoled) {
+                style.textContent = C.isTopFrame ? `
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                        color-scheme: dark !important;
+                        background-color: #000000 !important;
+                        scrollbar-color: #3f4654 #000000;
+                    }
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) body {
+                        background-color: #000000 !important;
+                    }
+                ` : `
+                    html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                        color-scheme: dark !important;
+                    }
+                `;
                 return;
             }
 
-            const topBodyRule = C.isTopFrame ? `
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) body {
-                    background-color: ${pal.bgHex} !important;
-                    color: ${pal.fgHex};
-                    scrollbar-color: #3f4654 ${pal.bgHex};
-                }` : `
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) body {
-                    color: ${pal.fgHex};
-                    scrollbar-color: #3f4654 ${pal.bgHex};
-                }`;
-
-            style.textContent = `
-                ${rootCss}
-                ${topBodyRule}
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) a {
-                    color: ${pal.linkHex};
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) a:visited {
-                    color: ${pal.linkVisitedHex};
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) input,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) textarea,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) select {
-                    background-color: ${pal.inputHex};
-                    color: ${pal.fgHex};
-                    border-color: ${pal.borderHex};
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) input::placeholder,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) textarea::placeholder {
-                    color: ${pal.fgMutedHex};
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) hr {
-                    border-color: ${pal.borderHex};
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) img,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) picture,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) video,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) canvas,
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) [${PRESERVE_ATTR}="1"] {
-                    filter: none !important;
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) [data-uh-dk-pseudo-b="1"]::before {
-                    background-color: ${pal.cardHex} !important;
-                    background-image: none !important;
-                }
-                html.${ACTIVE_CLASS}:not(.uh-reader-active) [data-uh-dk-pseudo-a="1"]::after {
-                    background-color: ${pal.cardHex} !important;
-                    background-image: none !important;
-                }
-            `;
-        }
-
-        function ensureRulesStyleElement() {
-            const html = document.documentElement;
-            if (!html) return null;
-            let style = document.getElementById(RULES_STYLE_ID);
-            if (!style) {
-                style = document.createElement("style");
-                style.id = RULES_STYLE_ID;
-                (document.head || html).appendChild(style);
-            } else if (document.head && style.parentNode === document.head && document.head.lastElementChild !== style) {
-                document.head.appendChild(style);
-            }
-            return style;
-        }
-
-        function flushRulesNow() {
-            if (rulesUpdateTimer) {
-                clearTimeout(rulesUpdateTimer);
-                rulesUpdateTimer = null;
-            }
-            const st = getState();
-            if (!st.enabled || st.darkBypassed || (st.siteMode === "native" && !st.enhanceDark)) return;
-            const el = ensureRulesStyleElement();
-            if (!el) return;
-            const joined = dynamicCssChunks.join("\n");
-            if (el.textContent !== joined) {
-                el.textContent = joined;
-            }
-        }
-
-        function scheduleRulesFlush() {
-            if (rulesUpdateTimer) return;
-            rulesUpdateTimer = setTimeout(() => {
-                rulesUpdateTimer = null;
-                flushRulesNow();
-            }, 8);
-        }
-
-        function setChunkOutput(chunkKey, cssText) {
-            if (!cssText) return;
-            if (dynamicChunkIndex.has(chunkKey)) {
-                dynamicCssChunks[dynamicChunkIndex.get(chunkKey)] = cssText;
-            } else {
-                dynamicChunkIndex.set(chunkKey, dynamicCssChunks.length);
-                dynamicCssChunks.push(cssText);
-            }
-            scheduleRulesFlush();
-        }
-
-        function fetchExternalStylesheet(href, chunkKey) {
-            if (!href || failedCssUrls.has(href) || inFlightCssUrls.has(href)) return;
-            if (fetchedCssCache.has(href)) {
-                setChunkOutput(chunkKey, fetchedCssCache.get(href));
-                return;
-            }
-            inFlightCssUrls.add(href);
-            api.runtime.sendMessage({ type: "UH_FETCH_CSS", url: href }).then((resp) => {
-                inFlightCssUrls.delete(href);
-                if (!resp || !resp.ok || !resp.css) {
-                    failedCssUrls.add(href);
-                    if (inFlightCssUrls.size === 0) onAllSheetsSettled();
+            // Light-only legacy website: Frame-0 GPU-composited filter inversion (top frame only;
+            // subframes inherit parent compositor inversion so nested frames never double-invert).
+            if (isGpu) {
+                if (!C.isTopFrame) {
+                    style.textContent = `
+                        html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                            color-scheme: dark !important;
+                        }
+                    `;
                     return;
                 }
-                const st = getState();
-                const discoveredNewVarRoles = DC.indexRawCssVarRoles ? DC.indexRawCssVarRoles(resp.css) : false;
-                const transformed = DC.transformRawCssText(resp.css, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
-                fetchedCssCache.set(href, transformed);
-                if (st.enabled && !st.darkBypassed && (st.siteMode !== "native" || st.enhanceDark)) {
-                    setChunkOutput(chunkKey, transformed);
-                    if (discoveredNewVarRoles) {
-                        // Re-emit inline/same-origin sheets once so :root custom vars use newly discovered text roles
-                        reprocessAccessibleSheets();
-                    }
-                }
-                if (inFlightCssUrls.size === 0) onAllSheetsSettled();
-            }).catch(() => {
-                inFlightCssUrls.delete(href);
-                failedCssUrls.add(href);
-                if (inFlightCssUrls.size === 0) onAllSheetsSettled();
-            });
-        }
 
-        function reprocessAccessibleSheets() {
-            try {
-                if (document.styleSheets) {
-                    for (let i = 0; i < document.styleSheets.length; i++) {
-                        const sh = document.styleSheets[i];
-                        if (sh && !sh.href) delete sh[PROCESSED_SHEET_PROP];
-                    }
-                }
-                if (document.adoptedStyleSheets) {
-                    for (let i = 0; i < document.adoptedStyleSheets.length; i++) {
-                        if (document.adoptedStyleSheets[i]) delete document.adoptedStyleSheets[i][PROCESSED_SHEET_PROP];
-                    }
-                }
-                analyzeAllStylesheets();
-            } catch (_e) {}
-        }
+                // Normal Dark: invert(0.92) turns #ffffff -> #141414 charcoal and #000000 -> #ebebeb text.
+                // AMOLED: invert(1) turns #ffffff -> #000000 true black with mathematically lossless media un-invert.
+                const rootFilter = isAmoled
+                    ? "invert(1) hue-rotate(180deg)"
+                    : "invert(0.92) hue-rotate(180deg)";
+                const mediaFilter = isAmoled
+                    ? "invert(1) hue-rotate(180deg)"
+                    : "invert(1) hue-rotate(180deg) brightness(1.06) contrast(1.06)";
+                const scrollTrack = isAmoled ? "#000000" : "#141414";
 
-        function analyzeAllStylesheets() {
-            const st = getState();
-            if (!st.enabled || st.darkBypassed || (st.siteMode === "native" && !st.enhanceDark)) return;
-
-            const sheets = document.styleSheets;
-            const adopted = document.adoptedStyleSheets;
-
-            // Pass 0: Index custom-property usage roles across ALL accessible sheets before rewriting
-            let newRolesFound = false;
-            if (DC.indexRuleListVarRoles) {
-                if (sheets) {
-                    for (let i = 0; i < sheets.length; i++) {
-                        const sh = sheets[i];
-                        if (!sh) continue;
-                        const owner = sh.ownerNode;
-                        if (owner && (owner.id === BASE_STYLE_ID || owner.id === RULES_STYLE_ID)) continue;
-                        try {
-                            if (sh.cssRules && DC.indexRuleListVarRoles(sh.cssRules)) newRolesFound = true;
-                        } catch (_e) {}
+                style.textContent = `
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) {
+                        color-scheme: light !important;
+                        background-color: #ffffff !important;
+                        filter: ${rootFilter} !important;
+                        scrollbar-color: #4a5160 ${scrollTrack};
                     }
-                }
-                if (adopted && adopted.length > 0) {
-                    for (let i = 0; i < adopted.length; i++) {
-                        try {
-                            if (adopted[i] && adopted[i].cssRules && DC.indexRuleListVarRoles(adopted[i].cssRules)) {
-                                newRolesFound = true;
-                            }
-                        } catch (_e) {}
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) body {
+                        background-color: #ffffff;
                     }
-                }
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) img,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) picture,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) video,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) canvas,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) embed,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) object,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) svg image,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) [style*="background-image"],
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) iframe[src*="youtube"],
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) iframe[src*="vimeo"],
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) iframe[src*="twitch"],
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) iframe[src*="dailymotion"],
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) iframe[src*="maps"],
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) iframe[src*="player"] {
+                        filter: ${mediaFilter} !important;
+                    }
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) picture img,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) picture source,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) [style*="background-image"] img,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) [style*="background-image"] picture,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) [style*="background-image"] video,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) [style*="background-image"] canvas,
+                    html.${ACTIVE_CLASS}.${gpuClass}:not(.uh-reader-active) [style*="background-image"] [style*="background-image"] {
+                        filter: none !important;
+                    }
+                    html.${ACTIVE_CLASS}.uh-reader-active {
+                        filter: none !important;
+                        background-color: transparent !important;
+                    }
+                `;
+                return;
             }
 
-            // Pass 1: Transform document.styleSheets (re-emitting inline sheets if new var roles were discovered)
-            if (sheets) {
-                for (let i = 0; i < sheets.length; i++) {
-                    const sheet = sheets[i];
-                    if (!sheet) continue;
-                    const owner = sheet.ownerNode;
-                    if (owner && (owner.id === BASE_STYLE_ID || owner.id === RULES_STYLE_ID)) continue;
-
-                    const href = sheet.href || ("inline_" + i);
-                    const sig = href + "|" + (owner && owner.textContent ? owner.textContent.length : 0);
-                    if (!newRolesFound && sheet[PROCESSED_SHEET_PROP] === sig) continue;
-
-                    try {
-                        const rules = sheet.cssRules;
-                        sheet[PROCESSED_SHEET_PROP] = sig;
-                        const parts = [];
-                        DC.processCssRuleList(rules, parts, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
-                        if (parts.length > 0) {
-                            setChunkOutput("css_" + i + "_" + href, parts.join("\n"));
-                        }
-                    } catch (_corsErr) {
-                        if (sheet.href && (sheet.href.startsWith("http://") || sheet.href.startsWith("https://"))) {
-                            sheet[PROCESSED_SHEET_PROP] = sig;
-                            fetchExternalStylesheet(sheet.href, "css_cors_" + sheet.href);
-                        }
-                    }
+            // Pending state before body exists: keep zero-flash dark canvas without overriding text colors.
+            const pal = DC.getThemePalette(isAmoled);
+            style.textContent = C.isTopFrame ? `
+                html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                    color-scheme: dark !important;
+                    background-color: ${pal.bgHex};
                 }
-            }
-
-            // Pass 2: Transform Constructable Stylesheets (document.adoptedStyleSheets)
-            if (adopted && adopted.length > 0) {
-                for (let i = 0; i < adopted.length; i++) {
-                    const sheet = adopted[i];
-                    if (!sheet) continue;
-                    try {
-                        const rules = sheet.cssRules;
-                        const sig = "adopted_" + i + "|" + (rules ? rules.length : 0);
-                        if (!newRolesFound && sheet[PROCESSED_SHEET_PROP] === sig) continue;
-                        sheet[PROCESSED_SHEET_PROP] = sig;
-                        const parts = [];
-                        DC.processCssRuleList(rules, parts, st.enhanceDark, st.siteMode, ACTIVE_CLASS);
-                        if (parts.length > 0) {
-                            setChunkOutput("css_adopted_" + i, parts.join("\n"));
-                        }
-                    } catch (_e) {}
+                html.${ACTIVE_CLASS}.${READY_CLASS}:not(.uh-reader-active) {
+                    background-color: unset;
                 }
-            }
-        }
-
-        function hasInFlightSheets() {
-            return inFlightCssUrls.size > 0;
-        }
-
-        function hasPendingLinkStylesheets() {
-            try {
-                const links = document.querySelectorAll("link[rel~='stylesheet'][href]");
-                for (let i = 0; i < links.length; i++) {
-                    if (!links[i].sheet) return true;
+            ` : `
+                html.${ACTIVE_CLASS}:not(.uh-reader-active) {
+                    color-scheme: dark !important;
                 }
-            } catch (_e) {}
-            return false;
-        }
-
-        function resetChunks() {
-            if (rulesUpdateTimer) {
-                clearTimeout(rulesUpdateTimer);
-                rulesUpdateTimer = null;
-            }
-            if (DC.resetVarRoleIndex) DC.resetVarRoleIndex();
-            try {
-                if (document.styleSheets) {
-                    for (let i = 0; i < document.styleSheets.length; i++) {
-                        delete document.styleSheets[i][PROCESSED_SHEET_PROP];
-                    }
-                }
-                if (document.adoptedStyleSheets) {
-                    for (let i = 0; i < document.adoptedStyleSheets.length; i++) {
-                        if (document.adoptedStyleSheets[i]) delete document.adoptedStyleSheets[i][PROCESSED_SHEET_PROP];
-                    }
-                }
-            } catch (_e) {}
-            dynamicCssChunks = [];
-            dynamicChunkIndex.clear();
+            `;
         }
 
         function removeStyleElements() {
-            resetChunks();
             const s1 = document.getElementById(BASE_STYLE_ID);
             if (s1) s1.remove();
             const s2 = document.getElementById(RULES_STYLE_ID);
@@ -436,11 +176,11 @@
 
         return {
             ensureBaseStyle,
-            flushRulesNow,
-            analyzeAllStylesheets,
-            hasInFlightSheets,
-            hasPendingLinkStylesheets,
-            resetChunks,
+            flushRulesNow: () => {},
+            analyzeAllStylesheets: () => {},
+            hasInFlightSheets: () => false,
+            hasPendingLinkStylesheets: () => false,
+            resetChunks: () => {},
             removeStyleElements,
             ensureLightResetStyle,
             removeLightResetStyle

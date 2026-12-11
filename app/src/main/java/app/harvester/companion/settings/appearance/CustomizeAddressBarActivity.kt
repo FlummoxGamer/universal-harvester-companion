@@ -102,6 +102,14 @@ fun CustomizeAddressBarScreen(onBack: () -> Unit = {}) {
                 default = false,
                 insideCard = true
             )
+            UhSettingsDivider()
+            SettingsSwitchRow(
+                title = "Pull to Refresh",
+                subtitle = "Pull down from the top of a webpage to reload",
+                key = SettingsPrefs.K_PULL_TO_REFRESH,
+                default = true,
+                insideCard = true
+            )
         }
 
         Spacer(modifier = Modifier.height(24.dp))

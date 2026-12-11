@@ -390,6 +390,13 @@ internal object BrowserLifecycleObservers {
                         syncDynamicToolbar()
                     }
                 }
+                val syncSwipeRefreshEnabled = {
+                    val pullEnabled = SettingsPrefs.pullToRefreshFlow(context).value
+                    val readerActive = ReaderModeManager.state.value.isActive
+                    val inPip = viewModel.isInPipMode.value
+                    viewportProvider()?.swipeRefresh?.isEnabled = pullEnabled && !inPip && !readerActive
+                }
+                syncSwipeRefreshEnabled()
                 launch {
                     ReaderModeManager.state.collect { readerState ->
                         val activeVisible = isHostVisibleProvider()
@@ -402,8 +409,7 @@ internal object BrowserLifecycleObservers {
                             brightness = if (activeVisible && readerState.isActive) readerState.prefs.brightness else -1f,
                         )
                         syncRootBackground()
-                        viewportProvider()?.swipeRefresh?.isEnabled =
-                            !viewModel.isInPipMode.value && !readerState.isActive
+                        syncSwipeRefreshEnabled()
                         if (activeVisible) {
                             viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                             syncDynamicToolbar()
@@ -411,13 +417,17 @@ internal object BrowserLifecycleObservers {
                     }
                 }
                 launch {
-                    viewModel.isInPipMode.collect { inPip ->
-                        val readerActive = ReaderModeManager.state.value.isActive
-                        viewportProvider()?.swipeRefresh?.isEnabled = !inPip && !readerActive
+                    viewModel.isInPipMode.collect {
+                        syncSwipeRefreshEnabled()
                         if (isHostVisibleProvider()) {
                             viewportProvider()?.browserLayout?.let { ViewCompat.requestApplyInsets(it) }
                             syncDynamicToolbar()
                         }
+                    }
+                }
+                launch {
+                    SettingsPrefs.pullToRefreshFlow(context).collect {
+                        syncSwipeRefreshEnabled()
                     }
                 }
                 launch {

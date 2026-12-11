@@ -50,14 +50,11 @@
                 "cs_cosmetics.js",
                 "cs_ad_collapse.js",
                 "cs_dark_colors.js",
-                "cs_dark_css.js",
-                "cs_dark_dom.js",
                 "cs_dark_detect.js",
                 "cs_dark_sheets.js",
                 "cs_dark_light_sync.js",
                 "cs_dark_engine.js",
                 "cs_cookie_dark.js",
-                "cs_media_pip.js",
                 "cs_userscript_core.js",
                 "cs_userscript_gm_net.js",
                 "cs_userscript_gm.js",
@@ -71,6 +68,14 @@
             "run_at": "document_start",
             "all_frames": true,
             "match_about_blank": true
+        },
+        {
+            "matches": ["<all_urls>"],
+            "js": [
+                "cs_media_pip.js"
+            ],
+            "run_at": "document_idle",
+            "all_frames": true
         },
         {
             "matches": ["<all_urls>"],
@@ -90,7 +95,7 @@
                 "cs_reader_ui.js",
                 "cs_reader.js"
             ],
-            "run_at": "document_end",
+            "run_at": "document_idle",
             "all_frames": false
         }
     ],

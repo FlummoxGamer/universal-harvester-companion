@@ -1,6 +1,9 @@
 package app.harvester.companion.browser.toolbar
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -30,10 +33,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -381,15 +388,37 @@ fun UHAddressBar(
                 )
             }
 
-            if (!isEditing && isLoading && progress in 1..99) {
+            val activeLoad = !isEditing && isLoading && progress in 1..99
+            var showProgressTrack by remember { mutableStateOf(activeLoad) }
+            LaunchedEffect(activeLoad) {
+                if (activeLoad) {
+                    showProgressTrack = true
+                } else if (showProgressTrack) {
+                    kotlinx.coroutines.delay(180L)
+                    showProgressTrack = false
+                }
+            }
+            if (showProgressTrack) {
+                val targetFraction = if (activeLoad) (progress / 100f).coerceIn(0.06f, 0.96f) else 1f
+                val animatedFraction by animateFloatAsState(
+                    targetValue = targetFraction,
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    label = "uh_bar_progress",
+                )
+                val barAlpha by animateFloatAsState(
+                    targetValue = if (activeLoad) 1f else 0f,
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+                    label = "uh_bar_progress_alpha",
+                )
                 LinearProgressIndicator(
-                    progress = { (progress / 100f).coerceIn(0f, 1f) },
+                    progress = { animatedFraction },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(2.dp),
+                        .height(2.5.dp)
+                        .alpha(barAlpha),
                     color = MaterialTheme.colorScheme.primary,
-                    trackColor = Color.Transparent
+                    trackColor = Color.Transparent,
                 )
             }
         }

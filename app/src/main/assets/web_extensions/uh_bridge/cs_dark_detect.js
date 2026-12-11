@@ -1,14 +1,15 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Content Module 2A-2: Dark Engine Native-Dark Detection & Cache
-// Detects whether a site natively supports dark mode without ever causing a
-// light flash by inspecting metadata, root stylesheets, and visible containers.
+// Accurately distinguishes native-dark sites and search engines from light-only
+// legacy sites without false-failing on individual light cards, thumbnails, or
+// badges, and caches origin hints for Frame-0 GPU dark-mode startup.
 // -----------------------------------------------------------------------------
 (function (C) {
     if (!C || !C.darkCss) return;
 
     const DC = C.darkCss;
-    const GLOBAL_CFG_KEY = "__uh_dk_global_v2";
-    const ORIGIN_HINT_KEY = "__uh_dk_origin_hint_v2";
+    const GLOBAL_CFG_KEY = "__uh_dk_global_v3";
+    const ORIGIN_HINT_KEY = "__uh_dk_origin_hint_v3";
 
     function readBootDarkConfig() {
         let g = null;
@@ -37,15 +38,17 @@
 
     function saveOriginHint(isNative) {
         try {
-            localStorage.setItem(ORIGIN_HINT_KEY, isNative ? "native" : "dynamic");
+            localStorage.setItem(ORIGIN_HINT_KEY, isNative ? "native" : "gpu");
         } catch (_e) {}
     }
 
     function readOriginHint() {
         try {
-            return localStorage.getItem(ORIGIN_HINT_KEY) || "dynamic";
+            const v = localStorage.getItem(ORIGIN_HINT_KEY);
+            if (v === "native" || v === "gpu") return v;
+            return "pending";
         } catch (_e) {
-            return "dynamic";
+            return "pending";
         }
     }
 
@@ -71,79 +74,113 @@
         return false;
     }
 
+    function hasDarkThemeMarker(el, isHtml) {
+        if (!el) return false;
+        if (el.hasAttribute("dark")) return true;
+        const themeAttr = (
+            el.getAttribute("data-theme") ||
+            el.getAttribute("data-color-mode") ||
+            el.getAttribute("data-bs-theme") ||
+            el.getAttribute("data-color-scheme") ||
+            ""
+        ).toLowerCase().trim();
+        if (themeAttr === "dark" || themeAttr === "night" || themeAttr === "dim" || themeAttr === "black") {
+            return true;
+        }
+        const cls = typeof el.className === "string" ? el.className : "";
+        if (!cls) return false;
+        if (/\b(?:theme-dark|dark-theme|dark-mode|night-mode|skin-theme-clientpref-night)\b/i.test(cls)) return true;
+        if (isHtml && /\bdark\b/i.test(cls)) return true;
+        return false;
+    }
+
+    function readOpaqueBgLum(el) {
+        if (!el) return -1;
+        try {
+            const p = DC.parseColorToken(getComputedStyle(el).backgroundColor);
+            if (!p || p[3] < 0.35) return -1;
+            return DC.perceivedLum(p);
+        } catch (_e) {
+            return -1;
+        }
+    }
+
     function detectNativeDarkWithoutFlash(baseStyleId, rulesStyleId, islandBgAttr) {
         try {
-            const hasExplicitDarkOnlyMeta = hasExplicitDarkMeta();
-            const prefersDarkActive = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
-            const hasDualDarkMeta = prefersDarkActive && hasDualColorSchemeMeta();
-
-            let nativeDarkBgScore = hasDualDarkMeta ? 2 : 0;
-            let nativeLightBgScore = 0;
-            let nativeLightText = false;
-
             const html = document.documentElement;
             const body = document.body;
-            const mainEl = document.querySelector("main, [role='main'], #app, #root, #__next");
+            const prefersDarkActive = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+            const hasExplicitDarkOnlyMeta = hasExplicitDarkMeta();
+            const hasDualDarkMeta = prefersDarkActive && hasDualColorSchemeMeta();
+            const hasMarker = hasDarkThemeMarker(html, true) || hasDarkThemeMarker(body, false);
 
-            const rootTargets = [body, html, mainEl].filter(Boolean);
-            for (let i = 0; i < rootTargets.length; i++) {
-                const el = rootTargets[i];
-                const rawBg = el.getAttribute("data-uh-orig-bg");
-                if (rawBg) {
-                    const p = DC.parseColorToken(rawBg);
-                    if (p && p[3] >= 0.35) {
-                        const lum = DC.perceivedLum(p);
-                        if (lum < 0.24) nativeDarkBgScore++;
-                        else if (lum > 0.55) nativeLightBgScore++;
+            // Check native computed CSS color-scheme without touching our own style rules.
+            let cssColorSchemeDark = false;
+            try {
+                if (prefersDarkActive && body) {
+                    const bcs = (getComputedStyle(body).colorScheme || "").toLowerCase();
+                    if (/\bdark\b/.test(bcs)) cssColorSchemeDark = true;
+                }
+            } catch (_e) {}
+
+            // Inspect body background luminance directly (GPU filter on html does NOT alter computed colors).
+            const bodyLum = readOpaqueBgLum(body);
+            const bodyIsDark = bodyLum >= 0 && bodyLum < 0.32;
+            const bodyIsLight = bodyLum >= 0 && bodyLum > 0.62;
+
+            // Check computed body text luminance: light text on transparent/dark body confirms native dark.
+            let bodyHasLightText = false;
+            try {
+                if (body) {
+                    const tc = DC.parseColorToken(getComputedStyle(body).color);
+                    if (tc && tc[3] >= 0.4 && DC.perceivedLum(tc) > 0.62) {
+                        bodyHasLightText = true;
                     }
                 }
-            }
+            } catch (_e) {}
 
-            const middleContainers = document.querySelectorAll(
-                "main, [role='main'], article, #main, #content, .content, .main-content, #page, .page, #app, #root, #__next, [class*='container'], [class*='wrapper'], [class*='content'], [class*='card'], body > *"
+            // Sample primary structural layout containers using majority voting rather than
+            // single-element veto (prevents a single white thumbnail/ad/card on search results
+            // from falsely classifying a native-dark search engine as light-only).
+            let darkContainerCount = 0;
+            let lightContainerCount = 0;
+            const landmarks = document.querySelectorAll(
+                "main, [role='main'], article, #main, #rcnt, #center_col, #search, #rso, #b_results, #content, #app, #root, #__next, body > div, body > section"
             );
-            const maxMid = Math.min(middleContainers.length, 60);
-            for (let i = 0; i < maxMid; i++) {
-                const mid = middleContainers[i];
-                if (!mid || mid.id === "uh-reader-overlay-root" || mid.hasAttribute(islandBgAttr)) continue;
-                try {
-                    const mBg = DC.parseColorToken(getComputedStyle(mid).backgroundColor);
-                    if (!mBg || mBg[3] < 0.35 || DC.perceivedLum(mBg) < 0.45) continue;
-                    if ((mid.clientWidth || 0) < 90 || (mid.clientHeight || 0) < 36) continue;
-                    nativeLightBgScore += 3;
-                    break;
-                } catch (_e) {}
+            const maxSample = Math.min(landmarks.length, 24);
+            for (let i = 0; i < maxSample; i++) {
+                const el = landmarks[i];
+                if (!el || el.id === "uh-reader-overlay-root" || (islandBgAttr && el.hasAttribute(islandBgAttr))) continue;
+                const lum = readOpaqueBgLum(el);
+                if (lum < 0) continue;
+                if (lum < 0.32) darkContainerCount++;
+                else if (lum > 0.62) lightContainerCount++;
             }
 
+            // Inspect accessible author stylesheets for dark root rules or prefers-color-scheme: dark media blocks.
+            let hasPrefersDarkMedia = false;
+            let sheetDarkRoot = false;
+            let sheetLightRoot = false;
             const inspectRules = (rules, depth) => {
-                if (!rules || depth > 3) return;
-                const maxR = Math.min(rules.length, 320);
+                if (!rules || depth > 2) return;
+                const maxR = Math.min(rules.length, 200);
                 for (let rIdx = 0; rIdx < maxR; rIdx++) {
                     const r = rules[rIdx];
                     if (!r) continue;
                     if (r.type === 1 && r.selectorText) {
                         const sel = r.selectorText.trim();
-                        const isRootSel = /^(html|body|:root)(\s*,\s*(html|body|:root))*$/i.test(sel);
-                        const isMidSel = /^(main|article|#main|#content|\.content|\.main-content|\.page|#page|#app|#root|#__next)$/i.test(sel);
-                        if (isRootSel || isMidSel) {
+                        if (/^(html|body|:root)(\s*,\s*(html|body|:root))*$/i.test(sel)) {
                             const bgc = r.style && (r.style.backgroundColor || r.style.background);
                             const p = DC.parseColorToken(bgc);
                             if (p && p[3] >= 0.35) {
                                 const lum = DC.perceivedLum(p);
-                                if (isRootSel && lum < 0.24) nativeDarkBgScore += 2;
-                                else if (lum > 0.52) nativeLightBgScore += (isMidSel ? 3 : 2);
-                            }
-                            if (isRootSel) {
-                                const col = r.style && r.style.color;
-                                const pc = DC.parseColorToken(col);
-                                if (pc && pc[3] >= 0.4 && DC.perceivedLum(pc) > 0.65) {
-                                    nativeLightText = true;
-                                }
+                                if (lum < 0.30) sheetDarkRoot = true;
+                                else if (lum > 0.62) sheetLightRoot = true;
                             }
                         }
                     } else if (r.type === 4 && r.conditionText && /prefers-color-scheme\s*:\s*dark/i.test(r.conditionText)) {
                         if (prefersDarkActive && r.cssRules && r.cssRules.length > 0) {
-                            nativeDarkBgScore += 2;
+                            hasPrefersDarkMedia = true;
                         }
                     } else if (r.cssRules && r.cssRules.length > 0 && r.type !== 4) {
                         inspectRules(r.cssRules, depth + 1);
@@ -152,28 +189,37 @@
             };
 
             if (document.styleSheets) {
-                const maxSheets = Math.min(document.styleSheets.length, 24);
+                const maxSheets = Math.min(document.styleSheets.length, 16);
                 for (let sIdx = 0; sIdx < maxSheets; sIdx++) {
                     const sheet = document.styleSheets[sIdx];
                     if (!sheet || !sheet.ownerNode) continue;
                     const id = sheet.ownerNode.id || "";
-                    if (id === baseStyleId || id === rulesStyleId) continue;
+                    if (id === baseStyleId || id === rulesStyleId || id === "__uh_shield_cosmetic") continue;
                     try {
                         if (sheet.cssRules) inspectRules(sheet.cssRules, 0);
                     } catch (_e) {}
                 }
             }
 
-            if (html) {
-                const dataTheme = (html.getAttribute("data-theme") || html.getAttribute("data-color-mode") || html.getAttribute("data-bs-theme") || "").toLowerCase();
-                if (dataTheme === "dark" || html.hasAttribute("dark")) {
-                    nativeDarkBgScore += 1;
+            // Decision tree:
+            // 1. Body itself is natively dark and primary containers are not overwhelmingly light.
+            if (bodyIsDark && (lightContainerCount < 3 || darkContainerCount >= lightContainerCount)) {
+                return true;
+            }
+            // 2. Explicit dark-only meta or dark theme class/attribute, unless page is clearly rendered light.
+            if ((hasExplicitDarkOnlyMeta || hasMarker) && !bodyIsLight && lightContainerCount <= darkContainerCount + 1) {
+                return true;
+            }
+            // 3. Site declares dual light/dark color-scheme or dark media rules AND body isn't bright white.
+            if ((hasDualDarkMeta || cssColorSchemeDark || hasPrefersDarkMedia) && !bodyIsLight) {
+                if (darkContainerCount > 0 || bodyHasLightText || sheetDarkRoot || (!sheetLightRoot && lightContainerCount === 0)) {
+                    return true;
                 }
             }
-
-            if (nativeLightBgScore > 0) return false;
-            if (hasExplicitDarkOnlyMeta) return true;
-            if (nativeDarkBgScore >= 2 && (nativeLightBgScore === 0 || nativeLightText)) return true;
+            // 4. Transparent body with dark primary containers and light foreground text (common in dark SPAs).
+            if (!bodyIsLight && darkContainerCount >= 2 && darkContainerCount > lightContainerCount && bodyHasLightText) {
+                return true;
+            }
             return false;
         } catch (_e) {
             return false;
@@ -186,6 +232,7 @@
         saveOriginHint,
         readOriginHint,
         hasExplicitDarkMeta,
+        hasDualColorSchemeMeta,
         detectNativeDarkWithoutFlash
     };
 })(globalThis.__uhCs);

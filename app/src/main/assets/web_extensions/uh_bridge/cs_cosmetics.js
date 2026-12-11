@@ -188,6 +188,7 @@
             try {
                 if (!cosmeticSheet) {
                     cosmeticSheet = new CSSStyleSheet();
+                    cosmeticSheet.__uhOwnSheet = true;
                     document.adoptedStyleSheets = [...document.adoptedStyleSheets, cosmeticSheet];
                 }
                 cosmeticSheet.replaceSync(cssText);

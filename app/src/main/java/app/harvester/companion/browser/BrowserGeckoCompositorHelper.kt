@@ -37,7 +37,7 @@ internal class BrowserGeckoCompositorHelper(
     private val engineViewProvider: () -> EngineView?,
 ) {
     companion object {
-        private const val COVER_FAILSAFE_MS = 280L
+        private const val COVER_FAILSAFE_MS = 900L
         private const val RECOVERY_COOLDOWN_MS = 2_500L
         private const val RENDER_COALESCE_MS = 60L
         private const val PENDING_SESSION_GRACE_MS = 1_200L
@@ -120,12 +120,16 @@ internal class BrowserGeckoCompositorHelper(
     fun applyNativeCover(
         context: Context?,
         selectedTab: TabSessionState?,
-        @Suppress("UNUSED_PARAMETER") forceCoverUntilPaint: Boolean = false,
+        forceCoverUntilPaint: Boolean = false,
     ) {
         val ctx = context ?: return
-        applyClearColor(selectedTab, resolveEffectiveBgColor(ctx))
-        engineViewProvider()?.asView()?.setBackgroundColor(Color.TRANSPARENT)
-        clearCover(engineViewProvider())
+        val bg = resolveEffectiveBgColor(ctx)
+        applyClearColor(selectedTab, bg)
+        val evView = engineViewProvider()?.asView()
+        evView?.setBackgroundColor(Color.TRANSPARENT)
+        if (forceCoverUntilPaint) {
+            applyCoverColor(evView, bg)
+        }
     }
 
     /**
@@ -155,9 +159,12 @@ internal class BrowserGeckoCompositorHelper(
             return
         }
         if (context != null) {
-            applyClearColor(tab, resolveEffectiveBgColor(context))
+            val bg = resolveEffectiveBgColor(context)
+            applyClearColor(tab, bg)
+            if (forceRender) {
+                applyCoverColor(androidView, bg)
+            }
         }
-        clearCover(ev)
 
         val needsPendingRecovery = AppSleepManager.peekTabNeedsRecovery(tab.id)
         val hasRealUrl = tab.content.url.isNotBlank() && tab.content.url != "about:blank"
@@ -211,7 +218,6 @@ internal class BrowserGeckoCompositorHelper(
 
         scrollCoordinator?.attachToSession(engineSession)
         val renderTask: () -> Unit = {
-            clearCover(ev)
             setSessionActive(engineSession, true)
             runCatching { ev.render(engineSession) }
             if (androidView.width <= 0 || androidView.height <= 0) {
@@ -250,7 +256,6 @@ internal class BrowserGeckoCompositorHelper(
                 scrollCoordinator?.attachToSession(attachedSession)
                 val renderTask = {
                     engineViewProvider()?.let { ev ->
-                        clearCover(ev)
                         val androidView = ev.asView()
                         androidView.visibility = View.VISIBLE
                         androidView.setBackgroundColor(Color.TRANSPARENT)
@@ -356,7 +361,6 @@ internal class BrowserGeckoCompositorHelper(
 
             val attachAndReload: () -> Unit = {
                 engineViewProvider()?.let { ev ->
-                    clearCover(ev)
                     val androidView = ev.asView()
                     androidView.visibility = View.VISIBLE
                     androidView.setBackgroundColor(Color.TRANSPARENT)

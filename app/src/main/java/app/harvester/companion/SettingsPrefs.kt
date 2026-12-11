@@ -21,6 +21,7 @@ object SettingsPrefs {
     private val _tabPrivateLockFlow = MutableStateFlow<Boolean?>(null)
     private val _tabViewModeFlow = MutableStateFlow<Int?>(null)
     private val _tabRecentlyClosedEnabledFlow = MutableStateFlow<Boolean?>(null)
+    private val _pullToRefreshFlow = MutableStateFlow<Boolean?>(null)
 
     fun addressBarBottomFlow(ctx: Context): StateFlow<Boolean> {
         if (_addressBarBottomFlow.value == null) {
@@ -149,6 +150,14 @@ object SettingsPrefs {
         return _tabRecentlyClosedEnabledFlow.asStateFlow() as StateFlow<Boolean>
     }
 
+    fun pullToRefreshFlow(ctx: Context): StateFlow<Boolean> {
+        if (_pullToRefreshFlow.value == null) {
+            _pullToRefreshFlow.value = getBool(ctx, K_PULL_TO_REFRESH, true)
+        }
+        @Suppress("UNCHECKED_CAST")
+        return _pullToRefreshFlow.asStateFlow() as StateFlow<Boolean>
+    }
+
     fun getBool(ctx: Context, key: String, def: Boolean = false): Boolean =
         p(ctx).getBoolean(key, def)
 
@@ -172,6 +181,7 @@ object SettingsPrefs {
             K_TAB_LANDSCAPE_STRIP_ENABLED -> _tabLandscapeStripFlow.value = v
             K_TAB_PRIVATE_LOCK_ENABLED -> _tabPrivateLockFlow.value = v
             K_TAB_RECENTLY_CLOSED_ENABLED -> _tabRecentlyClosedEnabledFlow.value = v
+            K_PULL_TO_REFRESH -> _pullToRefreshFlow.value = v
         }
     }
 
@@ -287,6 +297,7 @@ object SettingsPrefs {
     const val K_ADDRESS_BAR_POSITION = "address_bar_position"
     const val K_AUTO_HIDE_BAR = "auto_hide_bar"
     const val K_SWIPE_FULLSCREEN = "swipe_fullscreen"
+    const val K_PULL_TO_REFRESH = "pull_to_refresh"
 
     const val K_DEFAULTS_MIGRATION_VER = "defaults_migration_ver"
     const val CURRENT_DEFAULTS_MIGRATION_VER = 3

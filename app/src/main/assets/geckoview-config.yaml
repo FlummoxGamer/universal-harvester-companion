@@ -43,11 +43,12 @@ prefs:
   device.sensors.enabled: false
   media.webspeech.synth.enabled: false
   privacy.reduceTimerPrecision: true
-  privacy.resistFingerprinting.reduceTimerPrecision.microseconds: 1000
+  privacy.resistFingerprinting.reduceTimerPrecision.microseconds: 200
   network.http.sendRefererHeader: 2
   network.http.referer.XOriginPolicy: 0
   network.http.referer.XOriginTrimmingPolicy: 2
   gfx.webrender.all: true
+  gfx.webrender.compositor: true
   gfx.webrender.precache-shaders: true
   gfx.webrender.max-partial-present-rects: 4
   gfx.webrender.batched-texture-uploads: true
@@ -65,9 +66,12 @@ prefs:
   dom.event.coalesce_mouse_move: true
   dom.event.coalesce_touch_move: true
   general.smoothScroll: true
+  layers.acceleration.force-enabled: true
   layers.async-pan-zoom.enabled: true
   apz.frame_delay.enabled: false
   apz.android.chrome_fling_physics.enabled: true
   apz.touch_start_tolerance: "0.06"
+  apz.touch_move_tolerance: "0.03"
+  apz.fling_min_velocity_threshold: "0.5"
   apz.overscroll.enabled: true
   apz.allow_zooming: true

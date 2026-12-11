@@ -88,6 +88,7 @@ internal class BrowserFeatureHost(
 
         swipeRefresh.setColorSchemeResources(R.color.accent)
         swipeRefresh.setProgressBackgroundColorSchemeResource(R.color.surface_2)
+        swipeRefresh.isEnabled = SettingsPrefs.getBool(appContext, SettingsPrefs.K_PULL_TO_REFRESH, true)
 
         swipeRefreshFeature.set(
             feature = SwipeRefreshFeature(

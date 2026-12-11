@@ -57,8 +57,10 @@ Lapp/harvester/companion/browser/viewmodel/BrowserSearchController;
 HSPLapp/harvester/companion/browser/viewmodel/BrowserSearchController;->**(**)**
 Lapp/harvester/companion/browser/tabs/HomeTabLauncher;
 HSPLapp/harvester/companion/browser/tabs/HomeTabLauncher;->**(**)**
-Lapp/harvester/companion/browser/BrowserLoadingCanvasKt;
-HSPLapp/harvester/companion/browser/BrowserLoadingCanvasKt;->**(**)**
+Lapp/harvester/companion/browser/BrowserSnapshotTransitionController;
+HSPLapp/harvester/companion/browser/BrowserSnapshotTransitionController;->**(**)**
+Lapp/harvester/companion/browser/BrowserGeckoCompositorHelper;
+HSPLapp/harvester/companion/browser/BrowserGeckoCompositorHelper;->**(**)**
 Lapp/harvester/companion/startup/MlKitLazyInit;
 HSPLapp/harvester/companion/startup/MlKitLazyInit;->**(**)**
 
