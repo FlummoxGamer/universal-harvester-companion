@@ -1,0 +1,27 @@
+{
+  "versionCode": 267,
+  "versionName": "2.4.197",
+  "apkUrlArm64": "https://gh-proxy.com/https://github.com/FlummoxGamer/UH-Browser/releases/download/v2.4.197-267-dev/uh-browser-2.4.197-arm64-v8a.apk",
+  "apkUrl": "https://gh-proxy.com/https://github.com/FlummoxGamer/UH-Browser/releases/download/v2.4.197-267-dev/uh-browser-2.4.197-arm64-v8a.apk",
+  "sha256": "efc2d2232b62dfe8ba0b15edad5a16399617d27a75f5bb97cc2fb3737f83328b",
+  "apkSizeBytes": 272284393,
+  "changelog": "### What's New\n- **Custom Dark Mode Colors & Easier Reading**: Pick custom background and text colors for websites, boost text thickness to make thin fonts bolder, override hard-to-read website fonts with a cleaner font, and customize text highlight and scrollbar colors in **Web Dark Mode** settings.\n- **Light Mode Eye-Comfort**: Soften bright webpages with Brightness, Contrast, Sepia, Grayscale, and reading font tweaks even while keeping the app in Light theme.\n- **More Webpage Controls**: Turn PDF darkening on or off, pre-darken tabs loading in the background before you switch to them, and turn **Skip Native Dark Sites** off to apply dark mode across all websites globally.\n\n### Improvements & Fixes\n- **Instant pitch-black loading on first visit**: AMOLED pure black backgrounds and custom dark presets apply right as a new page starts loading on your first visit.\n- **Reliable theme syncing**: Switching between Light and Dark mode while the app is in the background syncs website appearance right away when you return, and Light Eye-Comfort keeps the top status bar matching normal websites.",
+  "builtAt": "2026-12-12T01:43:11Z",
+  "apkUrlArm32": "https://gh-proxy.com/https://github.com/FlummoxGamer/UH-Browser/releases/download/v2.4.197-267-dev/uh-browser-2.4.197-armeabi-v7a.apk",
+  "sha256Arm32": "9a8a2283793368bcd20819d0b42991cb6a165cdbb0f7d7fe6d8a3ce990d2a91a",
+  "apkSizeBytesArm32": 207190055,
+  "deltaPatchArm64": {
+    "fromVersionCode": 265,
+    "fromSha256": "df6e3bdfe11a62134a0001d86c617fa835c47594cc36baaf373e127af38a4709",
+    "patchUrl": "https://gh-proxy.com/https://github.com/FlummoxGamer/UH-Browser/releases/download/v2.4.197-267-dev/uh-patch-from-b265-arm64-v8a.uhp1",
+    "patchSizeBytes": 15850173,
+    "patchSha256": "d92de39fef12631e3778e24dc085d6d02d71f708e730cea6260ddf2ab3421a29"
+  },
+  "deltaPatchArm32": {
+    "fromVersionCode": 265,
+    "fromSha256": "41aa0192cf32e735bf7ff2da75ced2df2b4cd9f123373113eb6c06401af77f1a",
+    "patchUrl": "https://gh-proxy.com/https://github.com/FlummoxGamer/UH-Browser/releases/download/v2.4.197-267-dev/uh-patch-from-b265-armeabi-v7a.uhp1",
+    "patchSizeBytes": 15849024,
+    "patchSha256": "c65f38eca882df883b53a98c8a940989c5797f2858eb01bbc6a95ce3075528b8"
+  }
+}
