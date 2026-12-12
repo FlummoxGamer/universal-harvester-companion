@@ -222,10 +222,7 @@
         dnt: false,
         gpc: true,
         webrtcPolicy: 2,
-        backgroundPlay: true,
-        forceDarkWeb: false,
-        enhanceDark: false,
-        darkBypassHosts: new Set()
+        backgroundPlay: true
     };
 
     function isHostPaused(host) {

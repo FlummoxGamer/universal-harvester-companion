@@ -183,10 +183,7 @@
             annoyances: !paused && cfg.annoyances !== false,
             fpSessionSalt: cfg.fpSessionSalt || "",
             topHost: cfg.topHost || "",
-            topOriginBase: cfg.topOriginBase || "",
-            forceDarkWeb: cfg.forceDarkWeb === true,
-            enhanceDark: cfg.enhanceDark === true,
-            darkBypassed: cfg.darkBypassed === true
+            topOriginBase: cfg.topOriginBase || ""
         };
         const bootSnapshot = JSON.stringify(fpPayload);
         try {
@@ -194,14 +191,6 @@
         } catch (_e) {}
         try {
             localStorage.setItem("__uh_boot_cfg_v2", bootSnapshot);
-        } catch (_e) {}
-        try {
-            localStorage.setItem("__uh_dk_global_v4", JSON.stringify({
-                forceDarkWeb: cfg.forceDarkWeb === true,
-                enhanceDark: cfg.enhanceDark === true,
-                darkBypassed: cfg.darkBypassed === true,
-                themeMode: cfg.themeMode
-            }));
         } catch (_e) {}
         if (typeof globalThis.__uhFpOnDynamicBoot === "function") {
             try { globalThis.__uhFpOnDynamicBoot(fpPayload); } catch (_e) {}
@@ -212,9 +201,6 @@
         if (C.applyCustomStyleRules) C.applyCustomStyleRules(elemhide ? [] : (cfg.styleRules || []), shieldOn && !elemhide);
         if (C.applyRemoveSelectors) C.applyRemoveSelectors(elemhide ? [] : (cfg.removeSelectors || []), shieldOn && !elemhide);
         C.setupProceduralCosmetics(elemhide ? [] : (cfg.procedural || []), shieldOn && !elemhide);
-        if (C.applySmartDarkMode) {
-            C.applySmartDarkMode(cfg.forceDarkWeb === true, cfg.enhanceDark === true, cfg.darkBypassed === true, cfg.themeMode);
-        }
         try {
             const blurId = "uh-no-backdrop-filter";
             const existingBlur = document.getElementById(blurId);

@@ -24,7 +24,7 @@ import org.mozilla.geckoview.WebExtension
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Slim public host facade for built-in GeckoView WebExtensions (`uh-bridge` and `header-injector`).
+ * Slim public host facade for built-in GeckoView WebExtensions (`uh-bridge`, `header-injector`, and `uh-web-dark`).
  * Delegates domain-specific messaging to focused delegates under [app.harvester.companion.bridge].
  */
 object GeckoWebExtensionBridge {
@@ -46,12 +46,17 @@ object GeckoWebExtensionBridge {
     private var activeBridgePort: WebExtension.Port? = null
     @Volatile
     private var headerInjectorPort: WebExtension.Port? = null
+    @Volatile
+    private var webDarkPort: WebExtension.Port? = null
     private val bridgeInstallInFlight = AtomicBoolean(false)
     private val headerInstallInFlight = AtomicBoolean(false)
+    private val webDarkInstallInFlight = AtomicBoolean(false)
     @Volatile
     private var bridgeExtensionRef: WebExtension? = null
     @Volatile
     private var headerExtensionRef: WebExtension? = null
+    @Volatile
+    private var webDarkExtensionRef: WebExtension? = null
 
     private val _devToolsVisible = MutableStateFlow(false)
     val devToolsVisible: StateFlow<Boolean> = _devToolsVisible.asStateFlow()
@@ -99,7 +104,7 @@ object GeckoWebExtensionBridge {
     fun isBridgePortAlive(): Boolean = activeBridgePort != null
 
     fun ensureExtensionsHealthy(runtime: GeckoRuntime) {
-        if (activeBridgePort != null && headerInjectorPort != null) return
+        if (activeBridgePort != null && headerInjectorPort != null && webDarkPort != null) return
         mainHandler.post {
             if (activeBridgePort == null) {
                 val cached = bridgeExtensionRef
@@ -119,6 +124,15 @@ object GeckoWebExtensionBridge {
                     installHeaderInjectorExtension(runtime)
                 }
             }
+            if (webDarkPort == null) {
+                val cachedDark = webDarkExtensionRef
+                if (cachedDark != null) {
+                    cachedDark.setMessageDelegate(webDarkMessageDelegate, "uhApp")
+                    runtime.webExtensionController.setAllowedInPrivateBrowsing(cachedDark, true)
+                } else {
+                    installWebDarkExtension(runtime)
+                }
+            }
         }
     }
 
@@ -131,6 +145,7 @@ object GeckoWebExtensionBridge {
         mainHandler.post {
             installBridgeExtension(runtime)
             installHeaderInjectorExtension(runtime)
+            installWebDarkExtension(runtime)
         }
     }
 
@@ -178,6 +193,67 @@ object GeckoWebExtensionBridge {
                 headerInstallInFlight.set(false)
                 UHLog.w("ext", "Failed ensuring header-injector extension: ${err?.message}")
             })
+    }
+
+    private fun installWebDarkExtension(runtime: GeckoRuntime) {
+        if (!webDarkInstallInFlight.compareAndSet(false, true)) return
+        runtime.webExtensionController
+            .ensureBuiltIn("resource://android/assets/web_extensions/uh_dark/", "uh-web-dark@harvester.app")
+            .accept({ ext ->
+                webDarkInstallInFlight.set(false)
+                if (ext != null) {
+                    val firstAttach = webDarkExtensionRef == null
+                    webDarkExtensionRef = ext
+                    mainHandler.post {
+                        ext.setMessageDelegate(webDarkMessageDelegate, "uhApp")
+                        runtime.webExtensionController.setAllowedInPrivateBrowsing(ext, true)
+                    }
+                    if (firstAttach) {
+                        UHLog.d("ext", "Installed built-in uh-web-dark extension")
+                    }
+                }
+            }, { err ->
+                webDarkInstallInFlight.set(false)
+                UHLog.w("ext", "Failed ensuring uh-web-dark extension: ${err?.message}")
+            })
+    }
+
+    fun pushWebDarkConfig(ctx: Context? = appContext) {
+        val targetCtx = (ctx ?: appContext)?.applicationContext ?: return
+        val port = webDarkPort ?: return
+        val isDark = ThemePrefs.isDark(targetCtx)
+        val lightEyeComfort = SettingsPrefs.isWebDarkLightEyeComfort(targetCtx)
+        val enabled = isDark || lightEyeComfort
+        val amoled = isDark && ThemePrefs.isAmoled(targetCtx)
+        val payload = JSONObject().apply {
+            put("action", "APPLY_WEB_DARK_CONFIG")
+            put("enabled", enabled)
+            put("mode", if (isDark) 1 else 0)
+            put("amoled", amoled)
+            put("engine", SettingsPrefs.getWebDarkEngine(targetCtx))
+            put("colorScheme", SettingsPrefs.getWebDarkScheme(targetCtx))
+            put("customBgHex", SettingsPrefs.getWebDarkCustomBg(targetCtx))
+            put("customTextHex", SettingsPrefs.getWebDarkCustomText(targetCtx))
+            put("brightness", SettingsPrefs.getWebDarkBrightness(targetCtx))
+            put("contrast", SettingsPrefs.getWebDarkContrast(targetCtx))
+            put("sepia", SettingsPrefs.getWebDarkSepia(targetCtx))
+            put("grayscale", SettingsPrefs.getWebDarkGrayscale(targetCtx))
+            put("detectDarkTheme", SettingsPrefs.isWebDarkDetectNative(targetCtx))
+            put("useFont", SettingsPrefs.isWebDarkUseFont(targetCtx))
+            put("fontFamily", SettingsPrefs.getWebDarkFontFamily(targetCtx))
+            put("textStroke", SettingsPrefs.getWebDarkTextStrokeSteps(targetCtx) / 10.0)
+            put("enableForPDF", SettingsPrefs.isWebDarkEnablePdf(targetCtx))
+            put("immediateModify", SettingsPrefs.isWebDarkImmediateModify(targetCtx))
+            put("selectionColor", SettingsPrefs.getWebDarkSelectionColor(targetCtx))
+            put("scrollbarColor", SettingsPrefs.getWebDarkScrollbarColor(targetCtx))
+        }
+        mainHandler.post {
+            try {
+                port.postMessage(payload)
+            } catch (e: Exception) {
+                UHLog.w("ext", "Failed pushing APPLY_WEB_DARK_CONFIG: ${e.message}")
+            }
+        }
     }
 
     fun runMenuCommand(commandId: String) {
@@ -351,6 +427,30 @@ object GeckoWebExtensionBridge {
             }
             return GeckoResult.fromValue(null)
         }
+    }
+
+    private val webDarkMessageDelegate = object : WebExtension.MessageDelegate {
+        override fun onConnect(port: WebExtension.Port) {
+            webDarkPort = port
+            port.setDelegate(object : WebExtension.PortDelegate {
+                override fun onPortMessage(message: Any, p: WebExtension.Port) {
+                    val json = message as? JSONObject ?: return
+                    if (json.optString("type") == "UH_DARK_READY") {
+                        pushWebDarkConfig(appContext)
+                    }
+                }
+                override fun onDisconnect(p: WebExtension.Port) {
+                    if (webDarkPort === p) webDarkPort = null
+                }
+            })
+            pushWebDarkConfig(appContext)
+        }
+
+        override fun onMessage(
+            nativeApp: String,
+            message: Any,
+            sender: WebExtension.MessageSender,
+        ): GeckoResult<Any>? = GeckoResult.fromValue(null)
     }
 
     private val bridgeMessageDelegate = object : WebExtension.MessageDelegate {

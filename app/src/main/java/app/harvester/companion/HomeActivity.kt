@@ -372,6 +372,7 @@ class HomeActivity : AppCompatActivity() {
         if (!app.isCoreInitialized() && !isCoreReady) return
         ThemePrefs.syncEngineColorScheme(this)
         UhPrivacyController.pushLightweightSettingsToExtension()
+        GeckoWebExtensionBridge.pushWebDarkConfig(this)
         val components = app.components
         components.resumePendingNetworkDownloads()
         if (::windowController.isInitialized) {

@@ -17,6 +17,7 @@ import mozilla.components.concept.engine.webextension.WebExtension
 val BUILTIN_INTERNAL_EXTENSION_IDS: Set<String> = setOf(
     "uh-bridge@harvester.app",
     "header-injector@harvester.app",
+    "uh-web-dark@harvester.app",
 )
 
 enum class CatalogCategory(val label: String, val apiSlug: String?) {

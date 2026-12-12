@@ -79,7 +79,6 @@ class SiteSettingsActivity : AppCompatActivity() {
                 val permissionStorage = remember { PermissionStorage(context) }
 
                 val shieldState by UhShieldEngine.state.collectAsState()
-                val darkBypassHosts by UhPrivacyController.darkBypassHosts.collectAsState()
                 val httpExceptionHosts by UhShieldEngine.httpExceptionHosts.collectAsState()
                 val jsAllowAlwaysHosts by UhShieldEngine.jsAllowAlwaysHosts.collectAsState()
 

@@ -145,8 +145,6 @@ internal fun TrustPanelSheetContent(
                             showSmartJsToggle = showSmartJsToggle,
                             isSmartJsAllowedForSite = isSmartJsAllowedForSite,
                             smartJsBlockedCount = smartJsBlockedCount,
-                            showWebDarkToggle = false,
-                            isWebDarkEnabledForSite = true,
                             numberOfGeckoTrackersBlocked = trackersBlockedCount,
                             requestLogTotalCount = requestLogs.size,
                             requestLogBlockedCount = requestLogsBlockedCount,
@@ -178,9 +176,6 @@ internal fun TrustPanelSheetContent(
                                 store.state.sessionState?.let {
                                     components.useCases.sessionUseCases.reload(it.id)
                                 }
-                            },
-                            onToggleWebDarkForSite = {
-                                UhPrivacyController.toggleSiteDarkBypass(ctx, siteUrl)
                             },
                             onBlockElementClick = {
                                 onDismiss()

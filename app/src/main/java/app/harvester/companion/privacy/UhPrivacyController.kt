@@ -10,9 +10,6 @@ import app.harvester.companion.UHLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import mozilla.components.browser.engine.gecko.util.EngineDownloadDelegate
 import mozilla.components.concept.engine.DefaultSettings
@@ -45,13 +42,9 @@ object UhPrivacyController {
     @Volatile
     private var activeTabIsPrivate: Boolean = false
 
-    private val _darkBypassHosts = MutableStateFlow<Set<String>>(emptySet())
-    val darkBypassHosts: StateFlow<Set<String>> = _darkBypassHosts.asStateFlow()
-
     fun init(ctx: Context, engine: Engine) {
         appContext = ctx.applicationContext
         engineRef = engine
-        _darkBypassHosts.value = SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS)
 
         if (initialized.compareAndSet(false, true)) {
             UhShieldEngine.onCompiledRulesUpdated = {
@@ -73,34 +66,6 @@ object UhPrivacyController {
     }
 
     fun isDarkModeActive(ctx: Context): Boolean = ThemePrefs.isDark(ctx)
-
-    fun isForceDarkWebEffectivelyEnabled(ctx: Context): Boolean = isDarkModeActive(ctx)
-
-    fun isSiteDarkBypassed(ctx: Context, urlOrHost: String): Boolean {
-        val clean = UhShieldEngine.normalizeHost(urlOrHost)
-        if (clean.isBlank()) return false
-        return clean in SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS)
-    }
-
-    fun toggleSiteDarkBypass(ctx: Context, urlOrHost: String): Boolean {
-        val clean = UhShieldEngine.normalizeHost(urlOrHost)
-        if (clean.isBlank()) return false
-        val current = SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS)
-        val bypassed = clean !in current
-        val next = if (bypassed) current + clean else current - clean
-        SettingsPrefs.setStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS, next)
-        _darkBypassHosts.value = next
-        pushLightweightSettingsToExtension()
-        return bypassed
-    }
-
-    fun removeSiteDarkBypass(ctx: Context, host: String) {
-        val clean = UhShieldEngine.normalizeHost(host)
-        val next = SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS) - clean
-        SettingsPrefs.setStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS, next)
-        _darkBypassHosts.value = next
-        pushLightweightSettingsToExtension()
-    }
 
     fun buildPreferredColorScheme(ctx: Context): PreferredColorScheme =
         UhGeckoEngineSettings.buildPreferredColorScheme(ctx)
@@ -155,6 +120,7 @@ object UhPrivacyController {
         )
         pushLightweightSettingsToExtension()
         pushRuntimeConfigToExtension()
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
     }
 
     fun applyTextScale(ctx: Context) =

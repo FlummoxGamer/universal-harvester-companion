@@ -22,6 +22,9 @@ object SettingsPrefs {
     private val _tabViewModeFlow = MutableStateFlow<Int?>(null)
     private val _tabRecentlyClosedEnabledFlow = MutableStateFlow<Boolean?>(null)
     private val _pullToRefreshFlow = MutableStateFlow<Boolean?>(null)
+    private val _webDarkTickFlow = MutableStateFlow(0)
+
+    fun webDarkTickFlow(): StateFlow<Int> = _webDarkTickFlow.asStateFlow()
 
     fun addressBarBottomFlow(ctx: Context): StateFlow<Boolean> {
         if (_addressBarBottomFlow.value == null) {
@@ -234,7 +237,236 @@ object SettingsPrefs {
             setBool(ctx, K_TEXT_SCALE_AUTO, auto)
         }
     }
-    const val K_DARK_BYPASS_HOSTS = "force_dark_bypass_hosts"
+    const val K_WEB_DARK_ENGINE = "web_dark_engine"
+    const val K_WEB_DARK_SCHEME = "web_dark_scheme"
+    const val K_WEB_DARK_BRIGHTNESS = "web_dark_brightness"
+    const val K_WEB_DARK_CONTRAST = "web_dark_contrast"
+    const val K_WEB_DARK_SEPIA = "web_dark_sepia"
+    const val K_WEB_DARK_GRAYSCALE = "web_dark_grayscale"
+    const val K_WEB_DARK_DETECT_NATIVE = "web_dark_detect_native"
+    const val K_WEB_DARK_CUSTOM_BG = "web_dark_custom_bg"
+    const val K_WEB_DARK_CUSTOM_TEXT = "web_dark_custom_text"
+    const val K_WEB_DARK_USE_FONT = "web_dark_use_font"
+    const val K_WEB_DARK_FONT_FAMILY = "web_dark_font_family"
+    const val K_WEB_DARK_TEXT_STROKE = "web_dark_text_stroke_steps"
+    const val K_WEB_DARK_ENABLE_PDF = "web_dark_enable_pdf"
+    const val K_WEB_DARK_IMMEDIATE_MODIFY = "web_dark_immediate_modify"
+    const val K_WEB_DARK_LIGHT_EYE_COMFORT = "web_dark_light_eye_comfort"
+    const val K_WEB_DARK_SELECTION_COLOR = "web_dark_selection_color"
+    const val K_WEB_DARK_SCROLLBAR_COLOR = "web_dark_scrollbar_color"
+
+    private val HEX_COLOR_REGEX = Regex("^#[0-9A-Fa-f]{6}$")
+
+    fun normalizeHexColor(raw: String?, fallback: String): String {
+        val cleaned = raw.orEmpty().trim()
+        if (cleaned.isEmpty()) return fallback
+        val candidate = if (cleaned.startsWith("#")) cleaned else "#$cleaned"
+        return if (HEX_COLOR_REGEX.matches(candidate)) candidate.uppercase() else fallback
+    }
+
+    fun getWebDarkEngine(ctx: Context): String {
+        val raw = getString(ctx, K_WEB_DARK_ENGINE, "dynamic")
+        return when (raw) {
+            "dynamic", "filter", "filterPlus", "static" -> raw
+            else -> "dynamic"
+        }
+    }
+
+    fun setWebDarkEngine(ctx: Context, engine: String) {
+        val normalized = when (engine) {
+            "dynamic", "filter", "filterPlus", "static" -> engine
+            else -> "dynamic"
+        }
+        p(ctx).edit().putString(K_WEB_DARK_ENGINE, normalized).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkScheme(ctx: Context): String =
+        getString(ctx, K_WEB_DARK_SCHEME, "Default").ifBlank { "Default" }
+
+    fun setWebDarkScheme(ctx: Context, scheme: String) {
+        p(ctx).edit().putString(K_WEB_DARK_SCHEME, scheme.ifBlank { "Default" }).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkCustomBg(ctx: Context): String =
+        normalizeHexColor(getString(ctx, K_WEB_DARK_CUSTOM_BG, "#181A1B"), "#181A1B")
+
+    fun getWebDarkCustomText(ctx: Context): String =
+        normalizeHexColor(getString(ctx, K_WEB_DARK_CUSTOM_TEXT, "#E8E6E3"), "#E8E6E3")
+
+    fun setWebDarkCustomColors(ctx: Context, bgHex: String, textHex: String, selectCustomScheme: Boolean = true) {
+        val bg = normalizeHexColor(bgHex, "#181A1B")
+        val text = normalizeHexColor(textHex, "#E8E6E3")
+        p(ctx).edit().apply {
+            putString(K_WEB_DARK_CUSTOM_BG, bg)
+            putString(K_WEB_DARK_CUSTOM_TEXT, text)
+            if (selectCustomScheme) putString(K_WEB_DARK_SCHEME, "Custom")
+        }.apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkBrightness(ctx: Context): Int =
+        getInt(ctx, K_WEB_DARK_BRIGHTNESS, 100).coerceIn(50, 150)
+
+    fun setWebDarkBrightness(ctx: Context, value: Int) {
+        p(ctx).edit().putInt(K_WEB_DARK_BRIGHTNESS, value.coerceIn(50, 150)).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkContrast(ctx: Context): Int =
+        getInt(ctx, K_WEB_DARK_CONTRAST, 100).coerceIn(50, 150)
+
+    fun setWebDarkContrast(ctx: Context, value: Int) {
+        p(ctx).edit().putInt(K_WEB_DARK_CONTRAST, value.coerceIn(50, 150)).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkSepia(ctx: Context): Int =
+        getInt(ctx, K_WEB_DARK_SEPIA, 0).coerceIn(0, 100)
+
+    fun setWebDarkSepia(ctx: Context, value: Int) {
+        p(ctx).edit().putInt(K_WEB_DARK_SEPIA, value.coerceIn(0, 100)).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkGrayscale(ctx: Context): Int =
+        getInt(ctx, K_WEB_DARK_GRAYSCALE, 0).coerceIn(0, 100)
+
+    fun setWebDarkGrayscale(ctx: Context, value: Int) {
+        p(ctx).edit().putInt(K_WEB_DARK_GRAYSCALE, value.coerceIn(0, 100)).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun isWebDarkDetectNative(ctx: Context): Boolean =
+        getBool(ctx, K_WEB_DARK_DETECT_NATIVE, false)
+
+    fun setWebDarkDetectNative(ctx: Context, enabled: Boolean) {
+        p(ctx).edit().putBoolean(K_WEB_DARK_DETECT_NATIVE, enabled).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun isWebDarkUseFont(ctx: Context): Boolean =
+        getBool(ctx, K_WEB_DARK_USE_FONT, false)
+
+    fun setWebDarkUseFont(ctx: Context, enabled: Boolean) {
+        p(ctx).edit().putBoolean(K_WEB_DARK_USE_FONT, enabled).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkFontFamily(ctx: Context): String =
+        getString(ctx, K_WEB_DARK_FONT_FAMILY, "Open Sans").trim().ifBlank { "Open Sans" }.take(64)
+
+    fun setWebDarkFontFamily(ctx: Context, family: String) {
+        val cleaned = family.replace(Regex("[;{}\"'<>]"), "").trim().ifBlank { "Open Sans" }.take(64)
+        p(ctx).edit().putString(K_WEB_DARK_FONT_FAMILY, cleaned).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkTextStrokeSteps(ctx: Context): Int =
+        getInt(ctx, K_WEB_DARK_TEXT_STROKE, 0).coerceIn(0, 10)
+
+    fun setWebDarkTextStrokeSteps(ctx: Context, steps: Int) {
+        p(ctx).edit().putInt(K_WEB_DARK_TEXT_STROKE, steps.coerceIn(0, 10)).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun isWebDarkEnablePdf(ctx: Context): Boolean =
+        getBool(ctx, K_WEB_DARK_ENABLE_PDF, true)
+
+    fun setWebDarkEnablePdf(ctx: Context, enabled: Boolean) {
+        p(ctx).edit().putBoolean(K_WEB_DARK_ENABLE_PDF, enabled).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun isWebDarkImmediateModify(ctx: Context): Boolean =
+        getBool(ctx, K_WEB_DARK_IMMEDIATE_MODIFY, false)
+
+    fun setWebDarkImmediateModify(ctx: Context, enabled: Boolean) {
+        p(ctx).edit().putBoolean(K_WEB_DARK_IMMEDIATE_MODIFY, enabled).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun isWebDarkLightEyeComfort(ctx: Context): Boolean =
+        getBool(ctx, K_WEB_DARK_LIGHT_EYE_COMFORT, false)
+
+    fun setWebDarkLightEyeComfort(ctx: Context, enabled: Boolean) {
+        p(ctx).edit().putBoolean(K_WEB_DARK_LIGHT_EYE_COMFORT, enabled).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkSelectionColor(ctx: Context): String {
+        val raw = getString(ctx, K_WEB_DARK_SELECTION_COLOR, "auto").trim()
+        return if (raw.equals("auto", ignoreCase = true)) "auto" else normalizeHexColor(raw, "auto")
+    }
+
+    fun setWebDarkSelectionColor(ctx: Context, value: String) {
+        val trimmed = value.trim()
+        val normalized = if (trimmed.equals("auto", ignoreCase = true)) "auto" else normalizeHexColor(trimmed, "auto")
+        p(ctx).edit().putString(K_WEB_DARK_SELECTION_COLOR, normalized).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun getWebDarkScrollbarColor(ctx: Context): String {
+        val raw = getString(ctx, K_WEB_DARK_SCROLLBAR_COLOR, "").trim()
+        return when {
+            raw.isEmpty() -> ""
+            raw.equals("auto", ignoreCase = true) -> "auto"
+            else -> normalizeHexColor(raw, "")
+        }
+    }
+
+    fun setWebDarkScrollbarColor(ctx: Context, value: String) {
+        val trimmed = value.trim()
+        val normalized = when {
+            trimmed.isEmpty() -> ""
+            trimmed.equals("auto", ignoreCase = true) -> "auto"
+            else -> normalizeHexColor(trimmed, "")
+        }
+        p(ctx).edit().putString(K_WEB_DARK_SCROLLBAR_COLOR, normalized).apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
+    fun resetWebDarkDefaults(ctx: Context) {
+        p(ctx).edit()
+            .putString(K_WEB_DARK_ENGINE, "dynamic")
+            .putString(K_WEB_DARK_SCHEME, "Default")
+            .putString(K_WEB_DARK_CUSTOM_BG, "#181A1B")
+            .putString(K_WEB_DARK_CUSTOM_TEXT, "#E8E6E3")
+            .putInt(K_WEB_DARK_BRIGHTNESS, 100)
+            .putInt(K_WEB_DARK_CONTRAST, 100)
+            .putInt(K_WEB_DARK_SEPIA, 0)
+            .putInt(K_WEB_DARK_GRAYSCALE, 0)
+            .putBoolean(K_WEB_DARK_DETECT_NATIVE, false)
+            .putBoolean(K_WEB_DARK_USE_FONT, false)
+            .putString(K_WEB_DARK_FONT_FAMILY, "Open Sans")
+            .putInt(K_WEB_DARK_TEXT_STROKE, 0)
+            .putBoolean(K_WEB_DARK_ENABLE_PDF, true)
+            .putBoolean(K_WEB_DARK_IMMEDIATE_MODIFY, false)
+            .putBoolean(K_WEB_DARK_LIGHT_EYE_COMFORT, false)
+            .putString(K_WEB_DARK_SELECTION_COLOR, "auto")
+            .putString(K_WEB_DARK_SCROLLBAR_COLOR, "")
+            .apply()
+        _webDarkTickFlow.value += 1
+        GeckoWebExtensionBridge.pushWebDarkConfig(ctx)
+    }
+
     const val K_HOME_SHOW_STATS = "home_show_protection_stats"
     const val K_HOME_SHOW_CONTINUE_READING = "home_show_continue_reading"
     const val K_ASK_DL = "ask_before_download"

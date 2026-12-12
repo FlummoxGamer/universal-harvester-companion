@@ -120,7 +120,6 @@
         } else if (msg.action === "APPLY_LIVE_PAGE_CONFIG") {
             const host = C.currentNormalizedHost();
             const paused = Array.isArray(msg.pausedHosts) && msg.pausedHosts.includes(host);
-            const darkBypassed = Array.isArray(msg.darkBypassHosts) && msg.darkBypassHosts.includes(host);
             const antiFp = !paused && msg.antiFingerprint === true;
             const merged = Object.assign({}, C.pageProtectState || {}, {
                 shieldLevel: msg.shieldLevel,
@@ -135,11 +134,7 @@
                 topOriginBase: msg.topOriginBase || (C.pageProtectState && C.pageProtectState.topOriginBase) || "",
                 backgroundPlay: msg.backgroundPlay,
                 webrtcPolicy: msg.webrtcPolicy,
-                forceDarkWeb: msg.forceDarkWeb,
-                enhanceDark: msg.enhanceDark,
-                themeMode: msg.themeMode,
-                disableBackdropFilter: msg.disableBackdropFilter === true,
-                darkBypassed
+                disableBackdropFilter: msg.disableBackdropFilter === true
             });
             C.applyPageProtectConfig(merged);
         }
@@ -284,11 +279,13 @@
 
         const isDarkRenderedNow = () => {
             const html = document.documentElement;
-            if (html && (html.classList.contains("uh-dark-dyn") || html.classList.contains("uh-dark-native-ok"))) {
-                return true;
+            const scheme = html ? html.getAttribute("data-uh-dark-scheme") : null;
+            if (scheme === "dimmed") return false;
+            if (scheme === "dark") return true;
+            if (html && html.hasAttribute("data-uh-dark-mode")) {
+                return !(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
             }
-            const st = C.pageProtectState;
-            return Boolean(st && st.forceDarkWeb === true && !st.paused && !st.darkBypassed);
+            return Boolean(document.querySelector("style.uh-dark, meta[name='uh-dark']"));
         };
 
         const rgbChannelsToInt = (r, g, b, a) => {
@@ -428,11 +425,6 @@
         const reportThemeColor = () => {
             themeTimer = 0;
             try {
-                const html = document.documentElement;
-                if (html && html.classList.contains("uh-dark-prepaint") && !html.classList.contains("uh-dark-ready")) {
-                    scheduleThemeColorCheck(80);
-                    return;
-                }
                 const argb = resolvePageThemeColorArgb();
                 const hasColor = argb !== null;
                 const key = (hasColor ? String(argb) : "none") + "|" + window.location.href;

@@ -50,15 +50,12 @@ internal fun ProtectionPanel(
     showSmartJsToggle: Boolean,
     isSmartJsAllowedForSite: Boolean,
     smartJsBlockedCount: Int,
-    showWebDarkToggle: Boolean,
-    isWebDarkEnabledForSite: Boolean,
     numberOfGeckoTrackersBlocked: Int,
     requestLogTotalCount: Int,
     requestLogBlockedCount: Int,
     websitePermissions: List<WebsitePermission>,
     onToggleShieldForSite: () -> Unit,
     onToggleSmartJsForSite: () -> Unit,
-    onToggleWebDarkForSite: () -> Unit,
     onBlockElementClick: () -> Unit,
     onRequestInspectorClick: () -> Unit,
     onForgetSiteClick: () -> Unit,
@@ -185,28 +182,6 @@ internal fun ProtectionPanel(
                     description = "Instantly shred cookies, cache & storage for $siteHost",
                     beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_DELETE_24),
                     onClick = onForgetSiteClick,
-                )
-            }
-        }
-
-        // Optional Per-Site Force Dark Mode bypass (only visible when Dark Mode + Force Web Dark are active)
-        if (showWebDarkToggle && siteHost.isNotBlank()) {
-            MenuGroup {
-                MenuItem(
-                    label = "Dark Mode on This Site",
-                    description = if (isWebDarkEnabledForSite) "Smart dark styling active" else "Bypassed — using site's original theme",
-                    beforeIconPainter = uhIconPainter(id = UhIconId.UH_IC_APPEARANCE_24),
-                    onClick = onToggleWebDarkForSite,
-                    afterContent = {
-                        Switch(
-                            checked = isWebDarkEnabledForSite,
-                            onCheckedChange = { onToggleWebDarkForSite() },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.background,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                            ),
-                        )
-                    },
                 )
             }
         }

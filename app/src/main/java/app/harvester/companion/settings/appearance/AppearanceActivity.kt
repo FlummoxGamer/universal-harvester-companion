@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +58,17 @@ class AppearanceActivity : AppCompatActivity() {
                 val systemDark = isSystemInDarkTheme()
                 val isDarkActive = themeMode == ThemePrefs.MODE_DARK ||
                     (themeMode == ThemePrefs.MODE_SYSTEM && systemDark)
+                val webDarkTick by SettingsPrefs.webDarkTickFlow().collectAsState()
+                val activeDarkEngine = remember(webDarkTick) {
+                    webDarkEngineDisplayName(SettingsPrefs.getWebDarkEngine(context))
+                }
+                val activeDarkScheme = remember(webDarkTick) {
+                    SettingsPrefs.getWebDarkScheme(context)
+                }
+
+                val activeLightComfort = remember(webDarkTick) {
+                    SettingsPrefs.isWebDarkLightEyeComfort(context)
+                }
 
                 UhSettingsScaffold(
                     title = "Appearance",
@@ -111,6 +123,21 @@ class AppearanceActivity : AppCompatActivity() {
 
                     SettingsCategory("Customize")
                     UhSettingsCardGroup {
+                        SettingsRow(
+                            title = "Web Dark Mode",
+                            subtitle = when {
+                                isDarkActive -> "$activeDarkEngine • $activeDarkScheme scheme, tone & typography"
+                                activeLightComfort -> "Light Eye-Comfort active • $activeDarkEngine & filters"
+                                else -> "Inactive in Light theme • $activeDarkEngine ($activeDarkScheme)"
+                            },
+                            iconRes = UhIconId.UH_IC_SLEEP_MOON_24,
+                            showChevron = true,
+                            insideCard = true,
+                            onClick = {
+                                context.startActivity(Intent(context, WebDarkModeActivity::class.java))
+                            },
+                        )
+                        UhSettingsDivider()
                         SettingsRow(
                             title = "Home & Wallpaper",
                             subtitle = "Wallpapers, motion backgrounds, stats & recents",

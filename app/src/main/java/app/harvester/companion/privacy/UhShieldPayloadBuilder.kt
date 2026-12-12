@@ -2,7 +2,6 @@ package app.harvester.companion.privacy
 
 import android.content.Context
 import app.harvester.companion.SettingsPrefs
-import app.harvester.companion.ThemePrefs
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,9 +28,6 @@ internal object UhShieldPayloadBuilder {
         val jsOnceArr = JSONArray().apply { jsAllowOnceHosts.forEach { put(it) } }
         val jsAlwaysArr = JSONArray().apply { jsAllowAlwaysHosts.forEach { put(it) } }
         val redirectOnceArr = JSONArray().apply { redirectAllowOnceHosts.forEach { put(it) } }
-        val darkBypassArr = JSONArray().apply {
-            SettingsPrefs.getStringSet(ctx, SettingsPrefs.K_DARK_BYPASS_HOSTS).forEach { put(it) }
-        }
         val antiFingerprint = SettingsPrefs.isAntiFingerprintEnabled(ctx)
         val effectiveWebRtcCode = UhAntiFingerprintPolicy.resolveEffectiveWebRtcPolicy(ctx).code
         val clearUrls = SettingsPrefs.getBool(ctx, SettingsPrefs.K_PG_CLEAR_URLS, true)
@@ -61,13 +57,7 @@ internal object UhShieldPayloadBuilder {
             put("gpc", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_GPC, true))
             put("webrtcPolicy", effectiveWebRtcCode)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))
-            val darkActive = UhPrivacyController.isDarkModeActive(ctx)
-            val amoledActive = darkActive && ThemePrefs.isAmoled(ctx)
-            put("forceDarkWeb", darkActive)
-            put("enhanceDark", amoledActive)
-            put("themeMode", if (!darkActive) "LIGHT" else if (amoledActive) "AMOLED" else "DARK")
             put("disableBackdropFilter", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER, false))
-            put("darkBypassHostsJson", darkBypassArr.toString())
         }
     }
 
@@ -341,13 +331,7 @@ internal object UhShieldPayloadBuilder {
             put("fpSessionSalt", fpSessionSalt)
             put("backgroundPlay", SettingsPrefs.getBool(ctx, SettingsPrefs.K_BACKGROUND_PLAY, true))
             put("webrtcPolicy", effectiveWebRtcCode)
-            val darkActive = UhPrivacyController.isDarkModeActive(ctx)
-            val amoledActive = darkActive && ThemePrefs.isAmoled(ctx)
-            put("forceDarkWeb", darkActive)
-            put("enhanceDark", amoledActive)
-            put("themeMode", if (!darkActive) "LIGHT" else if (amoledActive) "AMOLED" else "DARK")
             put("disableBackdropFilter", SettingsPrefs.getBool(ctx, SettingsPrefs.K_ADV_DISABLE_BACKDROP_FILTER, false))
-            put("darkBypassed", UhPrivacyController.isSiteDarkBypassed(ctx, pageUrl))
         }
     }
 }

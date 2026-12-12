@@ -92,10 +92,10 @@ object ThemePrefs {
         else -> 0xFFFFFFFF.toInt()
     }
 
-    /** Exact webpage prepaint cover color matching the Stylo Web Dark Engine palette. */
+    /** Initial webpage cover color matching the active dark or AMOLED surface. */
     fun resolveWebCoverColorInt(ctx: Context): Int = when {
         isAmoled(ctx) -> 0xFF000000.toInt()
-        isDark(ctx) -> 0xFF121316.toInt()
+        isDark(ctx) -> 0xFF181A1B.toInt()
         else -> 0xFFFFFFFF.toInt()
     }
 

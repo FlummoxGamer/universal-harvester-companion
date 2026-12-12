@@ -1,7 +1,7 @@
 // -----------------------------------------------------------------------------
 // UH Bridge Background Host: Runtime Message Dispatcher
-// Delegates native port routing to bg_port_router.js, CSS fetching to
-// bg_css_fetch.js, and translation racing to bg_translate.js.
+// Delegates native port routing to bg_port_router.js and translation racing
+// to bg_translate.js.
 // -----------------------------------------------------------------------------
 (function (B) {
     if (!B) return;
@@ -184,14 +184,6 @@
                 videoHeight: Number(message.videoHeight) || 0
             }).catch(() => {});
             return Promise.resolve(true);
-        }
-        if (message.type === "UH_FETCH_CSS" && message.url) {
-            return B.fetchStylesheetText(String(message.url));
-        }
-        if (message.type === "UH_FETCH_IMAGE_BLOB" && message.url) {
-            return typeof B.fetchImageDataUri === "function"
-                ? B.fetchImageDataUri(String(message.url))
-                : Promise.resolve({ ok: false, dataUri: "" });
         }
         if (message.type === "UH_BG_TRANSLATE_BATCH") {
             return B.bgTranslateBatch
